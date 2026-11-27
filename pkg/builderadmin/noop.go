@@ -1433,8 +1433,8 @@ func checkNoOpLinkAvatarCacheWithCache(ctx context.Context, sourceDir string, si
 	if cache == nil {
 		return errors.New("build cache snapshot is unavailable for link-avatar verification")
 	}
-	return forEachNoOpContentFile(ctx, sourceDir, siteConfig, func(name string, data []byte) (bool, error) {
-		return false, checkNoOpLinkAvatarCacheEntry(name, data, cache, siteConfig)
+	return forEachNoOpContentPath(ctx, sourceDir, siteConfig, func(name string) (bool, error) {
+		return false, checkNoOpLinkAvatarCacheEntry(name, cache)
 	})
 }
 
@@ -1507,33 +1507,14 @@ func noOpCacheFileIdentity(info fs.FileInfo) string {
 	return fmt.Sprintf("%d:%d:%d:%d:%d:%d", identity.Device, identity.Inode, identity.Size, identity.Mode, identity.Modified, identity.Changed)
 }
 
-func checkNoOpLinkAvatarCacheEntry(name string, data []byte, cache *buildcache.Cache, siteConfig *models.Config) error {
-	post, err := plugins.ParsePostFromContentWithConfig(filepath.ToSlash(name), string(data), siteConfig)
-	if err != nil {
-		return fmt.Errorf("load link-avatar source %q: %w", name, err)
-	}
-	if post.Skip || (strings.TrimSpace(post.Content) == "" && !noOpPostHasLink(post)) {
-		return nil
-	}
-	cached := cache.GetCachedPost(post.Path)
+func checkNoOpLinkAvatarCacheEntry(name string, cache *buildcache.Cache) error {
+	cached := cache.GetCachedPost(filepath.ToSlash(name))
 	emptyArticleHash := buildcache.ContentHash("")
 	if cached == nil || cached.LinkAvatarsHash == "" ||
-		(cached.LinkAvatarsHTML == "" && cached.LinkAvatarsHash != emptyArticleHash) {
+		(cached.LinkAvatarsHTML == "") != (cached.LinkAvatarsHash == emptyArticleHash) {
 		return fmt.Errorf("link-avatar transform cache is missing for %q", name)
 	}
 	return nil
-}
-
-func noOpPostHasLink(post *models.Post) bool {
-	if post == nil {
-		return false
-	}
-	for _, key := range []string{"link", "url"} {
-		if value, ok := post.Get(key).(string); ok && strings.TrimSpace(value) != "" {
-			return true
-		}
-	}
-	return false
 }
 
 func embedsDisabled(extra map[string]any) bool {

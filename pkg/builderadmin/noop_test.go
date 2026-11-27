@@ -837,6 +837,32 @@ func TestNoOpAcceptsCachedEmptyLinkAvatarInput(t *testing.T) {
 	}
 }
 
+func TestNoOpLinkAvatarCoverageDoesNotParseMarkdown(t *testing.T) {
+	if !fileidentity.Available {
+		t.Skip("verified no-op requires Linux file identity")
+	}
+	svc, root := newNoOpFixture(t)
+	siteConfig, _, err := svc.loadNoOpSiteConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	siteConfig.Extra["link_avatars"] = map[string]any{"enabled": true, "mode": "local"}
+	name := "posts/malformed-frontmatter.md"
+	writeNoOpFile(t, filepath.Join(root, filepath.FromSlash(name)), "---\n: invalid yaml [\n---\n")
+
+	cache, err := buildcache.Load(noOpBuildCacheDir(root, "", siteConfig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache.CacheLinkAvatarsHTML(name, "source-fingerprint-certified-input", "<p>cached</p>")
+	if err := cache.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkNoOpLinkAvatarCache(context.Background(), root, "", siteConfig); err != nil {
+		t.Fatalf("path-only link-avatar coverage check parsed Markdown or rejected its cache entry: %v", err)
+	}
+}
+
 func TestNoOpRequiresCompleteSelfHostedAssetCache(t *testing.T) {
 	root := t.TempDir()
 	siteConfig := models.NewConfig()
