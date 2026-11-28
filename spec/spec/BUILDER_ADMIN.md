@@ -58,7 +58,9 @@ force mode MUST also clear the generated output and Markata build cache before
 building. When a cache mount is configured, the clean build MUST target its
 `build` directory; otherwise it MUST target the source tree's `.markata`
 directory. It MUST preserve external plugin caches; normal builds MUST retain
-the warm Markata cache.
+the warm Markata cache. The build configuration override MUST have the same
+contents for a forced build and an ordinary build. Builder Admin MUST pass the
+forced cache target separately to the build command.
 
 ## Leadership And Handoff
 
@@ -236,7 +238,10 @@ date in the fingerprint. On Linux, external cache entries MUST include file
 identity metadata that detects same-size, same-mtime rewrites through change
 time. Platforms without that identity MUST run a normal build. Failure to read
 or persist the baseline MUST fail closed and MUST NOT fail an otherwise
-successful publication.
+successful publication. When two input snapshots differ, the build log MUST
+identify the changed components by name. It MUST omit their paths, values, and
+hashes. Builder Admin MUST log the durations of the before and after snapshots,
+semantic validation, and release-baseline save for full builds.
 
 When a dedicated cache mount is configured, Builder Admin MUST recognize only
 its `.markata` and `.markata-cache` symlinks. It MUST verify that they resolve
@@ -285,12 +290,19 @@ become available or auto-install later and produce a new index. The Bleve
 backend MAY use the shortcut when its configured source and cache roots match.
 
 When build-time link avatars are enabled, baseline creation MUST verify that
-every renderable Markdown post has a persisted link-avatar transform result.
-Missing transform coverage MUST disable baseline creation because the plugin
-can fetch remote favicon data during a full render. Browser-only avatar mode
-does not require this check. Self-hosted CDN assets MUST have complete verified
-cache entries before a baseline is recorded; missing assets can become
-available on a later build and change output.
+every configured Markdown source path has a persisted link-avatar transform
+result. Verification MUST enumerate paths without parsing Markdown because the
+source snapshot already verifies file identities and changed paths. Posts with skipped or empty
+`ArticleHTML` MUST persist an empty result keyed by the hash of the empty input,
+and verification MUST accept only that exact empty-result marker. Missing
+transform coverage MUST disable baseline creation because the plugin can fetch
+remote favicon data during a full render. Browser-only avatar mode does not
+require this check. The service MAY reuse parsed coverage data while the regular
+build-cache file identity remains unchanged; a cache replacement during a load
+MUST fail closed.
+Self-hosted CDN assets MUST have complete verified cache entries before a
+baseline is recorded; missing assets can become available on a later build and
+change output.
 
 When Markdown contains mention candidates and mention metadata is enabled, the
 shortcut MUST be disabled until it can prove complete fresh cache coverage for

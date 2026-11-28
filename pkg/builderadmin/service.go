@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/WaylonWalker/markata/pkg/diagnostics"
+	"github.com/WaylonWalker/markata/pkg/runtimeenv"
 	"github.com/WaylonWalker/markata/pkg/servecontrol"
 	"github.com/WaylonWalker/markata/pkg/sourcegit"
 	"github.com/fsnotify/fsnotify"
@@ -1253,7 +1254,10 @@ func (s *Service) runBuild(ctx context.Context, req queueRequest) {
 		return
 	}
 	record.PrepareMS = time.Since(phaseStart).Milliseconds()
+	phaseStart = time.Now()
 	inputBefore, inputBeforeErr := s.noOpInputSnapshot(ctx)
+	_, _ = fmt.Fprintf(logFile, "no_op_baseline phase=before_snapshot duration_ms=%d source_ms=%d inputs_ms=%d input_entries=%d\n",
+		time.Since(phaseStart).Milliseconds(), inputBefore.SourceMS, inputBefore.InputsMS, inputBefore.InputEntries)
 	if sourceCommit, gitErr := sourcegit.Head(ctx, s.cfg.SourceDir); gitErr == nil {
 		record.SourceCommit = reliableBuilderRevision(sourceCommit)
 	}
@@ -1273,7 +1277,7 @@ func (s *Service) runBuild(ctx context.Context, req queueRequest) {
 		return
 	}
 	defer cleanup()
-	if err := s.runLoggedCommand(ctx, logFile, s.cfg.SourceDir, nil, cmdArgs...); err != nil {
+	if err := s.runLoggedCommand(ctx, logFile, s.cfg.SourceDir, s.buildCommandEnv(req.Force), cmdArgs...); err != nil {
 		record.Status = "failed"
 		record.Error = err.Error()
 		record.BuildMS = time.Since(phaseStart).Milliseconds()
@@ -1304,32 +1308,8 @@ func (s *Service) runBuild(ctx context.Context, req queueRequest) {
 	record.BecameLive = true
 	if err := markReusableWorkspace(buildWork, releaseID); err != nil {
 		_, _ = fmt.Fprintln(logFile, "workspace reuse unavailable:", err)
-	} else {
-		if err := logFile.Sync(); err != nil {
-			_, _ = fmt.Fprintln(logFile, "verified no-op baseline unavailable: build log could not be synced")
-		} else if cacheSaveFailed, logErr := buildCacheSaveFailed(filepath.Join(s.logDir, logPath)); logErr != nil {
-			_, _ = fmt.Fprintln(logFile, "verified no-op baseline unavailable: build cache save status could not be verified")
-		} else if cacheSaveFailed {
-			_, _ = fmt.Fprintln(logFile, "verified no-op baseline unavailable: build cache save failed")
-		} else {
-			inputAfter, inputAfterErr := s.noOpInputSnapshot(ctx)
-			if inputBeforeErr == nil && inputAfterErr == nil && inputBefore.Fingerprint == inputAfter.Fingerprint {
-				if externalExpiresAt, err := s.validateNoOpSemantics(ctx); err != nil {
-					_, _ = fmt.Fprintln(logFile, "verified no-op baseline unavailable:", err)
-				} else {
-					inputAfter.ExternalExpiresAt = externalExpiresAt
-					if err := s.saveNoOpBaseline(ctx, inputAfter, releaseID, time.Now()); err != nil {
-						_, _ = fmt.Fprintln(logFile, "verified no-op baseline unavailable:", err)
-					}
-				}
-			} else if inputBeforeErr != nil {
-				_, _ = fmt.Fprintf(logFile, "verified no-op baseline unavailable: inputs could not be fingerprinted before build: %v\n", inputBeforeErr)
-			} else if inputAfterErr != nil {
-				_, _ = fmt.Fprintf(logFile, "verified no-op baseline unavailable: inputs could not be fingerprinted after build: %v\n", inputAfterErr)
-			} else {
-				_, _ = fmt.Fprintln(logFile, "verified no-op baseline unavailable: inputs changed during build")
-			}
-		}
+	} else if err := s.recordNoOpBaseline(ctx, logFile, inputBefore, inputBeforeErr, releaseID); err != nil {
+		_, _ = fmt.Fprintln(logFile, "verified no-op baseline unavailable:", err)
 	}
 
 	record.Status = "success"
@@ -1339,6 +1319,45 @@ func (s *Service) runBuild(ctx context.Context, req queueRequest) {
 	record.PerfSummary = extractPerfSummaryFromFile(filepath.Join(s.logDir, logPath))
 	s.finishBuild(record)
 	s.schedulePrune(leaderCtx, record.ID)
+}
+
+func (s *Service) recordNoOpBaseline(ctx context.Context, logFile *os.File, before noOpSnapshot, beforeErr error, releaseID string) error {
+	if beforeErr != nil {
+		return fmt.Errorf("inputs could not be fingerprinted before build: %w", beforeErr)
+	}
+	if err := logFile.Sync(); err != nil {
+		return errors.New("build log could not be synced")
+	}
+	cacheSaveFailed, err := buildCacheSaveFailed(logFile.Name())
+	if err != nil {
+		return errors.New("build cache save status could not be verified")
+	}
+	if cacheSaveFailed {
+		return errors.New("build cache save failed")
+	}
+
+	start := time.Now()
+	after, err := s.noOpInputSnapshot(ctx)
+	_, _ = fmt.Fprintf(logFile, "no_op_baseline phase=after_snapshot duration_ms=%d source_ms=%d inputs_ms=%d input_entries=%d\n",
+		time.Since(start).Milliseconds(), after.SourceMS, after.InputsMS, after.InputEntries)
+	if err != nil {
+		return fmt.Errorf("inputs could not be fingerprinted after build: %w", err)
+	}
+	if before.Fingerprint != after.Fingerprint {
+		return fmt.Errorf("inputs changed during build changes=%s", noOpSnapshotChanges(before, after))
+	}
+
+	start = time.Now()
+	externalExpiresAt, err := s.validateNoOpSemantics(ctx)
+	_, _ = fmt.Fprintf(logFile, "no_op_baseline phase=semantic_validation duration_ms=%d\n", time.Since(start).Milliseconds())
+	if err != nil {
+		return err
+	}
+	after.ExternalExpiresAt = externalExpiresAt
+	start = time.Now()
+	err = s.saveNoOpBaseline(ctx, after, releaseID, start)
+	_, _ = fmt.Fprintf(logFile, "no_op_baseline phase=release_baseline_save duration_ms=%d saved=%t\n", time.Since(start).Milliseconds(), err == nil)
+	return err
 }
 
 func (s *Service) runRefresh(ctx context.Context, req queueRequest) {
@@ -1512,9 +1531,6 @@ func (s *Service) buildCommandArgs(id, buildWork string, force bool) ([]string, 
 	cleanup := func() {}
 	overridePath := filepath.Join(s.overrideDir, "builder-admin.toml")
 	var contents strings.Builder
-	if force {
-		fmt.Fprintf(&contents, "[markata-go]\ncache_dir = %q\n\n", s.buildCacheDir())
-	}
 	if s.cfg.MermaidMode != "" {
 		fmt.Fprintf(&contents, "[markata-go.mermaid]\nmode = %q\n\n", s.cfg.MermaidMode)
 	}
@@ -1535,6 +1551,13 @@ func (s *Service) buildCommandArgs(id, buildWork string, force bool) ([]string, 
 	}
 	args = append(args, "--output", buildWork)
 	return args, cleanup, nil
+}
+
+func (s *Service) buildCommandEnv(force bool) []string {
+	if !force {
+		return nil
+	}
+	return []string{runtimeenv.EnvBuilderCleanCacheDir + "=" + s.buildCacheDir()}
 }
 
 func (s *Service) buildCacheDir() string {
