@@ -33,7 +33,7 @@
 {% block main %}
 <div class="layout-container layout-container--blog">
     <main class="layout-content layout-content--blog" id="main-content" tabindex="-1" style="--content-max-width: {{ config.layout.blog.content_max_width | default:'720px' }}">
-        <article class="post post--blog h-entry" data-pagefind-body>
+        <article class="post post--blog h-entry" data-post-surface data-pagefind-body>
             <header class="post-header">
                 <h1 class="p-name">{{ post.title_html | safe }}</h1>
                 {% include "components/post_byline.html" %}

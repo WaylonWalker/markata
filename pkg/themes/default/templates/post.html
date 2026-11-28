@@ -98,7 +98,7 @@
 {% else %}
 <div class="content-wrapper{% if resolved_doc_sidebar.enabled and post.toc %} content-wrapper--with-sidebar content-wrapper--sidebar-{{ resolved_doc_sidebar.position | default:'right' }}{% endif %}">
     <div class="post-shell">
-    <article class="post h-entry{% if post.Extra.content_width == 'wide' %} post--wide{% endif %}" data-pagefind-body>
+    <article class="post h-entry{% if post.Extra.content_width == 'wide' %} post--wide{% endif %}" data-post-surface data-pagefind-body>
         {# Hidden canonical URL for microformats parsers #}
         <a class="u-url" href="{{ config.url }}{{ post.href }}" hidden>Canonical URL for this post</a>
 

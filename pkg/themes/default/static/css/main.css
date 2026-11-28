@@ -1251,10 +1251,8 @@ article.post {
   border-radius: var(--radius-xl);
 }
 
-/* Blog reading cards need an opaque surface; documentation already has its
- * own grid and reading measure. Keep its existing geometry and typography. */
-:where(body:not(.layout--docs)) article.post {
-  background: var(--article-bg, var(--color-background));
+[data-post-surface] {
+  background: var(--color-surface, var(--color-background));
   border: 1px solid var(--color-border-soft, var(--color-border));
 }
 

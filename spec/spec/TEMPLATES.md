@@ -199,6 +199,8 @@ The foundation template that others extend:
 
 ## Post Template
 
+The built-in post template uses `data-post-surface` on the article wrapper. This attribute applies the palette surface and border in production builds. The docs layout uses its own article styling.
+
 Template for individual posts:
 
 ```html
