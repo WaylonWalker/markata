@@ -265,6 +265,30 @@ func TestDefaultPurgePreservesRuntimeCodeChrome(t *testing.T) {
 	}
 }
 
+// The bleve search dropdown is built by bleve-search.js after load, so its
+// classes are absent from build-time HTML. Purging must keep their rules.
+func TestDefaultPurgePreservesBleveSearchDropdown(t *testing.T) {
+	used := NewUsedSelectors()
+	used.Classes["header-controls"] = true
+	css := `.bleve-search__results { position: absolute; }
+.bleve-search__link { display: flex; border: 1px solid; }
+.bleve-search__title { font-weight: 600; }
+.unused-bleve-test { color: red; }`
+	out, _ := PurgeCSS(css, used, PurgeOptions{Preserve: DefaultPreservePatterns()})
+	for _, want := range []string{
+		".bleve-search__results { position: absolute; }",
+		".bleve-search__link { display: flex;",
+		".bleve-search__title { font-weight: 600; }",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("purge removed bleve search rule %q: %s", want, out)
+		}
+	}
+	if strings.Contains(out, ".unused-bleve-test") {
+		t.Errorf("purge preserved unrelated selector: %s", out)
+	}
+}
+
 func TestDefaultPurgePreservesEditorialRoadEnhancements(t *testing.T) {
 	used := NewUsedSelectors()
 	used.Classes["road"] = true
