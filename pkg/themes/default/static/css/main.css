@@ -671,6 +671,7 @@ video,
 }
 
 .post-content .md-3d-model-trigger:focus-visible,
+.post-content .md-3d-model-fit:focus-visible,
 .post-content .md-3d-model-close:focus-visible {
   outline: 3px solid var(--color-primary, #75c8f4);
   outline-offset: 3px;
@@ -735,6 +736,13 @@ video,
   font-size: var(--text-sm);
 }
 
+.post-content .md-3d-model-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.post-content .md-3d-model-fit,
 .post-content .md-3d-model-close {
   justify-self: start;
   padding: var(--space-2) var(--space-3);
@@ -744,6 +752,11 @@ video,
   border: 1px solid var(--color-border, #394451);
   border-radius: 999px;
   font: inherit;
+}
+
+.post-content .md-3d-model-fit:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 /* Center larger images, but allow small inline images */

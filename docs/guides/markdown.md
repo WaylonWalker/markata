@@ -257,8 +257,10 @@ Use Markdown image syntax for an STL file hosted by a trusted Dropper domain:
 
 Markata renders a WebP poster from Dropper's 3D preview API. Select the poster
 to load an interactive browser viewer in the page. Drag or use the arrow keys
-to rotate. Scroll or press **+**/**−** to zoom; press **0** to reset. Dropper
-must allow the page origin through CORS so the browser can fetch the model. The
+to rotate. Vertical mouse rotation follows the arrow-key direction. Select
+**Fit view** or press **F** to frame the model. Scroll or press **+**/**−** to
+zoom; press **0** to reset. Dropper must allow the page origin through CORS so
+the browser can fetch the model. The
 site build and editor preview use the same rendering. Local STL files and
 untrusted hosts stay unchanged.
 

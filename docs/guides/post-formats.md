@@ -208,7 +208,7 @@ Use a Dropper file URL as a Markdown image to show a lightweight poster. The rea
 ![Bracket](https://dropper.waylonwalker.com/file/bracket.stl)
 ```
 
-The browser downloads the STL only after the reader selects **Load interactive 3D view**. Drag or use the arrow keys to rotate. Scroll or press **+**/**−** to zoom; press **0** to reset. The viewer uses orthographic projection by default; `projection=perspective` and the `rx`, `ry`, and `rz` query parameters set the initial camera view. Keep access query parameters on the file URL when the model requires them.
+The browser downloads the STL only after the reader selects **Load interactive 3D view**. Drag or use the arrow keys to rotate. Vertical mouse rotation follows the arrow-key direction. Select **Fit view** or press **F** to frame the model. Scroll or press **+**/**−** to zoom; press **0** to reset. The viewer uses orthographic projection by default. The `projection=perspective` and `rx`, `ry`, and `rz` query parameters set the initial camera view. Keep access query parameters on the file URL when the model requires them.
 
 Dropper must allow the page's origin through CORS so the browser can fetch the STL bytes. The same viewer works in editor previews when the editor can reach both the page assets and the Dropper file URL.
 

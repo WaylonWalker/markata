@@ -1342,10 +1342,11 @@ Use an image link for a Dropper-hosted STL file:
 
 Markata requests a 768 by 576 WebP poster from Dropper's `/fmt/file/` route.
 Selecting it fetches the STL from `/file/` and opens the interactive model in
-the page. Drag or use arrow keys to rotate. Scroll or press **+**/**−** to zoom;
-press **0** to reset. Dropper must allow the page origin through CORS. This
-works in site builds and editor previews. Local STL files and files on
-untrusted hosts stay as ordinary image links.
+the page. Drag or use arrow keys to rotate. Vertical mouse rotation follows the
+arrow-key direction. Select **Fit view** or press **F** to frame the model.
+Scroll or press **+**/**−** to zoom; press **0** to reset. Dropper must allow the
+page origin through CORS. This works in site builds and editor previews. Local
+STL files and files on untrusted hosts stay as ordinary image links.
 
 **Behavior:**
 1. Scans `ArticleHTML` for `<img>` tags after markdown rendering
@@ -1355,6 +1356,7 @@ untrusted hosts stay as ordinary image links.
 5. Automatically detects MIME type from file extension
 6. Derives a `.webp` poster for trusted video URLs on every supported video format
 7. Converts trusted Dropper STL images to WebP posters with a click-to-load browser viewer
+8. Provides fit-to-model controls and consistent vertical orbit direction in the STL viewer
 
 **HTML output:**
 ```html

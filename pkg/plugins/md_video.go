@@ -314,9 +314,9 @@ func dropperSTLModelHTML(modelURL, posterURL, alt string) string {
 	}
 	return `<div class="md-3d-model" data-markata-stl-model data-model-url="` + html.EscapeString(modelURL) + `">` +
 		`<button class="md-3d-model-trigger" type="button" aria-expanded="false" aria-label="` + html.EscapeString(accessibleLabel) + `">` + poster + `<span>Load interactive 3D view</span></button>` +
-		`<div class="md-3d-model-viewer" hidden><div class="md-3d-model-canvas" role="group" tabindex="0" aria-label="` + html.EscapeString(modelLabel+". Use arrow keys to rotate, plus and minus to zoom, and 0 to reset.") + `"></div>` +
-		`<p class="md-3d-model-status" role="status" aria-live="polite"></p><p class="md-3d-model-help">Drag or use arrow keys to rotate; scroll or press +/− to zoom; press 0 to reset.</p>` +
-		`<button class="md-3d-model-close" type="button">Close 3D view</button></div></div>`
+		`<div class="md-3d-model-viewer" hidden><div class="md-3d-model-canvas" role="group" tabindex="0" aria-label="` + html.EscapeString(modelLabel+". Use arrow keys to rotate, press F to fit, plus and minus to zoom, and 0 to reset.") + `"></div>` +
+		`<p class="md-3d-model-status" role="status" aria-live="polite"></p><p class="md-3d-model-help">Drag or use arrow keys to rotate; select Fit view or press F to frame the model; scroll or press +/− to zoom; press 0 to reset.</p>` +
+		`<div class="md-3d-model-actions"><button class="md-3d-model-fit" type="button" disabled>Fit view</button><button class="md-3d-model-close" type="button">Close 3D view</button></div></div></div>`
 }
 
 // dropperSTLPreviewURLs returns the Dropper poster and source URLs for an

@@ -780,14 +780,16 @@ preload = "none"
 6. Resolve a poster image for trusted video URLs across every supported video format
 7. Convert trusted Dropper STL images to a 768 by 576 WebP poster button
 8. Load the STL and interactive viewer only after the reader selects the button
-9. Support drag or arrow-key rotation, scroll or plus/minus zoom, and `0` reset
-10. Leave local STL files and STL URLs on untrusted hosts unchanged
+9. Support drag or arrow-key rotation, scroll or plus/minus zoom, `F` to fit, and `0` reset
+10. Keep vertical drag rotation aligned with the vertical arrow-key direction
+11. Leave local STL files and STL URLs on untrusted hosts unchanged
 
 The poster uses `/fmt/file/{filename}.stl.webp`. The browser viewer fetches the
 source from `/file/{filename}.stl` after selection. The transform preserves
 query values such as access tokens and 3D camera options. Dropper must allow the
 page origin through CORS. The same viewer works in the site build and editor
-preview.
+preview. The viewer provides a **Fit view** control and `F` shortcut. Vertical
+mouse rotation follows the same direction as the arrow keys.
 
 **STL Markdown syntax:**
 ```markdown
@@ -801,7 +803,14 @@ preview.
     <img src="https://dropper.waylonwalker.com/fmt/file/part.stl.webp?height=576&amp;width=768" alt="Part name" width="768" height="576" loading="lazy" decoding="async">
     <span>Load interactive 3D view</span>
   </button>
-  <div class="md-3d-model-viewer" hidden>…</div>
+  <div class="md-3d-model-viewer" hidden>
+    <div class="md-3d-model-canvas" role="group" tabindex="0">…</div>
+    <p class="md-3d-model-status" role="status" aria-live="polite"></p>
+    <div class="md-3d-model-actions">
+      <button class="md-3d-model-fit" type="button" disabled>Fit view</button>
+      <button class="md-3d-model-close" type="button">Close 3D view</button>
+    </div>
+  </div>
 </div>
 ```
 

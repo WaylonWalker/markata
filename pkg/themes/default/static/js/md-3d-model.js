@@ -10,6 +10,46 @@
   const activeViewers = new WeakMap();
   let dependenciesPromise;
 
+  function invertOrbitPointerY(element) {
+    const pointers = new Map();
+    const onPointerDown = (event) => {
+      pointers.set(event.pointerId, { actualY: event.clientY, virtualY: event.clientY });
+    };
+    const onPointerMove = (event) => {
+      const pointer = pointers.get(event.pointerId);
+      if (!pointer) return;
+      const deltaY = event.clientY - pointer.actualY;
+      pointer.actualY = event.clientY;
+      if (pointers.size === 1) {
+        pointer.virtualY -= deltaY;
+        try {
+          Object.defineProperty(event, 'clientY', { configurable: true, value: pointer.virtualY });
+        } catch {
+          // Keep native pointer handling if the browser does not allow event shadowing.
+        }
+      } else {
+        pointer.virtualY = pointer.actualY;
+      }
+    };
+    const onPointerUp = (event) => {
+      pointers.delete(event.pointerId);
+      if (pointers.size === 1) {
+        const remaining = pointers.values().next().value;
+        remaining.virtualY = remaining.actualY;
+      }
+    };
+    element.addEventListener('pointerdown', onPointerDown, true);
+    element.addEventListener('pointermove', onPointerMove, true);
+    window.addEventListener('pointerup', onPointerUp, true);
+    window.addEventListener('pointercancel', onPointerUp, true);
+    return () => {
+      element.removeEventListener('pointerdown', onPointerDown, true);
+      element.removeEventListener('pointermove', onPointerMove, true);
+      window.removeEventListener('pointerup', onPointerUp, true);
+      window.removeEventListener('pointercancel', onPointerUp, true);
+    };
+  }
+
   function loadScript(name) {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
@@ -47,6 +87,7 @@
     if (state.resizeObserver) state.resizeObserver.disconnect();
     if (state.fallbackResize) window.removeEventListener('resize', state.fallbackResize);
     if (state.abortController) state.abortController.abort();
+    if (state.disposeOrbitInput) state.disposeOrbitInput();
     if (state.keyboardHandler) state.mount.removeEventListener('keydown', state.keyboardHandler);
     if (state.controls) state.controls.dispose();
     if (state.geometry) state.geometry.dispose();
@@ -62,7 +103,7 @@
     if (status) status.textContent = message;
   }
 
-  function handleViewerKeydown(event, camera, controls, THREE) {
+  function handleViewerKeydown(event, camera, controls, THREE, fitCamera) {
     const step = Math.PI / 36;
     let handled = true;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -85,6 +126,8 @@
         camera.lookAt(controls.target);
         controls.update();
       }
+    } else if (event.key.toLowerCase() === 'f') {
+      fitCamera();
     } else if (event.key === '+' || event.key === '=' || event.key === 'Add') {
       if (camera.isOrthographicCamera) {
         camera.zoom = Math.min(controls.maxZoom, camera.zoom * 1.2);
@@ -129,6 +172,8 @@
     trigger.hidden = true;
     trigger.setAttribute('aria-expanded', 'true');
     stage.hidden = false;
+    const fitButton = widget.querySelector('.md-3d-model-fit');
+    if (fitButton) fitButton.disabled = true;
     setStatus(widget, 'Loading the 3D model…');
 
     try {
@@ -189,17 +234,17 @@
       const width = Math.max(mount.clientWidth, 1);
       const height = Math.max(mount.clientHeight, 1);
       const aspect = width / height;
+      let cameraHalfHeight = radius * 1.5;
       const projection = source.searchParams.get('projection');
       let camera;
       if (projection === 'perspective') {
         camera = new THREE.PerspectiveCamera(35, aspect, radius / 1000, radius * 40);
       } else {
-        const halfHeight = radius * 1.5;
         camera = new THREE.OrthographicCamera(
-          -halfHeight * aspect,
-          halfHeight * aspect,
-          halfHeight,
-          -halfHeight,
+          -cameraHalfHeight * aspect,
+          cameraHalfHeight * aspect,
+          cameraHalfHeight,
+          -cameraHalfHeight,
           radius / 1000,
           radius * 40,
         );
@@ -215,6 +260,7 @@
       renderer.domElement.setAttribute('aria-hidden', 'true');
       mount.replaceChildren(renderer.domElement);
 
+      state.disposeOrbitInput = invertOrbitPointerY(renderer.domElement);
       const controls = new THREE.OrbitControls(camera, renderer.domElement);
       controls.target.set(0, 0, 0);
       controls.enableDamping = true;
@@ -225,7 +271,47 @@
       controls.maxZoom = 20;
       controls.update();
 
-      state.keyboardHandler = (event) => handleViewerKeydown(event, camera, controls, THREE);
+      const fitCamera = () => {
+        const bounds = new THREE.Box3().setFromObject(model);
+        if (bounds.isEmpty()) return;
+        const center = bounds.getCenter(new THREE.Vector3());
+        const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+        const fitRadius = Math.max(sphere.radius, 0.01);
+        let direction = camera.position.clone().sub(controls.target);
+        if (direction.lengthSq() < 0.0001) direction.set(1, -1, 0.8);
+        direction.normalize();
+
+        controls.reset();
+        controls.target.copy(center);
+        const nextAspect = Math.max(mount.clientWidth / Math.max(mount.clientHeight, 1), 0.01);
+        let distance = fitRadius * 2;
+        if (camera.isOrthographicCamera) {
+          cameraHalfHeight = fitRadius * 1.12 * Math.max(1, 1 / nextAspect);
+          camera.zoom = 1;
+          camera.left = -cameraHalfHeight * nextAspect;
+          camera.right = cameraHalfHeight * nextAspect;
+          camera.top = cameraHalfHeight;
+          camera.bottom = -cameraHalfHeight;
+        } else {
+          const halfVerticalFov = THREE.MathUtils.degToRad(camera.fov) / 2;
+          const halfHorizontalFov = Math.atan(Math.tan(halfVerticalFov) * nextAspect);
+          distance = fitRadius / Math.sin(Math.min(halfVerticalFov, halfHorizontalFov)) * 1.12;
+          camera.aspect = nextAspect;
+          camera.near = Math.max(0.001, distance - fitRadius * 2);
+          camera.far = Math.max(distance + fitRadius * 2, camera.near + 1);
+          controls.maxDistance = Math.max(radius * 20, distance * 2);
+        }
+        camera.position.copy(center).addScaledVector(direction, distance);
+        camera.lookAt(center);
+        camera.updateProjectionMatrix();
+        controls.update();
+        controls.saveState();
+      };
+      state.fitCamera = fitCamera;
+      fitCamera();
+      if (fitButton) fitButton.disabled = false;
+
+      state.keyboardHandler = (event) => handleViewerKeydown(event, camera, controls, THREE, fitCamera);
       mount.addEventListener('keydown', state.keyboardHandler);
       mount.focus({ preventScroll: true });
 
@@ -238,11 +324,11 @@
         if (camera.isPerspectiveCamera) {
           camera.aspect = nextWidth / nextHeight;
         } else {
-          const halfHeight = radius * 1.5;
-          camera.left = -halfHeight * nextWidth / nextHeight;
-          camera.right = halfHeight * nextWidth / nextHeight;
-          camera.top = halfHeight;
-          camera.bottom = -halfHeight;
+          cameraHalfHeight = Math.max(cameraHalfHeight, radius * 1.12 / Math.max(nextWidth / nextHeight, 0.01));
+          camera.left = -cameraHalfHeight * nextWidth / nextHeight;
+          camera.right = cameraHalfHeight * nextWidth / nextHeight;
+          camera.top = cameraHalfHeight;
+          camera.bottom = -cameraHalfHeight;
         }
         camera.updateProjectionMatrix();
       };
@@ -253,7 +339,7 @@
         state.fallbackResize = resize;
         window.addEventListener('resize', resize);
       }
-      setStatus(widget, 'Drag or use arrow keys to rotate. Scroll or press +/− to zoom; press 0 to reset.');
+      setStatus(widget, 'Drag or use arrow keys to rotate. Fit view or press F to frame the model. Scroll or press +/− to zoom; press 0 to reset.');
 
       const render = () => {
         if (state.closed) return;
@@ -275,6 +361,17 @@
   }
 
   document.addEventListener('click', (event) => {
+    const fit = event.target.closest('.md-3d-model-fit');
+    if (fit) {
+      const widget = fit.closest(viewerSelector);
+      const state = widget && activeViewers.get(widget);
+      if (state && state.fitCamera) {
+        state.fitCamera();
+        widget.querySelector('.md-3d-model-canvas').focus({ preventScroll: true });
+      }
+      return;
+    }
+
     const trigger = event.target.closest('.md-3d-model-trigger');
     if (trigger) {
       const widget = trigger.closest(viewerSelector);
@@ -292,6 +389,8 @@
       activeViewers.delete(widget);
     }
     widget.querySelector('.md-3d-model-viewer').hidden = true;
+    const fitButton = widget.querySelector('.md-3d-model-fit');
+    if (fitButton) fitButton.disabled = true;
     const triggerButton = widget.querySelector('.md-3d-model-trigger');
     triggerButton.hidden = false;
     triggerButton.setAttribute('aria-expanded', 'false');
