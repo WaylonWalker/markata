@@ -780,16 +780,25 @@ preload = "none"
 6. Resolve a poster image for trusted video URLs across every supported video format
 7. Convert trusted Dropper STL images to a 768 by 576 WebP poster button
 8. Load the STL and interactive viewer only after the reader selects the button
-9. Support drag or arrow-key rotation, scroll or plus/minus zoom, `F` to fit, and `0` reset
-10. Keep vertical drag rotation aligned with the vertical arrow-key direction
-11. Leave local STL files and STL URLs on untrusted hosts unchanged
+9. Support free CAD-style tumble without pole locking for mouse drag
+10. Offer SolidWorks, Fusion, Blender, Tinkercad, and Web / Three.js mouse layouts
+11. Show the active mouse chord in a footer and highlight modifier/action use
+12. Support arrow-key rotation, scroll or plus/minus zoom, `F` to fit, and `0`–`3` view shortcuts
+13. Reverse vertical mouse drag delta to match CAD navigation conventions
+14. Show a clickable view cube with six orthographic faces and eight isometric corners
+15. Provide browser fullscreen and a viewport fallback
+16. Leave local STL files and STL URLs on untrusted hosts unchanged
 
 The poster uses `/fmt/file/{filename}.stl.webp`. The browser viewer fetches the
 source from `/file/{filename}.stl` after selection. The transform preserves
 query values such as access tokens and 3D camera options. Dropper must allow the
 page origin through CORS. The same viewer works in the site build and editor
-preview. The viewer provides a **Fit view** control and `F` shortcut. Vertical
-mouse rotation follows the same direction as the arrow keys.
+preview. The viewer provides a **Fit view** control and `F` shortcut. Its view
+cube maps top and bottom views to the matching faces, and its corners snap to
+the corresponding isometric view. Mouse drag uses free tumble and reverses the
+vertical pointer delta to match CAD navigation conventions. The navigation
+footer selects a mouse layout, shows its chords, and highlights active input.
+Fullscreen uses the browser API with a fixed viewport fallback.
 
 **STL Markdown syntax:**
 ```markdown
@@ -804,10 +813,15 @@ mouse rotation follows the same direction as the arrow keys.
     <span>Load interactive 3D view</span>
   </button>
   <div class="md-3d-model-viewer" hidden>
-    <div class="md-3d-model-canvas" role="group" tabindex="0">…</div>
+    <div class="md-3d-model-stage">
+      <div class="md-3d-model-canvas" role="group" tabindex="0">…</div>
+      <div class="md-3d-model-view-cube">…clickable faces and corners…</div>
+    </div>
+    <div class="md-3d-model-navigation">…layout selector and live chords…</div>
     <p class="md-3d-model-status" role="status" aria-live="polite"></p>
     <div class="md-3d-model-actions">
       <button class="md-3d-model-fit" type="button" disabled>Fit view</button>
+      <button class="md-3d-model-fullscreen" type="button">Full screen</button>
       <button class="md-3d-model-close" type="button">Close 3D view</button>
     </div>
   </div>
