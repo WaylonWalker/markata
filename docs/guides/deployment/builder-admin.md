@@ -406,7 +406,9 @@ work, and completed builds, refreshes, and rollbacks in one list. Use **Build if
 manual build. Builder Admin can record it as unchanged when a recent successful release still
 matches the verified source, configuration, and external cache inputs. Use **Force full build** to
 bypass this check and clear generated output and Markata's managed build cache before rendering.
-External plugin caches stay warm. An unchanged result does not prepare a workspace or create a release.
+External plugin caches stay warm. The forced build uses the same configuration
+override as the next ordinary build, so the override alone does not reset the
+warm cache. An unchanged result does not prepare a workspace or create a release.
 
 The unchanged check applies to manual UI and API requests and builds automatically queued after the
 successful `reader-update` refresh task. Other refresh tasks use a full build. A reader update that
@@ -436,6 +438,11 @@ prevent the no-op shortcut.
 
 The [unchanged-build benchmark report](/docs/reports/builder-admin-noop-benchmark/) records the local
 performance method and its limits. Production storage still needs a separate measurement.
+
+If the build log reports that inputs changed during the build, read the
+listed components. For example, `changes=source,inputs` means that Git source
+state and the input file identities changed. The full-build log also records
+how long the service spent on the snapshots, semantic checks, and baseline save.
 
 If Markdown contains mention candidates, the service runs a full build. It cannot use the unchanged
 result until it can prove fresh cache coverage for every referenced external domain. A nonempty cache

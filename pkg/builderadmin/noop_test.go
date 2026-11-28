@@ -23,6 +23,14 @@ import (
 	"github.com/WaylonWalker/markata/pkg/models"
 )
 
+func TestNoOpSnapshotChangesReportsOnlyComponentNames(t *testing.T) {
+	before := noOpSnapshot{SourceFingerprint: "source-before", InputFingerprint: "inputs-before"}
+	after := noOpSnapshot{SourceFingerprint: "source-after", InputFingerprint: "inputs-after", ConfigFingerprint: "config-after"}
+	if got := noOpSnapshotChanges(before, after); got != "source,inputs,config" {
+		t.Fatalf("snapshot changes = %q", got)
+	}
+}
+
 func TestNoOpCompletionRejectsExpiredOrCanceledVerification(t *testing.T) {
 	now := time.Unix(1700000000, 0)
 	ctx := context.Background()
@@ -834,6 +842,22 @@ func TestNoOpAcceptsCachedEmptyLinkAvatarInput(t *testing.T) {
 	}
 	if err := checkNoOpLinkAvatarCache(context.Background(), root, "", siteConfig); err != nil {
 		t.Fatalf("cached empty link-avatar input rejected: %v", err)
+	}
+}
+
+func TestNoOpRejectsInconsistentEmptyLinkAvatarMarker(t *testing.T) {
+	cache := buildcache.New(t.TempDir())
+	const name = "posts/avatar.md"
+	if err := checkNoOpLinkAvatarCacheEntry(name, cache); err == nil {
+		t.Fatal("missing link-avatar cache entry was accepted")
+	}
+	cache.CacheLinkAvatarsHTML(name, buildcache.ContentHash(""), "<p>unexpected output</p>")
+	if err := checkNoOpLinkAvatarCacheEntry(name, cache); err == nil {
+		t.Fatal("empty-input hash with non-empty output was accepted")
+	}
+	cache.CacheLinkAvatarsHTML(name, buildcache.ContentHash("non-empty input"), "")
+	if err := checkNoOpLinkAvatarCacheEntry(name, cache); err == nil {
+		t.Fatal("non-empty-input hash with empty output was accepted")
 	}
 }
 

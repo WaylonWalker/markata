@@ -58,7 +58,9 @@ force mode MUST also clear the generated output and Markata build cache before
 building. When a cache mount is configured, the clean build MUST target its
 `build` directory; otherwise it MUST target the source tree's `.markata`
 directory. It MUST preserve external plugin caches; normal builds MUST retain
-the warm Markata cache.
+the warm Markata cache. The build configuration override MUST have the same
+contents for a forced build and an ordinary build. Builder Admin MUST pass the
+forced cache target separately to the build command.
 
 ## Leadership And Handoff
 
@@ -236,7 +238,10 @@ date in the fingerprint. On Linux, external cache entries MUST include file
 identity metadata that detects same-size, same-mtime rewrites through change
 time. Platforms without that identity MUST run a normal build. Failure to read
 or persist the baseline MUST fail closed and MUST NOT fail an otherwise
-successful publication.
+successful publication. When two input snapshots differ, the build log MUST
+identify the changed components by name. It MUST omit their paths, values, and
+hashes. Builder Admin MUST log the durations of the before and after snapshots,
+semantic validation, and release-baseline save for full builds.
 
 When a dedicated cache mount is configured, Builder Admin MUST recognize only
 its `.markata` and `.markata-cache` symlinks. It MUST verify that they resolve

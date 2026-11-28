@@ -68,6 +68,7 @@ type noOpSnapshot struct {
 	SourceCommit           string
 	SourceFingerprint      string
 	BuilderFingerprint     string
+	ConfigFingerprint      string
 	EnvironmentFingerprint string
 	EncoderFingerprint     string
 	InputFingerprint       string
@@ -334,6 +335,7 @@ func (s *Service) captureNoOpSnapshot(ctx context.Context) (noOpSnapshot, error)
 		SourceCommit:           source.Commit,
 		SourceFingerprint:      sourceFingerprint,
 		BuilderFingerprint:     builderFingerprint,
+		ConfigFingerprint:      buildcache.ContentHash(string(configJSON) + "\x00" + string(extraJSON)),
 		EnvironmentFingerprint: environmentFingerprint,
 		EncoderFingerprint:     encoderFingerprint,
 		InputFingerprint:       inputFingerprint,
@@ -837,6 +839,28 @@ func validateNoOpExternalInputs(siteConfig *models.Config, builderMermaidMode []
 
 func (s *Service) noOpInputSnapshot(ctx context.Context) (noOpSnapshot, error) {
 	return s.captureNoOpSnapshot(ctx)
+}
+
+// noOpSnapshotChanges reports component names without exposing paths or digests.
+func noOpSnapshotChanges(before, after noOpSnapshot) string {
+	var changes []string
+	for _, component := range []struct{ name, before, after string }{
+		{"source", before.SourceFingerprint, after.SourceFingerprint},
+		{"inputs", before.InputFingerprint, after.InputFingerprint},
+		{"config", before.ConfigFingerprint, after.ConfigFingerprint},
+		{"builder", before.BuilderFingerprint, after.BuilderFingerprint},
+		{"environment", before.EnvironmentFingerprint, after.EnvironmentFingerprint},
+		{"image_encoders", before.EncoderFingerprint, after.EncoderFingerprint},
+		{"calendar_day", before.CalendarDay, after.CalendarDay},
+	} {
+		if component.before != component.after {
+			changes = append(changes, component.name)
+		}
+	}
+	if len(changes) == 0 {
+		return "other"
+	}
+	return strings.Join(changes, ",")
 }
 
 func (s *Service) saveNoOpBaseline(ctx context.Context, snapshot noOpSnapshot, releaseID string, now time.Time) error {
