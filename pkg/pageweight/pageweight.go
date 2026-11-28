@@ -9,14 +9,19 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // SchemaVersion identifies the JSON diagnostic schema.
 const SchemaVersion = 1
 
-const pageKindPost = "post"
+const (
+	pageKindPost   = "post"
+	maxScanWorkers = 16
+)
 
 var (
 	scriptPattern = regexp.MustCompile(`(?is)<script\b([^>]*)>(.*?)</script\s*>`)
@@ -166,6 +171,11 @@ func addFindings(p *Page, limits Limits) {
 	}
 }
 
+type scanFile struct {
+	path     string
+	relative string
+}
+
 // Scan checks generated HTML artifacts. It deliberately does not fetch assets or
 // estimate compressed network transfer. Stable ordering makes agent diffs useful.
 func Scan(outputDir string, limits Limits) (Report, error) {
@@ -175,6 +185,7 @@ func Scan(outputDir string, limits Limits) (Report, error) {
 		Limits:        limits,
 		Pages:         []Page{},
 	}
+	files := make([]scanFile, 0)
 	err := filepath.WalkDir(outputDir, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -192,12 +203,53 @@ func Scan(outputDir string, limits Limits) (Report, error) {
 		if err != nil {
 			return err
 		}
-		data, err := os.ReadFile(path)
+		files = append(files, scanFile{path: path, relative: relative})
+		return nil
+	})
+	if err != nil {
+		return Report{}, fmt.Errorf("scan generated HTML in %s: %w", outputDir, err)
+	}
+
+	pages := make([]Page, len(files))
+	readErrors := make([]error, len(files))
+	workerCount := pageWeightScanWorkerCount()
+	if workerCount > len(files) {
+		workerCount = len(files)
+	}
+	jobs := make(chan int)
+	var workers sync.WaitGroup
+	for i := 0; i < workerCount; i++ {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for index := range jobs {
+				file := files[index]
+				data, err := os.ReadFile(file.path)
+				if err != nil {
+					readErrors[index] = fmt.Errorf("read generated page %s: %w", file.path, err)
+					continue
+				}
+				pages[index] = Analyze(file.relative, data, limits)
+			}
+		}()
+	}
+	for i := range files {
+		jobs <- i
+	}
+	close(jobs)
+	workers.Wait()
+
+	// Report the first read failure in filepath.WalkDir order, independent of
+	// which worker encounters it first.
+	for _, err := range readErrors {
 		if err != nil {
-			return fmt.Errorf("read generated page %s: %w", path, err)
+			return Report{}, fmt.Errorf("scan generated HTML in %s: %w", outputDir, err)
 		}
-		p := Analyze(relative, data, limits)
-		report.Pages = append(report.Pages, p)
+	}
+
+	report.Pages = pages
+	for i := range report.Pages {
+		p := &report.Pages[i]
 		report.Summary.TotalHTMLBytes += int64(p.HTMLBytes)
 		if p.HTMLBytes > report.Summary.LargestHTMLBytes {
 			report.Summary.LargestHTMLBytes = p.HTMLBytes
@@ -206,10 +258,6 @@ func Scan(outputDir string, limits Limits) (Report, error) {
 			report.Summary.WarnedPages++
 			report.Summary.Findings += len(p.Findings)
 		}
-		return nil
-	})
-	if err != nil {
-		return Report{}, fmt.Errorf("scan generated HTML in %s: %w", outputDir, err)
 	}
 	sort.Slice(report.Pages, func(i, j int) bool {
 		if report.Pages[i].HTMLBytes != report.Pages[j].HTMLBytes {
@@ -219,6 +267,18 @@ func Scan(outputDir string, limits Limits) (Report, error) {
 	})
 	report.Summary.Pages = len(report.Pages)
 	return report, nil
+}
+
+// pageWeightScanWorkerCount bounds concurrent file reads and analysis work.
+func pageWeightScanWorkerCount() int {
+	workers := runtime.GOMAXPROCS(0)
+	if workers < 1 {
+		return 1
+	}
+	if workers > maxScanWorkers {
+		return maxScanWorkers
+	}
+	return workers
 }
 
 // WriteJSON publishes a stable, human-readable report at the caller's chosen path.
