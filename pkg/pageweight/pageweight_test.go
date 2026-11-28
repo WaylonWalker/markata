@@ -125,6 +125,29 @@ func TestScanMissingOutputReturnsActionableError(t *testing.T) {
 	}
 }
 
+func TestScanReadErrorsAreDeterministic(t *testing.T) {
+	files := []scanFile{
+		{path: "a.html", relative: "a.html"},
+		{path: "z.html", relative: "z.html"},
+	}
+	zRead := make(chan struct{})
+	readFile := func(path string) ([]byte, error) {
+		if filepath.Base(path) == "a.html" {
+			<-zRead
+		} else {
+			close(zRead)
+		}
+		return nil, os.ErrPermission
+	}
+	_, err := analyzeGeneratedPages(files, DefaultLimits(), 2, readFile)
+	if !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("analyzeGeneratedPages() error = %v, want an os.ErrPermission wrapper", err)
+	}
+	if !strings.Contains(err.Error(), "read generated page a.html") {
+		t.Fatalf("first reported read error = %v, want a.html from traversal order", err)
+	}
+}
+
 func TestPageWeightScanWorkerCountIsBounded(t *testing.T) {
 	previous := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(previous)

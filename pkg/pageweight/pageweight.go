@@ -176,6 +176,51 @@ type scanFile struct {
 	relative string
 }
 
+func analyzeGeneratedPages(files []scanFile, limits Limits, workerCount int, readFile func(string) ([]byte, error)) ([]Page, error) {
+	pages := make([]Page, len(files))
+	if len(files) == 0 {
+		return pages, nil
+	}
+	if workerCount < 1 {
+		workerCount = 1
+	}
+	if workerCount > len(files) {
+		workerCount = len(files)
+	}
+	readErrors := make([]error, len(files))
+	jobs := make(chan int)
+	var workers sync.WaitGroup
+	for i := 0; i < workerCount; i++ {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for index := range jobs {
+				file := files[index]
+				data, err := readFile(file.path)
+				if err != nil {
+					readErrors[index] = fmt.Errorf("read generated page %s: %w", file.path, err)
+					continue
+				}
+				pages[index] = Analyze(file.relative, data, limits)
+			}
+		}()
+	}
+	for i := range files {
+		jobs <- i
+	}
+	close(jobs)
+	workers.Wait()
+
+	// Report the first read failure in filepath.WalkDir order, independent of
+	// which worker encounters it first.
+	for _, err := range readErrors {
+		if err != nil {
+			return nil, err
+		}
+	}
+	return pages, nil
+}
+
 // Scan checks generated HTML artifacts. It deliberately does not fetch assets or
 // estimate compressed network transfer. Stable ordering makes agent diffs useful.
 func Scan(outputDir string, limits Limits) (Report, error) {
@@ -210,41 +255,9 @@ func Scan(outputDir string, limits Limits) (Report, error) {
 		return Report{}, fmt.Errorf("scan generated HTML in %s: %w", outputDir, err)
 	}
 
-	pages := make([]Page, len(files))
-	readErrors := make([]error, len(files))
-	workerCount := pageWeightScanWorkerCount()
-	if workerCount > len(files) {
-		workerCount = len(files)
-	}
-	jobs := make(chan int)
-	var workers sync.WaitGroup
-	for i := 0; i < workerCount; i++ {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
-			for index := range jobs {
-				file := files[index]
-				data, err := os.ReadFile(file.path)
-				if err != nil {
-					readErrors[index] = fmt.Errorf("read generated page %s: %w", file.path, err)
-					continue
-				}
-				pages[index] = Analyze(file.relative, data, limits)
-			}
-		}()
-	}
-	for i := range files {
-		jobs <- i
-	}
-	close(jobs)
-	workers.Wait()
-
-	// Report the first read failure in filepath.WalkDir order, independent of
-	// which worker encounters it first.
-	for _, err := range readErrors {
-		if err != nil {
-			return Report{}, fmt.Errorf("scan generated HTML in %s: %w", outputDir, err)
-		}
+	pages, err := analyzeGeneratedPages(files, limits, pageWeightScanWorkerCount(), os.ReadFile)
+	if err != nil {
+		return Report{}, fmt.Errorf("scan generated HTML in %s: %w", outputDir, err)
 	}
 
 	report.Pages = pages
