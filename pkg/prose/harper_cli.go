@@ -148,12 +148,14 @@ func CheckWithHarperCLI(ctx context.Context, source string, cfg HarperCLIOptions
 			return nil, fmt.Errorf("run Harper: %w (install harper-cli or disable --harper)", err)
 		}
 	}
-	issues, parseErr := ParseHarperCLIJSON(source, stdout, cfg.Options)
+	// Validate raw findings before applying preferences: exit 1 is expected
+	// even when every valid finding is suppressed.
+	issues, parseErr := ParseHarperCLIJSON(source, stdout, Options{})
 	if parseErr != nil {
 		return nil, parseErr
 	}
 	if err != nil && len(issues) == 0 {
 		return nil, fmt.Errorf("harper exited unsuccessfully without findings: %w", err)
 	}
-	return issues, nil
+	return ParseHarperCLIJSON(source, stdout, cfg.Options)
 }
