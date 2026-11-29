@@ -157,6 +157,18 @@ func TestHarperCLIExpectedFindingExitStatusIsNotFatal(t *testing.T) {
 	if len(issues) != 1 || issues[0].Provider != "harper" || issues[0].Suggestion != "unique" {
 		t.Fatalf("expected Harper finding despite exit 1, got %+v", issues)
 	}
+
+	for _, options := range []Options{
+		{IgnoredRules: map[string]bool{"harper/Spelling": true}},
+		{IgnoredPhrases: map[string]map[string]bool{"harper/Spelling": {"very unique": true}}},
+	} {
+		issues, err := CheckWithHarperCLI(context.Background(), source, HarperCLIOptions{
+			Binary: binary, Options: options,
+		})
+		if err != nil || len(issues) != 0 {
+			t.Fatalf("suppressed findings must not cause process failure: %+v, %v", issues, err)
+		}
+	}
 }
 
 func TestHarperCLINonzeroExitWithoutLintsIsError(t *testing.T) {
