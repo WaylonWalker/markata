@@ -26,12 +26,12 @@
     commandHost?.after(button);
     const dialog = document.createElement('dialog');
     dialog.className = 'markdown-commands'; dialog.setAttribute('aria-labelledby', 'commands-title');
-    dialog.innerHTML = '<div class="commands-heading"><h2 id="commands-title">Command Palette</h2><button type="button" class="commands-close" aria-label="Close commands">Close</button></div><label for="commands-query">Find a command or action</label><input id="commands-query" type="search" placeholder="Try callout, diagram, create, or download" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="commands-results"><p id="commands-count" role="status"></p><div id="commands-results" role="listbox" aria-label="Commands and actions"></div><p class="commands-help">↑ ↓ Choose · Enter Run · Esc Close</p>';
+    dialog.innerHTML = '<div class="commands-heading"><h2 id="commands-title">Command Palette</h2><button type="button" class="commands-close" aria-label="Close commands">Close</button></div><label for="commands-query">Find a command or action</label><input id="commands-query" type="search" placeholder="Try writing prompt, callout, diagram, or create" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="commands-results"><p id="commands-count" role="status"></p><div id="commands-results" role="listbox" aria-label="Commands and actions"></div><p class="commands-help">↑ ↓ Choose · Enter Run · Esc Close</p>';
     document.body.append(dialog);
     const query = dialog.querySelector('input');
     const results = dialog.querySelector('[role=listbox]');
     const count = dialog.querySelector('[role=status]');
-    let matches = entries(), active = 0, selection, commandSearch;
+    let matches = entries(), active = 0, selection, commandSearch, promptPickerRoll = 0;
     function select(index) {
       active = index;
       [...results.children].forEach((row, i) => row.setAttribute('aria-selected', String(i === active)));
@@ -65,14 +65,49 @@
       });
       select(0);
     }
-    function open() {
+    function writingPromptCommands() {
+      const prompts = window.MarkataWritingPrompts;
+      if (!prompts) return [];
+      const now = new Date();
+      const occurrences = [
+        ...prompts.promptHistory(),
+        ...prompts.extractPromptOccurrences(editor.getValue(), {date:now.toISOString()}),
+      ];
+      const choices = prompts.selectPrompts({now, occurrences, count:3, seed:promptPickerRoll++});
+      const commands = choices.map(prompt => ({
+        id:`writing-prompt-${prompt.id.replace(/[^a-z0-9-]/giu, '-')}`,
+        label:`Prompt: ${prompt.text}`,
+        description:`${prompt.directions.includes('forward') ? 'Looking ahead' : prompt.directions.includes('back') ? 'Looking back' : 'Reflection'} · ${prompt.topics.slice(0, 2).join(' · ')}`,
+        aliases:`writing prompt prompts writer writers block writing block idea ideas journal reflection ${prompt.topics.join(' ')} ${prompt.directions.join(' ')}`,
+        syntax:'> **Writing prompt**',
+        template:'> **Writing prompt**\n>\n> {{text}} <!-- #prompt -->',
+        placeholder:prompt.text,
+        block:true,
+        useSelection:false,
+        selectInserted:false,
+        afterInsert:() => prompts.rememberPrompt(prompt, now),
+      }));
+      commands.push({
+        id:'writing-prompt-more',
+        label:'More writing prompts',
+        description:'Show another set of three suggestions for this moment.',
+        aliases:'writing prompt prompts writer writers block ideas reroll shuffle another',
+        syntax:'Enter',
+        run:() => window.setTimeout(() => open({queryValue:'prompt'}), 0),
+      });
+      return commands;
+    }
+    function open({queryValue = ''} = {}) {
       if (dialog.open) return;
       selection = {from:editor.getCursor('from'), to:editor.getCursor('to'), text:editor.getSelection()};
-      const available = entries().filter(command => !command.when || command.when());
+      const available = [
+        ...entries().filter(command => !command.when || command.when()),
+        ...writingPromptCommands(),
+      ];
       commandSearch = window.MarkataSearch.createSearch(
         available, ['label', 'aliases', 'description', 'syntax', 'shortcut'], [1, .8, .6, .7, .7], 'commands', command => command.id
       );
-      query.value = ''; dialog.showModal(); refresh(); query.focus();
+      query.value = queryValue; dialog.showModal(); refresh(); query.focus();
     }
     function close() { dialog.close(); }
     function insert(command) {
@@ -98,9 +133,11 @@
         // Separate palette insertion from the user's preceding/following typing.
         editor.changeGeneration(true);
         editor.replaceRange(snippet, selection.from, selection.to, '+command');
-        editor.setSelection(editor.posFromIndex(from + prefix.length + marker), editor.posFromIndex(from + prefix.length + marker + content.length));
+        if (command.selectInserted === false) editor.setCursor(editor.posFromIndex(from + snippet.length));
+        else editor.setSelection(editor.posFromIndex(from + prefix.length + marker), editor.posFromIndex(from + prefix.length + marker + content.length));
         editor.changeGeneration(true);
       });
+      try { command.afterInsert?.(); } catch {}
       window.MarkataSearch?.remember('commands',command.id);
       close();
     }
