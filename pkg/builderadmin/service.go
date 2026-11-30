@@ -2733,6 +2733,7 @@ const indexHTML = `<!doctype html>
     .support-panel {
       min-width: 0;
     }
+    .active-work-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
     .hero strong, .support-panel strong, .muted-label {
       display: block;
       font-size: 0.72rem;
@@ -2910,7 +2911,9 @@ const indexHTML = `<!doctype html>
       main { padding: 18px 14px 36px; }
       .topbar, .hero, .section-grid { grid-template-columns: 1fr; display: grid; }
       .revision-comparison { grid-template-columns: 1fr; }
+      .active-work-grid { grid-template-columns: 1fr; }
       .topbar { gap: 14px; }
+      button, .record-link, .tabs a, .build-details summary { min-height: 2.75rem; }
       .operator-identity { justify-content: flex-start; text-align: left; }
       .operator-profile { text-align: left; }
       .actions { justify-content: flex-start; }
@@ -2918,7 +2921,11 @@ const indexHTML = `<!doctype html>
       .responsive-table thead { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
       .responsive-table, .responsive-table tbody, .responsive-table tr, .responsive-table td { display: block; width: 100%; }
       .responsive-table tr { padding: 12px 0; border-top: 1px solid var(--line-soft); }
-      .responsive-table td { border: 0; padding: 5px 0; display: grid; grid-template-columns: minmax(7rem, 35%) 1fr; gap: 12px; }
+      .responsive-table tr.detail-row { display: none; }
+      .responsive-table .work-row > td:first-child { padding-left: 0; }
+      .responsive-table td { border: 0; padding: 5px 0; display: grid; grid-template-columns: minmax(7rem, 35%) minmax(0, 1fr); gap: 12px; }
+      .responsive-table td code { white-space: normal; overflow-wrap: anywhere; }
+      .build-details { min-width: 0; }
       .responsive-table td::before { content: attr(data-label); color: var(--muted); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; }
       .responsive-table td:empty { display: none; }
       .responsive-table td:empty::before { content: none; }
@@ -2926,7 +2933,7 @@ const indexHTML = `<!doctype html>
       .work-row.is-expanded + .detail-row { display: block; padding: 0; }
       .detail-row td { display: block; padding: 0 0 14px; }
       .detail-row td::before { content: none; }
-      .row-detail { grid-template-columns: 1fr; }
+      .row-detail { grid-template-columns: minmax(0, 1fr); }
     }
   </style>
 </head>
@@ -2960,7 +2967,7 @@ const indexHTML = `<!doctype html>
   <div class="hero" aria-labelledby="live-work-heading">
     <section>
       <div class="panel-head"><h2 id="live-work-heading">Active work</h2><span>one operation runs at a time</span></div>
-      <div style="display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px;">
+      <div class="active-work-grid">
         <div>
           <strong>Queued</strong>
           <div class="value" id="queue-overview">{{ len .State.Queue }}</div>
@@ -3031,7 +3038,7 @@ const indexHTML = `<!doctype html>
         <tbody id="releases-body">
         {{ range .Releases }}
         <tr class="work-row" data-expandable tabindex="0" aria-expanded="false">
-          <td data-label="Release"><span class="release-name">{{ releaseLabel .CreatedAt }}</span><span class="release-ref">release record</span></td>
+          <td data-label="Release"><div><span class="release-name">{{ releaseLabel .CreatedAt }}</span><span class="release-ref">release record</span></div></td>
           <td data-label="Current">{{ if .Current }}<span class="pill {{ statusClass "live" }}">live</span>{{ end }}</td>
           <td data-label="Created" class="time-stamp">{{ since .CreatedAt }}</td>
           <td data-label="Build">{{ if .BuildID }}<a class="record-link" href="/builds/{{ .BuildID }}">View build record →</a>{{ end }}</td>
@@ -3334,7 +3341,7 @@ const indexHTML = `<!doctype html>
       return '<tr class="work-row" data-expandable tabindex="0" aria-expanded="false" data-finished="' + escapeHtml(item.finished_at) + '">' +
         '<td data-label="Status">' + statusPill(item.result === 'unchanged' ? 'unchanged' : item.status) + '</td>' +
         '<td data-label="Job"><a class="record-link" href="/builds/' + encodeURIComponent(item.id) + '">' + (item.rollback_release ? 'View promotion record →' : 'View build record →') + '</a></td>' +
-        '<td data-label="Source">' + escapeHtml(item.trigger_type) + (item.builder_commit ? '<br><code title="Builder ' + escapeHtml(item.builder_commit) + '">' + escapeHtml(revisionAbbrev(item.builder_commit)) + '</code>' : '') + '</td>' +
+        '<td data-label="Source"><div>' + escapeHtml(item.trigger_type) + (item.builder_commit ? '<br><code title="Builder ' + escapeHtml(item.builder_commit) + '">' + escapeHtml(revisionAbbrev(item.builder_commit)) + '</code>' : '') + '</div></td>' +
         '<td data-label="When" class="time-stamp">' + escapeHtml(fmtTime(item.finished_at)) + '</td>' +
         '<td data-label="Wait">' + escapeHtml(fmtSeconds(item.queue_wait_ms)) + '</td>' +
         '<td data-label="Run">' + (item.result === 'unchanged' ? escapeHtml(fmtSeconds(item.no_op_ms)) : item.status === 'success' ? buildTimeCell(item.build_ms, baseline) : escapeHtml(fmtSeconds(item.build_ms))) + '</td>' +
@@ -3410,7 +3417,7 @@ const indexHTML = `<!doctype html>
       const label = Number.isNaN(created.getTime()) ? 'Release' : created.toLocaleString(undefined, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
       const detail = '<tr class="detail-row"><td colspan="6"><div class="row-detail"><div class="row-detail-meta"><span>Created ' + escapeHtml(fmtTime(item.created_at)) + '</span><code>' + escapeHtml(item.id) + '</code>' + (item.build_id ? '<code>' + escapeHtml(item.build_id) + '</code>' : '') + (item.builder_commit ? '<code title="Builder revision ' + escapeHtml(item.builder_commit) + '">' + escapeHtml(revisionAbbrev(item.builder_commit)) + '</code>' : '') + (item.source_commit ? '<code title="Source revision ' + escapeHtml(item.source_commit) + '">' + escapeHtml(revisionAbbrev(item.source_commit)) + '</code>' : '') + '</div>' + (item.build_id ? '<a class="record-link" href="/builds/' + encodeURIComponent(item.build_id) + '">Open full build details →</a>' : '') + '</div></td></tr>';
       return '<tr class="work-row" data-expandable tabindex="0" aria-expanded="false">' +
-        '<td data-label="Release"><span class="release-name">' + escapeHtml(label) + '</span><span class="release-ref">release record</span></td>' +
+        '<td data-label="Release"><div><span class="release-name">' + escapeHtml(label) + '</span><span class="release-ref">release record</span></div></td>' +
         '<td data-label="Current">' + (item.current ? statusPill('live') : '') + '</td>' +
         '<td data-label="Created" class="time-stamp">' + escapeHtml(fmtTime(item.created_at)) + '</td>' +
         '<td data-label="Build">' + (item.build_id ? '<a class="record-link" href="/builds/' + encodeURIComponent(item.build_id) + '">View build record →</a>' : '') + '</td>' +
