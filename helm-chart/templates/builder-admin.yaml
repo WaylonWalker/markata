@@ -93,6 +93,9 @@ spec:
               done
               if git -C "$checkout" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
                 git -C "$checkout" fetch --depth="$SOURCE_GIT_DEPTH" origin "$SOURCE_GIT_BRANCH"
+                {{ if .Values.builderAdmin.sourceGit.recoverStaleHeadLock }}
+                rm -f "$checkout/.git/HEAD.lock"
+                {{ end }}
                 git -C "$checkout" reset --hard "origin/$SOURCE_GIT_BRANCH"
               else
                 if [ -e "$checkout" ]; then

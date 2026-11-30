@@ -138,6 +138,9 @@ builderAdmin:
     branch: main
     depth: 1
     image: alpine/git:2.47.2
+    # Remove a leftover HEAD.lock before reconciling. Enable only when this
+    # init container has exclusive access to the source checkout.
+    recoverStaleHeadLock: false
     pullPolicy: IfNotPresent
   # Optional hosted Markdown editor sidecar. It shares the source checkout but
   # has a separate Hlab ForwardAuth ingress and Traefik-only network policy.
