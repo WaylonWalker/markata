@@ -383,6 +383,25 @@ func TestIndexHTMLPrioritizesOperationalBuildData(t *testing.T) {
 	}
 }
 
+func TestIndexHTMLKeepsNarrowScreenRecordsReadable(t *testing.T) {
+	t.Parallel()
+	checks := []string{
+		`.responsive-table tr.detail-row { display: none; }`,
+		`.responsive-table .work-row > td:first-child { padding-left: 0; }`,
+		`.responsive-table td code { white-space: normal; overflow-wrap: anywhere; }`,
+		`.responsive-table td { border: 0; padding: 5px 0; display: grid; grid-template-columns: minmax(7rem, 35%) minmax(0, 1fr);`,
+		`.active-work-grid { grid-template-columns: 1fr; }`,
+		`<div class="active-work-grid">`,
+		`<td data-label="Release"><div><span class="release-name">`,
+		`<td data-label="Source"><div>`,
+	}
+	for _, check := range checks {
+		if !strings.Contains(indexHTML, check) {
+			t.Fatalf("indexHTML missing %q", check)
+		}
+	}
+}
+
 func TestHandleIndex_RendersOperationalSummary(t *testing.T) {
 	t.Parallel()
 	svc, err := New(Config{SiteDir: t.TempDir()})

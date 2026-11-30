@@ -485,7 +485,8 @@ the raw log. Release pruning runs asynchronously after publication, so a complet
 before old release files finish deleting; the recorded prune timing updates when cleanup completes.
 Raw IDs and filesystem paths are detail data rather than dashboard metrics. On narrow screens,
 each build and release reflows into a labeled record so operators do not need to read a clipped
-desktop table.
+desktop table. Release rows keep their raw IDs collapsed until you tap the row, and opened details
+wrap long IDs instead of scrolling the page sideways.
 
 ## Protected Release Previews
 

@@ -365,6 +365,11 @@ Decorative backgrounds MUST NOT reduce text contrast or run through operational 
 MUST retain readable, useful layouts at narrow viewport widths; repeated operational records
 MUST reflow into labeled rows or otherwise provide an explicit, usable narrow-screen treatment.
 
+At narrow viewport widths, detail disclosures for these records MUST stay collapsed until the operator opens them,
+including release detail rows that expose raw IDs. An opened detail MUST wrap long IDs and paths inside the viewport
+rather than extending the page horizontally. Record controls such as disclosures, tabs, and build or record links
+SHOULD provide touch targets of at least 44 CSS pixels in height.
+
 The workspace view MUST display one primary panel at a time when switching between builds, refresh runs, and releases. Tabs MUST NOT leave multiple primary panels visually stacked on top of each other.
 
 Build, refresh, running, and release state labels SHOULD use distinct visual status treatment so success, failure, queued, running, and live states are scannable without reading raw text.
