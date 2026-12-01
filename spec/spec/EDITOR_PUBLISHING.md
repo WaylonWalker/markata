@@ -256,6 +256,12 @@ The editor MUST NOT receive either key volume, `GIT_SSH_COMMAND`, or an SSH
 agent socket. It may request remote readiness, fetch for guarded sync, and push
 only through the publisher's local Unix socket.
 
+The hosted Helm deployment MUST prepare the shared checkout so the non-root
+publisher can write fetched Git objects and its sync refs. This preparation
+MUST support existing root-owned checkouts and preserve the worktree, index,
+and branch revisions. The init container that prepares the checkout MUST NOT
+mount the publisher's SSH key.
+
 The publisher MUST use an operator-configured HTTPS GitHub origin and branch,
 and MUST reject any checkout whose configured fetch origin differs from those
 values. Network commands MUST use the fixed allowlisted SSH URL, regardless of
