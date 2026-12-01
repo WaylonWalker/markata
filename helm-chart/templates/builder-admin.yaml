@@ -161,6 +161,42 @@ spec:
               mountPath: /data/source
         {{- end }}
         {{- if .Values.builderAdmin.editor.enabled }}
+        - name: prepare-editor-git-checkout
+          image: "{{ .Values.build.builderImage.name }}:{{ .Values.build.builderImage.tag }}"
+          imagePullPolicy: {{ .Values.build.builderImage.pullPolicy }}
+          command:
+            - /bin/sh
+            - -ceu
+          args:
+            - |
+              {{- .Files.Get "files/prepare-editor-git.sh" | nindent 14 }}
+            - prepare-editor-git-checkout
+            - /data/source
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
+                - FSETID
+          volumeMounts:
+            - name: source
+              mountPath: /data/source
+              {{- if .Values.builderAdmin.sourceGit.enabled }}
+              subPath: checkout
+              {{- end }}
         - name: prepare-editor-git-key
           image: "{{ .Values.build.builderImage.name }}:{{ .Values.build.builderImage.tag }}"
           imagePullPolicy: {{ .Values.build.builderImage.pullPolicy }}

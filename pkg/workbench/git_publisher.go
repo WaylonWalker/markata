@@ -364,11 +364,7 @@ func (s *gitPublisherService) handleFetchRemote(w http.ResponseWriter, r *http.R
 	}
 	remote, err := s.fetchRemote(r.Context(), branch)
 	if err != nil {
-		// Git stderr is useful for diagnosing deployment credentials, host-key,
-		// network, and ref failures. fetchRemote deliberately omits the remote
-		// URL and credentials, and this bounded message is written only to the
-		// publisher logs, never returned to the browser.
-		log.Printf("editor git publisher fetch result=rejected branch=%q reason=%q", branch, err)
+		log.Printf("editor git publisher fetch result=rejected reason=remote_fetch_failed")
 		http.Error(w, "cannot fetch remote Git state", http.StatusServiceUnavailable)
 		return
 	}
@@ -442,7 +438,7 @@ func (s *gitPublisherService) fetchRemote(ctx context.Context, branch string) (s
 	ref := gitPublisherSyncRef(branch)
 	refspec := "+" + branch + ":" + ref
 	if _, err := s.runGit(ctx, "fetch", "--no-tags", "--no-write-fetch-head", s.pushURL, refspec); err != nil {
-		return "", fmt.Errorf("remote fetch failed: %w", err)
+		return "", errors.New("remote fetch failed")
 	}
 	remote, err := s.runGit(ctx, "rev-parse", "--verify", ref)
 	if err != nil || !gitHashPattern.MatchString(remote) {
@@ -535,14 +531,7 @@ func (s *gitPublisherService) runGit(ctx context.Context, args ...string) (strin
 	cmd.Env = gitPublisherEnvironment(s.root, s.privateKey, s.knownHosts)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		diagnostic := strings.TrimSpace(string(output))
-		if len(diagnostic) > 1024 {
-			diagnostic = diagnostic[:1024] + "…"
-		}
-		if diagnostic == "" {
-			return "", fmt.Errorf("git operation failed: %w", err)
-		}
-		return "", fmt.Errorf("git operation failed: %w: %s", err, diagnostic)
+		return "", fmt.Errorf("git operation failed: %w", err)
 	}
 	if len(output) > 2<<20 {
 		return "", errors.New("git response exceeds limit")
