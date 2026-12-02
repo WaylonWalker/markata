@@ -1,0 +1,18 @@
+# Browserless Draw.io renderer feasibility experiment
+
+This nested Go module is intentionally **not** wired into Markata. It tests the first P1 review item in #2212 without changing default builds or advertised features.
+
+The MIT-licensed @dskripchenko/drawio 0.1.0 CommonJS bundle has no DOM or runtime dependencies according to its upstream documentation. The expected bundle SHA-256 is independently documented by umeko-drawio (which uses QuickJS, not Goja). See https://github.com/dskripchenko/drawio and https://pypi.org/project/umeko-drawio/.
+
+Run on Linux with Go 1.27 and npm available at build time:
+
+    cd tools/drawio-renderer-spike
+    bash prepare.sh
+    go test -v
+    go test -run '^$' -bench BenchmarkRender -benchtime=3x
+    CGO_ENABLED=0 go build -trimpath -o drawio-spike .
+    env -i PATH=/nonexistent ./drawio-spike flow.drawio > flow.svg
+
+The binary embeds the verified JavaScript bytes; the fixture is the only input. CI should additionally run it in an isolated network namespace, compare output from separate processes, and report binary size. No browser, subprocess or network bindings are supplied to Goja. The tests exercise a plain mxGraphModel, compressed page, multi-page selection, deterministic output and pre-cancellation. A failure is useful evidence; do not switch to browser fallback.
+
+**Not production-ready:** Goja compatibility, upstream fixture fidelity, HTML label and stencil handling, decompression and memory limits, active SVG validation, licensing notices, go.sum and asset vendoring, editor packaging and platform compatibility all need verification before integration. The spike's timeout and byte caps are not a complete trust boundary. Upstream warns that vendor stencils become placeholders; warnings must become explicit errors in the production adapter. Goja has no hard heap limit; assess isolated execution or another embedded engine (including QuickJS/WASM) before accepting untrusted input. Do not expose this program as a service.

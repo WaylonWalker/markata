@@ -42,6 +42,12 @@
 - Apply replaces only the existing fence body or inserts a new fence in a single undoable operation through normal CodeMirror change, save, diagnostic and preview paths. Cancel/Escape leaves document unchanged. Reject stale document edits and document-limit violations without overwriting source. Preserve fence delimiters, surrounding text and all pages.
 - Preview and publish must use the same rendering contract. Maintain WASM parity where feasible; otherwise expose explicit unsupported capabilities and document the gap. Do not regress Mermaid or Excalidraw.
 
+## Initial fidelity and editor safety gates
+
+The initial supported subset MUST be explicitly documented and include common general/flowchart shapes, nested groups, orthogonal connectors, waypoints, rotations and safe text labels. Unsupported stencils and resources MUST produce actionable diagnostics; placeholders are not successful static renders. Convert supported label formatting to inert SVG text/tspan or paths, not foreignObject. Define page selection before advertising multi-page rendering; preserve all pages on authoring round trips.
+
+The local editor iframe MUST have an explicit message protocol and verify the sender window, expected origin (or deliberately opaque sandbox origin), message shape and current editing session. Do not expose privileged host APIs or credentials to the frame; use a restrictive resource/network policy and test that local-only editing does not fetch remote content. Recheck document revision before applying.
+
 ## Implementation checklist
 
 - [ ] Renderer comparison with official SVG reference fixtures (shapes, connectors, labels/escaping, groups, styles, images/stencils policy, compressed and multi-page files); reproducible benchmarks and license review.

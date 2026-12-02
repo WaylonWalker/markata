@@ -1,0 +1,48 @@
+name: Draw.io embedded renderer experiment
+on:
+  pull_request:
+    paths:
+      - 'tools/drawio-renderer-spike/**'
+      - '.github/workflows/drawio-renderer-spike.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  goja:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tools/drawio-renderer-spike
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tools/drawio-renderer-spike/go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare pinned renderer
+        run: bash prepare.sh
+      - name: Render fixtures and benchmark
+        run: |
+          go test -v
+          go test -run '^$' -bench BenchmarkRender -benchtime=3x
+      - name: Build and run without network or external executables
+        run: |
+          CGO_ENABLED=0 go build -trimpath -o drawio-spike .
+          wc -c drawio-spike
+          sudo unshare --net -- /usr/bin/env -i PATH=/nonexistent "$PWD/drawio-spike" "$PWD/flow.drawio" > first.svg
+          sudo unshare --net -- /usr/bin/env -i PATH=/nonexistent "$PWD/drawio-spike" "$PWD/flow.drawio" > second.svg
+          cmp first.svg second.svg
+          grep -q Start first.svg
+          grep -q Finish first.svg
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: drawio-spike-evidence
+          path: |
+            tools/drawio-renderer-spike/first.svg
+            tools/drawio-renderer-spike/go.sum
+          if-no-files-found: ignore

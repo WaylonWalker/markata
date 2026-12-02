@@ -1,0 +1,12 @@
+<mxGraphModel><root>
+  <mxCell id="0"/><mxCell id="1" parent="0"/>
+  <mxCell id="2" value="Start" style="rounded=1;whiteSpace=wrap;html=0;" vertex="1" parent="1">
+    <mxGeometry x="20" y="20" width="100" height="40" as="geometry"/>
+  </mxCell>
+  <mxCell id="3" value="Finish" style="rounded=1;whiteSpace=wrap;html=0;" vertex="1" parent="1">
+    <mxGeometry x="220" y="20" width="100" height="40" as="geometry"/>
+  </mxCell>
+  <mxCell id="4" edge="1" parent="1" source="2" target="3" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;">
+    <mxGeometry relative="1" as="geometry"/>
+  </mxCell>
+</root></mxGraphModel>
