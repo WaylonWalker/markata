@@ -60,6 +60,8 @@ Chart.js source blocks. Neither is project-specific boilerplate.
 
 ## Current static-SVG backend availability
 
+Draw.io XML authoring is experimental; check actual renderer capabilities before proposing a `drawio` fence. Do not treat the experimental editor or renderer as a released capability. See `topics/visual-authoring.md`.
+
 Markata renders `excalidraw` scene fences to static SVG through the shared
 `pkg/visualizations` pipeline. Native builds need local Chrome or Chromium only
 when a scene is present. Shapes, lines, arrows, freehand strokes, and text are

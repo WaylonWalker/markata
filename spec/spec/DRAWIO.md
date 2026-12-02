@@ -42,6 +42,10 @@
 - Apply replaces only the existing fence body or inserts a new fence in a single undoable operation through normal CodeMirror change, save, diagnostic and preview paths. Cancel/Escape leaves document unchanged. Reject stale document edits and document-limit violations without overwriting source. Preserve fence delimiters, surrounding text and all pages.
 - Preview and publish must use the same rendering contract. Maintain WASM parity where feasible; otherwise expose explicit unsupported capabilities and document the gap. Do not regress Mermaid or Excalidraw.
 
+## Experimental workbench integration
+
+For development only, run `python scripts/package-drawio-editor.py` before building with `-tags drawio_experimental`. The script verifies a pinned official draw.war and stages static assets for Go embedding. The toolbar and palette are enabled only when both renderer capability and local asset manifest exist. The iframe has an opaque origin and no access to workspace APIs; hosted mode is intentionally unavailable. Save messages must come from the current iframe and document revision; cancel leaves the XML untouched. Browser startup under restrictive CSP, editor-generated XML fidelity, Python/WASM packaging and release notices remain gates. Do not relax isolation simply to make startup work.
+
 ## Initial fidelity and editor safety gates
 
 The initial supported subset MUST be explicitly documented and include common general/flowchart shapes, nested groups, orthogonal connectors, waypoints, rotations and safe text labels. Unsupported stencils and resources MUST produce actionable diagnostics; placeholders are not successful static renders. Convert supported label formatting to inert SVG text/tspan or paths, not foreignObject. Define page selection before advertising multi-page rendering; preserve all pages on authoring round trips.
