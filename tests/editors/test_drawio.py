@@ -56,6 +56,7 @@ def check(page, binary, url):
         target = urlsplit(request.url)
         if target.scheme in ("http", "https") and target.netloc != origin:
             external.append(request.url)
+            print("Blocked external request:", request.url, flush=True)
             request_route.abort()
             return
         try:
@@ -64,13 +65,19 @@ def check(page, binary, url):
             frame_url = ""
         if "/editor/drawio-local/" in frame_url and not target.path.startswith("/editor/drawio-local/"):
             unexpected.append(request.url)
+            print("Blocked non-editor request:", request.url, flush=True)
             request_route.abort()
             return
         request_route.continue_()
 
     page.context.route("**/*", route)
-    page.on("console", lambda message: diagnostics.append(message.text) if message.type == "error" else None)
-    page.on("pageerror", lambda error: diagnostics.append(str(error)))
+    def console(message):
+        if message.type == "error":
+            diagnostics.append(message.text)
+            print("Browser console:", message.text, flush=True)
+
+    page.on("console", console)
+    page.on("pageerror", lambda error: print("Browser exception:", error, flush=True))
     page.goto(url)
     expect(page.locator("#drawio-open")).to_be_visible(timeout=30000)
     source = markdown(FIXTURE.read_text())
