@@ -3,8 +3,9 @@ package plugins
 import (
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
-	"html"
+	"io"
 	"regexp"
 	"sort"
 	"strings"
@@ -125,8 +126,11 @@ func drawioAlt(source string) (string, error) {
 	var labels []string
 	for len(labels) < 8 {
 		token, err := decoder.Token()
-		if err != nil {
+		if errors.Is(err, io.EOF) {
 			break
+		}
+		if err != nil {
+			return "", fmt.Errorf("read diagram labels: %w", err)
 		}
 		if element, ok := token.(xml.StartElement); ok && element.Name.Local == "mxCell" {
 			for _, attr := range element.Attr {
@@ -151,37 +155,8 @@ func replaceDrawioBlocks(
 	render func(string) (visualizations.Asset, error),
 	figure func(visualizations.Asset, string) (string, error),
 ) (string, []visualizations.Asset, error) {
-	matches := drawioCodeBlockPattern.FindAllStringSubmatchIndex(article, -1)
-	if len(matches) == 0 {
-		return article, nil, nil
-	}
-	var output strings.Builder
-	output.Grow(len(article))
-	assets := make([]visualizations.Asset, 0, len(matches))
-	last := 0
-	for _, match := range matches {
-		output.WriteString(article[last:match[0]])
-		sceneSource := html.UnescapeString(article[match[2]:match[3]])
-		alt, err := drawioAlt(sceneSource)
-		if err != nil {
-			return "", nil, fmt.Errorf("drawio block: %w", err)
-		}
-		asset, err := render(sceneSource)
-		if err != nil {
-			return "", nil, fmt.Errorf("render scene: %w", err)
-		}
-		markup, err := figure(asset, alt)
-		if err != nil {
-			return "", nil, fmt.Errorf("create static figure: %w", err)
-		}
-		output.WriteString(markup)
-		assets = append(assets, asset)
-		last = match[1]
-	}
-	output.WriteString(article[last:])
-	return output.String(), assets, nil
+	return replaceStaticDiagramBlocks(article, drawioCodeBlockPattern, drawioAlt, drawioName, render, figure)
 }
-
 
 func (r *StandaloneResult) renderDrawio(post *models.Post, options StandaloneOptions) error {
 	if !drawioAvailable || !drawioEnabled(configExtra(options.Config)) || !drawioCodeBlockPattern.MatchString(post.ArticleHTML) {

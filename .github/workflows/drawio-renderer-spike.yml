@@ -5,14 +5,21 @@ on:
       - 'tools/drawio-renderer-spike/**'
       - '.github/workflows/drawio-renderer-spike.yml'
       - 'pkg/plugins/drawio*.go'
+      - 'pkg/plugins/excalidraw.go'
+      - 'pkg/plugins/code_fence.go'
+      - 'pkg/plugins/registry.go'
+      - 'pkg/plugins/standalone*.go'
       - 'pkg/visualizations/drawio*'
+      - 'pkg/visualizations/drawio_bundle/**'
+      - 'go.mod'
+      - 'go.sum'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   goja:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: tools/drawio-renderer-spike
@@ -45,15 +52,7 @@ jobs:
         run: |
           cp tools/drawio-renderer-spike/index.cjs pkg/visualizations/drawio_bundle/index.cjs
           go get github.com/dop251/goja@v0.0.0-20261022125820-07c4b9d6265b
-          go test -tags drawio_experimental ./pkg/plugins -run '^TestDrawioExperimentalStandalone
-        if: always()
-        with:
-          name: drawio-spike-evidence
-          path: |
-            tools/drawio-renderer-spike/first.svg
-            tools/drawio-renderer-spike/go.sum
-          if-no-files-found: ignore
- -count=1
+          go test -tags drawio_experimental ./pkg/plugins -run '^TestDrawioExperimentalStandalone$' -count=1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -61,4 +60,7 @@ jobs:
           path: |
             tools/drawio-renderer-spike/first.svg
             tools/drawio-renderer-spike/go.sum
+            tools/drawio-renderer-spike/index.cjs
+            go.mod
+            go.sum
           if-no-files-found: ignore

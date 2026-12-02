@@ -59,13 +59,13 @@ func renderDrawio(ctx context.Context, source string, page int) (drawioResult, e
 	}
 	raw := value.String()
 	if len(raw) > drawioMaxBytes*2 {
-		return out, errors.New("renderer drawioResult too large")
+		return out, errors.New("renderer result too large")
 	}
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return out, fmt.Errorf("decode render drawioResult: %w", err)
+		return out, fmt.Errorf("decode render result: %w", err)
 	}
 	if len(out.SVG) == 0 || len(out.SVG) > drawioMaxBytes || out.Width <= 0 || out.Height <= 0 {
-		return out, errors.New("invalid SVG drawioResult")
+		return out, errors.New("invalid SVG result")
 	}
 	if len(out.Warnings) != 0 {
 		return out, fmt.Errorf("renderer warnings: %s", out.Warnings)

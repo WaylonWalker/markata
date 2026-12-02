@@ -282,7 +282,18 @@ func replaceExcalidrawBlocks(
 	render func(string) (visualizations.Asset, error),
 	figure func(visualizations.Asset, string) (string, error),
 ) (string, []visualizations.Asset, error) {
-	matches := excalidrawCodeBlockPattern.FindAllStringSubmatchIndex(article, -1)
+	return replaceStaticDiagramBlocks(article, excalidrawCodeBlockPattern, validateExcalidrawScene, excalidrawName, render, figure)
+}
+
+func replaceStaticDiagramBlocks(
+	article string,
+	pattern *regexp.Regexp,
+	validate func(string) (string, error),
+	name string,
+	render func(string) (visualizations.Asset, error),
+	figure func(visualizations.Asset, string) (string, error),
+) (string, []visualizations.Asset, error) {
+	matches := pattern.FindAllStringSubmatchIndex(article, -1)
 	if len(matches) == 0 {
 		return article, nil, nil
 	}
@@ -293,9 +304,9 @@ func replaceExcalidrawBlocks(
 	for _, match := range matches {
 		output.WriteString(article[last:match[0]])
 		sceneSource := html.UnescapeString(article[match[2]:match[3]])
-		alt, err := validateExcalidrawScene(sceneSource)
+		alt, err := validate(sceneSource)
 		if err != nil {
-			return "", nil, fmt.Errorf("excalidraw block: %w", err)
+			return "", nil, fmt.Errorf("%s block: %w", name, err)
 		}
 		asset, err := render(sceneSource)
 		if err != nil {
