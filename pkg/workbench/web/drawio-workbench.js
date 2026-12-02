@@ -53,9 +53,14 @@
     const status = dialog.querySelector('#drawio-status');
     const records = new Map();
     let active = null, ready = false, revision = 0, queued = false;
+    let cachedFences = [];
 
     function report(message) { status.textContent = message; }
     function canEdit() { return ready && !editor.getOption('readOnly'); }
+    function cursorFence() {
+      const line = editor.getCursor().line;
+      return cachedFences.find(f => line >= f.line && (f.closeLine === null || line <= f.closeLine));
+    }
     function close() { if (dialog.open) dialog.close('cancel'); }
     function open(mode, fence) {
       if (!canEdit() || active) return;
@@ -77,7 +82,7 @@
         // The frame receives no credentials, API callbacks or workspace paths.
         const url = new URL('/editor/drawio-local/index.html',location.origin);
         for (const [key,value] of Object.entries({embed:'1',proto:'json',spin:'1',offline:'1',local:'1',libraries:'0',ui:document.documentElement.dataset.theme === 'light' ? 'min' : 'dark'})) url.searchParams.set(key,value);
-        const session = {mode,from,to,source,frame,revision,opener:document.activeElement,initialized:false};
+        const session = {mode,from,to,source,frame,revision,document:editor.getDoc(),opener:document.activeElement,initialized:false};
         active = session;
         host.replaceChildren(frame);
         report('Loading the local editor…');
@@ -98,7 +103,7 @@
       if (session !== active || !dialog.open || !session.initialized) return;
       try {
         validXML(xml);
-        if (!canEdit() || revision !== session.revision) throw Error('The Markdown changed while the diagram was open. Cancel and reopen the diagram.');
+        if (!canEdit() || editor.getDoc() !== session.document || revision !== session.revision) throw Error('The Markdown changed while the diagram was open. Cancel and reopen the diagram.');
         // XML must not create a closing Markdown fence or a second block.
         if (/^ {0,3}(?:`{3,}|~{3,})\s*$/m.test(xml)) throw Error('XML contains an unsafe Markdown fence marker.');
         const value = editor.getValue();
@@ -147,6 +152,7 @@
 
     function refresh() {
       queued = false;
+      cachedFences = fences(editor);
       const previous = new Map();
       for (const record of records.values()) {
         const at = record.anchor.find();
@@ -159,7 +165,7 @@
       button.disabled = !canEdit();
       button.textContent = atCursor(editor)?.language === language ? 'Edit diagram' : 'Diagram';
       if (!ready) return;
-      for (const fence of fences(editor)) {
+      for (const fence of cachedFences) {
         if (fence.language !== language || fence.closeLine === null) continue;
         const body = editor.getRange({line:fence.line+1,ch:0},{line:fence.closeLine,ch:0});
         try { validXML(body); } catch { continue; } // Invalid XML stays visible and recoverable.
@@ -175,7 +181,16 @@
         toggle.className = 'excalidraw-fence-controls__button';
         toggle.textContent = record.collapsed ? 'Show XML' : 'Hide XML';
         toggle.setAttribute('aria-expanded',String(!record.collapsed));
-        toggle.addEventListener('click',() => { record.collapsed = !record.collapsed; refresh(); });
+        toggle.addEventListener('click',() => {
+          record.collapsed = !record.collapsed; refresh();
+          requestAnimationFrame(() => records.get(fence.line)?.toggle?.focus());
+        });
+        record.toggle = toggle;
+        toggle.addEventListener('keydown',event => {
+          if (event.key !== ' ' && event.code !== 'Space') return;
+          event.preventDefault();
+          if (!event.repeat) toggle.click();
+        });
         const action = document.createElement('button');
         action.type = 'button';
         action.className = 'excalidraw-fence-controls__button';
@@ -196,7 +211,7 @@
     function schedule() { if (!queued) { queued = true;requestAnimationFrame(refresh); } }
     editor.on('change',() => { revision++;schedule(); });
     editor.on('swapDoc',() => { revision++;schedule(); });
-    editor.on('cursorActivity',() => { button.textContent = atCursor(editor)?.language === language ? 'Edit diagram' : 'Diagram'; });
+    editor.on('cursorActivity',() => { button.textContent = cursorFence()?.language === language ? 'Edit diagram' : 'Diagram'; });
     editor.on('optionChange',(_editor,option) => { if (option === 'readOnly') schedule(); });
     fetch('/editor/drawio-local/markata-ready.json',{cache:'no-store'}).then(response => {
       if (!response.ok) throw Error('Local Draw.io editor unavailable');
