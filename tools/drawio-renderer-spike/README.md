@@ -1,6 +1,6 @@
 # Browserless Draw.io renderer feasibility experiment
 
-This nested Go module is the independent baseline. A separate experimental Markata adapter is now gated behind the drawio_experimental build tag; regular builds are unchanged. CI generates the embedded bundle and adds the pinned Goja dependency in its disposable checkout before testing the adapter. Vendoring and locking dependencies are still release blockers. It tests the first P1 review item in #2212 without changing default builds or advertised features.
+This nested Go module is the independent baseline. A separate experimental Markata adapter is now gated behind the drawio_experimental build tag; regular builds are unchanged. The upstream bundle, MIT license and Goja dependency are now vendored/pinned in the root module. CI independently regenerates the npm artifact and compares it byte-for-byte; the adapter builds with -mod=readonly and no npm prerequisite. Release enablement remains blocked on fidelity, security and editor integration. It tests the first P1 review item in #2212 without changing default builds or advertised features.
 
 The MIT-licensed @dskripchenko/drawio 0.1.0 CommonJS bundle has no DOM or runtime dependencies according to its upstream documentation. The expected bundle SHA-256 is independently documented by umeko-drawio (which uses QuickJS, not Goja). See https://github.com/dskripchenko/drawio and https://pypi.org/project/umeko-drawio/.
 

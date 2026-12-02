@@ -1,6 +1,6 @@
 # Draw.io (diagrams.net) static rendering and authoring
 
-**Status:** proposed; not implemented. Do not advertise support until conformance tests pass.
+**Status:** experimental native renderer and standalone integration pass CI; not enabled in default builds. Do not advertise support until conformance tests pass.
 **Tracked by:** [#2211](https://github.com/WaylonWalker/markata/issues/2211).
 **Related:** [Excalidraw](EXCALIDRAW.md), [static visualizations](STATIC_VISUALIZATIONS.md), [editor workspace](EDITOR_WORKSPACE.md), [renderer contract](RENDERER_CONTRACT.md).
 

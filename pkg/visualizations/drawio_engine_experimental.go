@@ -50,7 +50,7 @@ func renderDrawio(ctx context.Context, source string, page int) (drawioResult, e
 	if err := vm.Set("diagramSource", model); err != nil {
 		return out, err
 	}
-	value, err := vm.RunString("JSON.stringify(module.exports.render(diagramSource, {page:0,idPrefix:'markata-drawio',allowExternalImages:false,limits:{maxLength:4194304},maxPageSize:4194304}))")
+	value, err := vm.RunString("JSON.stringify(module.exports.render(diagramSource, {page:0,idPrefix:'markata-drawio',allowExternalImages:false,limits:{maxLength:4194304,maxElements:10000,maxDepth:64},maxPageSize:4194304}))")
 	if err != nil {
 		return out, fmt.Errorf("render: %w", err)
 	}
@@ -64,7 +64,7 @@ func renderDrawio(ctx context.Context, source string, page int) (drawioResult, e
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		return out, fmt.Errorf("decode render result: %w", err)
 	}
-	if len(out.SVG) == 0 || len(out.SVG) > drawioMaxBytes || out.Width <= 0 || out.Height <= 0 {
+	if len(out.SVG) == 0 || len(out.SVG) > drawioMaxBytes || out.Width <= 0 || out.Height <= 0 || out.Width > 8192 || out.Height > 8192 || out.Width*out.Height > 16000000 {
 		return out, errors.New("invalid SVG result")
 	}
 	if len(out.Warnings) != 0 {
@@ -97,5 +97,9 @@ func (DrawioRenderer) RenderSVG(ctx context.Context, req Request) ([]byte, error
 	if err != nil {
 		return nil, err
 	}
-	return []byte(out.SVG), nil
+	data := []byte(out.SVG)
+	if _, err := NewSVGAsset(data); err != nil {
+		return nil, err
+	}
+	return data, nil
 }

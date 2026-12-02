@@ -50,9 +50,9 @@ jobs:
       - name: Exercise experimental Markata integration
         working-directory: .
         run: |
-          cp tools/drawio-renderer-spike/index.cjs pkg/visualizations/drawio_bundle/index.cjs
-          go get github.com/dop251/goja@v0.0.0-20261022125820-07c4b9d6265b
-          go test -tags drawio_experimental ./pkg/plugins -run '^TestDrawioExperimentalStandalone$' -count=1
+          cmp tools/drawio-renderer-spike/index.cjs pkg/visualizations/drawio_bundle/index.cjs
+          go test -mod=readonly -tags drawio_experimental ./pkg/plugins ./pkg/visualizations -run '^TestDrawioExperimental' -count=1
+          go test -mod=readonly ./pkg/plugins -run 'Test(ReplaceExcalidrawBlocks|InlineExcalidrawFigure)' -count=1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
