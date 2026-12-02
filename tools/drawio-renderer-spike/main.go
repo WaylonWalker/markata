@@ -20,10 +20,10 @@ var bundle string
 const maxBytes = 4 << 20
 
 type result struct {
-	SVG string `json:"svg"`
+	SVG      string            `json:"svg"`
 	Warnings []json.RawMessage `json:"warnings"`
-	Width float64 `json:"width"`
-	Height float64 `json:"height"`
+	Width    float64           `json:"width"`
+	Height   float64           `json:"height"`
 }
 
 func render(ctx context.Context, source string, page int) (result, error) {
@@ -32,6 +32,10 @@ func render(ctx context.Context, source string, page int) (result, error) {
 		return out, errors.New("invalid source size or page")
 	}
 	if err := ctx.Err(); err != nil {
+		return out, err
+	}
+	model, err := selectPage(source, page)
+	if err != nil {
 		return out, err
 	}
 	vm := goja.New()
@@ -43,13 +47,10 @@ func render(ctx context.Context, source string, page int) (result, error) {
 	if _, err := vm.RunString(bundle); err != nil {
 		return out, fmt.Errorf("load renderer: %w", err)
 	}
-	if err := vm.Set("diagramSource", source); err != nil {
+	if err := vm.Set("diagramSource", model); err != nil {
 		return out, err
 	}
-	if err := vm.Set("diagramPage", page); err != nil {
-		return out, err
-	}
-	value, err := vm.RunString("JSON.stringify(module.exports.render(diagramSource, {page:diagramPage,idPrefix:'markata-spike',allowExternalImages:false,limits:{maxLength:4194304},maxPageSize:4194304}))")
+	value, err := vm.RunString("JSON.stringify(module.exports.render(diagramSource, {page:0,idPrefix:'markata-spike',allowExternalImages:false,limits:{maxLength:4194304},maxPageSize:4194304}))")
 	if err != nil {
 		return out, fmt.Errorf("render: %w", err)
 	}

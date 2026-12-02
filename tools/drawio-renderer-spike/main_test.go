@@ -21,7 +21,7 @@ func renderFixture(t *testing.T, source string, page int) result {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var root struct { XMLName xml.Name }
+	var root struct{ XMLName xml.Name }
 	if err := xml.Unmarshal([]byte(out.SVG), &root); err != nil || root.XMLName.Local != "svg" {
 		t.Fatalf("invalid SVG root: %v %v", root.XMLName, err)
 	}
@@ -84,6 +84,34 @@ func BenchmarkRender(b *testing.B) {
 		cancel()
 		if err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+func TestSelectPageLimits(t *testing.T) {
+	var compressed bytes.Buffer
+	w, err := flate.NewWriter(&compressed, flate.DefaultCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(bytes.Repeat([]byte("a"), maxBytes+1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	packed := "<mxfile><diagram>" + base64.StdEncoding.EncodeToString(compressed.Bytes()) + "</diagram></mxfile>"
+	for _, tc := range []struct {
+		source string
+		page   int
+	}{
+		{packed, 0},
+		{"<mxfile><diagram>broken!</diagram></mxfile>", 0},
+		{"<mxGraphModel/>", 1},
+		{"<mxfile/>", 0},
+	} {
+		if _, err := selectPage(tc.source, tc.page); err == nil {
+			t.Fatalf("expected error for page %d", tc.page)
 		}
 	}
 }
