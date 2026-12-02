@@ -4,6 +4,8 @@ on:
     paths:
       - 'tools/drawio-renderer-spike/**'
       - '.github/workflows/drawio-renderer-spike.yml'
+      - 'pkg/plugins/drawio*.go'
+      - 'pkg/visualizations/drawio*'
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,6 +40,20 @@ jobs:
           cmp first.svg second.svg
           grep -q Start first.svg
           grep -q Finish first.svg
+      - name: Exercise experimental Markata integration
+        working-directory: .
+        run: |
+          cp tools/drawio-renderer-spike/index.cjs pkg/visualizations/drawio_bundle/index.cjs
+          go get github.com/dop251/goja@v0.0.0-20261022125820-07c4b9d6265b
+          go test -tags drawio_experimental ./pkg/plugins -run '^TestDrawioExperimentalStandalone
+        if: always()
+        with:
+          name: drawio-spike-evidence
+          path: |
+            tools/drawio-renderer-spike/first.svg
+            tools/drawio-renderer-spike/go.sum
+          if-no-files-found: ignore
+ -count=1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -40,6 +40,10 @@ func GetStandaloneCapabilities() StandaloneCapabilities {
 		features = append(features, "excalidraw")
 		diagramModes["excalidraw"] = modes
 	}
+	if drawioAvailable {
+		features = append(features, drawioName)
+		diagramModes[drawioName] = []string{"experimental"}
+	}
 	sort.Strings(features)
 	return StandaloneCapabilities{
 		SchemaVersion:    StandaloneSchemaVersion,

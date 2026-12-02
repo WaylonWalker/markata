@@ -43,6 +43,7 @@ var (
 // (csv), so they are routed around the highlighter entirely.
 var pluginFenceLanguages = map[string]bool{
 	"csv":     true,
+	"drawio":  drawioAvailable,
 	"chartjs": true, //nolint:goconst // Plugins match this exact fenced language identifier.
 	"mermaid": true, //nolint:goconst // Plugins match this exact fenced language identifier.
 }

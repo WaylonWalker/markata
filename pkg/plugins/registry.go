@@ -63,6 +63,9 @@ func registerBuiltinPluginsLocked() {
 	pluginRegistry.constructors["csv_fence"] = func() lifecycle.Plugin { return NewCSVFencePlugin() }
 	pluginRegistry.constructors["mermaid"] = func() lifecycle.Plugin { return NewMermaidPlugin() }
 	pluginRegistry.constructors["excalidraw"] = func() lifecycle.Plugin { return NewExcalidrawPlugin() }
+	if drawioAvailable {
+		pluginRegistry.constructors[drawioName] = func() lifecycle.Plugin { return &drawioPlugin{} }
+	}
 	pluginRegistry.constructors["link_collector"] = func() lifecycle.Plugin { return NewLinkCollectorPlugin() }
 	pluginRegistry.constructors["glossary"] = func() lifecycle.Plugin { return NewGlossaryPlugin() }
 	pluginRegistry.constructors["md_video"] = func() lifecycle.Plugin { return NewMDVideoPlugin() }
@@ -157,7 +160,7 @@ func RegisteredPlugins() []string {
 // DefaultPlugins returns all standard plugins in their recommended execution order.
 // This is the typical set of plugins for a complete markata build.
 func DefaultPlugins() []lifecycle.Plugin {
-	return []lifecycle.Plugin{
+	plugins := []lifecycle.Plugin{
 		// Build cache plugin (Configure very early, Cleanup very late)
 		NewBuildCachePlugin(),
 
@@ -253,6 +256,10 @@ func DefaultPlugins() []lifecycle.Plugin {
 		NewPagefindPlugin(),            // Generate search index (requires all HTML written first)
 		NewDiagnosticsArtifactPlugin(), // Persist the final content diagnostics snapshot
 	}
+	if drawioAvailable {
+		plugins = append(plugins, &drawioPlugin{})
+	}
+	return plugins
 }
 
 // MinimalPlugins returns a minimal set of plugins for basic builds.
