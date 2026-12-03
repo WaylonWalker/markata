@@ -54,6 +54,7 @@ files; it preserves rename/copy source paths and reports changes outside the
 current site rather than silently filtering them away. On failure the UI
 shows an error, never an empty success state. The desktop Changes panel
 remains available while writing; mobile uses a dismissible bottom sheet.
+Known internal source readiness markers MUST NOT appear as writer changes.
 
 The Changes view MUST let writers filter a review queue by path and distinguish
 posts from other files. Selecting a supported text file shows the current
@@ -159,6 +160,17 @@ Before creating the candidate, compare the selected path on origin with the
 common base of the editor checkout and origin. If origin changed that path,
 return both versions for review and retain the saved source. Changes to other
 origin paths become part of the candidate's base without prompting the writer.
+The local HEAD copy MUST NOT be used as the remote conflict baseline: a post
+committed only locally can be safely added when both origin and the common base
+lack that path. If the saved source already equals the origin copy, report it
+as already sent even when local HEAD differs or lacks the path. Only a remote
+change to the selected path since the common base requires conflict review.
+After a confirmed push or an exact origin match, the publisher MUST remember
+that origin commit in a private per-post Git ref outside the active branch.
+For the next edit, it MAY use that commit as the comparison baseline only when
+the current origin descends from it. A change to the post on origin after that
+receipt still requires review. The receipt MUST NOT alter the editor's active
+branch, index, worktree, or the source file.
 If origin advances between candidate creation and push, fetch and retry with
 the same source snapshot a bounded number of times. A same-path race becomes
 review-required. A confirmed push reports awaiting deployment until the

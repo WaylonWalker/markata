@@ -62,6 +62,10 @@ func parseWorkspaceChanges(status, workspacePrefix string) ([]workspaceChange, e
 				return nil, fmt.Errorf("malformed Git rename/copy source")
 			}
 		}
+		if code == "??" && name == ".markata-notes-source-ready" {
+			// This source-volume startup marker is not a writer's draft.
+			continue
+		}
 		entry.Kind = workspaceChangeKind(code)
 		// Git status paths are repository-relative, even when the editor
 		// workspace is nested inside that repository. Do not omit changes

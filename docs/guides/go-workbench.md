@@ -545,7 +545,8 @@ To open the command palette with a complete example loaded, visit `/?example`.
 
 Select the **Changes** tab in the workspace sidebar to view the Git inventory.
 It enumerates the entire Git working tree, not only posts
-opened in the editor. Editable posts are listed first, followed by other files.
+opened in the editor. The internal source readiness marker is omitted.
+Editable posts are listed first, followed by other files.
 Use **Find a file** or the **All**, **Posts**, and **Other** filters to narrow
 the list. Select **Review queue** to open the review surface. It shows each
 file's Git status and compares supported text files with the last committed
@@ -587,9 +588,14 @@ marks the post as public and saves it to disk. The publisher prepares one commit
 from the latest origin revision containing only this post. Unrelated local
 commits, staged files, and drafts stay in your workspace and do not enter the
 published commit. Changes to other files on origin are included automatically.
-If origin also changed this post, the editor keeps your saved copy and opens a
-comparison with the origin copy. A remote race is retried a limited number of
-times without changing your active branch. A confirmed push reports **Sent to
+If your saved post already matches origin, the editor reports that it was
+already sent. If origin changed this post since the shared Git history, the
+editor keeps your saved copy and opens a comparison with the origin copy.
+A post created only in local Git history can publish when origin has not
+created or changed the same path. You can edit and publish the same post again;
+the editor remembers the last confirmed origin copy for that post. A remote
+race is retried a limited number of times without changing your active branch.
+A confirmed push reports **Sent to
 the site · live status not verified**. Use **Check live status** to verify a
 configured Builder Admin deployment. A lost push response is resolved by
 checking whether origin accepted the exact commit.

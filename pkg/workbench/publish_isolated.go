@@ -2,8 +2,11 @@ package workbench
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -62,11 +65,6 @@ func (h *Handler) servePublishIsolated(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnprocessableEntity, "a Git origin remote is required for publishing")
 		return
 	}
-	baseline, baselineExists, err := publishSourceAtRevision(ctx, root, req.Head, relative)
-	if err != nil {
-		fail(w, http.StatusConflict, "review baseline changed; reopen review")
-		return
-	}
 	message := strings.TrimSpace(req.Message)
 	if message == "" {
 		message = "Publish: " + relative
@@ -92,23 +90,23 @@ func (h *Handler) servePublishIsolated(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusServiceUnavailable, "cannot read the origin post")
 			return
 		}
-		if remoteExists == baselineExists && remoteSource != baseline {
-			base, baseErr := commitGit(ctx, root, "", "merge-base", req.Head, remote)
-			if baseErr != nil || !gitHashPattern.MatchString(base) {
-				h.writePublishSyncReview(ctx, w, root, relative, req.Head, remote, "The published post changed. Compare it with your saved draft.")
-				return
-			}
-			baseSource, baseExists, baseErr := publishSourceAtRevision(ctx, root, base, relative)
-			if baseErr != nil || baseExists != remoteExists || baseSource != remoteSource {
-				h.writePublishSyncReview(ctx, w, root, relative, req.Head, remote, "The published post changed. Compare it with your saved draft.")
-				return
-			}
-		} else if remoteExists != baselineExists {
-			h.writePublishSyncReview(ctx, w, root, relative, req.Head, remote, "The published post changed. Compare it with your saved draft.")
+		if remoteExists && remoteSource == source {
+			rememberIsolatedPublish(ctx, root, relative, remote)
+			writeIsolatedPublishResult(w, isolatedPublishResult{Status: "already-at-origin", Commit: remote, Branch: branch})
 			return
 		}
-		if remoteExists && remoteSource == source {
-			writeIsolatedPublishResult(w, isolatedPublishResult{Status: "already-at-origin", Commit: remote, Branch: branch})
+		base, baseErr := isolatedPublishBase(ctx, root, relative, req.Head, remote)
+		if baseErr != nil || !gitHashPattern.MatchString(base) {
+			h.writePublishSyncReview(ctx, w, root, relative, req.Head, remote, "Origin has a different history. Compare it with your saved draft.")
+			return
+		}
+		baseSource, baseExists, baseErr := publishSourceAtRevision(ctx, root, base, relative)
+		if baseErr != nil {
+			fail(w, http.StatusServiceUnavailable, "cannot read the shared post history")
+			return
+		}
+		if baseExists != remoteExists || baseSource != remoteSource {
+			h.writePublishSyncReview(ctx, w, root, relative, req.Head, remote, "The published post changed. Compare it with your saved draft.")
 			return
 		}
 		commit, blob, prepareErr := prepareIsolatedPublishCommit(ctx, root, remote, relative, source, message)
@@ -122,6 +120,7 @@ func (h *Handler) servePublishIsolated(w http.ResponseWriter, r *http.Request) {
 			err = pushIsolatedCandidate(ctx, root, branch, commit)
 		}
 		if err == nil {
+			rememberIsolatedPublish(ctx, root, relative, commit)
 			writeIsolatedPublishResult(w, isolatedPublishResult{Status: "pushed-awaiting-deployment", Commit: commit, Branch: branch})
 			return
 		}
@@ -131,6 +130,33 @@ func (h *Handler) servePublishIsolated(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	fail(w, http.StatusConflict, "origin kept changing; your saved draft is unchanged. Try publishing again")
+}
+
+func isolatedPublishRef(relative string) string {
+	return fmt.Sprintf("refs/markata/published/%x", sha256.Sum256([]byte(relative)))
+}
+
+func isolatedPublishBase(ctx context.Context, root, relative, head, remote string) (string, error) {
+	ref, err := commitGit(ctx, root, "", "for-each-ref", "--format=%(objectname)", isolatedPublishRef(relative))
+	if err != nil {
+		return "", err
+	}
+	if gitHashPattern.MatchString(ref) {
+		if _, err := commitGit(ctx, root, "", "merge-base", "--is-ancestor", ref, remote); err == nil {
+			return ref, nil
+		}
+	}
+	return commitGit(ctx, root, "", "merge-base", head, remote)
+}
+
+func rememberIsolatedPublish(ctx context.Context, root, relative, commit string) {
+	receiptCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if _, err := commitGit(receiptCtx, root, "", "update-ref", isolatedPublishRef(relative), commit); err != nil {
+		// The remote result is already confirmed. Keep its successful result and
+		// report this local receipt failure for investigation.
+		log.Printf("editor publish: cannot retain origin receipt for %s: %v", relative, err)
+	}
 }
 
 func prepareIsolatedPublishCommit(ctx context.Context, root, parent, relative, source, message string) (commit, blob string, err error) {
