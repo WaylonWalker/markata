@@ -141,6 +141,76 @@ func TestGitPublisherPush_RequiresSingleMarkdownFastForward(t *testing.T) {
 	}
 }
 
+func TestGitPublisherCandidatePushDoesNotRequireEditorBranchHead(t *testing.T) {
+	commit := strings.Repeat("a", 40)
+	parent := strings.Repeat("b", 40)
+	blob := strings.Repeat("c", 40)
+	remoteReads := 0
+	service := publisherTestService(func(_ context.Context, args ...string) (string, error) {
+		switch call := strings.Join(args, " "); call {
+		case "config --local --get remote.origin.url":
+			return publisherTestOrigin, nil
+		case "rev-list --parents -n 1 " + commit:
+			return commit + " " + parent, nil
+		case "diff-tree --no-commit-id --name-only -r " + commit:
+			return "pages/post.md", nil
+		case "ls-tree " + commit + " -- pages/post.md":
+			return "100644 blob " + blob + "\tpages/post.md", nil
+		case "ls-remote --heads " + publisherTestPush + " " + publisherTestBranch:
+			remoteReads++
+			if remoteReads == 1 {
+				return parent + "\t" + publisherTestBranch, nil
+			}
+			return commit + "\t" + publisherTestBranch, nil
+		case "push --porcelain " + publisherTestPush + " " + commit + ":" + publisherTestBranch:
+			return "", nil
+		default:
+			return "", errors.New("unexpected Git command: " + call)
+		}
+	})
+	request := gitPublisherCandidateRequest{Branch: publisherTestBranch, Commit: commit, Path: "pages/post.md", Blob: blob}
+	if err := service.pushCandidate(context.Background(), request); err != nil {
+		t.Fatalf("candidate push failed: %v", err)
+	}
+	if remoteReads != 2 {
+		t.Fatalf("remote checked %d times", remoteReads)
+	}
+	request.Blob = strings.Repeat("d", 40)
+	if err := service.pushCandidate(context.Background(), request); err == nil {
+		t.Fatal("candidate with different reviewed blob was accepted")
+	}
+}
+
+func TestGitPublisherCandidateFetchDoesNotReadEditorHead(t *testing.T) {
+	remote := strings.Repeat("b", 40)
+	service := publisherTestService(func(_ context.Context, args ...string) (string, error) {
+		switch call := strings.Join(args, " "); call {
+		case "config --local --get remote.origin.url":
+			return publisherTestOrigin, nil
+		case "fetch --no-tags --no-write-fetch-head " + publisherTestPush + " +" + publisherTestBranch + ":refs/markata-sync/main":
+			return "", nil
+		case "rev-parse --verify refs/markata-sync/main":
+			return remote, nil
+		default:
+			return "", errors.New("unexpected Git command: " + call)
+		}
+	})
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost,
+		gitPublisherCandidateFetchPath+"?branch="+publisherTestBranch, http.NoBody)
+	rec := httptest.NewRecorder()
+	service.handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("candidate fetch status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var result gitPublisherRemoteResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Head != remote {
+		t.Fatalf("candidate base=%s, want %s", result.Head, remote)
+	}
+}
+
 func TestUnixGitPublisher_RemoteHeadUsesLocalSocket(t *testing.T) {
 	commit := strings.Repeat("a", 40)
 	remote := strings.Repeat("b", 40)

@@ -17,13 +17,11 @@ A scratch file MUST NOT be treated as a site post. Its action MUST indicate that
 it needs to be saved to the site first. The editor MUST distinguish autosaved
 workspace content from content that has been deployed successfully.
 
-The quick-publish action MUST show a disabled **Up to date** state only when a
-verified saved-source review confirms that the active, public, non-draft post
-matches its local Git commit. Editing the source MUST restore **Publish post**.
-Unknown Git state MUST NOT be presented as up to date. The status MUST NOT
-imply remote push or live deployment. The existing publish menu MUST retain
-access to detailed comparison. Reuse the change gutter review request rather
-than adding a second polling loop.
+The quick-publish action MUST remain available when the saved post matches a
+local Git commit, since that commit may not be on origin. It MAY report that
+the exact source is already on origin after a remote check. The status MUST
+NOT imply live deployment without release verification. The existing publish
+menu MUST retain access to detailed comparison.
 
 The desktop review MUST support side-by-side rendered versions, while mobile
 MUST show one version at a time with tap targets and optional horizontal swiping.
@@ -147,6 +145,27 @@ until it has its own safe workflow. Do not enable a hosted Discard action until
 the durable journal and authorization contract above are implemented.
 
 ## Next steps: publishing back end
+
+### One-click publication isolation
+
+The primary Publish action MUST snapshot the exact saved Markdown source and
+publish it from a temporary commit whose parent is the latest confirmed origin
+revision. It MUST NOT advance, rebase, reset, or stage the editor checkout's
+active branch, index, or worktree. Unrelated local commits and saved files MUST
+neither block nor enter the selected-post commit. A normal fast-forward push
+MUST be used; force pushes are forbidden.
+
+Before creating the candidate, compare the selected path on origin with the
+common base of the editor checkout and origin. If origin changed that path,
+return both versions for review and retain the saved source. Changes to other
+origin paths become part of the candidate's base without prompting the writer.
+If origin advances between candidate creation and push, fetch and retry with
+the same source snapshot a bounded number of times. A same-path race becomes
+review-required. A confirmed push reports awaiting deployment until the
+deployed source revision is verified.
+
+The detailed local Commit and Push controls remain Git-oriented tools. The
+primary Publish path uses the isolated transaction described above.
 
 Prepare should return an opaque review token bound to the selected path, saved
 source digest, baseline commit, deployment revision, and publication settings.

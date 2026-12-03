@@ -1,0 +1,183 @@
+package workbench
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/WaylonWalker/markata/pkg/editorworkspace"
+)
+
+type isolatedPublishResult struct {
+	Status string `json:"status"`
+	Commit string `json:"commit,omitempty"`
+	Branch string `json:"branch,omitempty"`
+}
+
+// servePublishIsolated publishes one frozen source revision on top of origin.
+// The editor checkout's branch, worktree, and index are never modified.
+//
+//nolint:gocyclo // Each explicit safety gate prevents an unsafe Git mutation.
+func (h *Handler) servePublishIsolated(w http.ResponseWriter, r *http.Request) {
+	var req commitRequest
+	if !h.readPublishInput(w, r, &req) {
+		return
+	}
+	if !gitHashPattern.MatchString(req.Head) || !gitHashPattern.MatchString(req.Version) {
+		fail(w, http.StatusBadRequest, "expected revision hashes are required")
+		return
+	}
+	root, relative, err := h.publishPath(req.Path)
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, "select a publishable site Markdown post")
+		return
+	}
+	source, err := h.workspace.Read(req.Path)
+	if err != nil || editorworkspace.SourceVersion(source) != req.Version {
+		fail(w, http.StatusConflict, "saved post changed; review its latest version")
+		return
+	}
+	if err := validatePublicationMetadata(source); err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	head, err := commitGit(ctx, root, "", "rev-parse", "HEAD")
+	if err != nil || head != req.Head {
+		fail(w, http.StatusConflict, "repository changed since review; reopen review")
+		return
+	}
+	branch, err := commitGit(ctx, root, "", "symbolic-ref", "-q", "HEAD")
+	if err != nil || !branchPattern.MatchString(branch) {
+		fail(w, http.StatusConflict, "a named publication branch is required")
+		return
+	}
+	if _, err := commitGit(ctx, root, "", "remote", "get-url", "--push", "origin"); err != nil {
+		fail(w, http.StatusUnprocessableEntity, "a Git origin remote is required for publishing")
+		return
+	}
+	baseline, baselineExists, err := publishSourceAtRevision(ctx, root, req.Head, relative)
+	if err != nil {
+		fail(w, http.StatusConflict, "review baseline changed; reopen review")
+		return
+	}
+	message := strings.TrimSpace(req.Message)
+	if message == "" {
+		message = "Publish: " + relative
+	}
+	if len(message) > 4000 || strings.ContainsRune(message, 0) {
+		fail(w, http.StatusBadRequest, "commit message must be at most 4000 bytes and contain no NUL characters")
+		return
+	}
+	for attempt := 0; attempt < 3; attempt++ {
+		var remote string
+		var fetchErr error
+		if h.gitPublisher != nil {
+			remote, fetchErr = h.gitPublisher.FetchCandidate(ctx, branch)
+		} else {
+			remote, fetchErr = h.fetchPublishRemote(ctx, root, branch, req.Head)
+		}
+		if fetchErr != nil {
+			fail(w, http.StatusServiceUnavailable, "cannot fetch origin; your saved post is unchanged")
+			return
+		}
+		remoteSource, remoteExists, readErr := publishSourceAtRevision(ctx, root, remote, relative)
+		if readErr != nil {
+			fail(w, http.StatusServiceUnavailable, "cannot read the origin post")
+			return
+		}
+		if remoteExists == baselineExists && remoteSource != baseline {
+			base, baseErr := commitGit(ctx, root, "", "merge-base", req.Head, remote)
+			if baseErr != nil || !gitHashPattern.MatchString(base) {
+				h.writePublishSyncReview(ctx, w, root, relative, req.Head, remote, "The published post changed. Compare it with your saved draft.")
+				return
+			}
+			baseSource, baseExists, baseErr := publishSourceAtRevision(ctx, root, base, relative)
+			if baseErr != nil || baseExists != remoteExists || baseSource != remoteSource {
+				h.writePublishSyncReview(ctx, w, root, relative, req.Head, remote, "The published post changed. Compare it with your saved draft.")
+				return
+			}
+		} else if remoteExists != baselineExists {
+			h.writePublishSyncReview(ctx, w, root, relative, req.Head, remote, "The published post changed. Compare it with your saved draft.")
+			return
+		}
+		if remoteExists && remoteSource == source {
+			writeIsolatedPublishResult(w, isolatedPublishResult{Status: "already-at-origin", Commit: remote, Branch: branch})
+			return
+		}
+		commit, blob, prepareErr := prepareIsolatedPublishCommit(ctx, root, remote, relative, source, message)
+		if prepareErr != nil {
+			fail(w, http.StatusServiceUnavailable, "cannot prepare this post for publication")
+			return
+		}
+		if h.gitPublisher != nil {
+			err = h.gitPublisher.PushCandidate(ctx, branch, commit, relative, blob)
+		} else {
+			err = pushIsolatedCandidate(ctx, root, branch, commit)
+		}
+		if err == nil {
+			writeIsolatedPublishResult(w, isolatedPublishResult{Status: "pushed-awaiting-deployment", Commit: commit, Branch: branch})
+			return
+		}
+		if !strings.Contains(err.Error(), "remote branch changed") {
+			fail(w, http.StatusServiceUnavailable, "could not push this post; your saved draft is unchanged")
+			return
+		}
+	}
+	fail(w, http.StatusConflict, "origin kept changing; your saved draft is unchanged. Try publishing again")
+}
+
+func prepareIsolatedPublishCommit(ctx context.Context, root, parent, relative, source, message string) (commit, blob string, err error) {
+	temp, err := os.MkdirTemp("", "markata-publish-index-")
+	if err != nil {
+		return "", "", err
+	}
+	defer os.RemoveAll(temp)
+	index := filepath.Join(temp, "index")
+	if _, err = commitGit(ctx, root, index, "read-tree", parent); err != nil {
+		return "", "", err
+	}
+	blob, err = hashApprovedSource(ctx, root, source)
+	if err != nil {
+		return "", "", err
+	}
+	if _, err = commitGit(ctx, root, index, "update-index", "--add", "--cacheinfo", "100644,"+blob+","+relative); err != nil {
+		return "", "", err
+	}
+	tree, err := commitGit(ctx, root, index, "write-tree")
+	if err != nil {
+		return "", "", err
+	}
+	commit, err = commitGit(ctx, root, "", "commit-tree", tree, "-p", parent, "-m", message)
+	return commit, blob, err
+}
+
+func pushIsolatedCandidate(ctx context.Context, root, branch, commit string) error {
+	_, pushErr := commitGit(ctx, root, "", "push", "--porcelain", "origin", commit+":"+branch)
+	remote, err := commitGit(ctx, root, "", "ls-remote", "--heads", "origin", branch)
+	fields := strings.Fields(remote)
+	if err != nil || len(fields) != 2 || fields[1] != branch {
+		return errors.New("cannot confirm remote branch")
+	}
+	if fields[0] == commit {
+		return nil
+	}
+	if pushErr != nil {
+		return errors.New("remote branch changed")
+	}
+	return errors.New("push completed but the remote revision could not be confirmed")
+}
+
+func writeIsolatedPublishResult(w http.ResponseWriter, result isolatedPublishResult) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(result); err != nil {
+		return
+	}
+}

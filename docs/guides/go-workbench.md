@@ -576,31 +576,23 @@ when a site file saves or the editor regains focus. Opening the view shows its
 last inventory immediately while a fresh Git status check runs. **Review** for
 the active post is in the Changes panel header.
 
-A saved public post that matches its local Git commit shows **Up to date**.
-Editing it re-enables **Publish post**. Drafts and unpublished posts remain
-publishable. This status does not verify the remote branch or a live deployment.
-The existing publishing menu provides detailed comparison and review.
+A saved public post can still show **Publish post** when it matches a local Git
+commit. The editor checks origin when you publish; a local commit alone does not
+prove that the post reached the site. The publishing menu provides detailed
+comparison and review.
 
 Use **Publish post** in the header or **Ctrl/Cmd+S** (Emacs **Ctrl-X Ctrl-S**,
 Vim `:w`) to publish *only the active site Markdown post*. This explicitly
-marks the post as public, saves it to disk, verifies the remote branch equals
-the local pre-publish commit, then creates an isolated one-file commit and
-pushes it. Any unrelated local commits block the quick path rather than
-being pushed unexpectedly. The status says **Published to Git**, not Live;
-deployment verification is separate. If the network push fails, the in-memory
-session can retry the pending commit without creating a duplicate. If the push
-response was lost after origin accepted the exact commit, retry confirms that
-commit instead of pushing it again. A confirmed push closes the review dialog
-and leaves **Pushed to origin · live status not verified** beside the save
-status. Use **Check live status** to verify a configured Builder Admin
-deployment. If origin moves, the editor makes one safe sync attempt. It
-fast-forwards when the post is unchanged and rebases this post's single commit
-when origin changed separate files. It preserves unrelated unsaved drafts.
+marks the post as public and saves it to disk. The publisher prepares one commit
+from the latest origin revision containing only this post. Unrelated local
+commits, staged files, and drafts stay in your workspace and do not enter the
+published commit. Changes to other files on origin are included automatically.
 If origin also changed this post, the editor keeps your saved copy and opens a
-source comparison with the origin copy. It does not overwrite either version.
-Other local commits, staged changes, and uncertain overlaps require manual
-review. A second origin change stops the automatic retry and keeps the local
-commit for review.
+comparison with the origin copy. A remote race is retried a limited number of
+times without changing your active branch. A confirmed push reports **Sent to
+the site · live status not verified**. Use **Check live status** to verify a
+configured Builder Admin deployment. A lost push response is resolved by
+checking whether origin accepted the exact commit.
 
 Use the separate **Review changes** control or **Ctrl/Cmd+Shift+Enter** when
 you want a detailed comparison of the active post. The optional advanced

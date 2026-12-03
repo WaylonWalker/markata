@@ -738,7 +738,8 @@
   );
 
   window.addEventListener('markata:publish-status', (event) => {
-    const { message, type = 'info', pending = false } = event.detail || {};
+    const { message, type = 'info', pending = false, dismiss = false } = event.detail || {};
+    if (dismiss) { hideToast(); return; }
     if (!message) return;
     clearTimeout(toastTimer);
     toast.dataset.state = type;

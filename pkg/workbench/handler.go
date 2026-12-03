@@ -872,7 +872,7 @@ func isWorkspaceRoute(routePath, method string) bool {
 		return method == http.MethodPost
 	case routePath == "/workspace/file":
 		return method == http.MethodGet || method == http.MethodPut || method == http.MethodPost
-	case routePath == "/workspace/publish/commit" || routePath == "/workspace/publish/push" || routePath == "/workspace/publish/discard" || routePath == "/workspace/publish/sync":
+	case routePath == "/workspace/publish/commit" || routePath == "/workspace/publish/push" || routePath == "/workspace/publish/discard" || routePath == "/workspace/publish/sync" || routePath == "/workspace/publish/isolated":
 		return method == http.MethodPost
 	case routePath == "/workspace/publish/deployment" || routePath == "/workspace/publish/review" || routePath == "/workspace/publish/readiness":
 		return method == http.MethodGet
@@ -1248,6 +1248,10 @@ func (h *Handler) serveWorkspace(w http.ResponseWriter, r *http.Request) {
 		h.workspaceWriteMu.Lock()
 		defer h.workspaceWriteMu.Unlock()
 		h.servePublishCommit(w, r)
+		return
+	}
+	if r.URL.Path == "/workspace/publish/isolated" {
+		h.servePublishIsolated(w, r)
 		return
 	}
 	if r.URL.Path == "/workspace/publish/sync" {
