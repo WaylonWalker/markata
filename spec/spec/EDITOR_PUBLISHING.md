@@ -169,7 +169,10 @@ After a confirmed push or an exact origin match, the publisher MUST remember
 that origin commit in a private per-post Git ref outside the active branch.
 For the next edit, it MAY use that commit as the comparison baseline only when
 the current origin descends from it. A change to the post on origin after that
-receipt still requires review. The receipt MUST NOT alter the editor's active
+receipt still requires review. Each publish request MUST freeze the receipt it
+observed before fetching origin; a newer receipt written by a concurrent
+request MUST NOT silently become that request's baseline during a retry.
+The receipt MUST NOT alter the editor's active
 branch, index, worktree, or the source file.
 If origin advances between candidate creation and push, fetch and retry with
 the same source snapshot a bounded number of times. A same-path race becomes

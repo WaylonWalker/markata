@@ -29,6 +29,24 @@ type isolatedPublishTestResult struct {
 	RemoteSource string `json:"remote_source"`
 }
 
+type racingCandidatePublisher struct {
+	fetch func() string
+}
+
+func (p racingCandidatePublisher) RemoteHead(context.Context, string, string) (string, error) {
+	return "", nil
+}
+func (p racingCandidatePublisher) FetchRemote(context.Context, string, string) (string, error) {
+	return "", nil
+}
+func (p racingCandidatePublisher) FetchCandidate(context.Context, string) (string, error) {
+	return p.fetch(), nil
+}
+func (p racingCandidatePublisher) Push(context.Context, string, string) error { return nil }
+func (p racingCandidatePublisher) PushCandidate(context.Context, string, string, string, string) error {
+	return nil
+}
+
 func requestIsolatedPublish(t *testing.T, handler *Handler, head, source string) (*httptest.ResponseRecorder, isolatedPublishTestResult) {
 	return requestIsolatedPublishPath(t, handler, "posts/one.md", head, source)
 }
@@ -153,6 +171,44 @@ func TestIsolatedPublishAlreadyMatchesOriginDespiteLocalHead(t *testing.T) {
 	rec, result = requestIsolatedPublish(t, handler, head, draft)
 	if rec.Code != http.StatusConflict || result.Status != "review-required" || result.RemoteSource != thirdParty {
 		t.Fatalf("third-party conflict status=%d result=%+v body=%s", rec.Code, result, rec.Body.String())
+	}
+}
+
+func TestIsolatedPublishDoesNotAdoptNewReceiptDuringRace(t *testing.T) {
+	root, handler := initPublishRepository(t)
+	remoteWork, branch := setupPublishSyncRemote(t, root)
+	head := isolatedGit(t, root, "rev-parse", "HEAD")
+	first := "---\npublished: true\n---\n\n# First publish\n"
+	if err := os.WriteFile(filepath.Join(root, "posts", "one.md"), []byte(first), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec, result := requestIsolatedPublish(t, handler, head, first)
+	if rec.Code != http.StatusOK || result.Status != "pushed-awaiting-deployment" {
+		t.Fatalf("first publish status=%d result=%+v", rec.Code, result)
+	}
+	gitForReviewTest(t, remoteWork, "pull", "--ff-only")
+	second := "---\npublished: true\n---\n\n# My next edit\n"
+	if err := os.WriteFile(filepath.Join(root, "posts", "one.md"), []byte(second), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other := "---\npublished: true\n---\n\n# Concurrent edit\n"
+	handler.gitPublisher = racingCandidatePublisher{fetch: func() string {
+		if err := os.WriteFile(filepath.Join(remoteWork, "posts", "one.md"), []byte(other), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitForReviewTest(t, remoteWork, "add", "posts/one.md")
+		gitForReviewTest(t, remoteWork, "commit", "-qm", "concurrent origin edit")
+		gitForReviewTest(t, remoteWork, "push", "origin", strings.TrimPrefix(branch, "refs/heads/"))
+		gitForReviewTest(t, root, "fetch", "origin", strings.TrimPrefix(branch, "refs/heads/"))
+		remote := isolatedGit(t, root, "rev-parse", "FETCH_HEAD")
+		// Simulate another request recording a newer receipt after this
+		// request began. It must not become this request's baseline.
+		gitForReviewTest(t, root, "update-ref", isolatedPublishRef("posts/one.md"), remote)
+		return remote
+	}}
+	rec, result = requestIsolatedPublish(t, handler, head, second)
+	if rec.Code != http.StatusConflict || result.Status != "review-required" || result.RemoteSource != other {
+		t.Fatalf("concurrent edit status=%d result=%+v body=%s", rec.Code, result, rec.Body.String())
 	}
 }
 

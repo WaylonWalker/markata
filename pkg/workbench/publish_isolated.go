@@ -73,6 +73,11 @@ func (h *Handler) servePublishIsolated(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "commit message must be at most 4000 bytes and contain no NUL characters")
 		return
 	}
+	receipt, receiptErr := isolatedPublishReceipt(ctx, root, relative)
+	if receiptErr != nil {
+		fail(w, http.StatusServiceUnavailable, "cannot read the last confirmed post revision")
+		return
+	}
 	for attempt := 0; attempt < 3; attempt++ {
 		var remote string
 		var fetchErr error
@@ -95,7 +100,7 @@ func (h *Handler) servePublishIsolated(w http.ResponseWriter, r *http.Request) {
 			writeIsolatedPublishResult(w, isolatedPublishResult{Status: "already-at-origin", Commit: remote, Branch: branch})
 			return
 		}
-		base, baseErr := isolatedPublishBase(ctx, root, relative, req.Head, remote)
+		base, baseErr := isolatedPublishBase(ctx, root, req.Head, remote, receipt)
 		if baseErr != nil || !gitHashPattern.MatchString(base) {
 			h.writePublishSyncReview(ctx, w, root, relative, req.Head, remote, "Origin has a different history. Compare it with your saved draft.")
 			return
@@ -136,14 +141,21 @@ func isolatedPublishRef(relative string) string {
 	return fmt.Sprintf("refs/markata/published/%x", sha256.Sum256([]byte(relative)))
 }
 
-func isolatedPublishBase(ctx context.Context, root, relative, head, remote string) (string, error) {
+func isolatedPublishReceipt(ctx context.Context, root, relative string) (string, error) {
 	ref, err := commitGit(ctx, root, "", "for-each-ref", "--format=%(objectname)", isolatedPublishRef(relative))
 	if err != nil {
 		return "", err
 	}
-	if gitHashPattern.MatchString(ref) {
-		if _, err := commitGit(ctx, root, "", "merge-base", "--is-ancestor", ref, remote); err == nil {
-			return ref, nil
+	if ref != "" && !gitHashPattern.MatchString(ref) {
+		return "", errors.New("invalid post publication receipt")
+	}
+	return ref, nil
+}
+
+func isolatedPublishBase(ctx context.Context, root, head, remote, receipt string) (string, error) {
+	if receipt != "" {
+		if _, err := commitGit(ctx, root, "", "merge-base", "--is-ancestor", receipt, remote); err == nil {
+			return receipt, nil
 		}
 	}
 	return commitGit(ctx, root, "", "merge-base", head, remote)
