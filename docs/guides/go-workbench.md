@@ -564,6 +564,11 @@ opens the full review for an unstaged Markdown post. **Open in editor** opens
 an editable Markdown post without changing its worktree status. In the reset
 review, select **Discard changes…** and confirm to restore the exact last
 committed source.
+For a post that still needs review, select **Publish post…** in the queue to
+open its final review. From there, **Publish post** sends only that post to
+GitHub. Opening the review does not publish it. A post labeled **Sent to GitHub**
+does not offer another publish action until you edit it again. Other files,
+deleted posts, and conflicted posts cannot be published from the queue.
 Select **Full review…** in the diff header to choose Rendered diff, Side by
 side, Source diff, or Full diff for a Markdown post.
 The workbench disables reset for staged files, deleted files, conflicts,
@@ -572,8 +577,8 @@ rejects stale source versions or a changed Git baseline. Other files can be
 compared when they are supported text files, but this flow does not reset them.
 
 The panel refreshes after a successful commit, push, or discard and
-periodically while open. This is an inspection and triage view; multi-file
-selection and **Publish selected** are not available. A local commit is not a
+periodically while open. Multi-file selection and **Publish selected** are not
+available. A local commit is not a
 remote publication, and a push does not prove the site is live. If Git status
 fails, the panel reports an error rather than pretending there are no changes.
 The change count is loaded in the background when the editor starts and refreshed

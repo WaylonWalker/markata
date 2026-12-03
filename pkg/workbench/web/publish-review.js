@@ -1291,6 +1291,15 @@
       return 'This Markdown file is not available in the editor workspace.';
     return '';
   }
+  function publishUnavailableReason(change) {
+    if (change.confirmed_sent) return 'This saved post was already sent to GitHub.';
+    if (!change.workspace) return 'This file is outside the selected site.';
+    if (change.kind === 'deleted') return 'Deleted files cannot be published.';
+    if (change.kind === 'conflict') return 'Resolve this Git conflict before publishing.';
+    if (!change.markdown) return 'Only site Markdown posts can be published.';
+    if (!isOpenableWorkspacePost(change)) return 'This post is not available in the editor workspace.';
+    return '';
+  }
   function isOpenableWorkspacePost(change) {
     return Boolean(change.workspace && change.markdown && change.editor_path &&
       !['deleted', 'conflict'].includes(change.kind) &&
@@ -1345,6 +1354,25 @@
     detail.querySelector('#workspace-review-baseline').textContent = 'Baseline unavailable';
     detail.querySelector('#workspace-review-working').textContent = '';
   }
+  async function openWorkspacePostReview(change, button, failureLabel) {
+    if (button.disabled) return;
+    const originalLabel = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Opening review…';
+    try {
+      if (!window.MarkataSiteTree?.openFile || !window.MarkataPublishReview?.open)
+        throw new Error('Post review is unavailable. Reload the editor and try again.');
+      await window.MarkataSiteTree.openFile(change.editor_path);
+      if (window.MarkataSiteTree.activeFile?.() !== change.editor_path)
+        throw new Error('The selected file is not available in the editor workspace.');
+      changesReviewDialog.close();
+      await window.MarkataPublishReview.open();
+    } catch (error) {
+      button.disabled = false;
+      button.textContent = originalLabel;
+      showWorkspaceChangeUnavailable('Could not open the ' + failureLabel + ': ' + error.message);
+    }
+  }
   async function selectWorkspaceChange(path) {
     if (!changesReviewDialog?.open) return;
     const change = changesSnapshot?.entries.find(entry => entry.path === path);
@@ -1359,7 +1387,7 @@
       '<p class="workspace-review-load" id="workspace-review-load" role="status">Loading saved source comparison…</p>' +
       '<div class="workspace-review-diff-wrap" id="workspace-review-diff-wrap" hidden><div class="workspace-review-diff" id="workspace-review-diff" role="region" tabindex="0" aria-label="Source diff"></div></div>' +
       '<p class="workspace-review-unavailable" id="workspace-review-unavailable" role="status" hidden></p>' +
-      '<footer class="workspace-review-actions"><div><strong>Keep leaves this saved file unchanged.</strong><span id="workspace-review-reset-note">Full review has rendered, side-by-side, source, and full diff modes; reset needs confirmation.</span></div><button type="button" id="workspace-review-keep">Keep in workspace</button><button type="button" id="workspace-review-open-file">Open in editor</button><button type="button" id="workspace-review-reset">Review and reset…</button></footer>';
+      '<footer class="workspace-review-actions"><div><strong id="workspace-review-action-summary">Keep leaves this saved file unchanged.</strong><span id="workspace-review-reset-note">Full review has rendered, side-by-side, source, and full diff modes; reset needs confirmation.</span></div><button type="button" id="workspace-review-keep">Keep in workspace</button><button type="button" id="workspace-review-open-file">Open in editor</button><button type="button" id="workspace-review-reset">Review and reset…</button><button type="button" id="workspace-review-publish">Publish post…</button></footer>';
     const detail = changesReviewDetail;
     detail.querySelector('#workspace-review-kind').textContent = changeLabel(change) + ' · ' + change.status;
     detail.querySelector('#workspace-review-path').textContent = change.path;
@@ -1383,7 +1411,13 @@
     const reset = detail.querySelector('#workspace-review-reset');
     const formats = detail.querySelector('#workspace-review-formats');
     const openFile = detail.querySelector('#workspace-review-open-file');
+    const publish = detail.querySelector('#workspace-review-publish');
     const resetReason = resetUnavailableReason(change);
+    const publishReason = publishUnavailableReason(change);
+    publish.disabled = Boolean(publishReason);
+    publish.title = publishReason || 'Open final review to publish only this post.';
+    detail.querySelector('#workspace-review-action-summary').textContent = publishReason ||
+      'Publish sends only this post after a final review.';
     reset.disabled = Boolean(resetReason);
     detail.querySelector('#workspace-review-reset-note').textContent = resetReason || 'Full review has rendered, side-by-side, source, and full diff modes; reset needs confirmation.';
     reset.title = resetReason || 'Open the saved Markdown post and review its reset safeguards.';
@@ -1391,22 +1425,7 @@
     formats.title = formats.disabled
       ? 'Full review modes are available for Markdown posts in this workspace.'
       : 'Choose rendered, side-by-side, source, or full diff.';
-    formats.addEventListener('click', async () => {
-      if (formats.disabled || !window.MarkataSiteTree?.openFile || !window.MarkataPublishReview?.open) return;
-      formats.disabled = true;
-      formats.textContent = 'Opening review…';
-      try {
-        await window.MarkataSiteTree.openFile(change.editor_path);
-        if (window.MarkataSiteTree.activeFile?.() !== change.editor_path)
-          throw new Error('The selected file is not available in the editor workspace.');
-        changesReviewDialog.close();
-        await window.MarkataPublishReview.open();
-      } catch (error) {
-        formats.disabled = false;
-        formats.textContent = 'Full review…';
-        showWorkspaceChangeUnavailable('Could not open the full post review: ' + error.message);
-      }
-    });
+    formats.addEventListener('click', () => openWorkspacePostReview(change, formats, 'full post review'));
     openFile.disabled = !isOpenableWorkspacePost(change);
     openFile.title = openFile.disabled ? resetReason || 'This file cannot be opened in the editor.' : 'Open this Markdown post in the editor.';
     openFile.addEventListener('click', async () => {
@@ -1423,22 +1442,8 @@
         showWorkspaceChangeUnavailable('Could not open this file: ' + error.message);
       }
     });
-    reset.addEventListener('click', async () => {
-      if (reset.disabled || !window.MarkataSiteTree?.openFile || !window.MarkataPublishReview?.open) return;
-      reset.disabled = true;
-      reset.textContent = 'Opening review…';
-      try {
-        await window.MarkataSiteTree.openFile(change.editor_path);
-        if (window.MarkataSiteTree.activeFile?.() !== change.editor_path)
-          throw new Error('The selected file is not available in the editor workspace.');
-        changesReviewDialog.close();
-        await window.MarkataPublishReview.open();
-      } catch (error) {
-        reset.disabled = false;
-        reset.textContent = 'Review and reset…';
-        showWorkspaceChangeUnavailable('Could not open the post review: ' + error.message);
-      }
-    });
+    reset.addEventListener('click', () => openWorkspacePostReview(change, reset, 'post review'));
+    publish.addEventListener('click', () => openWorkspacePostReview(change, publish, 'publish review'));
     if (resetReason) reset.title = resetReason;
     if (!change.workspace) {
       showWorkspaceChangeUnavailable('This change is outside the selected site. Its path and Git status are listed here, but source content is not opened from this workspace.');
@@ -1577,7 +1582,7 @@
     changesReviewDialog.setAttribute('aria-labelledby', 'workspace-review-title');
     changesReviewDialog.innerHTML =
       '<header class="workspace-review-header"><div><small>WORKSPACE REVIEW</small><h2 id="workspace-review-title">Review changes</h2>' +
-      '<p>Compare saved files with the last committed version. This review does not publish anything.</p></div>' +
+      '<p>Select a file to compare. Publishing a post requires a final review.</p></div>' +
       '<div class="workspace-review-header-tools"><span id="workspace-review-position">0 / 0</span><span id="workspace-review-progress">0 kept · 0 to review</span>' +
       '<button type="button" id="workspace-review-refresh" title="Refresh inventory">Refresh</button>' +
       '<button type="button" id="workspace-review-close" aria-label="Close review">×</button></div></header>' +

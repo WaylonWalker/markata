@@ -221,7 +221,7 @@
 .workspace-review-actions>div{display:flex;flex-direction:column;flex:1 1 220px;min-width:180px;gap:2px}
 .workspace-review-actions strong{font-size:10px}
 .workspace-review-actions span{color:var(--color-text-muted,#777);font-size:9px}
-.workspace-review-actions #workspace-review-reset{background:var(--color-primary,#245fc5);border-color:var(--color-primary,#245fc5);color:var(--color-on-primary,#fff)}
+.workspace-review-actions #workspace-review-publish{background:var(--color-primary,#245fc5);border-color:var(--color-primary,#245fc5);color:var(--color-on-primary,#fff)}
 .workspace-review-actions button:disabled{opacity:.48;cursor:not-allowed}
 @media(max-width:760px){
  #workspace-changes-review{width:100vw;max-width:none;height:100dvh;max-height:100dvh;border-radius:0;border:0}
