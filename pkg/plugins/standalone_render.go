@@ -160,6 +160,9 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 }
 
 func (r *StandaloneResult) renderDiagrams(post *models.Post, options StandaloneOptions) error {
+	if err := r.renderDrawio(post, options); err != nil {
+		return fmt.Errorf("render drawio: %w", err)
+	}
 	if err := r.renderExcalidraw(post, options); err != nil {
 		return fmt.Errorf("render excalidraw: %w", err)
 	}
