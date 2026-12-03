@@ -75,8 +75,16 @@ files. Git HEAD is the last commit, not a verified deployment revision.
 
 **Keep in workspace** is a session-only review decision. It leaves the file and
 Git index unchanged and does not stage, commit, push, publish, or remove the
-entry from the Git inventory. **Review and reset** opens the existing
-single-document Review flow only for eligible workspace Markdown files. Reset
+entry from the Git inventory. For a selected workspace Markdown post that still
+needs review, **Publish post…** MUST open the existing single-document Review
+flow with its explicit per-post publish action. Opening that flow MUST NOT
+publish by itself. The user MUST review the selected post, even when a different
+post was active before opening the queue; publication MUST retain the existing
+source, origin, and stale-revision safeguards. A post already confirmed sent to
+origin MUST show that publishing is unnecessary. Deleted, conflicted, out-of-site,
+and non-Markdown files MUST NOT offer an active publish action, with a reason
+available to the writer. **Review and reset** opens the same single-document
+Review flow only for eligible workspace Markdown files. Reset
 must retain its explicit confirmation, exact saved-source and Git-baseline
 preconditions, and stale-draft refusal. It remains unavailable for staged
 changes, deleted files, conflicts, and out-of-site or non-Markdown files, with
@@ -87,9 +95,10 @@ The Changes queue MUST keep its quick source comparison readable without the
 optional full-diff renderer. Its Markdown review action MUST expose the
 existing rendered, side-by-side, source, and full-diff modes.
 
-The review queue is an inspection and triage surface; multi-file commit and
-publish remain separate workflows. Closing review leaves all workspace changes
-untouched. Never equate an empty worktree with a fully pushed or live site;
+The review queue supports publication of one selected post through the
+single-document flow; multi-file commit and publish remain separate workflows.
+Closing review leaves all workspace changes untouched. Never equate an empty
+worktree with a fully pushed or live site;
 local commits may be ahead of the remote. See `GO_WORKBENCH.md` for the
 keyboard, responsive layout, refresh, and session-progress requirements.
 

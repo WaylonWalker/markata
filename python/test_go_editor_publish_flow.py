@@ -54,6 +54,11 @@ class GoEditorPublishFlowTest(unittest.TestCase):
             "---\npublished: true\ndraft: false\n---\n\n# Before send\n",
             encoding="utf-8",
         )
+        review_post = posts / "review-publish.md"
+        review_post.write_text(
+            "---\npublished: true\ndraft: false\n---\n\n# Before review\n",
+            encoding="utf-8",
+        )
         sync_post = posts / "sync-publish.md"
         sync_post.write_text(
             "---\npublished: false\ndraft: false\n---\n\n# Sync before\n",
@@ -76,7 +81,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         external_post.write_text("# First external version\n", encoding="utf-8")
         clean_post = posts / "autosave-clean.md"
         clean_post.write_text("# Initial clean draft\n", encoding="utf-8")
-        cls.git(cls.site, "add", "markata-go.toml", "posts/publish-flow.md", "posts/long-gutter.md", "posts/discard-flow.md", "posts/external-edit.md", "posts/autosave-clean.md", "posts/quick-publish.md", "posts/sent-status.md", "posts/sync-publish.md", "posts/conflict-publish.md")
+        cls.git(cls.site, "add", "markata-go.toml", "posts/publish-flow.md", "posts/long-gutter.md", "posts/discard-flow.md", "posts/external-edit.md", "posts/autosave-clean.md", "posts/quick-publish.md", "posts/sent-status.md", "posts/review-publish.md", "posts/sync-publish.md", "posts/conflict-publish.md")
         cls.git(cls.site, "commit", "-m", "Fixture baseline")
         cls.git(cls.site, "push", "-u", "origin", "main")
 
@@ -543,6 +548,14 @@ class GoEditorPublishFlowTest(unittest.TestCase):
             expect(panel.locator("#workspace-changes-summary")).to_contain_text("to review")
             # A mobile bottom sheet should never exceed the device viewport.
             assert panel.bounding_box()["width"] <= 391
+            panel.locator("#workspace-changes-review-open").click()
+            review = page.locator("#workspace-changes-review")
+            review.locator(".workspace-review-item").filter(has_text="posts/changes-untracked.md").click()
+            publish = review.locator("#workspace-review-publish")
+            expect(publish).to_be_visible()
+            button_box = publish.bounding_box()
+            assert button_box["x"] >= 0 and button_box["x"] + button_box["width"] <= 391
+            review.locator("#workspace-review-close").click()
             panel.locator("#workspace-changes-close").click()
             expect(panel).not_to_be_visible()
         finally:
@@ -572,6 +585,33 @@ class GoEditorPublishFlowTest(unittest.TestCase):
             expect(page.locator("#publish-review")).not_to_be_visible()
         finally:
             post.write_text(original, encoding="utf-8")
+
+    def test_changes_review_publishes_selected_post_after_final_review(self):
+        post = self.site / "posts" / "review-publish.md"
+        original = post.read_text(encoding="utf-8")
+        self.addCleanup(lambda: post.write_text(original, encoding="utf-8"))
+        post.write_text(original.replace("# Before review", "# Published from review"), encoding="utf-8")
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.goto(self.url)
+        self.open_site_file(page, "posts/quick-publish.md")
+        self.open_changes(page)
+        page.locator("#workspace-changes-review-open").click()
+        queue = page.locator("#workspace-changes-review")
+        queue.locator(".workspace-review-item").filter(has_text="posts/review-publish.md").click()
+        expect(queue.locator("#workspace-review-publish")).to_be_enabled()
+        self.assertIn("# Before review", self.git(self.remote, "show", "refs/heads/main:posts/review-publish.md"))
+        queue.locator("#workspace-review-publish").click()
+        expect(queue).not_to_be_visible()
+        review = page.locator("#publish-review")
+        expect(review).to_be_visible()
+        expect(review.locator("#publish-path")).to_have_text("posts/review-publish.md")
+        expect(review.locator("#publish-commit-and-push")).to_be_enabled(timeout=10000)
+        self.assertIn("# Before review", self.git(self.remote, "show", "refs/heads/main:posts/review-publish.md"))
+        review.locator("#publish-commit-and-push").click()
+        expect(page.locator("#markata-publish-status")).to_contain_text("Sent to site", timeout=30000)
+        self.assertIn("# Published from review", self.git(self.remote, "show", "refs/heads/main:posts/review-publish.md"))
 
     def test_changes_badge_excludes_post_already_sent_to_github(self):
         post = self.site / "posts" / "sent-status.md"
@@ -608,6 +648,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         review.locator(".workspace-review-item").filter(has_text="posts/sent-status.md").click()
         expect(review.locator("#workspace-review-baseline")).to_contain_text("Older local commit")
         expect(review.locator("#workspace-review-reset")).to_be_disabled()
+        expect(review.locator("#workspace-review-publish")).to_be_disabled()
         review.locator("#workspace-review-close").click()
         panel.locator("#workspace-changes-close").click()
         self.edit_source(page, page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()") + "\nAnother edit.\n")
