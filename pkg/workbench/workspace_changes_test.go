@@ -68,6 +68,9 @@ func TestWorkspaceChangesReadOnlyListsAllGitStatusKinds(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "posts", "new note.md"), []byte("# New\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(root, ".markata-notes-source-ready"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(root, "unrelated.md"), []byte("# staged elsewhere\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
