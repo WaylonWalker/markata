@@ -1091,6 +1091,7 @@
     }
   }
   function changeLabel(entry) {
+    if (entry.confirmed_sent) return 'Sent to GitHub';
     if (entry.untracked) return 'New / untracked';
     if (entry.kind === 'conflict') return 'Git conflict';
     if (entry.kind === 'deleted') return 'Deleted';
@@ -1100,6 +1101,7 @@
     return 'Modified';
   }
   function changeCode(change) {
+    if (change.confirmed_sent) return '✓';
     if (change.untracked) return 'U';
     if (change.kind === 'conflict') return '!';
     if (change.kind === 'deleted') return 'D';
@@ -1128,6 +1130,8 @@
     }).sort((a, b) => Number(!a.markdown) - Number(!b.markdown) || a.path.localeCompare(b.path));
   }
   function changeStateText(change) {
+    if (change.confirmed_sent) return change.untracked
+      ? 'no local commit for this file' : 'last local commit still differs';
     const states = [];
     if (change.staged) states.push('staged');
     if (change.unstaged) states.push('unstaged');
@@ -1165,6 +1169,7 @@
       row.type = 'button';
       row.className = 'workspace-change';
       row.dataset.kind = change.untracked ? 'untracked' : change.kind || 'modified';
+      if (change.confirmed_sent) row.dataset.sent = 'true';
       row.setAttribute('aria-label', change.path + ', ' + changeLabel(change) + ', ' + changeStateText(change));
       const code = document.createElement('span');
       code.className = 'workspace-change-code';
@@ -1191,11 +1196,14 @@
   function showWorkspaceChanges(data, force = false) {
     const changed = !changesSnapshot || changeInventorySignature(data) !== changeInventorySignature(changesSnapshot);
     changesSnapshot = data;
-    setChangesCount(data.total ? String(data.total) : '', data.total ? data.total + ' with changes' : '');
+    const attention = Number.isInteger(data.attention) ? data.attention : data.total;
+    const sent = Number.isInteger(data.sent) ? data.sent : 0;
+    setChangesCount(attention ? String(attention) : '',
+      attention + ' to review' + (sent ? ' · ' + sent + ' already sent' : ''));
     const heading = changesPanel.querySelector('#workspace-changes-summary');
     heading.textContent = data.total
-      ? data.total + (data.total === 1 ? ' file' : ' files') + ' with changes · ' +
-        data.staged + ' staged · ' + data.unstaged + ' unstaged'
+      ? attention + ' to review · ' + sent + ' already sent · ' +
+        data.total + ' local Git ' + (data.total === 1 ? 'difference' : 'differences')
       : 'Nothing to review';
     changesPanel.querySelector('#workspace-changes-review-open').disabled = !data.total;
     changesPanel.querySelector('#workspace-changes-review-open').textContent = 'Review queue';
@@ -1239,6 +1247,7 @@
       row.type = 'button';
       row.className = 'workspace-review-item';
       row.dataset.kind = change.untracked ? 'untracked' : change.kind || 'modified';
+      if (change.confirmed_sent) row.dataset.sent = 'true';
       row.dataset.path = change.path;
       row.setAttribute('aria-current', String(change.path === changesReviewPath));
       row.setAttribute('aria-label', change.path + ', ' + changeLabel(change) + ', ' + changeStateText(change));
@@ -1255,8 +1264,8 @@
       stateText.textContent = changeLabel(change) + ' · ' + changeStateText(change);
       copy.append(path, stateText);
       const flag = document.createElement('span');
-      flag.className = changesReviewed.has(change.path) ? 'workspace-review-kept' : 'workspace-review-pending';
-      flag.textContent = changesReviewed.has(change.path) ? 'Kept' : 'Review';
+      flag.className = change.confirmed_sent || changesReviewed.has(change.path) ? 'workspace-review-kept' : 'workspace-review-pending';
+      flag.textContent = change.confirmed_sent ? 'Sent' : changesReviewed.has(change.path) ? 'Kept' : 'Review';
       row.append(mark, copy, flag);
       row.addEventListener('click', () => selectWorkspaceChange(change.path));
       changesReviewQueue.append(row);
@@ -1264,12 +1273,15 @@
     const position = entries.findIndex(change => change.path === changesReviewPath);
     changesReviewDialog.querySelector('#workspace-review-position').textContent =
       position < 0 ? '0 / ' + entries.length : (position + 1) + ' / ' + entries.length;
+    const kept = changesSnapshot.entries.filter(change => !change.confirmed_sent && changesReviewed.has(change.path)).length;
+    const attention = Number.isInteger(changesSnapshot.attention) ? changesSnapshot.attention : changesSnapshot.total;
     changesReviewDialog.querySelector('#workspace-review-progress').textContent =
-      changesReviewed.size + ' kept · ' + Math.max(0, changesSnapshot.total - changesReviewed.size) + ' to review';
+      kept + ' kept · ' + Math.max(0, attention - kept) + ' to review';
     const active = changesReviewQueue.querySelector('[aria-current="true"]');
     active?.scrollIntoView({block:'nearest'});
   }
   function resetUnavailableReason(change) {
+    if (change.confirmed_sent) return 'This saved post was already sent to GitHub. Resetting its local copy could undo that text.';
     if (!change.workspace) return 'This file is outside the selected site.';
     if (change.staged) return 'Reset is unavailable while this file has staged changes.';
     if (change.kind === 'deleted') return 'Deleted files cannot be restored from this review queue.';
@@ -1297,9 +1309,10 @@
       diff.append(empty);
     }
     detail.querySelector('#workspace-review-baseline').textContent = data.baseline_exists
-      ? 'Last commit · ' + data.head.slice(0, 8)
+      ? (change.confirmed_sent ? 'Older local commit · ' : 'Last commit · ') + data.head.slice(0, 8)
       : 'No committed baseline · new file';
-    detail.querySelector('#workspace-review-working').textContent = 'Saved workspace version';
+    detail.querySelector('#workspace-review-working').textContent = change.confirmed_sent
+      ? 'Saved copy · already sent to GitHub' : 'Saved workspace version';
     detail.querySelector('#workspace-review-meta').textContent = change.previous_path
       ? 'Renamed from ' + change.previous_path + ' · ' + changeStateText(change)
       : changeStateText(change);
@@ -1473,7 +1486,8 @@
       const selected = button.dataset.reviewFilter === 'all';
       button.setAttribute('aria-pressed', String(selected));
     }
-    changesReviewPath = path || changesSnapshot.entries[0]?.path || null;
+    changesReviewPath = path || changesSnapshot.entries.find(change => !change.confirmed_sent)?.path ||
+      changesSnapshot.entries[0]?.path || null;
     renderChangesReviewQueue();
     changesReviewDialog.showModal();
     if (changesReviewPath) {
@@ -1498,7 +1512,10 @@
         showWorkspaceChanges(data, force);
       } else {
         changesSnapshot = data;
-        setChangesCount(data.total ? String(data.total) : '', data.total ? data.total + ' with changes' : '');
+        const attention = Number.isInteger(data.attention) ? data.attention : data.total;
+        const sent = Number.isInteger(data.sent) ? data.sent : 0;
+        setChangesCount(attention ? String(attention) : '',
+          attention + ' to review' + (sent ? ' · ' + sent + ' already sent' : ''));
         if (changesReviewDialog?.open) {
           renderChangesReviewQueue();
           if (changesReviewPath && (changed || force)) selectWorkspaceChange(changesReviewPath);
