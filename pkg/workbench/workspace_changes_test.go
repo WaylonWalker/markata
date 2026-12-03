@@ -178,6 +178,33 @@ func TestWorkspaceChangesSeparatesConfirmedSentSourceFromLocalGitStatus(t *testi
 	}
 }
 
+func TestWorkspaceChangesKeepsSymlinkedWorkspaceInScope(t *testing.T) {
+	root, handler := initPublishRepository(t)
+	alias := filepath.Join(t.TempDir(), "site-alias")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Skipf("directory symlink unavailable: %v", err)
+	}
+	handler.root = alias
+	handler.workspace = publishWorkspaceFixture{root: alias}
+	if err := os.WriteFile(filepath.Join(root, "posts", "one.md"), []byte("# Changed through the workspace\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "http://localhost:8766/workspace/changes", nil)
+	request.RemoteAddr = "127.0.0.1:55555"
+	reply := httptest.NewRecorder()
+	handler.ServeHTTP(reply, request)
+	if reply.Code != http.StatusOK {
+		t.Fatalf("inventory status=%d body=%s", reply.Code, reply.Body.String())
+	}
+	var changes workspaceChanges
+	if err := json.Unmarshal(reply.Body.Bytes(), &changes); err != nil {
+		t.Fatal(err)
+	}
+	if changes.Total != 1 || !changes.Entries[0].Workspace || changes.Entries[0].EditorPath != "posts/one.md" {
+		t.Fatalf("symlinked workspace was treated as outside the site: %+v", changes)
+	}
+}
+
 func TestWorkspaceChangesRejectsNonGitAndRemoteAccess(t *testing.T) {
 	root := t.TempDir()
 	h := &Handler{root: root, workspace: publishWorkspaceFixture{root: root}}

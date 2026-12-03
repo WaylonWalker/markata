@@ -130,10 +130,14 @@ func (h *Handler) serveWorkspaceChanges(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	root = strings.TrimSpace(root)
-	prefix, err := filepath.Rel(root, workspace)
+	prefix, err := gitOutput(ctx, workspace, "rev-parse", "--show-prefix")
 	if err != nil {
 		fail(w, http.StatusUnprocessableEntity, "cannot locate Git workspace")
 		return
+	}
+	prefix = strings.TrimSuffix(strings.TrimSuffix(prefix, "\n"), "/")
+	if prefix == "" {
+		prefix = "."
 	}
 	head, err := gitOutput(ctx, root, "rev-parse", "--verify", "HEAD")
 	if err != nil {
