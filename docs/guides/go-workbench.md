@@ -553,6 +553,10 @@ file's Git status and compares supported text files with the last committed
 version. The review labels Git HEAD as **Last commit**; it does not mean that
 version is live. Deleted files, conflicts, binary or oversized files, and files
 outside the selected site show why a source diff is unavailable.
+The **Changes** badge counts files that still need review. A saved post already
+confirmed on GitHub can remain in the detailed list when the editor's older
+local Git commit differs. That row says **Sent to GitHub**, and it does not add
+to the badge count. Editing the post again adds it back to the count.
 
 **Keep in workspace** leaves the saved file and Git status unchanged. It marks
 the file as reviewed only for the current queue session. **Review and reset**

@@ -152,6 +152,7 @@
 .workspace-change[data-kind="modified"]{--change-tint:#b7791f}
 .workspace-change[data-kind="deleted"],.workspace-change[data-kind="conflict"]{--change-tint:#c53030}
 .workspace-change[data-kind="renamed"],.workspace-change[data-kind="copied"]{--change-tint:#3b6fd4}
+.workspace-change[data-sent="true"]{--change-tint:var(--color-success,#388463)}
 .workspace-change-code,.workspace-review-item-mark{flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:6px;font:750 10px ui-monospace,SFMono-Regular,Consolas,monospace;background:color-mix(in srgb,var(--change-tint,#888) 15%,transparent);color:var(--change-tint,#888)}
 .workspace-change-description{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}
 .workspace-change strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 11px/1.35 ui-monospace,SFMono-Regular,Consolas,monospace}
@@ -184,6 +185,7 @@
 .workspace-review-item[data-kind="modified"]{--change-tint:#b7791f}
 .workspace-review-item[data-kind="deleted"],.workspace-review-item[data-kind="conflict"]{--change-tint:#c53030}
 .workspace-review-item[data-kind="renamed"],.workspace-review-item[data-kind="copied"]{--change-tint:#3b6fd4}
+.workspace-review-item[data-sent="true"]{--change-tint:var(--color-success,#388463)}
 .workspace-review-item-copy{display:flex;flex:1;min-width:0;flex-direction:column;gap:2px}
 .workspace-review-item-copy strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 10px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace}
 .workspace-review-item-copy small{color:var(--color-text-muted,#777);font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

@@ -49,6 +49,11 @@ class GoEditorPublishFlowTest(unittest.TestCase):
             "---\npublished: false\ndraft: false\n---\n\n# Quick before\n",
             encoding="utf-8",
         )
+        sent_post = posts / "sent-status.md"
+        sent_post.write_text(
+            "---\npublished: true\ndraft: false\n---\n\n# Before send\n",
+            encoding="utf-8",
+        )
         sync_post = posts / "sync-publish.md"
         sync_post.write_text(
             "---\npublished: false\ndraft: false\n---\n\n# Sync before\n",
@@ -71,7 +76,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         external_post.write_text("# First external version\n", encoding="utf-8")
         clean_post = posts / "autosave-clean.md"
         clean_post.write_text("# Initial clean draft\n", encoding="utf-8")
-        cls.git(cls.site, "add", "markata-go.toml", "posts/publish-flow.md", "posts/long-gutter.md", "posts/discard-flow.md", "posts/external-edit.md", "posts/autosave-clean.md", "posts/quick-publish.md", "posts/sync-publish.md", "posts/conflict-publish.md")
+        cls.git(cls.site, "add", "markata-go.toml", "posts/publish-flow.md", "posts/long-gutter.md", "posts/discard-flow.md", "posts/external-edit.md", "posts/autosave-clean.md", "posts/quick-publish.md", "posts/sent-status.md", "posts/sync-publish.md", "posts/conflict-publish.md")
         cls.git(cls.site, "commit", "-m", "Fixture baseline")
         cls.git(cls.site, "push", "-u", "origin", "main")
 
@@ -535,7 +540,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
             expect(panel.locator("#workspace-changes-list")).to_contain_text("changes-outside.txt")
             expect(panel.locator("#workspace-changes-list")).to_contain_text("staged")
             expect(panel.locator("#workspace-changes-list")).to_contain_text("New / untracked")
-            expect(panel.locator("#workspace-changes-summary")).to_contain_text("files with changes")
+            expect(panel.locator("#workspace-changes-summary")).to_contain_text("to review")
             # A mobile bottom sheet should never exceed the device viewport.
             assert panel.bounding_box()["width"] <= 391
             panel.locator("#workspace-changes-close").click()
@@ -567,6 +572,50 @@ class GoEditorPublishFlowTest(unittest.TestCase):
             expect(page.locator("#publish-review")).not_to_be_visible()
         finally:
             post.write_text(original, encoding="utf-8")
+
+    def test_changes_badge_excludes_post_already_sent_to_github(self):
+        post = self.site / "posts" / "sent-status.md"
+        original = post.read_text(encoding="utf-8")
+        self.addCleanup(lambda: post.write_text(original, encoding="utf-8"))
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.goto(self.url)
+        self.open_site_file(page, "posts/sent-status.md")
+        source = page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()")
+        self.edit_source(page, source.replace("# Before send", "# Sent to GitHub"))
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+        before = page.request.get(self.url + "workspace/changes").json()
+        self.assertEqual(before["attention"], before["total"])
+        page.locator("#publish-open").click()
+        expect(page.locator("#markata-publish-status")).to_contain_text("Sent to site", timeout=30000)
+        after = page.request.get(self.url + "workspace/changes").json()
+        sent = next(item for item in after["entries"] if item["path"] == "posts/sent-status.md")
+        self.assertTrue(sent["confirmed_sent"])
+        self.assertEqual(after["attention"], after["total"] - 1)
+        badge = page.locator("#workspace-tab-changes .workspace-changes-count")
+        if after["attention"]:
+            expect(badge).to_have_text(str(after["attention"]))
+        else:
+            expect(badge).to_be_hidden()
+        self.open_changes(page)
+        panel = page.locator("#workspace-changes-panel")
+        row = panel.locator(".workspace-change").filter(has_text="posts/sent-status.md")
+        expect(row).to_contain_text("Sent to GitHub")
+        expect(row).to_have_attribute("data-sent", "true")
+        panel.locator("#workspace-changes-review-open").click()
+        review = page.locator("#workspace-changes-review")
+        review.locator(".workspace-review-item").filter(has_text="posts/sent-status.md").click()
+        expect(review.locator("#workspace-review-baseline")).to_contain_text("Older local commit")
+        expect(review.locator("#workspace-review-reset")).to_be_disabled()
+        review.locator("#workspace-review-close").click()
+        panel.locator("#workspace-changes-close").click()
+        self.edit_source(page, page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()") + "\nAnother edit.\n")
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+        changed = page.request.get(self.url + "workspace/changes").json()
+        edited = next(item for item in changed["entries"] if item["path"] == "posts/sent-status.md")
+        self.assertFalse(edited["confirmed_sent"])
+        self.assertEqual(changed["attention"], changed["total"])
 
     def test_quick_publish_only_active_post(self):
         context = self.browser.new_context()

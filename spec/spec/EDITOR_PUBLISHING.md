@@ -55,6 +55,16 @@ current site rather than silently filtering them away. On failure the UI
 shows an error, never an empty success state. The desktop Changes panel
 remains available while writing; mobile uses a dismissible bottom sheet.
 Known internal source readiness markers MUST NOT appear as writer changes.
+The primary Changes badge MUST count files that still need writer review, not
+saved post copies already confirmed sent to origin. The full Changes inventory
+MUST retain those local Git differences and label confirmed-sent rows clearly:
+their saved source matches a durable per-post origin receipt, while the local
+checkout can still differ from its own HEAD. The raw Git totals and detailed
+comparison against local HEAD MUST remain available. Editing a sent post again
+MUST restore its review count. A staged, deleted, or conflicted path MUST NOT
+be discounted solely because its working source matches a prior receipt.
+If receipt inspection fails, the inventory MUST retain the raw Git count and
+report the diagnostic server-side rather than hide a change.
 
 The Changes view MUST let writers filter a review queue by path and distinguish
 posts from other files. Selecting a supported text file shows the current
@@ -92,6 +102,9 @@ At least three independently identified states exist:
 
 Git HEAD is only "last committed". It MUST NOT be labeled "live" unless a
 deployed build record proves that the running site corresponds to that revision.
+A browser recovery copy saved on the device MUST NOT be labeled an unpublished
+draft solely because it is local; save location and publication state are
+different statuses.
 
 Before comparing, the client MUST wait for the exact editor snapshot to reach
 workspace storage. It MUST refuse or retry if a newer edit or file switch occurs.
