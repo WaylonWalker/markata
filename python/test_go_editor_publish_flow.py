@@ -54,6 +54,11 @@ class GoEditorPublishFlowTest(unittest.TestCase):
             "---\npublished: false\ndraft: false\n---\n\n# Sync before\n",
             encoding="utf-8",
         )
+        conflict_post = posts / "conflict-publish.md"
+        conflict_post.write_text(
+            "---\npublished: true\ndraft: false\n---\n\n# Conflict before\n",
+            encoding="utf-8",
+        )
         long_post = posts / "long-gutter.md"
         long_post.write_text(
             "---\ntitle: Long gutter fixture\npublished: false\n---\n\n"
@@ -66,7 +71,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         external_post.write_text("# First external version\n", encoding="utf-8")
         clean_post = posts / "autosave-clean.md"
         clean_post.write_text("# Initial clean draft\n", encoding="utf-8")
-        cls.git(cls.site, "add", "markata-go.toml", "posts/publish-flow.md", "posts/long-gutter.md", "posts/discard-flow.md", "posts/external-edit.md", "posts/autosave-clean.md", "posts/quick-publish.md", "posts/sync-publish.md")
+        cls.git(cls.site, "add", "markata-go.toml", "posts/publish-flow.md", "posts/long-gutter.md", "posts/discard-flow.md", "posts/external-edit.md", "posts/autosave-clean.md", "posts/quick-publish.md", "posts/sync-publish.md", "posts/conflict-publish.md")
         cls.git(cls.site, "commit", "-m", "Fixture baseline")
         cls.git(cls.site, "push", "-u", "origin", "main")
 
@@ -483,7 +488,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         remote_parent = self.git(remote_work, "rev-parse", "HEAD")
         review.get_by_role("button", name="Push to origin").click()
         expect(review).not_to_be_visible(timeout=30000)
-        expect(page.locator("#markata-publish-status")).to_contain_text("Pushed to origin", timeout=10000)
+        expect(page.locator("#markata-publish-status")).to_contain_text("Sent to site", timeout=10000)
         commit = self.git(self.site, "rev-parse", "HEAD")
         self.assertNotEqual(commit, original_commit, "sync should rebase the reviewed post commit")
         self.assertEqual(self.git(self.site, "rev-parse", "HEAD^"), remote_parent)
@@ -577,17 +582,16 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         self.open_changes(page)
         panel = page.locator("#workspace-changes-panel")
         expect(panel.locator("#workspace-changes-list")).to_contain_text("posts/quick-publish.md")
+        local_head = self.git(self.site, "rev-parse", "HEAD")
         page.locator(".CodeMirror").click()
         page.keyboard.press("Control+S")
-        expect(page.locator("#markata-publish-status")).to_contain_text("Published to Git", timeout=30000)
-        expect(panel.locator("#workspace-changes-list")).not_to_contain_text("posts/quick-publish.md")
-        self.assertIn("# Quick after", self.git(self.site, "show", "HEAD:posts/quick-publish.md"))
-        self.assertIn("published: true", self.git(self.site, "show", "HEAD:posts/quick-publish.md"))
-        self.assertEqual(self.git(self.site, "rev-parse", "HEAD"),
-                         self.git(self.remote, "rev-parse", "refs/heads/main"))
+        expect(page.locator("#markata-publish-status")).to_contain_text("Sent to site", timeout=30000)
+        self.assertIn("# Quick after", self.git(self.remote, "show", "refs/heads/main:posts/quick-publish.md"))
+        self.assertIn("published: true", self.git(self.remote, "show", "refs/heads/main:posts/quick-publish.md"))
+        self.assertEqual(self.git(self.site, "rev-parse", "HEAD"), local_head)
         publish_button = page.locator("#publish-open")
-        expect(publish_button).to_have_text("Up to date", timeout=15000)
-        expect(publish_button).to_be_disabled()
+        expect(publish_button).to_have_text("Publish post", timeout=15000)
+        expect(publish_button).to_be_enabled()
         source = page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()")
         self.edit_source(page, source + "\nA later edit to publish.\n")
         expect(publish_button).to_have_text("Publish post", timeout=15000)
@@ -615,13 +619,47 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         self.git(remote_work, "commit", "-m", "Remote unrelated change")
         self.git(remote_work, "push", "origin", "main")
 
+        local_head = self.git(self.site, "rev-parse", "HEAD")
         page.locator(".CodeMirror").click()
         page.keyboard.press("Control+S")
-        expect(page.locator("#markata-publish-status")).to_contain_text("Published to Git", timeout=30000)
+        expect(page.locator("#markata-publish-status")).to_contain_text("Sent to site", timeout=30000)
         self.assertIn("# Sync after", self.git(self.remote, "show", "refs/heads/main:posts/sync-publish.md"))
-        self.assertEqual(self.git(self.site, "rev-parse", "HEAD"),
-                         self.git(self.remote, "rev-parse", "refs/heads/main"))
-        self.assertEqual(self.git(self.site, "show", "HEAD:remote-only.txt"), "Remote changed another file.")
+        self.assertEqual(self.git(self.site, "rev-parse", "HEAD"), local_head)
+        self.assertEqual(self.git(self.remote, "show", "refs/heads/main:remote-only.txt"), "Remote changed another file.")
+        self.assertEqual(errors, [])
+
+    def test_quick_publish_shows_one_same_post_conflict(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(self.url)
+        self.open_site_file(page, "posts/conflict-publish.md", errors)
+        source = page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()")
+        self.edit_source(page, source.replace("# Conflict before", "# My edit"))
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+
+        remote_work = self.root / "conflict-remote-work"
+        self.git(self.root, "clone", "--branch", "main", str(self.remote), str(remote_work))
+        self.git(remote_work, "config", "user.name", "Remote Conflict Test")
+        self.git(remote_work, "config", "user.email", "remote-conflict@example.invalid")
+        remote_post = remote_work / "posts" / "conflict-publish.md"
+        remote_post.write_text(source.replace("# Conflict before", "# Origin edit"), encoding="utf-8")
+        self.git(remote_work, "add", "posts/conflict-publish.md")
+        self.git(remote_work, "commit", "-m", "Origin changed same post")
+        self.git(remote_work, "push", "origin", "main")
+
+        page.locator(".CodeMirror").click()
+        page.keyboard.press("Control+S")
+        review = page.locator("#publish-review")
+        expect(review).to_be_visible(timeout=30000)
+        expect(review.locator("#publish-notice")).to_contain_text("The published post changed")
+        expect(page.locator("#markata-publish-status")).to_have_text("Review needed")
+        expect(page.locator("#cms-publish-toast")).to_be_hidden()
+        expect(review.locator("#publish-source-diff")).to_contain_text("# My edit")
+        expect(review.locator("#publish-source-diff")).to_contain_text("# Origin edit")
+        self.assertIn("# My edit", (self.site / "posts" / "conflict-publish.md").read_text(encoding="utf-8"))
         self.assertEqual(errors, [])
 
     def test_git_gutter_large_document(self):

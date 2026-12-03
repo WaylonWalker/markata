@@ -50,9 +50,16 @@
     notice.textContent = message || '';
     notice.dataset.level = level;
   }
+  function compactStatus(message, level) {
+    if (level === 'loading') return 'Publishing…';
+    if (level === 'warning') return 'Review needed';
+    if (/^Live · Verified source revision/i.test(message)) return 'Live on site';
+    if (/sent to the site|pushed to origin|published to git/i.test(message)) return 'Sent to site';
+    return message.length > 24 ? 'Status updated' : message;
+  }
   function setPagePublishStatus(message, level='info') {
     if (publishStatus) {
-      publishStatus.textContent = message;
+      publishStatus.textContent = compactStatus(message, level);
       publishStatus.dataset.state = level;
       publishStatus.title = message;
     }
@@ -408,7 +415,7 @@
       const commitDisabled=!data.changed || fields.published!=='true' || fields.draft==='true';
       dialog.querySelector('#publish-confirm').disabled=commitDisabled;
       const commitPushBtn2=dialog.querySelector('#publish-commit-and-push');
-      if(commitPushBtn2)commitPushBtn2.disabled=commitDisabled;
+      if(commitPushBtn2)commitPushBtn2.disabled=fields.published!=='true' || fields.draft==='true';
       dialog.querySelector('#publish-commit-message').value=`Publish: ${path}`;
       updateCommitMessage();
       comparisonMaps.before=[];comparisonMaps.after=[];
@@ -420,7 +427,7 @@
       dialog.querySelector('.publish-mode-tabs').hidden=noChanges;
       for(const panel of dialog.querySelectorAll('[data-publish-view]'))if(noChanges)panel.hidden=true;
       if(noChanges){
-        setNotice('Your saved file matches the last Git commit. No changes need review or commit.','info');
+        setNotice('Your saved file matches the local commit. You can still send it to the site.','info');
       }else{
         setNotice('Source diff ready. Choose Rendered diff or Side by side to load the full page render. A commit alone does not deploy.','info');
       }
@@ -471,7 +478,7 @@
     dialog.querySelector('.publish-mode-tabs').hidden = false;
     setMode('source');
     dialog.querySelector('#publish-body').hidden = false;
-    setNotice((result.message || 'Origin and your saved post need review.') + ' Your editor copy is unchanged; compare both versions before publishing.', 'warning');
+    setNotice(result.message || 'The published post changed. Compare it with your saved draft.', 'warning');
   }
   async function pushWithOneSync(pending, version) {
     const push = async commit => {
@@ -632,49 +639,30 @@
     pushBtn.disabled=true;commitBtn.disabled=true;
     pushBtn.textContent='Publishing…';
     try{
-      const response=await fetch('/workspace/publish/commit',{
+      const response=await fetch('/workspace/publish/isolated',{
         method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({path:data.path,head:data.head,version:data.version,message})
       });
       const result=await response.json();
-      if(!response.ok)throw new Error(result.error||'Cannot commit this revision.');
-      state.commit=result;
-      refreshChangeGutter();
-      refreshWorkspaceChanges();
-      commitBtn.hidden=true;
-      pushBtn.hidden=true;
-      dialog.querySelector('#publish-mark-public').hidden=true;
-      const pushed=await pushWithOneSync({path:state.path,commit:state.commit.commit,branch:state.commit.branch},data.version);
-      state.commit={...state.commit,commit:pushed.pending.commit};
-      if(pushed.syncConflict){
-        await showOriginComparison(state.path,pushed.syncConflict,data.current);
+      if(result.status==='review-required'){
+        await showOriginComparison(state.path,result,data.current);
         return;
       }
-      if(pushed.syncError){showRemoteBranchRace();setNotice(pushed.syncError+' Your local commit is retained.','warning');return;}
-      if(!pushed.response.ok){
-        if (isRemoteBranchRace(pushed.response.status, pushed.result.error)) {
-          showRemoteBranchRace();
-          return;
-        }
-        const retry = dialog.querySelector('#publish-push');
-        retry.hidden=false;
-        retry.disabled=false;
-        throw new Error(pushed.result.error||'Committed locally, but push failed. Click Push to origin to retry.');
-      }
+      if(!response.ok)throw new Error(result.error||'Could not publish this revision.');
+      state.commit=result;
       refreshWorkspaceChanges();
-      finishPush();
+      refreshChangeGutter();
+      if(result.status==='already-at-origin'){
+        lastPushedCommit={commit:result.commit,branch:result.branch,path:state.path};
+        setPagePublishStatus('Already sent to the site · live status not verified');
+        dialog.close();
+      }else finishPush();
     }catch(err){
       setNotice(err.message,'warning');
-      if(!state.commit){pushBtn.disabled=false;commitBtn.disabled=false;}
-      else {
-        const retry = dialog.querySelector('#publish-push');
-        retry.hidden=false;
-        retry.disabled=false;
-        setNotice(err.message+' The local commit is retained; retrying checks whether this exact commit already reached origin.', 'warning');
-      }
+      pushBtn.disabled=false;commitBtn.disabled=false;
     }finally{
       state.busy=false;
-      pushBtn.textContent='Commit & Push';
+      pushBtn.textContent='Publish post';
     }
   }
   async function checkLiveDeployment() {
@@ -778,13 +766,17 @@
   let publishRefreshTimer = null;
   function reportQuick(message, type='info') {
     if (publishStatus) {
-      publishStatus.textContent = message;
+      publishStatus.textContent = compactStatus(message, type);
       publishStatus.dataset.state = type;
       publishStatus.title = message;
     }
-    window.dispatchEvent(new CustomEvent('markata:publish-status', {
-      detail: { message, type, pending: Boolean(pendingQuick && !pendingQuick.blocked) }
-    }));
+    if (dialog?.open && type === 'warning') {
+      window.dispatchEvent(new CustomEvent('markata:publish-status', {detail: {dismiss: true}}));
+    } else {
+      window.dispatchEvent(new CustomEvent('markata:publish-status', {
+        detail: { message, type, pending: Boolean(pendingQuick && !pendingQuick.blocked) }
+      }));
+    }
   }
   async function saveAsDraft() {
     if (quickBusy || state.busy) return;
@@ -887,52 +879,28 @@
       let reviewData = await reviewResponse.json();
       if (!reviewResponse.ok)
         throw new Error(reviewData.error || 'Could not check current post.');
-      if (!reviewData.changed) {
-        reportQuick('No unpublished content changes. Git does not confirm your site is live.');
-        refreshWorkspaceChanges();
-        return;
-      }
       if (reviewData.current !== snapshot)
         throw new Error('Saved post changed during publication. Retry after reviewing the latest version.');
-      reportQuick('Checking publishing safety…', 'loading');
-      let readyResponse = await fetch('/workspace/publish/readiness?path=' +
-        encodeURIComponent(path), {cache:'no-store'});
-      let ready = await readyResponse.json();
-      if (!readyResponse.ok && readyResponse.status === 409 && /local branch differs from origin/i.test(ready.error || '')) {
-        reportQuick('Origin changed. Checking for safe changes on other files…', 'loading');
-        const sync = await postPublishSync(path,reviewData.head,reviewData.version);
-        if (!sync.response.ok || sync.result.status !== 'synced') {
-          if (sync.result.status === 'review-required') {
-            await showOriginComparison(path,sync.result,snapshot);
-            reportQuick('Origin changed this post or another file overlaps. Review both copies before publishing.', 'warning');
-            return;
-          }
-          throw new Error(sync.result.error || sync.result.message || 'Could not safely sync with origin.');
-        }
-        reviewResponse = await fetch('/workspace/publish/review?path=' + encodeURIComponent(path), {cache:'no-store'});
-        reviewData = await reviewResponse.json();
-        if (!reviewResponse.ok || reviewData.current !== snapshot)
-          throw new Error(reviewData.error || 'The saved post changed during sync. Reopen Review before publishing.');
-        readyResponse = await fetch('/workspace/publish/readiness?path=' + encodeURIComponent(path), {cache:'no-store'});
-        ready = await readyResponse.json();
-      }
-      if (!readyResponse.ok || !ready.ready)
-        throw new Error(ready.error || 'Publishing safety check failed.');
-      if (ready.head !== reviewData.head)
-        throw new Error('Git changed during publishing. Please retry after syncing your branch.');
       reportQuick('Publishing this post…', 'loading');
-      const commitResponse = await fetch('/workspace/publish/commit', {
+      const commitResponse = await fetch('/workspace/publish/isolated', {
         method:'POST', headers:{'Content-Type':'application/json'},
         body:JSON.stringify({
           path,head:reviewData.head,version:reviewData.version,message:'Publish: '+path
         })
       });
       const commit = await commitResponse.json();
+      if(commit.status==='review-required') {
+        await showOriginComparison(path,commit,snapshot);
+        reportQuick('The published post changed. Review both versions.', 'warning');
+        return;
+      }
       if (!commitResponse.ok)
-        throw new Error(commit.error || 'Could not prepare publication.');
-      pendingQuick = {path,source:snapshot,version:reviewData.version,commit:commit.commit,branch:commit.branch};
+        throw new Error(commit.error || 'Could not publish this post.');
       refreshWorkspaceChanges();
-      await finishQuickPush(pendingQuick);
+      refreshChangeGutter();
+      lastPushedCommit = {commit:commit.commit,branch:commit.branch,path};
+      if (liveCheckButton) liveCheckButton.hidden = false;
+      reportQuick(commit.status==='already-at-origin'?'Already sent to the site · live status not verified':'Sent to the site · live status not verified');
     } catch (error) {
       reportQuick('Not published: ' + error.message, 'warning');
     } finally {
@@ -944,13 +912,8 @@
   function updatePublishButton() {
     if (!button || !editor) return;
     const path = canOpen();
-    const snapshot = publishSnapshot?.path === path ? publishSnapshot : null;
-    const source = editor.getValue();
-    const fields = frontmatter(source);
-    const upToDate = Boolean(snapshot && snapshot.baselineExists && !snapshot.changed &&
-      snapshot.current === source && fields.published === 'true' && fields.draft !== 'true');
     const publishState = quickBusy ? 'publishing' : pendingQuick?.blocked ? 'sync-needed' : pendingQuick ? 'retry' :
-      !path ? 'no-post' : upToDate ? 'up-to-date' : 'ready';
+      !path ? 'no-post' : 'ready';
     const label = {publishing:'Publishing…',retry:'Retry publish','sync-needed':'Remote changed','no-post':'Choose post',
       'up-to-date':'Up to date',ready:'Publish post'}[publishState];
     if (button.dataset.publishState !== publishState) {
@@ -1706,7 +1669,7 @@
     '<div id="publish-view-message" role="tabpanel" aria-labelledby="publish-tab-message" data-publish-view="message" hidden><label for="publish-commit-message">Commit message</label><textarea id="publish-commit-message" rows="4" maxlength="4000" spellcheck="true"></textarea><p class="publish-message-help"><span id="publish-message-count">0 / 4000 bytes</span> Used for the local commit. Nothing is pushed from this screen.</p></div></div>'+
     '<div id="publish-discard-warning" hidden role="status"></div>'+
     '<div id="publish-discard-confirmation" hidden role="alertdialog" aria-label="Confirm discard"><p id="publish-discard-description">Restore this document to its last committed version? This removes your reviewed unpublished changes, without changing Git history.</p><button type="button" id="publish-discard-cancel">Cancel</button><button type="button" id="publish-discard-accept">Discard reviewed changes</button></div>'+
-    '<footer class="publish-actions"><span>A Git commit is not a verified deployment.</span><button type="button" id="publish-discard" hidden>Discard changes…</button><button type="button" id="publish-back">Back to editing</button><button type="button" id="publish-mark-public" hidden>Mark as public</button><button type="button" id="publish-confirm" disabled>Commit selected page</button><button type="button" id="publish-commit-and-push" disabled>Commit &amp; Push</button><button type="button" id="publish-push" hidden>Push to origin</button><button type="button" id="publish-live-check" hidden>Check live status</button></footer>';
+    '<footer class="publish-actions"><span>A Git commit is not a verified deployment.</span><button type="button" id="publish-discard" hidden>Discard changes…</button><button type="button" id="publish-back">Back to editing</button><button type="button" id="publish-mark-public" hidden>Mark as public</button><button type="button" id="publish-confirm" disabled>Commit selected page</button><button type="button" id="publish-commit-and-push" disabled>Publish post</button><button type="button" id="publish-push" hidden>Push to origin</button><button type="button" id="publish-live-check" hidden>Check live status</button></footer>';
     document.body.append(doc);dialog=doc;notice=doc.querySelector('#publish-notice');panels=doc.querySelector('#publish-body');
     button.addEventListener('click',quickPublish);
     // Keep detailed review discoverable without making it a publish prerequisite.
