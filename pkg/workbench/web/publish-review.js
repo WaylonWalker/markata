@@ -14,6 +14,53 @@
   let reviewRenderController = null;
   const comparisonMaps = {before:[],after:[]};
   const comparisonMax = {before:0,after:0};
+  const loadedEditorVersion = new URL(document.currentScript?.src || location.href).searchParams.get('v') || '';
+  let editorUpdateNotice = null;
+
+  async function checkForEditorUpdate() {
+    if (!loadedEditorVersion || editorUpdateNotice || document.visibilityState !== 'visible') return;
+    try {
+      const response = await fetch('/editor/publish-review.js', {method:'HEAD',cache:'no-store'});
+      if (!response.ok) return;
+      const currentVersion = response.headers.get('ETag')?.replace(/^"|"$/g,'').slice(0, 16);
+      if (currentVersion && currentVersion !== loadedEditorVersion) showEditorUpdateNotice();
+    } catch { /* A failed check must not interrupt writing. */ }
+  }
+
+  function showEditorUpdateNotice() {
+    if (editorUpdateNotice) return;
+    const banner = document.createElement('div');
+    banner.id = 'markata-editor-update';
+    banner.setAttribute('role', 'status');
+    const message = document.createElement('span');
+    message.textContent = 'Editor update ready. Reload to use the latest controls.';
+    const reload = document.createElement('button');
+    reload.type = 'button';
+    reload.textContent = 'Save and reload';
+    reload.addEventListener('click', async () => {
+      reload.disabled = true;
+      const snapshot = editor?.getValue();
+      const path = canOpen();
+      try {
+        if (typeof snapshot !== 'string') throw new Error('Editor is still loading. Try again.');
+        if (path) await awaitSaved(path, snapshot);
+        else {
+          window.MarkataSiteTree?.save?.();
+          if (document.querySelector('#saved')?.textContent !== 'Draft saved on this device')
+            throw new Error('Browser draft could not be saved. Keep this tab open.');
+        }
+        if (editor.getValue() !== snapshot || canOpen() !== path)
+          throw new Error('The active text changed while saving. Try again.');
+        location.reload();
+      } catch (error) {
+        message.textContent = error.message;
+        reload.disabled = false;
+      }
+    });
+    banner.append(message, reload);
+    document.body.append(banner);
+    editorUpdateNotice = banner;
+  }
 
   function titleFromSource(source) {
     const front = source.match(/^---\r?\n([\s\S]*?)\r?\n---/);
@@ -1123,6 +1170,7 @@
   function filteredChanges(entries, filter, query) {
     const needle = String(query || '').trim().toLocaleLowerCase();
     return entries.filter(change => {
+      if (Boolean(change.confirmed_sent) !== (filter === 'sent')) return false;
       if (filter === 'posts' && !change.markdown) return false;
       if (filter === 'other' && change.markdown) return false;
       return !needle || (change.path + ' ' + change.status + ' ' + changeLabel(change))
@@ -1148,9 +1196,9 @@
     if (!entries.length) {
       const empty = document.createElement('p');
       empty.className = 'workspace-changes-empty';
-      empty.textContent = changesSnapshot.total
-        ? 'No files match this filter.'
-        : 'All caught up. No working-tree changes. Unpushed commits may still exist.';
+      empty.textContent = changesFilter === 'sent' ? 'No posts have been sent from this workspace yet.' :
+        changesSnapshot.attention ? 'No files match this filter.' :
+        'Nothing to review. Sent posts are available in the Sent tab.';
       changesList.append(empty);
       return;
     }
@@ -1201,11 +1249,10 @@
     setChangesCount(attention ? String(attention) : '',
       attention + ' to review' + (sent ? ' · ' + sent + ' already sent' : ''));
     const heading = changesPanel.querySelector('#workspace-changes-summary');
-    heading.textContent = data.total
-      ? attention + ' to review · ' + sent + ' already sent · ' +
-        data.total + ' local Git ' + (data.total === 1 ? 'difference' : 'differences')
-      : 'Nothing to review';
-    changesPanel.querySelector('#workspace-changes-review-open').disabled = !data.total;
+    heading.textContent = attention + ' to review' + (sent ? ' · ' + sent + ' already sent' : '');
+    changesPanel.querySelector('#workspace-changes-raw-summary').textContent =
+      data.total + ' local Git ' + (data.total === 1 ? 'difference' : 'differences');
+    changesPanel.querySelector('#workspace-changes-review-open').disabled = !attention;
     changesPanel.querySelector('#workspace-changes-review-open').textContent = 'Review queue';
     changesPanel.querySelector('#workspace-changes-staged').textContent = data.staged;
     changesPanel.querySelector('#workspace-changes-unstaged').textContent = data.unstaged;
@@ -1214,6 +1261,7 @@
     if (changesReviewDialog?.open) {
       renderChangesReviewQueue();
       if (changesReviewPath && (changed || force)) selectWorkspaceChange(changesReviewPath);
+      else if (!changesReviewPath) showWorkspaceChangeUnavailable('Nothing to review in this view.');
     }
   }
   function changesReviewEntries() {
@@ -1230,7 +1278,8 @@
     if (!entries.length) {
       const empty = document.createElement('p');
       empty.className = 'workspace-review-queue-empty';
-      empty.textContent = changesSnapshot.total ? 'No files match this filter.' : 'No working-tree changes.';
+      empty.textContent = changesReviewFilter === 'sent' ? 'No sent posts match this filter.' :
+        changesSnapshot.attention ? 'No files match this filter.' : 'Nothing to review.';
       changesReviewQueue.append(empty);
     }
     let group = null;
@@ -1276,6 +1325,7 @@
     const kept = changesSnapshot.entries.filter(change => !change.confirmed_sent && changesReviewed.has(change.path)).length;
     const attention = Number.isInteger(changesSnapshot.attention) ? changesSnapshot.attention : changesSnapshot.total;
     changesReviewDialog.querySelector('#workspace-review-progress').textContent =
+      changesReviewFilter === 'sent' ? changesSnapshot.sent + ' already sent' :
       kept + ' kept · ' + Math.max(0, attention - kept) + ' to review';
     const active = changesReviewQueue.querySelector('[aria-current="true"]');
     active?.scrollIntoView({block:'nearest'});
@@ -1344,6 +1394,11 @@
     const detail = changesReviewDetail;
     changesReviewGeneration++;
     window.MarkataPierreDiff?.release?.(detail.querySelector('#workspace-review-diff'));
+    if (!changesReviewPath) {
+      detail.innerHTML = '<header class="workspace-review-detail-head"><div><small>NO FILE SELECTED</small><h3>Nothing to review here</h3><p id="workspace-review-empty-message"></p></div></header>';
+      detail.querySelector('#workspace-review-empty-message').textContent = message;
+      return;
+    }
     const load = detail.querySelector('#workspace-review-load');
     if (load) load.hidden = true;
     detail.querySelector('#workspace-review-diff-wrap').hidden = true;
@@ -1395,6 +1450,7 @@
       ? 'Renamed from ' + change.previous_path + ' · ' + changeStateText(change)
       : changeStateText(change);
     const keep = detail.querySelector('#workspace-review-keep');
+    keep.hidden = change.confirmed_sent;
     keep.disabled = changesReviewed.has(change.path);
     keep.textContent = changesReviewed.has(change.path) ? 'Kept for this review' : 'Keep in workspace';
     keep.addEventListener('click', () => {
@@ -1412,6 +1468,8 @@
     const formats = detail.querySelector('#workspace-review-formats');
     const openFile = detail.querySelector('#workspace-review-open-file');
     const publish = detail.querySelector('#workspace-review-publish');
+    reset.hidden = change.confirmed_sent;
+    publish.hidden = change.confirmed_sent;
     const resetReason = resetUnavailableReason(change);
     const publishReason = publishUnavailableReason(change);
     publish.disabled = Boolean(publishReason);
@@ -1485,21 +1543,20 @@
       if (!changesSnapshot) return;
     }
     changesReviewed.clear();
-    changesReviewFilter = 'all';
+    changesReviewFilter = changesSnapshot.entries.find(change => change.path === path)?.confirmed_sent ? 'sent' : 'all';
     changesReviewDialog.querySelector('#workspace-review-search').value = '';
     for (const button of changesReviewDialog.querySelectorAll('[data-review-filter]')) {
-      const selected = button.dataset.reviewFilter === 'all';
+      const selected = button.dataset.reviewFilter === changesReviewFilter;
       button.setAttribute('aria-pressed', String(selected));
     }
-    changesReviewPath = path || changesSnapshot.entries.find(change => !change.confirmed_sent)?.path ||
-      changesSnapshot.entries[0]?.path || null;
+    changesReviewPath = path || changesSnapshot.entries.find(change => !change.confirmed_sent)?.path || null;
     renderChangesReviewQueue();
     changesReviewDialog.showModal();
     if (changesReviewPath) {
       selectWorkspaceChange(changesReviewPath);
       changesReviewQueue.querySelector('[aria-current="true"]')?.focus();
     }
-    else showWorkspaceChangeUnavailable('There are no workspace changes to review. Unpushed commits may still exist.');
+    else showWorkspaceChangeUnavailable('Nothing to review. Sent posts are available in the Sent tab.');
   }
   async function refreshWorkspaceChanges(force = false) {
     if (!changesPanel) return;
@@ -1524,6 +1581,7 @@
         if (changesReviewDialog?.open) {
           renderChangesReviewQueue();
           if (changesReviewPath && (changed || force)) selectWorkspaceChange(changesReviewPath);
+          else if (!changesReviewPath) showWorkspaceChangeUnavailable('Nothing to review in this view.');
         }
       }
     } catch (error) {
@@ -1545,21 +1603,23 @@
     changesPanel.hidden = true;
     changesPanel.setAttribute('aria-label', 'Workspace changes');
     changesPanel.innerHTML =
-      '<header class="workspace-changes-header"><div class="workspace-changes-heading"><small>WORKTREE</small><h2>Changes</h2></div>' +
+      '<header class="workspace-changes-header"><div class="workspace-changes-heading"><small>WORKSPACE</small><h2>Changes</h2></div>' +
       '<div class="workspace-changes-tools"><button type="button" id="workspace-changes-review-open">Review changes</button>' +
       '<button type="button" id="workspace-changes-refresh" aria-label="Refresh changes" title="Refresh changes">↻</button>' +
       '<button type="button" id="workspace-changes-close" aria-label="Close changes panel" title="Close">×</button></div></header>' +
-      '<div class="workspace-changes-intro"><p id="workspace-changes-summary" role="status">Checking all Git changes…</p>' +
-      '<p class="workspace-changes-help">Review saved files against the last commit. Keeping leaves them in the worktree.</p>' +
-      '<div class="workspace-changes-stats" aria-label="Change status counts">' +
+      '<div class="workspace-changes-intro"><p id="workspace-changes-summary" role="status">Checking saved changes…</p>' +
+      '<p class="workspace-changes-help">Review files that still need attention. Sent posts are in the Sent tab.</p>' +
+      '<details class="workspace-changes-git-details"><summary>Local Git details</summary><p id="workspace-changes-raw-summary"></p>' +
+      '<div class="workspace-changes-stats" aria-label="Local Git status counts">' +
       '<div><strong id="workspace-changes-staged">0</strong><span>Staged</span></div>' +
       '<div><strong id="workspace-changes-unstaged">0</strong><span>Unstaged</span></div>' +
-      '<div><strong id="workspace-changes-untracked">0</strong><span>Untracked</span></div></div>' +
+      '<div><strong id="workspace-changes-untracked">0</strong><span>Untracked</span></div></div></details>' +
       '<label class="workspace-changes-search"><span>Find a file</span><input id="workspace-changes-search" type="search" placeholder="Filter by path" autocomplete="off"></label>' +
       '<div class="workspace-changes-filters" role="group" aria-label="Filter change list">' +
-      '<button type="button" data-inventory-filter="all" aria-pressed="true">All</button>' +
+      '<button type="button" data-inventory-filter="all" aria-pressed="true">To review</button>' +
       '<button type="button" data-inventory-filter="posts" aria-pressed="false">Posts</button>' +
-      '<button type="button" data-inventory-filter="other" aria-pressed="false">Other</button></div></div>' +
+      '<button type="button" data-inventory-filter="other" aria-pressed="false">Other</button>' +
+      '<button type="button" data-inventory-filter="sent" aria-pressed="false">Sent</button></div></div>' +
       '<div id="workspace-changes-list" role="group" aria-label="Changed files"></div>';
     changesHost.append(changesPanel);
     changesList = changesPanel.querySelector('#workspace-changes-list');
@@ -1589,9 +1649,10 @@
       '<div class="workspace-review-layout"><aside class="workspace-review-sidebar" aria-label="Changed files">' +
       '<label class="workspace-review-search"><span>Find a file</span><input id="workspace-review-search" type="search" placeholder="Filter by path" autocomplete="off"></label>' +
       '<div class="workspace-review-filters" role="group" aria-label="Filter review queue">' +
-      '<button type="button" data-review-filter="all" aria-pressed="true">All</button>' +
+      '<button type="button" data-review-filter="all" aria-pressed="true">To review</button>' +
       '<button type="button" data-review-filter="posts" aria-pressed="false">Posts</button>' +
-      '<button type="button" data-review-filter="other" aria-pressed="false">Other</button></div>' +
+      '<button type="button" data-review-filter="other" aria-pressed="false">Other</button>' +
+      '<button type="button" data-review-filter="sent" aria-pressed="false">Sent</button></div>' +
       '<div id="workspace-review-queue" role="group" aria-label="Changes to review"></div></aside>' +
       '<section class="workspace-review-detail" aria-label="Selected change">' +
       '<header class="workspace-review-detail-head"><div><small>SELECT A FILE</small><h3>Review workspace changes</h3><p>Choose a file to compare it with the last commit.</p></div></header>' +
@@ -1658,6 +1719,9 @@
 
   function attach(instance) {
     editor=instance;
+    window.addEventListener('focus', checkForEditorUpdate);
+    document.addEventListener('visibilitychange', checkForEditorUpdate);
+    setInterval(checkForEditorUpdate, 60000);
     editor.setOption('gutters',['CodeMirror-linenumbers','markata-change-gutter']);
     gutterStatus=document.createElement('span');
     gutterStatus.id='markata-gutter-status';

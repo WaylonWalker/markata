@@ -543,20 +543,19 @@ To open the command palette with a complete example loaded, visit `/?example`.
 
 ## Review changes before publishing (experimental)
 
-Select the **Changes** tab in the workspace sidebar to view the Git inventory.
-It enumerates the entire Git working tree, not only posts
-opened in the editor. The internal source readiness marker is omitted.
-Editable posts are listed first, followed by other files.
-Use **Find a file** or the **All**, **Posts**, and **Other** filters to narrow
-the list. Select **Review queue** to open the review surface. It shows each
+Select the **Changes** tab in the workspace sidebar to see files that still
+need review, including files you have not opened in the editor. Use **Find a
+file** or the **To review**, **Posts**, and **Other** filters to narrow the
+list. Select **Review queue** to open the review surface. It shows each
 file's Git status and compares supported text files with the last committed
 version. The review labels Git HEAD as **Last commit**; it does not mean that
 version is live. Deleted files, conflicts, binary or oversized files, and files
 outside the selected site show why a source diff is unavailable.
 The **Changes** badge counts files that still need review. A saved post already
-confirmed on GitHub can remain in the detailed list when the editor's older
-local Git commit differs. That row says **Sent to GitHub**, and it does not add
-to the badge count. Editing the post again adds it back to the count.
+confirmed on GitHub is in the separate **Sent** tab, even when the editor's
+older local Git commit differs. It does not add to the badge count. Editing the
+post again moves it back to **To review**. Expand **Local Git details** to see
+the complete working-tree status counts.
 
 **Keep in workspace** leaves the saved file and Git status unchanged. It marks
 the file as reviewed only for the current queue session. **Review and reset**
@@ -566,8 +565,8 @@ review, select **Discard changes…** and confirm to restore the exact last
 committed source.
 For a post that still needs review, select **Publish post…** in the queue to
 open its final review. From there, **Publish post** sends only that post to
-GitHub. Opening the review does not publish it. A post labeled **Sent to GitHub**
-does not offer another publish action until you edit it again. Other files,
+GitHub. Opening the review does not publish it. The **Sent** view keeps a
+read-only comparison of posts already sent to GitHub. Other files,
 deleted posts, and conflicted posts cannot be published from the queue.
 Select **Full review…** in the diff header to choose Rendered diff, Side by
 side, Source diff, or Full diff for a Markdown post.
@@ -585,6 +584,10 @@ The change count is loaded in the background when the editor starts and refreshe
 when a site file saves or the editor regains focus. Opening the view shows its
 last inventory immediately while a fresh Git status check runs. **Review** for
 the active post is in the Changes panel header.
+If you leave the editor open across an update, it shows **Editor update ready**.
+Select **Save and reload** to save the active text and load the latest controls.
+If saving fails or the text changes during the save, the editor keeps the tab
+open and shows the reason.
 
 A saved public post can still show **Publish post** when it matches a local Git
 commit. The editor checks origin when you publish; a local commit alone does not

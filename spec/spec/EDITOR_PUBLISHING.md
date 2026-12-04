@@ -65,6 +65,12 @@ MUST restore its review count. A staged, deleted, or conflicted path MUST NOT
 be discounted solely because its working source matches a prior receipt.
 If receipt inspection fails, the inventory MUST retain the raw Git count and
 report the diagnostic server-side rather than hide a change.
+The default Changes list and review queue MUST show only files that still need
+review, so their visible row count agrees with the primary badge. A separate
+Sent view MUST keep confirmed-sent posts inspectable. Raw Git status counts
+MUST remain accessible in an advanced disclosure, rather than dominate the
+writer's default view. Sent rows MUST NOT show disabled publish, reset, or
+session-only Keep actions as if further action were required.
 
 The Changes view MUST let writers filter a review queue by path and distinguish
 posts from other files. Selecting a supported text file shows the current
@@ -101,6 +107,11 @@ Closing review leaves all workspace changes untouched. Never equate an empty
 worktree with a fully pushed or live site;
 local commits may be ahead of the remote. See `GO_WORKBENCH.md` for the
 keyboard, responsive layout, refresh, and session-progress requirements.
+An editor tab left open across a deployment MUST detect that its versioned
+browser script has changed. It MUST show a non-disruptive reload action rather
+than silently mixing old client behavior with new server data. Reload MUST
+save the active text first and refuse to reload if that save fails or the text
+changes during the save. The notice MUST NOT reload while the writer is typing.
 
 ## Revision identity
 

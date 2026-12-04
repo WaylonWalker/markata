@@ -81,7 +81,9 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         external_post.write_text("# First external version\n", encoding="utf-8")
         clean_post = posts / "autosave-clean.md"
         clean_post.write_text("# Initial clean draft\n", encoding="utf-8")
-        cls.git(cls.site, "add", "markata-go.toml", "posts/publish-flow.md", "posts/long-gutter.md", "posts/discard-flow.md", "posts/external-edit.md", "posts/autosave-clean.md", "posts/quick-publish.md", "posts/sent-status.md", "posts/review-publish.md", "posts/sync-publish.md", "posts/conflict-publish.md")
+        update_post = posts / "editor-update.md"
+        update_post.write_text("# Before editor update\n", encoding="utf-8")
+        cls.git(cls.site, "add", "markata-go.toml", "posts/publish-flow.md", "posts/long-gutter.md", "posts/discard-flow.md", "posts/external-edit.md", "posts/autosave-clean.md", "posts/editor-update.md", "posts/quick-publish.md", "posts/sent-status.md", "posts/review-publish.md", "posts/sync-publish.md", "posts/conflict-publish.md")
         cls.git(cls.site, "commit", "-m", "Fixture baseline")
         cls.git(cls.site, "push", "-u", "origin", "main")
 
@@ -522,6 +524,33 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         page.wait_for_function("""() => document.querySelector('.CodeMirror').CodeMirror
             .getValue().includes('Local-first editor probe')""")
 
+    def test_editor_update_notice_saves_before_reload(self):
+        post = self.site / "posts" / "editor-update.md"
+        original = post.read_text(encoding="utf-8")
+        self.addCleanup(lambda: post.write_text(original, encoding="utf-8"))
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.goto(self.url)
+        self.open_site_file(page, "posts/editor-update.md")
+        self.edit_source(page, "# Saved through update notice\n")
+
+        def newer_asset(route):
+            if route.request.method == "HEAD":
+                route.fulfill(status=200, headers={"ETag": '"' + "f" * 64 + '"'})
+            else:
+                route.continue_()
+
+        page.route(re.compile(r"/editor/publish-review\.js"), newer_asset)
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+        notice = page.locator("#markata-editor-update")
+        expect(notice).to_contain_text("Editor update ready")
+        with page.expect_navigation():
+            notice.get_by_role("button", name="Save and reload").click()
+        page.wait_for_function("""() => document.querySelector('.CodeMirror')?.CodeMirror
+            .getValue().includes('Saved through update notice')""")
+        self.assertIn("Saved through update notice", post.read_text(encoding="utf-8"))
+
     def test_changes_panel_lists_all_unopened_files(self):
         # The workspace-wide inventory must include files never opened in
         # CodeMirror, staged content and changes outside the content glob.
@@ -641,14 +670,25 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         self.open_changes(page)
         panel = page.locator("#workspace-changes-panel")
         row = panel.locator(".workspace-change").filter(has_text="posts/sent-status.md")
+        expect(row).to_have_count(0)
+        expect(panel.locator("#workspace-changes-summary")).to_contain_text("already sent")
+        expect(panel.locator(".workspace-changes-git-details")).not_to_have_attribute("open", "")
+        expect(panel.locator("#workspace-changes-raw-summary")).to_contain_text("local Git")
+        review = page.locator("#workspace-changes-review")
+        if panel.locator("#workspace-changes-review-open").is_enabled():
+            panel.locator("#workspace-changes-review-open").click()
+            expect(review.locator(".workspace-review-item").filter(has_text="posts/sent-status.md")).to_have_count(0)
+            review.locator("#workspace-review-close").click()
+        panel.locator('[data-inventory-filter="sent"]').click()
         expect(row).to_contain_text("Sent to GitHub")
         expect(row).to_have_attribute("data-sent", "true")
-        panel.locator("#workspace-changes-review-open").click()
-        review = page.locator("#workspace-changes-review")
+        row.click()
+        expect(review.locator('[data-review-filter="sent"]')).to_have_attribute("aria-pressed", "true")
         review.locator(".workspace-review-item").filter(has_text="posts/sent-status.md").click()
         expect(review.locator("#workspace-review-baseline")).to_contain_text("Older local commit")
-        expect(review.locator("#workspace-review-reset")).to_be_disabled()
-        expect(review.locator("#workspace-review-publish")).to_be_disabled()
+        expect(review.locator("#workspace-review-keep")).to_be_hidden()
+        expect(review.locator("#workspace-review-reset")).to_be_hidden()
+        expect(review.locator("#workspace-review-publish")).to_be_hidden()
         review.locator("#workspace-review-close").click()
         panel.locator("#workspace-changes-close").click()
         self.edit_source(page, page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()") + "\nAnother edit.\n")
@@ -657,6 +697,9 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         edited = next(item for item in changed["entries"] if item["path"] == "posts/sent-status.md")
         self.assertFalse(edited["confirmed_sent"])
         self.assertEqual(changed["attention"], changed["total"])
+        self.open_changes(page)
+        panel.locator('[data-inventory-filter="all"]').click()
+        expect(row).to_contain_text("posts/sent-status.md")
 
     def test_quick_publish_only_active_post(self):
         context = self.browser.new_context()
