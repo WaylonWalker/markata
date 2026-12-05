@@ -56,7 +56,7 @@ for (const [width, theme] of [[1100,'dark'],[1100,'light'],[390,'dark'],[390,'li
       await page.route(origin+'/**', async route => {
         const url = new URL(route.request().url());
         if (url.pathname === '/') {
-          return route.fulfill({contentType:'text/html',body:'<!doctype html><html data-theme="'+theme+'"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/variables.css"><link rel="stylesheet" href="/css/main.css"><style>body{margin:16px}.post-content{max-width:900px;margin:auto;font-size:26px}</style></head><body><article class="post-content">'+markup+'</article><script src="/js/md-3d-model.js"></script></body></html>'});
+          return route.fulfill({contentType:'text/html',body:'<!doctype html><html data-theme="'+theme+'"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/variables.css"><link rel="stylesheet" href="/css/main.css"><style>body{margin:16px}.post-content{width:100%;max-width:900px;margin:auto;font-size:26px}</style></head><body><article class="post-content">'+markup+'</article><script src="/js/md-3d-model.js"></script></body></html>'});
         }
         if (url.pathname === '/file/bracket.stl') return route.fulfill({contentType:'application/octet-stream',body:fixture});
         if (url.pathname.startsWith('/fmt/')) return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="768" height="576"><rect width="100%" height="100%" fill="#18212c"/></svg>'});
@@ -76,6 +76,8 @@ for (const [width, theme] of [[1100,'dark'],[1100,'light'],[390,'dark'],[390,'li
       assert.equal(await page.locator('.md-3d-model-help').getAttribute('open'), null);
       assert.equal(await page.locator('.md-3d-model-binding').first().isVisible(), false);
       const chromeHeight = await viewer.evaluate(el=>el.getBoundingClientRect().bottom-el.querySelector('.md-3d-model-stage').getBoundingClientRect().bottom);
+      const canvasWidth = await canvas.evaluate(el=>el.getBoundingClientRect().width);
+      assert.ok(canvasWidth >= Math.min(width-64, 700), 'viewer too narrow for viewport: '+canvasWidth);
       assert.ok(chromeHeight<=64, 'secondary controls consume too much height: '+chromeHeight);
       const contrast = await page.locator('.md-3d-model-home').evaluate(el => {
         const luminance = css => css.match(/[\d.]+/g).slice(0,3).map(Number)
