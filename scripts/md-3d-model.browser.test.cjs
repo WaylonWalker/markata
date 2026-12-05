@@ -31,7 +31,7 @@ function box(x, y, z, w, d, h) {
 const stl = 'solid bracket\n'+box(0,0,0,45,20,5)+'\n'+box(0,0,5,8,20,25)+'\nendsolid bracket\n';
 // STLLoader accepts zero normals but recomputing normals produces a useful fixture.
 // Supply actual normals so the production loader behaves identically on all builds.
-const fixture = stl.replace(/facet normal 0 0 0\nouter loop\nvertex ([^\n]+)\nvertex ([^\n]+)\nvertex ([^\n]+)/g,
+const syntheticFixture = stl.replace(/facet normal 0 0 0\nouter loop\nvertex ([^\n]+)\nvertex ([^\n]+)\nvertex ([^\n]+)/g,
   (_, a,b,c) => {
     const p=a.split(' ').map(Number), q=b.split(' ').map(Number), r=c.split(' ').map(Number);
     const u=q.map((n,i)=>n-p[i]), v=r.map((n,i)=>n-p[i]);
@@ -40,7 +40,10 @@ const fixture = stl.replace(/facet normal 0 0 0\nouter loop\nvertex ([^\n]+)\nve
     return 'facet normal '+n.map(x=>x/length).join(' ')+'\nouter loop\nvertex '+a+'\nvertex '+b+'\nvertex '+c;
   });
 
-for (const [width, theme] of [[1100,'dark'],[390,'light']]) {
+// Opt-in local/live model proof without changing the deterministic CI fixture.
+const fixture = process.env.MODEL_VIEWER_STL_PATH ? fs.readFileSync(process.env.MODEL_VIEWER_STL_PATH) : syntheticFixture;
+
+for (const [width, theme] of [[1100,'dark'],[1100,'light'],[390,'dark'],[390,'light']]) {
   test('model viewer '+width+'px '+theme, async () => {
     const browser = await chromium.launch({headless:true, executablePath:process.env.CHROMIUM_EXECUTABLE || undefined,
       args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -70,6 +73,19 @@ for (const [width, theme] of [[1100,'dark'],[390,'light']]) {
       await page.locator('.md-3d-model-fit:enabled').waitFor();
       const cube = page.locator('[data-markata-view-cube]');
       await viewer.screenshot({path:path.join(output, width+'-'+theme+'-iso.png')});
+      assert.equal(await page.locator('.md-3d-model-help').getAttribute('open'), null);
+      assert.equal(await page.locator('.md-3d-model-binding').first().isVisible(), false);
+      const chromeHeight = await viewer.evaluate(el=>el.getBoundingClientRect().bottom-el.querySelector('.md-3d-model-stage').getBoundingClientRect().bottom);
+      assert.ok(chromeHeight<=120, 'secondary controls consume too much height: '+chromeHeight);
+      const contrast = await page.locator('.view-cube-iso').evaluate(el => {
+        const luminance = css => css.match(/[\d.]+/g).slice(0,3).map(Number)
+          .map(c=>c/255).map(c=>c<=0.04045 ? c/12.92 : ((c+0.055)/1.055)**2.4)
+          .reduce((sum,c,i)=>sum+c*[0.2126,0.7152,0.0722][i],0);
+        const style = getComputedStyle(el);
+        const fg = luminance(style.color), bg = luminance(style.backgroundColor);
+        return (Math.max(fg,bg)+0.05)/(Math.min(fg,bg)+0.05);
+      });
+      assert.ok(contrast>=4.5, 'ISO label contrast: '+contrast);
       const sizes = await page.evaluate(() => {
         const size = s => parseFloat(getComputedStyle(document.querySelector(s)).fontSize);
         return [size('.md-3d-model-binding kbd'),size('.md-3d-model-binding b'),size('.md-3d-model-fit')];
@@ -115,6 +131,7 @@ for (const [width, theme] of [[1100,'dark'],[390,'light']]) {
       await viewer.screenshot({path:path.join(output,width+'-'+theme+'-top.png')});
       await page.locator('.md-3d-model-help summary').click();
       assert.equal(await page.locator('.md-3d-model-help').getAttribute('open'),'');
+      assert.equal(await page.locator('.md-3d-model-binding').first().isVisible(), true);
       await page.locator('.md-3d-model-fullscreen').click();
       await page.waitForFunction(()=>document.querySelector('.md-3d-model-fullscreen').getAttribute('aria-pressed')==='true');
       await page.screenshot({path:path.join(output,width+'-'+theme+'-fullscreen.png')});
