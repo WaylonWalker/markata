@@ -15,7 +15,7 @@
     back: { direction: [0, 1, 0], up: [0, 0, 1] },
     left: { direction: [-1, 0, 0], up: [0, 0, 1] },
     right: { direction: [1, 0, 0], up: [0, 0, 1] },
-    top: { direction: [0, 0, 1], up: [0, -1, 0] },
+    top: { direction: [0, 0, 1], up: [0, 1, 0] },
     bottom: { direction: [0, 0, -1], up: [0, -1, 0] },
     'iso-front-left-top': { direction: [-1, -1, 1], up: [0, 0, 1] },
     'iso-front-right-top': { direction: [1, -1, 1], up: [0, 0, 1] },
@@ -129,33 +129,65 @@
     controls.update();
   }
 
-  function setCameraView(camera, controls, THREE, name) {
+  // Interpolate the camera's orientation on a sphere around the orbit target,
+  // not the model geometry. Both viewport and cube use the same frame pose.
+  function beginCameraView(state, camera, controls, THREE, name) {
     const view = cameraViews[name];
     if (!view) return;
     const target = controls.target.clone();
     const distance = Math.max(camera.position.distanceTo(target), 0.01);
-    camera.up.set(...view.up);
-    camera.position.copy(target).add(new THREE.Vector3(...view.direction).normalize().multiplyScalar(distance));
-    camera.lookAt(target);
-    controls.update();
+    const destination = camera.clone();
+    destination.up.set(...view.up);
+    destination.position.copy(target).add(new THREE.Vector3(...view.direction).normalize().multiplyScalar(distance));
+    destination.lookAt(target);
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    state.viewTransition = {
+      start: performance.now(),
+      duration: reducedMotion ? 0 : 320,
+      from: camera.quaternion.clone(),
+      to: destination.quaternion.clone(),
+      up: destination.up.clone(),
+      target,
+      distance,
+    };
+    advanceCameraView(state, camera, controls, THREE, performance.now());
+  }
+
+  function advanceCameraView(state, camera, controls, THREE, now) {
+    const transition = state.viewTransition;
+    if (!transition) return false;
+    const t = transition.duration ? Math.max(0, Math.min(1, (now - transition.start) / transition.duration)) : 1;
+    const eased = t * t * (3 - 2 * t);
+    camera.quaternion.copy(transition.from).slerp(transition.to, eased);
+    camera.position.copy(transition.target).add(
+      new THREE.Vector3(0, 0, transition.distance).applyQuaternion(camera.quaternion),
+    );
+    camera.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    if (t === 1) {
+      camera.up.copy(transition.up);
+      state.viewTransition = null;
+      controls.update();
+    }
+    return true;
   }
 
   function updateViewCube(viewCube, camera, target, THREE) {
     if (!viewCube) return;
     const direction = camera.position.clone().sub(target).normalize();
-    const yaw = -Math.atan2(direction.x, -direction.y) * 180 / Math.PI;
-    const pitch = Math.asin(Math.max(-1, Math.min(1, direction.z))) * 180 / Math.PI;
-    const forward = direction.clone().negate();
-    const referenceUp = new THREE.Vector3(0, 0, 1).projectOnPlane(forward);
-    if (referenceUp.lengthSq() < 0.0001) referenceUp.set(0, -1, 0);
-    referenceUp.normalize();
-    const viewUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion).normalize();
-    const roll = Math.atan2(
-      forward.dot(new THREE.Vector3().crossVectors(referenceUp, viewUp)),
-      referenceUp.dot(viewUp),
-    ) * 180 / Math.PI;
+    const inverse = camera.quaternion.clone().invert();
+    // CSS cube axes: right = +X, down = -Z, front = -Y.
+    // Express these axes in camera space; CSS screen Y increases downward.
+    // A matrix avoids Euler wraparound and pole jumps during view snaps.
+    const axes = [
+      new THREE.Vector3(1, 0, 0),
+      new THREE.Vector3(0, 0, -1),
+      new THREE.Vector3(0, -1, 0),
+    ].map((axis) => axis.applyQuaternion(inverse));
     const cube = viewCube.querySelector('[data-markata-view-cube]');
-    if (cube) cube.style.transform = `rotateZ(${roll}deg) rotateX(${-pitch}deg) rotateY(${yaw}deg)`;
+    if (cube) {
+      const matrix = axes.flatMap((axis) => [axis.x, -axis.y, axis.z, 0]);
+      cube.style.transform = 'matrix3d(' + [...matrix, 0, 0, 0, 1].join(',') + ')';
+    }
 
     let activeView = null;
     for (const [name, view] of Object.entries(cameraViews)) {
@@ -220,6 +252,7 @@
       }
     };
     const onPointerDown = (event) => {
+      state.viewTransition = null;
       if (event.pointerType !== 'mouse') return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -237,6 +270,7 @@
       renderNavigation(widget, state);
     };
     const onWheel = (event) => {
+      state.viewTransition = null;
       const binding = navigationLayouts[state.navLayout].bindings.find((item) => item.wheel);
       if (!binding) return;
       event.preventDefault();
@@ -349,7 +383,12 @@
     if (!button) return;
     const expanded = document.fullscreenElement === viewer || viewer.classList.contains('is-expanded');
     button.setAttribute('aria-pressed', String(expanded));
-    button.textContent = expanded ? 'Exit full screen' : 'Full screen';
+    const label = expanded ? 'Exit full screen' : 'Full screen';
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    const text = button.querySelector('span');
+    if (text) text.textContent = label;
+    else button.textContent = label;
   }
 
   function handleViewerKeydown(event, camera, controls, THREE, fitCamera, setView) {
@@ -457,9 +496,9 @@
 
       const radius = Math.max(geometry.boundingSphere.radius, 0.01);
       const material = new THREE.MeshStandardMaterial({
-        color: 0x8eb9df,
-        metalness: 0.03,
-        roughness: 0.68,
+        color: 0x8294a9,
+        metalness: 0.0,
+        roughness: 0.84,
       });
       const model = new THREE.Mesh(geometry, material);
       model.rotation.order = 'XYZ';
@@ -472,11 +511,11 @@
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0x0b1118);
       scene.add(model);
-      scene.add(new THREE.HemisphereLight(0xeaf4ff, 0x25303a, 1.6));
-      const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+      scene.add(new THREE.HemisphereLight(0xeef2f7, 0x536073, 0.65));
+      const keyLight = new THREE.DirectionalLight(0xffffff, 1.05);
       keyLight.position.set(radius * -1.5, radius * -2, radius * 3);
       scene.add(keyLight);
-      const fillLight = new THREE.DirectionalLight(0xb8d9ff, 0.8);
+      const fillLight = new THREE.DirectionalLight(0xe4e9f2, 0.38);
       fillLight.position.set(radius * 2, radius, radius * 0.5);
       scene.add(fillLight);
 
@@ -506,6 +545,8 @@
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.setSize(width, height);
       renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.0;
       renderer.domElement.setAttribute('aria-hidden', 'true');
       mount.replaceChildren(renderer.domElement);
 
@@ -521,7 +562,7 @@
       state.disposeOrbitInput = bindCADNavigation(renderer.domElement, widget, state, camera, controls, THREE);
       const viewCube = widget.querySelector('.md-3d-model-view-cube');
       state.viewer = stage;
-      state.setCameraView = (name) => setCameraView(camera, controls, THREE, name);
+      state.setCameraView = (name) => beginCameraView(state, camera, controls, THREE, name);
       state.toggleFullscreen = async () => {
         if (document.fullscreenElement === stage) {
           await document.exitFullscreen().catch(() => stage.classList.add('is-expanded'));
@@ -556,6 +597,7 @@
       updateFullscreenButton(widget, stage);
 
       const fitCamera = () => {
+        state.viewTransition = null;
         const bounds = new THREE.Box3().setFromObject(model);
         if (bounds.isEmpty()) return;
         const center = bounds.getCenter(new THREE.Vector3());
@@ -596,7 +638,13 @@
       if (fitButton) fitButton.disabled = false;
       updateViewCube(viewCube, camera, controls.target, THREE);
 
-      state.keyboardHandler = (event) => handleViewerKeydown(event, camera, controls, THREE, fitCamera, state.setCameraView);
+      state.keyboardHandler = (event) => {
+        if (!event.altKey && !event.ctrlKey && !event.metaKey &&
+            (event.key.startsWith('Arrow') || ['+', '=', '-', '_', 'Add', 'Subtract', 'f', 'F'].includes(event.key))) {
+          state.viewTransition = null;
+        }
+        handleViewerKeydown(event, camera, controls, THREE, fitCamera, state.setCameraView);
+      };
       mount.addEventListener('keydown', state.keyboardHandler);
       mount.focus({ preventScroll: true });
 
@@ -624,11 +672,11 @@
         state.fallbackResize = resize;
         window.addEventListener('resize', resize);
       }
-      setStatus(widget, 'Choose a mouse layout below. Use its chords to orbit, pan, or zoom. Click a view cube face or corner to snap; use 0–3 for standard views and F to fit.');
+      setStatus(widget, '');
 
-      const render = () => {
+      const render = (now = performance.now()) => {
         if (state.closed) return;
-        controls.update();
+        if (!advanceCameraView(state, camera, controls, THREE, now)) controls.update();
         updateViewCube(viewCube, camera, controls.target, THREE);
         renderer.render(scene, camera);
         state.animationFrame = requestAnimationFrame(render);
