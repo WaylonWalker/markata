@@ -165,6 +165,17 @@ const (
 	dropperSTLPosterHeight = 576
 )
 
+// modelPreviewFormat identifies enabled browser preview adapters. Keep this list
+// limited to formats that have a bundled, tested viewer implementation.
+func modelPreviewFormat(filename string) string {
+	switch strings.ToLower(filepath.Ext(filename)) {
+	case ".stl":
+		return "stl"
+	default:
+		return ""
+	}
+}
+
 var dropperSTLTransformQueryKeys = strings.Fields("w h width height format fit crop crop_x crop_y crop_w crop_h x y cw ch quality q at so eo du start end duration time t")
 
 // processPost processes a single post's HTML for video image tags.
@@ -331,7 +342,7 @@ func dropperSTLModelHTML(modelURL, posterURL, alt string) string {
 	if alt != "" {
 		modelLabel += " of " + alt
 	}
-	return `<div class="md-3d-model" data-markata-stl-model data-model-url="` + html.EscapeString(modelURL) + `">` +
+	return `<div class="md-3d-model" data-markata-stl-model data-markata-model data-model-format="stl" data-model-url="` + html.EscapeString(modelURL) + `">` +
 		`<button class="md-3d-model-trigger" type="button" aria-expanded="false" aria-label="` + html.EscapeString(accessibleLabel) + `">` + poster + `<span>Load interactive 3D view</span></button>` +
 		`<div class="md-3d-model-viewer" hidden><div class="md-3d-model-stage"><div class="md-3d-model-canvas" role="group" tabindex="0" aria-label="` + html.EscapeString(modelLabel+". Use the selected mouse layout to orbit, pan, and zoom. Click a view cube face or corner to snap. Use arrow keys to rotate, F to fit, plus and minus to zoom, and 0 through 3 to snap views.") + `"></div>` + dropperSTLViewCubeHTML() + `</div>` +
 		`<div class="md-3d-model-navigation" role="group" aria-label="Mouse navigation guide"><label class="md-3d-model-nav-picker"><span>Navigation</span><select data-markata-nav-layout aria-label="Mouse navigation layout"><option value="solidworks">SolidWorks</option><option value="fusion">Fusion</option><option value="blender">Blender</option><option value="tinkercad">Tinkercad</option><option value="three">Web / Three.js</option></select></label><div class="md-3d-model-bindings" data-markata-nav-bindings role="list" aria-label="Mouse navigation shortcuts"></div><span class="md-3d-model-nav-hint"><kbd>Hold</kbd> the chord, then drag · scroll to zoom</span></div>` +
@@ -356,7 +367,7 @@ func dropperSTLPreviewURLsWithTrust(raw string, isTrustedMediaURL func(string) b
 		return "", "", false
 	}
 	filename := strings.TrimPrefix(path[fileRoute+len("/file/"):], "/")
-	if filename == "" || !strings.EqualFold(filepath.Ext(filename), ".stl") {
+	if filename == "" || modelPreviewFormat(filename) != "stl" {
 		return "", "", false
 	}
 
