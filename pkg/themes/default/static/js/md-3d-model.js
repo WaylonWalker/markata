@@ -383,7 +383,12 @@
     if (!button) return;
     const expanded = document.fullscreenElement === viewer || viewer.classList.contains('is-expanded');
     button.setAttribute('aria-pressed', String(expanded));
-    button.textContent = expanded ? 'Exit full screen' : 'Full screen';
+    const label = expanded ? 'Exit full screen' : 'Full screen';
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    const text = button.querySelector('span');
+    if (text) text.textContent = label;
+    else button.textContent = label;
   }
 
   function handleViewerKeydown(event, camera, controls, THREE, fitCamera, setView) {
