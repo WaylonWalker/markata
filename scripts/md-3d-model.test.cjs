@@ -66,6 +66,7 @@ test('reduced motion snaps immediately and preserves zoom', () => {
   assert.equal(f.state.viewTransition, null);
   near(f.camera.position.distanceTo(f.controls.target.clone().add(new THREE.Vector3(0, 0, 10))), 0);
   near(f.camera.zoom, 1.7);
+  near(f.camera.up.y, 1); // TOP face reads upright in the camera-aligned cube.
 });
 
 test('an interrupted snap starts from the current interpolated pose', () => {
