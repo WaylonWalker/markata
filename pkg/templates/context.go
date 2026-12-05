@@ -194,6 +194,7 @@ func postToMapUncached(p *models.Post) map[string]interface{} {
 	}
 
 	m["editorial_history_view"] = editorialHistoryToMaps(p)
+	m["feed_media_inventory"] = feedMediaInventory(p)
 
 	// Add legacy author field
 	if p.Author != nil {
