@@ -963,6 +963,40 @@ video,
   display: none;
 }
 
+.post-content .md-3d-model .md-3d-model-help {
+  padding: 0 0.35rem;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.post-content .md-3d-model .md-3d-model-help summary {
+  padding: 0.3rem 0;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  font: 500 0.75rem/1.5 system-ui, sans-serif;
+}
+
+.post-content .md-3d-model .md-3d-model-help p {
+  margin: 0.3rem 0;
+  padding: 0;
+  font: 400 0.75rem/1.5 system-ui, sans-serif;
+}
+
+.post-content .md-3d-model .md-3d-model-actions button:hover:not(:disabled) {
+  color: var(--color-text, #fff);
+  background: var(--color-background, #090d12);
+}
+
+@media (pointer: coarse) {
+  .post-content .md-3d-model .md-3d-model-actions button,
+  .post-content .md-3d-model .md-3d-model-nav-picker select {
+    min-height: 2.75rem;
+  }
+}
+
+
 .post-content .md-3d-model-actions {
   display: flex;
   flex-wrap: wrap;
