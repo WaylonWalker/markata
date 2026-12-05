@@ -76,8 +76,8 @@ for (const [width, theme] of [[1100,'dark'],[1100,'light'],[390,'dark'],[390,'li
       assert.equal(await page.locator('.md-3d-model-help').getAttribute('open'), null);
       assert.equal(await page.locator('.md-3d-model-binding').first().isVisible(), false);
       const chromeHeight = await viewer.evaluate(el=>el.getBoundingClientRect().bottom-el.querySelector('.md-3d-model-stage').getBoundingClientRect().bottom);
-      assert.ok(chromeHeight<=120, 'secondary controls consume too much height: '+chromeHeight);
-      const contrast = await page.locator('.view-cube-iso').evaluate(el => {
+      assert.ok(chromeHeight<=64, 'secondary controls consume too much height: '+chromeHeight);
+      const contrast = await page.locator('.md-3d-model-home').evaluate(el => {
         const luminance = css => css.match(/[\d.]+/g).slice(0,3).map(Number)
           .map(c=>c/255).map(c=>c<=0.04045 ? c/12.92 : ((c+0.055)/1.055)**2.4)
           .reduce((sum,c,i)=>sum+c*[0.2126,0.7152,0.0722][i],0);
@@ -85,7 +85,16 @@ for (const [width, theme] of [[1100,'dark'],[1100,'light'],[390,'dark'],[390,'li
         const fg = luminance(style.color), bg = luminance(style.backgroundColor);
         return (Math.max(fg,bg)+0.05)/(Math.min(fg,bg)+0.05);
       });
-      assert.ok(contrast>=4.5, 'ISO label contrast: '+contrast);
+      assert.ok(contrast>=4.5, 'Home control contrast: '+contrast);
+      const placement = await page.evaluate(() => {
+        const stage = document.querySelector('.md-3d-model-stage');
+        const actions = stage.querySelector('.md-3d-model-actions');
+        const cube = stage.querySelector('.md-3d-model-view-cube');
+        const a = actions.getBoundingClientRect(), c = cube.getBoundingClientRect();
+        return {separate: a.right <= c.left + 2, backdrop: getComputedStyle(cube).backgroundColor};
+      });
+      assert.ok(placement.separate, 'overlay actions overlap cube');
+      assert.equal(placement.backdrop, 'rgba(0, 0, 0, 0)');
       const sizes = await page.evaluate(() => {
         const size = s => parseFloat(getComputedStyle(document.querySelector(s)).fontSize);
         return [size('.md-3d-model-binding kbd'),size('.md-3d-model-binding b'),size('.md-3d-model-fit')];
@@ -94,41 +103,52 @@ for (const [width, theme] of [[1100,'dark'],[1100,'light'],[390,'dark'],[390,'li
       assert.ok(Math.max(...sizes)-Math.min(...sizes)<=4);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'no horizontal overflow');
       const isoImage = await canvas.screenshot();
-      // Actual pointer click on a visible face, then the keyboard path.
-      await page.locator('[data-markata-camera-view="right"]').click();
-      await page.waitForFunction(()=>document.querySelector('[data-markata-camera-view="right"]').getAttribute('aria-pressed')==='true');
-      await page.waitForTimeout(350);
-      const rightImage = await canvas.screenshot();
-      assert.notDeepEqual(isoImage, rightImage, 'rendered model must rotate as well as the cube');
-      await viewer.screenshot({path:path.join(output,width+'-'+theme+'-right.png')});
+      const home = async () => {
+        await page.locator('.md-3d-model-home').click();
+        await page.waitForTimeout(500);
+      };
+      const face = async name => {
+        await page.locator('[data-markata-camera-view="'+name+'"]').click();
+        await page.waitForFunction(n=>document.querySelector('[data-markata-camera-view="'+n+'"]').getAttribute('aria-pressed')==='true',name);
+        await page.waitForTimeout(500);
+        await viewer.screenshot({path:path.join(output,width+'-'+theme+'-'+name+'.png')});
+      };
+      // Actual cube clicks from the home angle. Dwell briefly at each pose so
+      // the video is useful as a visual review, not just a test trace.
       const before = await cube.evaluate(el=>el.style.transform);
-      // Record intermediate transforms as part of the real animation loop.
       await page.evaluate(() => {
         window.snapFrames = [];
         const cube = document.querySelector('[data-markata-view-cube]');
         const start = performance.now();
         function sample() {
           window.snapFrames.push(cube.style.transform);
-          if(performance.now()-start<900) requestAnimationFrame(sample);
+          if(performance.now()-start<1500) requestAnimationFrame(sample);
         }
         requestAnimationFrame(sample);
       });
-      await page.locator('.md-3d-model-canvas').focus();
-      await page.keyboard.press('1');
-      await page.waitForFunction(()=>document.querySelector('[data-markata-camera-view="front"]').getAttribute('aria-pressed')==='true');
-      await page.waitForTimeout(350);
+      await face('right');
+      assert.notDeepEqual(isoImage, await canvas.screenshot(), 'rendered model must rotate as well as cube');
       const after = await cube.evaluate(el=>el.style.transform);
-      assert.notEqual(before,after);
-      const frames=await page.evaluate(()=>window.snapFrames);
+      assert.notEqual(before, after);
+      const frames = await page.evaluate(()=>window.snapFrames);
       assert.ok(frames.some(frame=>frame!==before && frame!==after), 'expected intermediate cube poses');
-      await viewer.screenshot({path:path.join(output,width+'-'+theme+'-front.png')});
-      // From the front, the visible FRONT face should be a real pointer target.
-      await page.locator('[data-markata-camera-view="front"]').click();
+      await home();
+      await face('front');
+      await home();
+      await face('top');
+      // Other side: orbit from the canonical angle using the real keyboard controls.
+      await home();
+      await page.locator('.md-3d-model-canvas').focus();
+      for (let i=0;i<36;i++) await page.keyboard.press('ArrowRight');
+      await page.waitForTimeout(500);
+      await viewer.screenshot({path:path.join(output,width+'-'+theme+'-opposite-oblique.png')});
+      await face('back');
+      await home();
+      // Reduced-motion keyboard navigation still snaps correctly.
       await page.emulateMedia({reducedMotion:'reduce'});
       await page.locator('.md-3d-model-canvas').focus();
       await page.keyboard.press('2');
       await page.waitForFunction(()=>document.querySelector('[data-markata-camera-view="top"]').getAttribute('aria-pressed')==='true');
-      await viewer.screenshot({path:path.join(output,width+'-'+theme+'-top.png')});
       await page.locator('.md-3d-model-help summary').click();
       assert.equal(await page.locator('.md-3d-model-help').getAttribute('open'),'');
       assert.equal(await page.locator('.md-3d-model-binding').first().isVisible(), true);
@@ -139,7 +159,9 @@ for (const [width, theme] of [[1100,'dark'],[1100,'light'],[390,'dark'],[390,'li
       await page.locator('.md-3d-model-close').click();
       assert.equal(await canvas.count(),0);
       assert.deepEqual(errors,[]);
+      const video = page.video();
       await context.close();
+      await video.saveAs(path.join(output,width+'-'+theme+'-cube-clicks.webm'));
     } finally {await browser.close();}
   });
 }
