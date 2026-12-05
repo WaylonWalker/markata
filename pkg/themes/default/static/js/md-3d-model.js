@@ -15,7 +15,7 @@
     back: { direction: [0, 1, 0], up: [0, 0, 1] },
     left: { direction: [-1, 0, 0], up: [0, 0, 1] },
     right: { direction: [1, 0, 0], up: [0, 0, 1] },
-    top: { direction: [0, 0, 1], up: [0, -1, 0] },
+    top: { direction: [0, 0, 1], up: [0, 1, 0] },
     bottom: { direction: [0, 0, -1], up: [0, -1, 0] },
     'iso-front-left-top': { direction: [-1, -1, 1], up: [0, 0, 1] },
     'iso-front-right-top': { direction: [1, -1, 1], up: [0, 0, 1] },
