@@ -1694,3 +1694,22 @@ article.post > .post-content > .feed.h-feed {
 @media (max-width: 480px) {
   .card-media-inventory-detail { inset-inline-start: auto; inset-inline-end: 0; }
 }
+
+/* Covered cards and deferred editorial sections normally clip paint.
+   Release containment only while an inventory is being inspected. */
+.card:has(.card-media-inventory[open]),
+.feed--editorial .editorial-week:has(.card-media-inventory[open]) {
+  position: relative;
+  z-index: 6;
+  overflow: visible;
+  content-visibility: visible;
+}
+@media (hover: hover) {
+  .card:has(.card-media-inventory:hover),
+  .feed--editorial .editorial-week:has(.card-media-inventory:hover) {
+    position: relative;
+    z-index: 6;
+    overflow: visible;
+    content-visibility: visible;
+  }
+}
