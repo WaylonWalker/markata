@@ -19,6 +19,8 @@ const (
 	inventoryVideoField = "video"
 	inventoryModelField = "model"
 	inventorySource     = "src"
+	inventoryImageTag   = "img"
+	inventoryYouTubeTag = "lite-youtube"
 )
 
 type feedInventoryRow struct {
@@ -71,7 +73,7 @@ func (c inventoryCollector) collectToken(token html.Token) {
 	}
 	src := attrs[inventorySource]
 	switch token.Data {
-	case "img":
+	case inventoryImageTag:
 		c.add(inventoryImages, src)
 	case inventoryVideoField:
 		c.add(inventoryVideos, src)
@@ -88,7 +90,7 @@ func (c inventoryCollector) collectToken(token html.Token) {
 		if kind == inventoryVideos || kind == inventoryAudio || kind == inventoryModels {
 			c.add(kind, src)
 		}
-	case "lite-youtube":
+	case inventoryYouTubeTag:
 		c.add(inventoryVideos, attrs["videoid"])
 	case "iframe":
 		c.add(inventoryEmbeds, src)
@@ -145,8 +147,8 @@ func (c inventoryCollector) collectGallery(raw interface{}) {
 	}
 	hasGallery := false
 	for _, photo := range photos {
-		src, _ := photo[inventorySource].(string)
-		if strings.TrimSpace(src) != "" {
+		src, ok := photo[inventorySource].(string)
+		if ok && strings.TrimSpace(src) != "" {
 			c.add(inventoryImages, src)
 			hasGallery = true
 		}
