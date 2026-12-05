@@ -77,6 +77,14 @@ for (const [width, theme] of [[1100,'dark'],[390,'light']]) {
       for (const size of sizes) assert.ok(size >= 10 && size <= 17, 'viewer typography leaked: '+sizes);
       assert.ok(Math.max(...sizes)-Math.min(...sizes)<=4);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'no horizontal overflow');
+      const isoImage = await canvas.screenshot();
+      // Actual pointer click on a visible face, then the keyboard path.
+      await page.locator('[data-markata-camera-view="right"]').click();
+      await page.waitForFunction(()=>document.querySelector('[data-markata-camera-view="right"]').getAttribute('aria-pressed')==='true');
+      await page.waitForTimeout(350);
+      const rightImage = await canvas.screenshot();
+      assert.notDeepEqual(isoImage, rightImage, 'rendered model must rotate as well as the cube');
+      await viewer.screenshot({path:path.join(output,width+'-'+theme+'-right.png')});
       const before = await cube.evaluate(el=>el.style.transform);
       // Record intermediate transforms as part of the real animation loop.
       await page.evaluate(() => {
