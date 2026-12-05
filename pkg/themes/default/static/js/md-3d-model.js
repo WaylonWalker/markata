@@ -6,9 +6,25 @@
   const assetBase = currentScript && currentScript.src
     ? new URL('../assets/vendor/three-r128/', currentScript.src).href
     : new URL('/assets/vendor/three-r128/', window.location.href).href;
-  const viewerSelector = '[data-markata-stl-model]';
+  const viewerSelector = '[data-markata-model], [data-markata-stl-model]';
+  // Only registered formats may select loaders. Never load a script named by markup.
+  const modelAdapters = new Map([
+    ['stl', {
+      loader: 'STLLoader.js',
+      ready: (three) => !!three.STLLoader,
+      parseGeometry: (three, buffer) => new three.STLLoader().parse(buffer),
+      prepareURL: (source) => source.searchParams.set('markata_stl', '1'),
+    }],
+  ]);
+  function getModelAdapter(widget) {
+    const format = widget.dataset.modelFormat ||
+      (widget.hasAttribute('data-markata-stl-model') ? 'stl' : '');
+    const adapter = modelAdapters.get(format);
+    if (!adapter) throw new Error('Unsupported 3D model format');
+    return adapter;
+  }
   const activeViewers = new WeakMap();
-  let dependenciesPromise;
+  const dependenciesPromises = new Map();
   const cameraViews = {
     iso: { direction: [2.1, -2.4, 1.8], up: [0, 0, 1] },
     front: { direction: [0, -1, 0], up: [0, 0, 1] },
@@ -302,23 +318,24 @@
     });
   }
 
-  function ensureThree() {
-    if (window.THREE && THREE.STLLoader && THREE.OrbitControls) {
-      return Promise.resolve(THREE);
+  function ensureThree(adapter) {
+    if (window.THREE && adapter.ready(window.THREE) && window.THREE.OrbitControls) {
+      return Promise.resolve(window.THREE);
     }
-    if (!dependenciesPromise) {
-      dependenciesPromise = (async () => {
-        await loadScript('three.min.js');
-        await loadScript('STLLoader.js');
-        await loadScript('OrbitControls.js');
-        await loadScript('BufferGeometryUtils.js');
+    if (!dependenciesPromises.has(adapter)) {
+      const pending = (async () => {
+        if (!window.THREE) await loadScript('three.min.js');
+        if (!adapter.ready(window.THREE)) await loadScript(adapter.loader);
+        if (!window.THREE.OrbitControls) await loadScript('OrbitControls.js');
+        if (!window.THREE.BufferGeometryUtils) await loadScript('BufferGeometryUtils.js');
         return window.THREE;
       })().catch((error) => {
-        dependenciesPromise = null;
+        dependenciesPromises.delete(adapter);
         throw error;
       });
+      dependenciesPromises.set(adapter, pending);
     }
-    return dependenciesPromise;
+    return dependenciesPromises.get(adapter);
   }
 
   function disposeViewer(state) {
@@ -426,14 +443,15 @@
     setStatus(widget, 'Loading the 3D model…');
 
     try {
-      const THREE = await ensureThree();
+      const adapter = getModelAdapter(widget);
+      const THREE = await ensureThree(adapter);
       if (state.closed) return;
 
       const source = new URL(widget.dataset.modelUrl, window.location.href);
       // Dropper may have an older edge-cached response for the bare file URL
       // without the current CORS headers. A viewer-specific query key gets a
       // fresh response while keeping the source URL and its access options.
-      source.searchParams.set('markata_stl', '1');
+      adapter.prepareURL(source);
       state.abortController = new AbortController();
       const response = await fetch(source.href, {
         credentials: 'include',
@@ -443,7 +461,7 @@
 
       const buffer = await response.arrayBuffer();
       if (state.closed) return;
-      let geometry = new THREE.STLLoader().parse(buffer);
+      let geometry = adapter.parseGeometry(THREE, buffer);
       if (THREE.BufferGeometryUtils && !geometry.index) {
         const smoothed = THREE.BufferGeometryUtils.mergeVertices(geometry, 0.0001);
         geometry.dispose();
