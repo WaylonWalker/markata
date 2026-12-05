@@ -150,6 +150,8 @@ func TestMDVideoPlugin_ProcessPost_DropperSTLImage(t *testing.T) {
 	}
 	for _, want := range []string{
 		`class="md-3d-model"`,
+		`data-markata-model`,
+		`data-model-format="stl"`,
 		`data-model-url="https://dropper.waylonwalker.com/file/part.STL?projection=orthographic&amp;rx=30&amp;token=secret"`,
 		`src="https://dropper.waylonwalker.com/fmt/file/part.STL.webp?height=576&amp;projection=orthographic&amp;rx=30&amp;token=secret&amp;width=768"`,
 		`alt="Bracket &amp; clip" width="768" height="576" loading="lazy" decoding="async"`,
@@ -789,5 +791,23 @@ func TestMDVideoPlugin_PosterReservesGeometry(t *testing.T) {
 				t.Fatalf("author geometry overridden: %s", post.ArticleHTML)
 			}
 		})
+	}
+}
+
+func TestModelPreviewFormat(t *testing.T) {
+	for _, tc := range []struct {
+		filename string
+		want     string
+	}{
+		{"part.stl", "stl"},
+		{"part.STL", "stl"},
+		{"part.3mf", ""},
+		{"part.step", ""},
+		{"part.stl.exe", ""},
+		{"part", ""},
+	} {
+		if got := modelPreviewFormat(tc.filename); got != tc.want {
+			t.Errorf("modelPreviewFormat(%q) = %q, want %q", tc.filename, got, tc.want)
+		}
 	}
 }
