@@ -81,6 +81,18 @@ jobs:
         run: node --test scripts/docs-site.browser.test.cjs
       - name: Verify inline model viewer math and capture Chromium proof
         run: node --test scripts/md-3d-model.test.cjs scripts/md-3d-model.browser.test.cjs
+      # Temporary PR-only visual review of the exact reported live model.
+      # Remove this step after collecting proof; regular CI remains offline-fixture based.
+      - name: Capture original flip-panel hanger proof
+        if: github.event_name == 'pull_request' && github.head_ref == 'fix/3d-viewer-studio-ui'
+        continue-on-error: true
+        env:
+          MODEL_VIEWER_STL_PATH: ${{ runner.temp }}/flip-panel-hanger.stl
+          MODEL_VIEWER_PROOF_DIR: docs-site/_site/.screenshots/hanger-proof
+        run: |
+          curl --fail --silent --show-error --location --max-time 30 --max-filesize 25000000 'https://dropper.waylonwalker.com/file/b21e74c9-c4ed-45f2-878d-61d752d28863.stl' -o "$MODEL_VIEWER_STL_PATH"
+          test -s "$MODEL_VIEWER_STL_PATH"
+          node --test scripts/md-3d-model.browser.test.cjs
       - name: Save documentation screenshots
         if: always()
         uses: actions/upload-artifact@v7
