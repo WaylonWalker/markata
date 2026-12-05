@@ -1,0 +1,11 @@
+{% if post.feed_media_inventory %}
+<details class="card-media-inventory">
+  <summary aria-label="Media in this post" title="Media in this post">
+    <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="16" height="14" rx="2"/><path d="M3 7v12a2 2 0 0 0 2 2h12M5 13l5-5 4 4 2-2 5 5"/><circle cx="16" cy="7" r="1"/></svg>
+  </summary>
+  <div class="card-media-inventory-detail">
+    <strong>Media in this post</strong>
+    {% for kind, count in post.feed_media_inventory %}<span>{{ count }} {{ kind }}</span>{% endfor %}
+  </div>
+</details>
+{% endif %}

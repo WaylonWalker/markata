@@ -1677,3 +1677,10 @@ article.post > .post-content > .feed.h-feed {
 .feed.feed--editorial > .feed-header {
   margin-block-end: 0;
 }
+
+/* Quiet media disclosure; the detail floats so it does not reflow the card. */
+.card-media-inventory { position: relative; display: inline-block; }
+.card-media-inventory summary { display: inline-flex; align-items: center; cursor: pointer; list-style: none; }
+.card-media-inventory summary::-webkit-details-marker { display: none; }
+.card-media-inventory-detail { position: absolute; z-index: 5; inset-inline-end: 0; inset-block-start: 100%; min-width: 9rem; padding: .65rem .8rem; border: 1px solid currentColor; border-radius: .5rem; background: Canvas; color: CanvasText; box-shadow: 0 4px 16px #0002; }
+.card-media-inventory-detail span, .card-media-inventory-detail strong { display: block; white-space: nowrap; }
