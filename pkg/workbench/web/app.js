@@ -51,7 +51,7 @@ async function servePreviewModel(event) {
   const reject = () => { port.postMessage({error:'Local model is unavailable'}); port.close(); };
   // The sandbox may request only a model explicitly present in the current
   // rendered Markdown, never an arbitrary URL or workspace file.
-  if (typeof raw !== 'string' || !raw.startsWith('/') || raw.startsWith('//') ||
+  if (typeof raw !== 'string' || /^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith('//') ||
       !rendered || rendered.version !== revision || pendingPreviewModelReads >= 2) {
     reject(); return;
   }
@@ -61,7 +61,13 @@ async function servePreviewModel(event) {
     .some(node => node.getAttribute('data-model-url') === raw);
   if (!allowed) { reject(); return; }
   let url;
-  try { url = new URL(raw, location.origin); }
+  try {
+    // A relative model URL is relative to the published page, not /editor or
+    // the source Markdown directory. Unsaved drafts have no reliable page URL.
+    if (!raw.startsWith('/') && rendered.modelPageSlug == null) { reject(); return; }
+    const base = new URL('/'+(rendered.modelPageSlug || '').replace(/^\/+|\/+$/g,'')+'/', location.origin);
+    url = new URL(raw, raw.startsWith('/') ? location.origin : base);
+  }
   catch { reject(); return; }
   if (url.origin !== location.origin || !/\.stl$/i.test(url.pathname)) { reject(); return; }
   pendingPreviewModelReads++;
@@ -1245,8 +1251,11 @@ async function render() {
       if (wasmReady) queueMicrotask(() => void certifyWasm(lastGoPreview));
     }
     scrollSync.update(data.source_lines, false, sourceLineOffset, data.source_anchors);
+    const tree = window.MarkataSiteTree;
+    const activePath = tree?.activeFile?.();
+    const modelPageSlug = tree?.files?.().find(file => file.path === activePath)?.slug ?? null;
     activeRender = {data, version, editAt, startedAt:started, responseAt,
-      mode:renderMode, engine, initialDocument};
+      mode:renderMode, engine, initialDocument, modelPageSlug};
     if (!previewStarted) {
       previewStarted = true;
       frame.onload = markPreviewLoadComplete;
