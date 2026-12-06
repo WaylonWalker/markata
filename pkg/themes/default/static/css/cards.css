@@ -1363,7 +1363,6 @@ aside .card-link .card-excerpt {
   }
 }
 
-}
 
 /* Reserve metadata width so live labels do not move adjacent metadata. */
 .card-meta time[data-feed-time-precision], .simple-item time[data-feed-time-precision] {
@@ -1372,3 +1371,5 @@ aside .card-link .card-excerpt {
   cursor: help;
 }
 time[data-feed-time-precision]:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 2px; }
+
+}
