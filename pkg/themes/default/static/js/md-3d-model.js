@@ -562,7 +562,7 @@
       state.abortController = new AbortController();
       let buffer;
       if (!dropper && window.markataEditorPreview && window.parent !== window &&
-          rawSource.startsWith('/') && !rawSource.startsWith('//')) {
+          !/^[a-z][a-z0-9+.-]*:/i.test(rawSource) && !rawSource.startsWith('//')) {
         buffer = await requestWorkspaceModel(rawSource, state.abortController.signal);
       } else {
         const response = await fetch(source.href, {
