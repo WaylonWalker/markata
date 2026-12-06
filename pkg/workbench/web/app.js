@@ -65,7 +65,8 @@ async function servePreviewModel(event) {
     // A relative model URL is relative to the published page, not /editor or
     // the source Markdown directory. Unsaved drafts have no reliable page URL.
     if (!raw.startsWith('/') && rendered.modelPageSlug == null) { reject(); return; }
-    const base = new URL('/'+(rendered.modelPageSlug || '').replace(/^\/+|\/+$/g,'')+'/', location.origin);
+    const slug = (rendered.modelPageSlug || '').replace(/^\/+|\/+$/g,'');
+    const base = new URL(slug ? '/'+slug+'/' : '/', location.origin);
     url = new URL(raw, raw.startsWith('/') ? location.origin : base);
   }
   catch { reject(); return; }
