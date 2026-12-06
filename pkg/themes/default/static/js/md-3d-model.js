@@ -526,10 +526,18 @@
       // Dropper may have an older edge-cached response for the bare file URL
       // without the current CORS headers. A viewer-specific query key gets a
       // fresh response while keeping the source URL and its access options.
-      adapter.prepareURL(source);
+      if (!['http:', 'https:'].includes(source.protocol) || source.username || source.password) {
+        throw new Error('Unsupported model URL');
+      }
+      // Legacy widgets were exclusively trusted Dropper URLs. New direct
+      // assets use normal same-origin credentials and never forward cookies
+      // to arbitrary external hosts.
+      const dropper = widget.dataset.modelSource === 'dropper' ||
+        (!widget.dataset.modelSource && widget.hasAttribute('data-markata-stl-model'));
+      if (dropper) adapter.prepareURL(source);
       state.abortController = new AbortController();
       const response = await fetch(source.href, {
-        credentials: 'include',
+        credentials: dropper ? 'include' : 'same-origin',
         signal: state.abortController.signal,
       });
       if (!response.ok) throw new Error(`Model request failed (${response.status})`);
@@ -719,7 +727,7 @@
       trigger.hidden = true;
       trigger.setAttribute('aria-expanded', 'false');
       setStatus(widget, 'Could not load this model. Check the file link and try again.');
-      console.error('Markata STL viewer failed to load a model:', error);
+      console.error('Markata 3D viewer failed to load a model:', error);
     }
   }
 
