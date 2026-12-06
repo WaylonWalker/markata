@@ -237,3 +237,55 @@ func TestStandaloneRenderer_IndependentSequentialDocuments(t *testing.T) {
 		}
 	}
 }
+
+func TestStandaloneModelAssets(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		html string
+		want bool
+	}{
+		{"legacy", `<div data-markata-stl-model></div>`, true},
+		{"generic", `<div data-markata-model data-model-format="stl"></div>`, true},
+		{"unsupported", `<div data-markata-model data-model-format="step"></div>`, false},
+		{"no marker", `<div data-model-format="stl"></div>`, false},
+		{"plain", `<p>hello</p>`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := standaloneModelAssets(tc.html)
+			if !tc.want {
+				if len(got) != 0 {
+					t.Fatalf("unexpected assets: %v", got)
+				}
+				return
+			}
+			want := []string{
+				"assets/vendor/three-r128/three.min.js",
+				"assets/vendor/three-r128/OrbitControls.js",
+				"assets/vendor/three-r128/BufferGeometryUtils.js",
+				"assets/vendor/three-r128/STLLoader.js",
+			}
+			if strings.Join(got, ",") != strings.Join(want, ",") {
+				t.Fatalf("assets = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestRenderStandalone_MultipleModelsShareAssets(t *testing.T) {
+	source := "![First](https://dropper.waylonwalker.com/file/first.stl)\n\n![Second](https://dropper.waylonwalker.com/file/second.stl)"
+	r, err := RenderStandalone(source, StandaloneOptions{InlineAssets: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range append(standaloneModelAssets(r.HTML), "js/md-3d-model.js") {
+		count := 0
+		for _, asset := range r.Assets {
+			if asset.ID == name {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Errorf("asset %q included %d times, want one", name, count)
+		}
+	}
+}
