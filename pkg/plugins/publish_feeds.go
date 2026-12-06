@@ -157,6 +157,9 @@ func (p *PublishFeedsPlugin) Write(m *lifecycle.Manager) error {
 	if err := validateShortsRoutes(feedConfigs, m.Posts()); err != nil {
 		return err
 	}
+	if err := validateDailyRoutes(feedConfigs, m.Posts()); err != nil {
+		return err
+	}
 
 	// Reconcile routes even if the last Shorts-enabled feed was removed.
 	// Never remove stale public output until all current feeds published.

@@ -17,6 +17,7 @@
 .daily-day-heading span { color: var(--color-text-muted); font-size: .8rem; }
 .daily-posts { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--color-border); }
 .daily-post { display: flex; align-items: baseline; gap: .8rem; min-height: 2.4rem; padding-block: .45rem; border-bottom: 1px solid var(--color-border-soft, var(--color-border)); }
+.daily-post-clock { flex: 0 0 4ch; color: var(--color-text-muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
 .daily-post-title { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--color-text); font-size: .9rem; text-decoration: none; }
 .daily-post-title:hover { text-decoration: underline; }
 .daily-post .card-media-inventory { color: var(--color-text-muted); font-size: .8rem; }

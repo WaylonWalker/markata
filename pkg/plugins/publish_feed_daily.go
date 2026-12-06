@@ -1,10 +1,14 @@
 package plugins
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/WaylonWalker/markata/pkg/lifecycle"
 	"github.com/WaylonWalker/markata/pkg/models"
@@ -20,14 +24,76 @@ func dailyViewEnabled(fc *models.FeedConfig) bool {
 	return fc != nil && fc.Formats.HTML && fc.HasView(models.FeedViewDaily)
 }
 
-// Only prune a directory created by this publisher.
+// A manifest records content hashes for files owned by the daily publisher.
+// Stale output may have been replaced by another publisher. Never delete a
+// file whose contents no longer match the manifest.
+type dailyOutputManifest map[string]string
+
+func dailyOutputHash(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
 func cleanupDailyActivity(dir string) error {
-	if _, err := os.Stat(filepath.Join(dir, dailyActivityMarker)); os.IsNotExist(err) {
+	marker := filepath.Join(dir, dailyActivityMarker)
+	data, err := os.ReadFile(marker)
+	if os.IsNotExist(err) {
 		return nil
-	} else if err != nil {
+	}
+	if err != nil {
 		return err
 	}
-	return os.RemoveAll(dir)
+	var manifest dailyOutputManifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return fmt.Errorf("invalid daily output manifest: %w", err)
+	}
+	for name, hash := range manifest {
+		if !filepath.IsLocal(name) || filepath.Base(name) != "index.html" {
+			return fmt.Errorf("invalid daily output path %q", name)
+		}
+		path := filepath.Join(dir, name)
+		current, err := os.ReadFile(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if dailyOutputHash(current) != hash {
+			continue
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+	}
+	return os.Remove(marker)
+}
+
+// validateDailyRoutes rejects collisions before any feed writes occur.
+func validateDailyRoutes(feeds []models.FeedConfig, posts []*models.Post) error {
+	reserved := shortsReservedRoutes(feeds, posts)
+	for i := range feeds {
+		fc := &feeds[i]
+		if !dailyViewEnabled(fc) {
+			continue
+		}
+		route := dailyBaseURL(fc)
+		for other := range reserved {
+			if strings.HasPrefix(other, route) {
+				return fmt.Errorf("daily view route %q conflicts with %q", route, other)
+			}
+		}
+		for j := range feeds {
+			other := &feeds[j]
+			if other.HasView(models.FeedViewShorts) && strings.HasPrefix(other.ShortsURL(), route) {
+				return fmt.Errorf("daily view route %q conflicts with Shorts route %q", route, other.ShortsURL())
+			}
+			if i != j && dailyViewEnabled(other) && strings.HasPrefix(dailyBaseURL(other), route) {
+				return fmt.Errorf("daily view route %q overlaps %q", route, dailyBaseURL(other))
+			}
+		}
+	}
+	return nil
 }
 
 func dailyBaseURL(fc *models.FeedConfig) string {
@@ -87,7 +153,7 @@ func (p *PublishFeedsPlugin) publishDailyActivity(fc *models.FeedConfig, config 
 		return err
 	}
 	dir := filepath.Join(feedDir, dailyActivityDir)
-	if _, err := os.Stat(dir); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, "index.html")); err == nil {
 		if _, err := os.Stat(filepath.Join(dir, dailyActivityMarker)); err != nil {
 			return fmt.Errorf("daily view route %q is already occupied", dir)
 		}
@@ -98,14 +164,15 @@ func (p *PublishFeedsPlugin) publishDailyActivity(fc *models.FeedConfig, config 
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	if err := p.writeFile(filepath.Join(dir, dailyActivityMarker), []byte("markata daily activity\n")); err != nil {
-		return err
-	}
+	manifest := make(dailyOutputManifest)
 	days := groupDailyActivity(fc.Posts)
 	base := dailyBaseURL(fc)
 	links := dailyActivityLinks(days, base)
 	if len(days) == 0 {
-		return p.writeDailyActivityPage(engine, fc, modelsConfig, dir, "", nil, links, 0, 0, "", "")
+		if err := p.writeDailyActivityPage(engine, fc, modelsConfig, dir, "", nil, links, 0, 0, "", "", dir, manifest); err != nil {
+			return err
+		}
+		return p.writeDailyManifest(dir, manifest)
 	}
 	for i, day := range days {
 		var newer, older string
@@ -117,7 +184,7 @@ func (p *PublishFeedsPlugin) publishDailyActivity(fc *models.FeedConfig, config 
 		}
 		for j, posts := range day.Pages {
 			pageDir := filepath.Join(dir, dailyPagePath(day.Date, j+1))
-			if err := p.writeDailyActivityPage(engine, fc, modelsConfig, pageDir, day.Date, posts, links, j+1, len(day.Pages), newer, older); err != nil {
+			if err := p.writeDailyActivityPage(engine, fc, modelsConfig, pageDir, day.Date, posts, links, j+1, len(day.Pages), newer, older, dir, manifest); err != nil {
 				return err
 			}
 		}
@@ -127,11 +194,14 @@ func (p *PublishFeedsPlugin) publishDailyActivity(fc *models.FeedConfig, config 
 	if len(links) > 1 {
 		older = links[1].URL
 	}
-	return p.writeDailyActivityPage(engine, fc, modelsConfig, dir, latest.Date, latest.Pages[0], links, 1, len(latest.Pages), "", older)
+	if err := p.writeDailyActivityPage(engine, fc, modelsConfig, dir, latest.Date, latest.Pages[0], links, 1, len(latest.Pages), "", older, dir, manifest); err != nil {
+		return err
+	}
+	return p.writeDailyManifest(dir, manifest)
 }
 
 //nolint:gocyclo // Page context and navigation are kept together.
-func (p *PublishFeedsPlugin) writeDailyActivityPage(engine *templates.Engine, fc *models.FeedConfig, config *models.Config, dir, date string, posts []*models.Post, links []dailyDayLink, number, total int, newer, older string) error {
+func (p *PublishFeedsPlugin) writeDailyActivityPage(engine *templates.Engine, fc *models.FeedConfig, config *models.Config, dir, date string, posts []*models.Post, links []dailyDayLink, number, total int, newer, older, root string, manifest dailyOutputManifest) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -166,5 +236,26 @@ func (p *PublishFeedsPlugin) writeDailyActivityPage(engine *templates.Engine, fc
 	if err != nil {
 		return err
 	}
-	return p.writeFile(filepath.Join(dir, "index.html"), []byte(rendered))
+	path := filepath.Join(dir, "index.html")
+	name, err := filepath.Rel(root, path)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(path); err == nil {
+		return fmt.Errorf("daily output %q is already occupied", path)
+	}
+	data := []byte(rendered)
+	if err := p.writeFile(path, data); err != nil {
+		return err
+	}
+	manifest[name] = dailyOutputHash(data)
+	return nil
+}
+
+func (p *PublishFeedsPlugin) writeDailyManifest(dir string, manifest dailyOutputManifest) error {
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		return err
+	}
+	return p.writeFile(filepath.Join(dir, dailyActivityMarker), data)
 }

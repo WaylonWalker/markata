@@ -41,6 +41,7 @@
   <ol class="daily-posts" aria-label="Posts on {{ daily_date }}">
     {% for post in page.posts %}
     <li class="daily-post h-entry">
+      {% if post.feed_time_precision %}<time class="daily-post-clock dt-published" datetime="{{ post.date | atom_date }}" title="{{ post.date | atom_date }}">{{ post.date | date:"15:04" }}</time>{% else %}<span class="daily-post-clock" aria-label="Time not specified">—</span>{% endif %}
       <a class="daily-post-title u-url p-name" href="{{ post.href }}">{{ post.title | default:post.slug }}</a>
       {% include "partials/feed-media-inventory.html" %}
     </li>

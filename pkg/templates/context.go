@@ -161,6 +161,7 @@ func postToMapUncached(p *models.Post) map[string]interface{} {
 
 	if p.Date != nil {
 		m["date"] = *p.Date
+		m["feed_time_precision"] = feedTimePrecision(p)
 	} else {
 		m["date"] = nil
 	}
