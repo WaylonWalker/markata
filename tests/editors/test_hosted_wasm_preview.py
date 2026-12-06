@@ -99,6 +99,14 @@ def main():
         shutil.copytree(ROOT / 'examples/editor-site', site)
         # This smoke test covers the renderer-compatible no-site-config path.
         (site / 'markata-go.toml').unlink(missing_ok=True)
+        model_dir = site / 'static/assets/models'
+        model_dir.mkdir(parents=True, exist_ok=True)
+        (model_dir / 'part.stl').write_text(
+            'solid part\nfacet normal 0 0 1\nouter loop\n'
+            'vertex 0 0 0\nvertex 20 0 0\nvertex 0 10 0\n'
+            'endloop\nendfacet\nendsolid part\n'
+        )
+        (model_dir / 'not-referenced.stl').write_text('solid private\nendsolid private\n')
         process = subprocess.Popen(
             [
                 args.go_binary, 'editor', '--listen', '127.0.0.1:0', '--workspace', str(site),
@@ -108,7 +116,7 @@ def main():
             ],
             stderr=subprocess.PIPE, text=True,
         )
-        watchdog = threading.Timer(90, process.terminate)
+        watchdog = threading.Timer(180, process.terminate)
         watchdog.start()
         proxy = None
         try:
@@ -125,7 +133,9 @@ def main():
             browser_endpoint = f'http://127.0.0.1:{proxy.server_port}/'
 
             with sync_playwright() as driver:
-                browser = driver.chromium.launch(headless=True)
+                browser = driver.chromium.launch(headless=True, args=[
+                    '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+                ])
                 try:
                     context = browser.new_context()
                     # Headless Chromium omits deviceMemory and reports the
@@ -220,6 +230,39 @@ def main():
                     }""")
                     expect(preview.locator('h1')).to_have_text('Native fallback', timeout=60000)
                     assert len(rendered_requests) > count, 'Feature Markdown did not fall back to Go'
+                    # A feature render must preserve the opaque-origin sandbox,
+                    # while the authenticated parent brokers the referenced STL.
+                    page.evaluate("""() => document.querySelector('.CodeMirror').CodeMirror.setValue(
+                        '# Local model\\n\\n![Part](/assets/models/part.stl?rx=30)')""")
+                    expect(preview.locator('h1')).to_have_text('Local model', timeout=60000)
+                    widget = preview.locator('[data-markata-model]')
+                    expect(widget).to_have_count(1)
+                    assert 'allow-same-origin' not in page.locator('#preview').get_attribute('sandbox')
+                    model_requests = []
+                    page.on('request', lambda request: model_requests.append(request.url)
+                            if '/workspace/model?' in request.url else None)
+                    widget.locator('.md-3d-model-trigger').click()
+                    expect(widget.locator('.md-3d-model-fit')).to_be_enabled(timeout=30000)
+                    expect(widget.locator('canvas')).to_be_visible()
+                    assert len(model_requests) == 1, model_requests
+                    assert 'part.stl' in model_requests[0], model_requests
+                    # A request from the real frame for an unreferenced file must
+                    # not trigger a parent fetch, even if that file exists.
+                    denied = preview.locator('body').evaluate("""async () => {
+                        const channel = new MessageChannel();
+                        const answer = new Promise(resolve => {
+                            channel.port1.onmessage = event => resolve(event.data);
+                        });
+                        parent.postMessage({type:'preview-model-request',
+                            url:'/assets/models/not-referenced.stl'}, '*', [channel.port2]);
+                        const result = await answer;
+                        channel.port1.close();
+                        return !!result.error && !result.buffer;
+                    }""")
+                    assert denied, 'preview could read an unreferenced model'
+                    assert len(model_requests) == 1, model_requests
+                    widget.locator('.md-3d-model-close').click()
+                    expect(widget.locator('canvas')).to_have_count(0)
                     assert not errors, errors
                     context.close()
                 finally:
