@@ -5,7 +5,7 @@
   const currentScript = document.currentScript;
   const assetBase = currentScript && currentScript.src
     ? new URL('../assets/vendor/three-r128/', currentScript.src).href
-    : new URL('/assets/vendor/three-r128/', window.location.href).href;
+    : new URL('/assets/vendor/three-r128/', document.baseURI).href;
   const viewerSelector = '[data-markata-model], [data-markata-stl-model]';
   // Only registered formats may select loaders. Never load a script named by markup.
   const modelAdapters = new Map([
@@ -414,6 +414,29 @@
     return { model, radius: Math.max(sphere.radius, 0.01) };
   }
 
+  // Use a one-shot channel to ask the authenticated editor parent for local
+  // model bytes. The frame remains sandboxed without allow-same-origin.
+  function requestWorkspaceModel(raw, signal) {
+    return new Promise((resolve, reject) => {
+      if (signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return; }
+      const channel = new MessageChannel();
+      const cleanup = () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', abort);
+        channel.port1.close();
+      };
+      const abort = () => { cleanup(); reject(new DOMException('Aborted', 'AbortError')); };
+      const timer = setTimeout(() => { cleanup(); reject(new Error('Local model request timed out')); }, 35000);
+      signal.addEventListener('abort', abort, { once: true });
+      channel.port1.onmessage = (event) => {
+        cleanup();
+        if (event.data?.buffer instanceof ArrayBuffer) resolve(event.data.buffer);
+        else reject(new Error('Local model is unavailable'));
+      };
+      window.parent.postMessage({ type: 'preview-model-request', url: raw }, '*', [channel.port2]);
+    });
+  }
+
   function disposeViewer(state) {
     state.closed = true;
     if (state.animationFrame) cancelAnimationFrame(state.animationFrame);
@@ -522,7 +545,8 @@
       const THREE = await ensureThree(adapter);
       if (state.closed) return;
 
-      const source = new URL(widget.dataset.modelUrl, window.location.href);
+      const rawSource = widget.dataset.modelUrl;
+      const source = new URL(rawSource, document.baseURI);
       // Dropper may have an older edge-cached response for the bare file URL
       // without the current CORS headers. A viewer-specific query key gets a
       // fresh response while keeping the source URL and its access options.
@@ -536,13 +560,18 @@
         (!widget.dataset.modelSource && widget.hasAttribute('data-markata-stl-model'));
       if (dropper) adapter.prepareURL(source);
       state.abortController = new AbortController();
-      const response = await fetch(source.href, {
-        credentials: dropper ? 'include' : 'same-origin',
-        signal: state.abortController.signal,
-      });
-      if (!response.ok) throw new Error(`Model request failed (${response.status})`);
-
-      const buffer = await response.arrayBuffer();
+      let buffer;
+      if (!dropper && window.markataEditorPreview && window.parent !== window &&
+          rawSource.startsWith('/') && !rawSource.startsWith('//')) {
+        buffer = await requestWorkspaceModel(rawSource, state.abortController.signal);
+      } else {
+        const response = await fetch(source.href, {
+          credentials: dropper ? 'include' : 'same-origin',
+          signal: state.abortController.signal,
+        });
+        if (!response.ok) throw new Error(`Model request failed (${response.status})`);
+        buffer = await response.arrayBuffer();
+      }
       if (state.closed) return;
       const object = await adapter.createModel(THREE, buffer);
       if (state.closed) {
