@@ -107,6 +107,13 @@ def main():
             'endloop\nendfacet\nendsolid part\n'
         )
         (model_dir / 'not-referenced.stl').write_text('solid private\nendsolid private\n')
+        (site / 'relative-model.md').write_text(
+            '---\ntitle: Relative model\nslug: relative-model\npublished: true\n---\n'
+            '\n![Relative](./part.stl)\n'
+        )
+        relative_dir = site / 'static/relative-model'
+        relative_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(model_dir / 'part.stl', relative_dir / 'part.stl')
         process = subprocess.Popen(
             [
                 args.go_binary, 'editor', '--listen', '127.0.0.1:0', '--workspace', str(site),
@@ -263,6 +270,19 @@ def main():
                     assert len(model_requests) == 1, model_requests
                     widget.locator('.md-3d-model-close').click()
                     expect(widget.locator('canvas')).to_have_count(0)
+                    # Open a saved page with a known slug. The relative URL
+                    # must resolve to its published directory, not the editor.
+                    page.evaluate("""async () => {
+                        await window.MarkataSiteTree.openFile('relative-model.md');
+                    }""")
+                    relative_widget = preview.locator('[data-markata-model][data-model-url="./part.stl"]')
+                    expect(relative_widget).to_have_count(1, timeout=30000)
+                    relative_widget.locator('.md-3d-model-trigger').click()
+                    expect(relative_widget.locator('.md-3d-model-fit')).to_be_enabled(timeout=30000)
+                    expect(relative_widget.locator('canvas')).to_be_visible()
+                    assert len(model_requests) == 2, model_requests
+                    assert 'relative-model%2Fpart.stl' in model_requests[-1], model_requests
+                    relative_widget.locator('.md-3d-model-close').click()
                     assert not errors, errors
                     context.close()
                 finally:
