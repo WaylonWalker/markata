@@ -17,7 +17,7 @@ on:
       - 'go.sum'
       - '.github/workflows/docs-site.yml'
   pull_request:
-    branches: [main]
+    branches: [main, feat/3d-model-format-registry]
     paths:
       - 'docs/**'
       - 'docs-site/**'
