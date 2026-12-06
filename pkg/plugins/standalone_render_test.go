@@ -289,3 +289,16 @@ func TestRenderStandalone_MultipleModelsShareAssets(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderStandalone_LocalModel(t *testing.T) {
+	r, err := RenderStandalone("![Part](/assets/models/part.stl)", StandaloneOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Features["stl_model"] || !strings.Contains(r.HTML, `data-model-source="direct" data-model-url="/assets/models/part.stl"`) {
+		t.Fatalf("local model missing from standalone result: %s", r.HTML)
+	}
+	if strings.Contains(r.HTML, "/fmt/") || !strings.Contains(r.BodyEndHTML, "md-3d-model.js") {
+		t.Fatalf("unexpected local model dependencies: %s", r.BodyEndHTML)
+	}
+}
