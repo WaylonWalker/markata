@@ -69,6 +69,8 @@ All editors MUST:
    `templateKey` values so a site can filter it separately from `note`,
    `photo`, or `inline` while using the corresponding card layout.
    Ping MUST use `pages/ping` by default, separate from Note's `pages/note`.
+   The built-in Ping starter MUST write the title entered at creation into
+   `title` frontmatter, including when its filename is numbered.
 2. Resolve CLI/TUI selections by canonical name or alias. In the web workbench,
    show aliases as searchable terms and select by the visible canonical starter.
 3. Ask for or accept a title when the starter requires one.

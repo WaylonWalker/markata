@@ -520,6 +520,8 @@ post opens the new file in the editor, where later edits autosave to the site.
 The Link starter opens with focus in its source URL field. Photo and Shot
 starters open with focus in the image URL field, ready for a pasted URL or
 clipboard image. Other starters open with the title selected.
+The built-in **Ping** starter stores that title in Page details, even though
+the file uses a numbered name such as `ping-101.md`.
 The built-in **Link** starter accepts a source URL and can fill in the title,
 description, and preview image from the same configured oEmbed and Open Graph
 providers used by [external embeds](./embeds/). It also imports available site,
@@ -556,6 +558,10 @@ confirmed on GitHub is in the separate **Sent** tab, even when the editor's
 older local Git commit differs. It does not add to the badge count. Editing the
 post again moves it back to **To review**. Expand **Local Git details** to see
 the complete working-tree status counts.
+The editor gutter marks edits since the last version sent to GitHub when one
+exists. A sent post has no green markers until you edit it again. For a post
+that has never been sent through this editor, the gutter compares with the last
+local commit. The Sent review still offers that local-commit comparison.
 
 **Keep in workspace** leaves the saved file and Git status unchanged. It marks
 the file as reviewed only for the current queue session. **Review and reset**
