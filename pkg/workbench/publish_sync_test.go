@@ -36,6 +36,9 @@ func publishSyncRequestForTest(t *testing.T, handler *Handler, head, source stri
 
 func setupPublishSyncRemote(t *testing.T, root string) (remoteWork, branch string) {
 	t.Helper()
+	// These fixtures assert exact LF source bytes; do not inherit the runner's
+	// platform-specific checkout conversion settings.
+	gitForReviewTest(t, root, "config", "core.autocrlf", "false")
 	bare := filepath.Join(t.TempDir(), "origin.git")
 	remoteWork = filepath.Join(t.TempDir(), "remote-work")
 	gitForReviewTest(t, root, "init", "--bare", bare)
@@ -47,7 +50,7 @@ func setupPublishSyncRemote(t *testing.T, root string) (remoteWork, branch strin
 	branch = strings.TrimSpace(branchOutput)
 	shortBranch := strings.TrimPrefix(branch, "refs/heads/")
 	gitForReviewTest(t, root, "push", "--set-upstream", "origin", shortBranch)
-	gitForReviewTest(t, filepath.Dir(remoteWork), "clone", "--branch", shortBranch, bare, remoteWork)
+	gitForReviewTest(t, filepath.Dir(remoteWork), "clone", "--config", "core.autocrlf=false", "--branch", shortBranch, bare, remoteWork)
 	gitForReviewTest(t, remoteWork, "config", "user.name", "Remote Review")
 	gitForReviewTest(t, remoteWork, "config", "user.email", "remote@example.com")
 	return remoteWork, branch
