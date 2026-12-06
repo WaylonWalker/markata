@@ -194,6 +194,7 @@ func postToMapUncached(p *models.Post) map[string]interface{} {
 	}
 
 	m["editorial_history_view"] = editorialHistoryToMaps(p)
+	m["feed_media_inventory"] = feedMediaInventory(p)
 
 	// Add legacy author field
 	if p.Author != nil {
@@ -1308,6 +1309,7 @@ func feedToMap(f *models.FeedConfig) map[string]interface{} {
 		"simple":   f.HasView(models.FeedViewSimple),
 		"calendar": f.HasView(models.FeedViewCalendar),
 		"shorts":   f.HasView(models.FeedViewShorts),
+		"daily":    f.Formats.HTML && f.HasView(models.FeedViewDaily),
 	}
 
 	formats := map[string]interface{}{

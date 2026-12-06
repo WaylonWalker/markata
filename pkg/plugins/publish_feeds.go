@@ -472,6 +472,7 @@ func (p *PublishFeedsPlugin) computeFeedHashWithConfigAndCache(fc *models.FeedCo
 	writeBoolField(fc.HasView(models.FeedViewSimple))
 	writeBoolField(fc.HasView(models.FeedViewCalendar))
 	writeBoolField(fc.HasView(models.FeedViewShorts))
+	writeBoolField(fc.HasView(models.FeedViewDaily))
 	writeStringField(fc.ShortsURL())
 	writeBoolField(fc.Formats.RSS)
 	writeBoolField(fc.Formats.Atom)
@@ -698,6 +699,10 @@ func (p *PublishFeedsPlugin) expectedFeedOutputPaths(fc *models.FeedConfig, outp
 	if fc.Formats.HTML && fc.HasView(models.FeedViewCalendar) {
 		add(filepath.Join(feedDir, "calendar.json"))
 	}
+	if dailyViewEnabled(fc) {
+		add(filepath.Join(feedDir, dailyActivityDir, "index.html"))
+		add(filepath.Join(feedDir, dailyActivityDir, dailyActivityMarker))
+	}
 	if sidebarChunksEnabled(fc) {
 		count := len(publicSidebarChunkPosts(fc))
 		if count > 0 {
@@ -781,6 +786,7 @@ func (p *PublishFeedsPlugin) publishFeed(fc *models.FeedConfig, config *lifecycl
 	// Define all format publishers with their configurations
 	publishers := []feedFormatPublisher{
 		{name: "HTML", enabled: fc.Formats.HTML, publish: func() error { return p.publishHTMLPages(htmlFC, config, modelsConfig, feedDir, renderCtx) }},
+		{name: "Daily activity", enabled: dailyViewEnabled(fc), publish: func() error { return p.publishDailyActivity(htmlFC, config, modelsConfig, feedDir) }},
 		{name: "Calendar data", enabled: fc.Formats.HTML && fc.HasView(models.FeedViewCalendar), publish: func() error { return p.publishCalendarJSON(htmlFC, feedDir) }},
 		{name: "Sidebar chunks", enabled: sidebarChunksEnabled(fc), publish: func() error { return p.publishSidebarChunks(fc, feedDir) }},
 		{name: "SimpleHTML", enabled: simpleHTMLViewEnabled(fc), publish: func() error { return p.publishSimpleHTMLPages(htmlFC, config, modelsConfig, feedDir, renderCtx) }},
@@ -824,6 +830,11 @@ func (p *PublishFeedsPlugin) publishFeed(fc *models.FeedConfig, config *lifecycl
 
 // cleanupDisabledFeedViewOutputs prunes only outputs owned by this feed.
 func cleanupDisabledFeedViewOutputs(fc *models.FeedConfig, outputDir, feedDir string) error {
+	if !dailyViewEnabled(fc) {
+		if err := cleanupDailyActivity(filepath.Join(feedDir, dailyActivityDir)); err != nil {
+			return err
+		}
+	}
 	if !fc.HasView(models.FeedViewShorts) {
 		if err := cleanupDisabledShorts(outputDir, fc.ShortsURL(), fc.Slug); err != nil {
 			return err
