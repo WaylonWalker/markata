@@ -82,20 +82,10 @@
 				const texturesParts = {};
 				const otherParts = {};
 
-				try {
-
-					zip = fflate.unzipSync( new Uint8Array( data ) ); // eslint-disable-line no-undef
-
-				} catch ( e ) {
-
-					if ( e instanceof ReferenceError ) {
-
-						console.error( 'THREE.3MFLoader: fflate missing and file is compressed.' );
-						return null;
-
-					}
-
-				}
+				// Markata modification: accept only the bounded package reader's
+				// extracted entries. Never invoke an untrusted ZIP extraction API.
+				if ( ! data || Object.getPrototypeOf( data ) !== null ) throw new Error( 'Expected validated 3MF package entries' );
+				zip = data;
 
 				for ( file in zip ) {
 
@@ -1299,7 +1289,7 @@
 				for ( let i = 0; i < buildData.length; i ++ ) {
 
 					const buildItem = buildData[ i ];
-					const object3D = objects[ buildItem[ 'objectId' ] ]; // apply transform
+					const object3D = objects[ buildItem[ 'objectId' ] ].clone(); // apply transform to each independent build instance
 
 					const transform = buildItem[ 'transform' ];
 
