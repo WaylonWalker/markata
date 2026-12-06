@@ -33,7 +33,6 @@
         const exact = new Date(stamp).toLocaleString(undefined, precisionFormat[precision]);
         el.dataset.hoverTitle = 'Published';
         el.dataset.hoverDescription = exact;
-        el.title = exact;
         el.tabIndex = 0;
       }
       const delta = now - stamp;
