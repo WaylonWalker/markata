@@ -658,6 +658,8 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         self.assertEqual(before["attention"], before["total"])
         page.locator("#publish-open").click()
         expect(page.locator("#markata-publish-status")).to_contain_text("Sent to site", timeout=30000)
+        expect(page.locator("#markata-gutter-status")).to_contain_text("No unsent changes", timeout=10000)
+        expect(page.locator(".markata-change-marker")).to_have_count(0)
         after = page.request.get(self.url + "workspace/changes").json()
         sent = next(item for item in after["entries"] if item["path"] == "posts/sent-status.md")
         self.assertTrue(sent["confirmed_sent"])
@@ -693,6 +695,8 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         panel.locator("#workspace-changes-close").click()
         self.edit_source(page, page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()") + "\nAnother edit.\n")
         expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+        expect(page.locator("#markata-gutter-status")).to_contain_text("unsent change region")
+        expect(page.locator(".markata-change-marker").first).to_be_visible()
         changed = page.request.get(self.url + "workspace/changes").json()
         edited = next(item for item in changed["entries"] if item["path"] == "posts/sent-status.md")
         self.assertFalse(edited["confirmed_sent"])
@@ -700,6 +704,33 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         self.open_changes(page)
         panel.locator('[data-inventory-filter="all"]').click()
         expect(row).to_contain_text("posts/sent-status.md")
+
+    def test_new_numbered_ping_keeps_entered_title(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.goto(self.url)
+        page.wait_for_function(
+            "() => Boolean(window.MarkataShortcuts?.all?.().some(c => c.id === 'workbench.newPost'))"
+        )
+        self.assertTrue(page.evaluate("window.MarkataShortcuts.execute('workbench.newPost')"))
+        expect(page.locator("#template-picker")).to_be_visible()
+        page.locator("#template-picker-query").fill("Ping")
+        page.locator(".template-choice").filter(has_text="A short ping post.").click()
+        expect(page.locator("#create-dialog")).to_be_visible()
+        expect(page.locator("#create-filename-mode")).to_have_value("numbered")
+        page.locator("#create-title").fill("A ping with a real title")
+        page.locator("#create-directory").fill("posts")
+        page.locator("#create-remember-defaults").uncheck()
+        destination = page.locator("#create-path-preview").inner_text().split(" · ")[0]
+        self.assertRegex(destination, r"^posts/ping-\d+\.md$")
+        post = self.site / destination
+        self.addCleanup(lambda: post.unlink(missing_ok=True))
+        page.locator("#create-submit").click()
+        expect(page.locator("#active-file")).to_contain_text(destination, timeout=10000)
+        self.assertIn('title: "A ping with a real title"', post.read_text(encoding="utf-8"))
+        page.evaluate("window.MarkataFrontmatter.open()")
+        expect(page.locator("#fm-summary-title")).to_have_text("A ping with a real title")
 
     def test_quick_publish_only_active_post(self):
         context = self.browser.new_context()
