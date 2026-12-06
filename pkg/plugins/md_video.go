@@ -165,6 +165,17 @@ const (
 	dropperSTLPosterHeight = 576
 )
 
+// modelPreviewFormat identifies enabled browser preview adapters. Keep this list
+// limited to formats that have a bundled, tested viewer implementation.
+func modelPreviewFormat(filename string) string {
+	switch strings.ToLower(filepath.Ext(filename)) {
+	case ".stl":
+		return "stl"
+	default:
+		return ""
+	}
+}
+
 var dropperSTLTransformQueryKeys = strings.Fields("w h width height format fit crop crop_x crop_y crop_w crop_h x y cw ch quality q at so eo du start end duration time t")
 
 // processPost processes a single post's HTML for video image tags.
@@ -237,6 +248,17 @@ func replaceDropperSTLImages(articleHTML string, trustedDomains ...[]string) str
 			})
 		}
 	}
+	// Keep Dropper-specific poster derivation separate from generic model URLs.
+	dropperPreview := previewURLs
+	previewURLs = func(raw string) (string, string, bool) {
+		if poster, model, ok := dropperPreview(raw); ok {
+			return poster, model, true
+		}
+		if model, ok := directModelURL(raw); ok {
+			return "", model, true
+		}
+		return "", "", false
+	}
 	articleHTML = linkedSTLImageRegex.ReplaceAllStringFunc(articleHTML, func(match string) string {
 		parts := linkedSTLImageRegex.FindStringSubmatch(match)
 		if len(parts) != 3 {
@@ -255,11 +277,16 @@ func replaceDropperSTLImages(articleHTML string, trustedDomains ...[]string) str
 		if altMatch := altAttrRegex.FindStringSubmatch(image); len(altMatch) >= 2 {
 			alt = html.UnescapeString(altMatch[1])
 		}
-		poster := dropperSTLPosterImage(posterURL, alt)
+		poster := html.EscapeString(alt)
+		if posterURL != "" {
+			poster = dropperSTLPosterImage(posterURL, alt)
+		} else if poster == "" {
+			poster = "3D model"
+		}
 		if strings.Contains(parts[1], `glightbox-link`) {
 			return dropperSTLModelHTML(modelURL, posterURL, alt)
 		}
-		return `<span class="md-3d-model-linked"><a` + parts[1] + `>` + poster + `</a>` + dropperSTLModelHTML(modelURL, "", alt) + `</span>`
+		return `<span class="md-3d-model-linked"><a` + parts[1] + `>` + poster + `</a>` + dropperSTLModelHTML(modelURL, "", alt, posterURL != "") + `</span>`
 	})
 
 	return imgTagRegex.ReplaceAllStringFunc(articleHTML, func(match string) string {
@@ -318,7 +345,7 @@ func dropperSTLViewCubeHTML() string {
 		`</div></div>`
 }
 
-func dropperSTLModelHTML(modelURL, posterURL, alt string) string {
+func dropperSTLModelHTML(modelURL, posterURL, alt string, linkedDropper ...bool) string {
 	accessibleLabel := "Load interactive 3D view"
 	if alt != "" {
 		accessibleLabel += " of " + alt
@@ -327,16 +354,47 @@ func dropperSTLModelHTML(modelURL, posterURL, alt string) string {
 	if posterURL != "" {
 		poster = dropperSTLPosterImage(posterURL, alt)
 	}
+	modelSource := "direct"
+	if posterURL != "" || (len(linkedDropper) > 0 && linkedDropper[0]) {
+		modelSource = "dropper"
+	}
+	fallback := ""
+	if modelSource == "direct" && len(linkedDropper) == 0 {
+		fallback = `<noscript><a href="` + html.EscapeString(modelURL) + `">Open original 3D model</a></noscript>`
+	}
 	modelLabel := "Interactive 3D model"
 	if alt != "" {
 		modelLabel += " of " + alt
 	}
-	return `<div class="md-3d-model" data-markata-stl-model data-model-url="` + html.EscapeString(modelURL) + `">` +
+	return `<div class="md-3d-model" data-markata-stl-model data-markata-model data-model-format="stl" data-model-source="` + modelSource + `" data-model-url="` + html.EscapeString(modelURL) + `">` +
 		`<button class="md-3d-model-trigger" type="button" aria-expanded="false" aria-label="` + html.EscapeString(accessibleLabel) + `">` + poster + `<span>Load interactive 3D view</span></button>` +
+		fallback +
 		`<div class="md-3d-model-viewer" hidden><div class="md-3d-model-stage"><div class="md-3d-model-canvas" role="group" tabindex="0" aria-label="` + html.EscapeString(modelLabel+". Use the selected mouse layout to orbit, pan, and zoom. Click a view cube face or corner to snap. Use arrow keys to rotate, F to fit, plus and minus to zoom, and 0 through 3 to snap views.") + `"></div>` + dropperSTLViewCubeHTML() + `</div>` +
 		`<div class="md-3d-model-navigation" role="group" aria-label="Mouse navigation guide"><label class="md-3d-model-nav-picker"><span>Navigation</span><select data-markata-nav-layout aria-label="Mouse navigation layout"><option value="solidworks">SolidWorks</option><option value="fusion">Fusion</option><option value="blender">Blender</option><option value="tinkercad">Tinkercad</option><option value="three">Web / Three.js</option></select></label><div class="md-3d-model-bindings" data-markata-nav-bindings role="list" aria-label="Mouse navigation shortcuts"></div><span class="md-3d-model-nav-hint"><kbd>Hold</kbd> the chord, then drag · scroll to zoom</span></div>` +
 		`<p class="md-3d-model-status" role="status" aria-live="polite"></p><p class="md-3d-model-help">Drag with the selected CAD layout to orbit, pan, or zoom. The view cube snaps to faces and corners. Use 0–3 to snap views, F to fit, and +/− to zoom.</p>` +
 		`<div class="md-3d-model-actions"><button class="md-3d-model-fit" type="button" disabled>Fit view</button><button class="md-3d-model-fullscreen" type="button" aria-pressed="false">Full screen</button><button class="md-3d-model-close" type="button">Close 3D view</button></div></div></div>`
+}
+
+// directModelURL recognizes ordinary published model assets. It does not read
+// local files, invent posters, or contact remote servers during rendering.
+// Relative paths retain normal browser URL semantics, including site subpaths.
+func directModelURL(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	u, err := url.Parse(raw)
+	if err != nil || u.Opaque != "" || u.User != nil || strings.ContainsAny(raw, "\\\r\n\t") || strings.HasPrefix(raw, "//") {
+		return "", false
+	}
+	if u.IsAbs() {
+		if (u.Scheme != schemeHTTPS && u.Scheme != schemeHTTP) || u.Host == "" {
+			return "", false
+		}
+	} else if u.Host != "" {
+		return "", false
+	}
+	if modelPreviewFormat(u.Path) == "" {
+		return "", false
+	}
+	return u.String(), true
 }
 
 // dropperSTLPreviewURLs returns the Dropper poster and source URLs for an
@@ -356,7 +414,7 @@ func dropperSTLPreviewURLsWithTrust(raw string, isTrustedMediaURL func(string) b
 		return "", "", false
 	}
 	filename := strings.TrimPrefix(path[fileRoute+len("/file/"):], "/")
-	if filename == "" || !strings.EqualFold(filepath.Ext(filename), ".stl") {
+	if filename == "" || modelPreviewFormat(filename) != "stl" {
 		return "", "", false
 	}
 

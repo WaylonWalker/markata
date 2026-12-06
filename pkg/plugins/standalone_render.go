@@ -328,17 +328,12 @@ func (r *StandaloneResult) addPresentationAssets() error {
 			}
 		}
 	}
-	if r.Features[standaloneFeatureSTLModel] {
+	if modelAssets := standaloneModelAssets(r.HTML); len(modelAssets) > 0 {
 		kind := "resource"
 		if r.inlineAssets {
 			kind = standaloneScriptKind
 		}
-		for _, name := range []string{
-			"assets/vendor/three-r128/three.min.js",
-			"assets/vendor/three-r128/STLLoader.js",
-			"assets/vendor/three-r128/OrbitControls.js",
-			"assets/vendor/three-r128/BufferGeometryUtils.js",
-		} {
+		for _, name := range modelAssets {
 			if err := r.addBundled(name, kind, "body_end"); err != nil {
 				return err
 			}
@@ -349,6 +344,24 @@ func (r *StandaloneResult) addPresentationAssets() error {
 	}
 	r.Assets = append(r.Assets, scripts...)
 	return nil
+}
+
+// standaloneModelAssets selects bundled resources for enabled adapters only.
+// Preserve the legacy STL feature and markup for older standalone consumers.
+// Adapter paths are constants, never derived from authored format attributes.
+func standaloneModelAssets(articleHTML string) []string {
+	const vendor = "assets/vendor/three-r128/"
+	assets := []string{}
+	if strings.Contains(articleHTML, `data-markata-stl-model`) ||
+		(strings.Contains(articleHTML, `data-markata-model`) && strings.Contains(articleHTML, `data-model-format="stl"`)) {
+		assets = append(assets, vendor+"STLLoader.js")
+	}
+	if len(assets) == 0 {
+		return nil
+	}
+	shared := make([]string, 0, 3+len(assets))
+	shared = append(shared, vendor+"three.min.js", vendor+"OrbitControls.js", vendor+"BufferGeometryUtils.js")
+	return append(shared, assets...)
 }
 
 func (r *StandaloneResult) addBundled(name, kind, placement string) error {

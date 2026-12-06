@@ -655,3 +655,45 @@ func TestHandler_FragmentUpdatesOmitSharedCSS(t *testing.T) {
 		t.Fatalf("invalid option: %d", invalid.Code)
 	}
 }
+
+func TestHandler_WorkspaceModelEndpoint(t *testing.T) {
+	h := newHandler(t)
+	root := t.TempDir()
+	dir := filepath.Join(root, "static", "assets", "models")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	want := []byte("solid part\nendsolid part\n")
+	if err := os.WriteFile(filepath.Join(dir, "part.stl"), want, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	workspace, err := editorworkspace.New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.workspace = workspace
+	for _, tc := range []struct {
+		query string
+		want  int
+	}{
+		{"assets/models/part.stl", http.StatusOK},
+		{"../private.stl", http.StatusNotFound},
+		{"assets/models/missing.stl", http.StatusNotFound},
+		{"assets/models/part.step", http.StatusNotFound},
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "http://localhost/workspace/model?path="+tc.query, http.NoBody)
+		h.ServeHTTP(rec, req)
+		if rec.Code != tc.want {
+			t.Fatalf("GET model %q = %d, want %d", tc.query, rec.Code, tc.want)
+		}
+		if tc.want == http.StatusOK {
+			if !bytes.Equal(rec.Body.Bytes(), want) || rec.Header().Get("Content-Type") != "application/octet-stream" {
+				t.Fatal("model bytes or content type changed")
+			}
+			if rec.Header().Get("Access-Control-Allow-Origin") != "" || !strings.Contains(rec.Header().Get("Cache-Control"), "no-store") {
+				t.Fatal("workspace model endpoint must not enable cross-origin access or caching")
+			}
+		}
+	}
+}

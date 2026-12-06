@@ -5,10 +5,27 @@
   const currentScript = document.currentScript;
   const assetBase = currentScript && currentScript.src
     ? new URL('../assets/vendor/three-r128/', currentScript.src).href
-    : new URL('/assets/vendor/three-r128/', window.location.href).href;
-  const viewerSelector = '[data-markata-stl-model]';
+    : new URL('/assets/vendor/three-r128/', document.baseURI).href;
+  const viewerSelector = '[data-markata-model], [data-markata-stl-model]';
+  // Only registered formats may select loaders. Never load a script named by markup.
+  const modelAdapters = new Map([
+    ['stl', {
+      loader: 'STLLoader.js',
+      ready: (three) => !!three.STLLoader,
+      createModel: createSTLModel,
+      prepareURL: (source) => source.searchParams.set('markata_stl', '1'),
+    }],
+  ]);
+  function getModelAdapter(widget) {
+    const format = widget.dataset.modelFormat ||
+      (widget.hasAttribute('data-markata-stl-model') ? 'stl' : '');
+    const adapter = modelAdapters.get(format);
+    if (!adapter) throw new Error('Unsupported 3D model format');
+    return adapter;
+  }
   const activeViewers = new WeakMap();
-  let dependenciesPromise;
+  const dependenciesPromises = new Map();
+  let sharedDependenciesPromise;
   const cameraViews = {
     iso: { direction: [2.1, -2.4, 1.8], up: [0, 0, 1] },
     front: { direction: [0, -1, 0], up: [0, 0, 1] },
@@ -302,23 +319,122 @@
     });
   }
 
-  function ensureThree() {
-    if (window.THREE && THREE.STLLoader && THREE.OrbitControls) {
-      return Promise.resolve(THREE);
-    }
-    if (!dependenciesPromise) {
-      dependenciesPromise = (async () => {
-        await loadScript('three.min.js');
-        await loadScript('STLLoader.js');
-        await loadScript('OrbitControls.js');
-        await loadScript('BufferGeometryUtils.js');
+  function ensureSharedThree() {
+    if (!sharedDependenciesPromise) {
+      sharedDependenciesPromise = (async () => {
+        if (!window.THREE) await loadScript('three.min.js');
+        if (!window.THREE.OrbitControls) await loadScript('OrbitControls.js');
+        if (!window.THREE.BufferGeometryUtils) await loadScript('BufferGeometryUtils.js');
         return window.THREE;
       })().catch((error) => {
-        dependenciesPromise = null;
+        sharedDependenciesPromise = null;
         throw error;
       });
     }
-    return dependenciesPromise;
+    return sharedDependenciesPromise;
+  }
+
+  function ensureThree(adapter) {
+    if (!dependenciesPromises.has(adapter)) {
+      const pending = (async () => {
+        const three = await ensureSharedThree();
+        if (!adapter.ready(three)) await loadScript(adapter.loader);
+        if (!adapter.ready(three)) throw new Error('Model loader did not initialize');
+        return three;
+      })().catch((error) => {
+        dependenciesPromises.delete(adapter);
+        throw error;
+      });
+      dependenciesPromises.set(adapter, pending);
+    }
+    return dependenciesPromises.get(adapter);
+  }
+
+  // Adapters return an owned Object3D, not just a BufferGeometry. Future
+  // scene formats can retain materials, transforms and assembly hierarchies.
+  function createSTLModel(THREE, buffer) {
+    let geometry = new THREE.STLLoader().parse(buffer);
+    try {
+      if (THREE.BufferGeometryUtils && !geometry.index) {
+        const smoothed = THREE.BufferGeometryUtils.mergeVertices(geometry, 0.0001);
+        geometry.dispose();
+        geometry = smoothed;
+        geometry.computeVertexNormals();
+      }
+      const material = new THREE.MeshStandardMaterial({
+        color: 0x8eb9df,
+        metalness: 0.03,
+        roughness: 0.68,
+      });
+      return new THREE.Mesh(geometry, material);
+    } catch (error) {
+      geometry.dispose();
+      throw error;
+    }
+  }
+
+  function disposeModel(model) {
+    if (!model) return;
+    const geometries = new Set();
+    const materials = new Set();
+    const textures = new Set();
+    model.traverse((object) => {
+      if (object.geometry) geometries.add(object.geometry);
+      for (const material of [].concat(object.material || [])) {
+        if (!material) continue;
+        materials.add(material);
+        for (const value of Object.values(material)) {
+          if (value && value.isTexture) textures.add(value);
+        }
+      }
+    });
+    textures.forEach((texture) => texture.dispose());
+    materials.forEach((material) => material.dispose());
+    geometries.forEach((geometry) => geometry.dispose());
+  }
+
+  function prepareModel(THREE, object, source) {
+    const bounds = new THREE.Box3().setFromObject(object);
+    if (bounds.isEmpty() || ![...bounds.min.toArray(), ...bounds.max.toArray()].every(Number.isFinite)) {
+      throw new Error('Model has no finite geometry');
+    }
+    // Center through a wrapper, never mutate the adapter's geometry/transforms.
+    const centered = new THREE.Group();
+    centered.add(object);
+    centered.position.copy(bounds.getCenter(new THREE.Vector3())).negate();
+    const model = new THREE.Group();
+    model.add(centered);
+    model.rotation.order = 'XYZ';
+    model.rotation.set(
+      (Number(source.searchParams.get('rx')) || 0) * Math.PI / 180,
+      (Number(source.searchParams.get('ry')) || 0) * Math.PI / 180,
+      (Number(source.searchParams.get('rz')) || 0) * Math.PI / 180,
+    );
+    const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+    return { model, radius: Math.max(sphere.radius, 0.01) };
+  }
+
+  // Use a one-shot channel to ask the authenticated editor parent for local
+  // model bytes. The frame remains sandboxed without allow-same-origin.
+  function requestWorkspaceModel(raw, signal) {
+    return new Promise((resolve, reject) => {
+      if (signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return; }
+      const channel = new MessageChannel();
+      const cleanup = () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', abort);
+        channel.port1.close();
+      };
+      const abort = () => { cleanup(); reject(new DOMException('Aborted', 'AbortError')); };
+      const timer = setTimeout(() => { cleanup(); reject(new Error('Local model request timed out')); }, 35000);
+      signal.addEventListener('abort', abort, { once: true });
+      channel.port1.onmessage = (event) => {
+        cleanup();
+        if (event.data?.buffer instanceof ArrayBuffer) resolve(event.data.buffer);
+        else reject(new Error('Local model is unavailable'));
+      };
+      window.parent.postMessage({ type: 'preview-model-request', url: raw }, '*', [channel.port2]);
+    });
   }
 
   function disposeViewer(state) {
@@ -331,8 +447,7 @@
     if (state.disposeFullscreen) state.disposeFullscreen();
     if (state.keyboardHandler) state.mount.removeEventListener('keydown', state.keyboardHandler);
     if (state.controls) state.controls.dispose();
-    if (state.geometry) state.geometry.dispose();
-    if (state.material) state.material.dispose();
+    disposeModel(state.model);
     if (state.renderer) {
       state.renderer.dispose();
       state.renderer.domElement.remove();
@@ -426,48 +541,45 @@
     setStatus(widget, 'Loading the 3D model…');
 
     try {
-      const THREE = await ensureThree();
+      const adapter = getModelAdapter(widget);
+      const THREE = await ensureThree(adapter);
       if (state.closed) return;
 
-      const source = new URL(widget.dataset.modelUrl, window.location.href);
+      const rawSource = widget.dataset.modelUrl;
+      const source = new URL(rawSource, document.baseURI);
       // Dropper may have an older edge-cached response for the bare file URL
       // without the current CORS headers. A viewer-specific query key gets a
       // fresh response while keeping the source URL and its access options.
-      source.searchParams.set('markata_stl', '1');
-      state.abortController = new AbortController();
-      const response = await fetch(source.href, {
-        credentials: 'include',
-        signal: state.abortController.signal,
-      });
-      if (!response.ok) throw new Error(`Model request failed (${response.status})`);
-
-      const buffer = await response.arrayBuffer();
-      if (state.closed) return;
-      let geometry = new THREE.STLLoader().parse(buffer);
-      if (THREE.BufferGeometryUtils && !geometry.index) {
-        const smoothed = THREE.BufferGeometryUtils.mergeVertices(geometry, 0.0001);
-        geometry.dispose();
-        geometry = smoothed;
-        geometry.computeVertexNormals();
+      if (!['http:', 'https:'].includes(source.protocol) || source.username || source.password) {
+        throw new Error('Unsupported model URL');
       }
-      geometry.computeBoundingBox();
-      geometry.computeBoundingSphere();
-      const center = geometry.boundingBox.getCenter(new THREE.Vector3());
-      geometry.translate(-center.x, -center.y, -center.z);
-
-      const radius = Math.max(geometry.boundingSphere.radius, 0.01);
-      const material = new THREE.MeshStandardMaterial({
-        color: 0x8eb9df,
-        metalness: 0.03,
-        roughness: 0.68,
-      });
-      const model = new THREE.Mesh(geometry, material);
-      model.rotation.order = 'XYZ';
-      model.rotation.set(
-        (Number(source.searchParams.get('rx')) || 0) * Math.PI / 180,
-        (Number(source.searchParams.get('ry')) || 0) * Math.PI / 180,
-        (Number(source.searchParams.get('rz')) || 0) * Math.PI / 180,
-      );
+      // Legacy widgets were exclusively trusted Dropper URLs. New direct
+      // assets use normal same-origin credentials and never forward cookies
+      // to arbitrary external hosts.
+      const dropper = widget.dataset.modelSource === 'dropper' ||
+        (!widget.dataset.modelSource && widget.hasAttribute('data-markata-stl-model'));
+      if (dropper) adapter.prepareURL(source);
+      state.abortController = new AbortController();
+      let buffer;
+      if (!dropper && window.markataEditorPreview && window.parent !== window &&
+          !/^[a-z][a-z0-9+.-]*:/i.test(rawSource) && !rawSource.startsWith('//')) {
+        buffer = await requestWorkspaceModel(rawSource, state.abortController.signal);
+      } else {
+        const response = await fetch(source.href, {
+          credentials: dropper ? 'include' : 'same-origin',
+          signal: state.abortController.signal,
+        });
+        if (!response.ok) throw new Error(`Model request failed (${response.status})`);
+        buffer = await response.arrayBuffer();
+      }
+      if (state.closed) return;
+      const object = await adapter.createModel(THREE, buffer);
+      if (state.closed) {
+        disposeModel(object);
+        return;
+      }
+      state.model = object;
+      const { model, radius } = prepareModel(THREE, object, source);
 
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0x0b1118);
@@ -503,6 +615,7 @@
       camera.lookAt(0, 0, 0);
 
       const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+      state.renderer = renderer;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.setSize(width, height);
       renderer.outputEncoding = THREE.sRGBEncoding;
@@ -510,6 +623,7 @@
       mount.replaceChildren(renderer.domElement);
 
       const controls = new THREE.OrbitControls(camera, renderer.domElement);
+      state.controls = controls;
       controls.target.set(0, 0, 0);
       controls.enableDamping = true;
       controls.dampingFactor = 0.08;
@@ -600,7 +714,7 @@
       mount.addEventListener('keydown', state.keyboardHandler);
       mount.focus({ preventScroll: true });
 
-      Object.assign(state, { geometry, material, renderer, controls });
+      Object.assign(state, { renderer, controls });
       const resize = () => {
         if (state.closed) return;
         const nextWidth = Math.max(mount.clientWidth, 1);
@@ -642,7 +756,7 @@
       trigger.hidden = true;
       trigger.setAttribute('aria-expanded', 'false');
       setStatus(widget, 'Could not load this model. Check the file link and try again.');
-      console.error('Markata STL viewer failed to load a model:', error);
+      console.error('Markata 3D viewer failed to load a model:', error);
     }
   }
 
