@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}{{ feed.title | default:"Posts" }} — Daily activity{% if daily_date %} · {{ daily_date }}{% endif %}{% endblock %}
+{% block description %}Daily publishing activity for {{ feed.title | default:config.title }}.{% endblock %}
+{% block page_wrapper_class %} page-wrapper--feed-only{% endblock %}
+{% block head %}
+{{ block.Super() }}
+{% if feed_robots %}<meta name="robots" content="{{ feed_robots }}">{% endif %}
+<link rel="stylesheet" href="{{ 'css/daily-feed.css' | theme_asset_hashed }}">
+{% endblock %}
+{% block content %}
+<div class="feed h-feed daily-feed">
+  <header class="feed-header">
+    <h1 class="p-name">{{ feed.title | default:"Posts" }}</h1>
+    <nav class="daily-view-switch" aria-label="Feed views">
+      <a href="{% if feed.slug %}/{{ feed.slug }}/{% else %}/{% endif %}">Posts</a>
+      {% if feed.views.simple and feed.formats.simple_html %}<a href="{% if feed.slug %}/{{ feed.slug }}/simple/{% else %}/simple/{% endif %}">Simple</a>{% endif %}
+      <span aria-current="page">Daily</span>
+      {% if feed.views.calendar %}<a href="{% if feed.slug %}/{{ feed.slug }}/{% else %}/{% endif %}?view=calendar">Calendar</a>{% endif %}
+    </nav>
+  </header>
+  {% if daily_date %}
+  <div class="daily-toolbar">
+    <nav class="daily-day-nav" aria-label="Publishing day">
+      {% if daily_newer %}<a href="{{ daily_newer }}" rel="prev">← Newer</a>{% else %}<span>← Newer</span>{% endif %}
+      <a href="{{ daily_base }}">Latest</a>
+      {% if daily_older %}<a href="{{ daily_older }}" rel="next">Older →</a>{% else %}<span>Older →</span>{% endif %}
+    </nav>
+    <details class="daily-date-jump">
+      <summary>Jump to day</summary>
+      <ul>
+      {% for day in daily_links %}
+        <li><a href="{{ day.URL }}"{% if day.Date == daily_date %} aria-current="date"{% endif %}><time datetime="{{ day.Date }}">{{ day.Date }}</time><span>{{ day.Count }}</span></a></li>
+      {% endfor %}
+      </ul>
+    </details>
+  </div>
+  <div class="daily-day-heading">
+    <h2><time datetime="{{ daily_date }}">{{ daily_date }}</time></h2>
+    <span>{{ daily_count }} posts</span>
+  </div>
+  <ol class="daily-posts" aria-label="Posts on {{ daily_date }}">
+    {% for post in page.posts %}
+    <li class="daily-post h-entry">
+      <a class="daily-post-title u-url p-name" href="{{ post.href }}">{{ post.title | default:post.slug }}</a>
+      {% include "partials/feed-media-inventory.html" %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% if page.total_pages > 1 %}
+  <nav class="daily-page-nav" aria-label="Posts within day">
+    {% if page.has_prev %}<a href="{{ page.prev_url }}">← Newer posts</a>{% endif %}
+    <span>Page {{ page.number }} of {{ page.total_pages }}</span>
+    {% if page.has_next %}<a href="{{ page.next_url }}">Older posts →</a>{% endif %}
+  </nav>
+  {% endif %}
+  {% else %}
+  <p>No dated posts yet.</p>
+  {% endif %}
+</div>
+{% endblock %}

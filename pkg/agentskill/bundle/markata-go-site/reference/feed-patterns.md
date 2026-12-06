@@ -245,3 +245,7 @@ A value of `0` or an omitted value means no cap. When capped, markata-go renders
 - if the task is “show publishing cadence/history as a calendar”, first use the feed's built-in Calendar view (`?view=calendar` for a deep link); do not create a duplicate calendar feed unless the site intentionally needs a separate custom route
 
 Wide dedicated calendar pages show four theme-surface month panels per row (three rows per year); smaller containers reduce columns to keep days readable. The year selector follows theme text and surface colors.
+
+### Daily activity view
+
+For busy publishing feeds opt in with `views = ["default", "simple", "calendar", "daily"]`. The Daily view groups dated posts into static pages with at most 100 rows per page and media counts. Preserve the default view.
