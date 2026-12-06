@@ -1,0 +1,54 @@
+name: Relative feed time browser proof
+on:
+  pull_request:
+    paths:
+      - "pkg/templates/feed_time_precision*.go"
+      - "pkg/themes/default/static/js/feed-relative-time.js"
+      - "pkg/themes/default/templates/partials/cards/**"
+      - "scripts/relative-feed*.cjs"
+      - ".github/workflows/relative-feed-proof.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build fixture with the real Markata CLI
+        run: |
+          node scripts/relative-feed-fixture.cjs "$RUNNER_TEMP/relative-feed"
+          go build -o "$RUNNER_TEMP/markata" ./cmd/markata-go
+          cd "$RUNNER_TEMP/relative-feed"
+          "$RUNNER_TEMP/markata" build --clean
+          test -s output/activity/index.html
+      - name: Install Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx --no-install playwright install --with-deps chromium
+      - name: Verify timestamps in generated pages and capture evidence
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/relative-feed/output" &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8765/activity/ > /dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/relative-feed-proof.browser.test.cjs
+      - name: Upload visual evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: relative-feed-visual-proof
+          path: test-results/feed-relative-time/
+          if-no-files-found: warn
+          retention-days: 21
