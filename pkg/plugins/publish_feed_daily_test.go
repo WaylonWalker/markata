@@ -114,6 +114,31 @@ func TestPublishDailyActivityPages(t *testing.T) {
 	if !strings.Contains(read(dailyIndexFile), `href="/activity/daily/"`) {
 		t.Error("primary feed missing Daily link")
 	}
+	dailyRoot := filepath.Join(output, "activity", dailyActivityDir)
+	pagePath := filepath.Join(dailyRoot, "2026-12-05", "page", "2", dailyIndexFile)
+	before, err := os.Stat(pagePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plugin.publishFeed(feed, cfg, output); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(pagePath)
+	if err != nil || !before.ModTime().Equal(after.ModTime()) {
+		t.Fatalf("unchanged daily page was rewritten: %v", err)
+	}
+	if err := os.Remove(pagePath); err != nil {
+		t.Fatal(err)
+	}
+	if dailyActivityOutputsExist(dailyRoot) {
+		t.Fatal("missing paginated day was not detected")
+	}
+	if err := plugin.publishFeed(feed, cfg, output); err != nil {
+		t.Fatal(err)
+	}
+	if !dailyActivityOutputsExist(dailyRoot) {
+		t.Fatal("rebuild did not restore missing page")
+	}
 	feed.Views = []string{models.FeedViewDefault}
 	if err := plugin.publishFeed(feed, cfg, output); err != nil {
 		t.Fatal(err)

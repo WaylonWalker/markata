@@ -597,6 +597,10 @@ func (p *PublishFeedsPlugin) shouldSkipFeedWithConfigAndChanges(
 		}
 	}
 
+	if dailyViewEnabled(fc) && !dailyActivityOutputsExist(filepath.Join(p.determineFeedDir(outputDir, fc.Slug), dailyActivityDir)) {
+		return false, currentHash
+	}
+
 	// A prior build may have cached a classic/fallback HTML page despite an
 	// editorial opt-in. Existence and a matching feed hash do not prove the
 	// expected template actually made it into the published release.
