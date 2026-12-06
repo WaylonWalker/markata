@@ -274,8 +274,12 @@ For ordinary site assets, use the published URL, for example
 URLs such as `./bracket.stl` resolve relative to the published page. Direct
 HTTP(S) model URLs also work when the remote server permits CORS. These
 sources load on click without a Dropper poster or cross-origin credentials.
-The file must be available at the published URL; local workspace preview
-serving is a separate concern. STL is currently the enabled format.
+The file must be available at the published URL. In the Go workspace editor,
+root-relative model URLs read from the configured asset directory through an
+authenticated, sandbox-preserving bridge (64 MiB maximum per model).
+Page-relative model URLs use the active post's known published slug; use a
+root-relative URL for an unsaved draft with no known slug. STL is currently
+the enabled format.
 
 ### Unordered Lists
 
