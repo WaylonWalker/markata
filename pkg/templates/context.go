@@ -161,6 +161,7 @@ func postToMapUncached(p *models.Post) map[string]interface{} {
 
 	if p.Date != nil {
 		m["date"] = *p.Date
+		m["feed_time_precision"] = feedTimePrecision(p)
 	} else {
 		m["date"] = nil
 	}
@@ -194,6 +195,7 @@ func postToMapUncached(p *models.Post) map[string]interface{} {
 	}
 
 	m["editorial_history_view"] = editorialHistoryToMaps(p)
+	m["feed_media_inventory"] = feedMediaInventory(p)
 
 	// Add legacy author field
 	if p.Author != nil {

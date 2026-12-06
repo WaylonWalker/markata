@@ -140,3 +140,47 @@ for (const width of [320, 412, 1440]) {
     }
   });
 }
+
+test('media inventory floats outside covered editorial cards and supports keyboard', async () => {
+  const browser = await chromium.launch({headless: true,
+    executablePath: process.env.CHROMIUM_EXECUTABLE || undefined, args: ['--no-sandbox']});
+  try {
+    const css = ['variables', 'main', 'components', 'cards', 'feeds']
+      .map(name => fs.readFileSync(path.join(root, `css/${name}.css`), 'utf8')).join('\n');
+    const page = await browser.newPage({viewport: {width: 900, height: 700}});
+    await page.setContent(`<!doctype html><html><head><style>${css}</style></head>
+      <body><main class="feed feed--editorial"><div class="editorial-feed">
+      <section class="editorial-week"><div class="editorial-week-entries"><div class="editorial-entry">
+      <article class="card card-article has-cover" style="width:420px;max-width:100%;height:110px">
+        <div class="card-content"><h2 class="card-title">Build results</h2>
+        <footer class="card-meta"><details class="card-media-inventory"><summary aria-label="10 media items in this post">10</summary>
+        <div class="card-media-inventory-detail"><strong>Media in this post</strong>
+          <div class="card-media-inventory-row">Images <b>6</b></div>
+          <div class="card-media-inventory-row">Videos <b>1</b></div>
+          <div class="card-media-inventory-row">3D models <b>2</b></div>
+          <div class="card-media-inventory-row">Galleries <b>1</b></div>
+        </div></details></footer></div></article>
+      </div></div></section></div></main></body></html>`);
+    const summary = page.locator('.card-media-inventory summary');
+    const card = page.locator('.card');
+    const visibleOutsideCard = () => page.locator('.card-media-inventory-detail').evaluate(panel => {
+      const box = panel.getBoundingClientRect();
+      const cardBox = panel.closest('.card').getBoundingClientRect();
+      const x = box.left + box.width / 2;
+      const y = Math.max(cardBox.bottom + 4, box.top + 4);
+      return y < box.bottom && panel.contains(document.elementFromPoint(x, y));
+    });
+    await summary.hover();
+    assert.equal(await card.evaluate(e => getComputedStyle(e).overflow), 'visible');
+    assert.equal(await visibleOutsideCard(), true, 'hover content must not be clipped');
+    await page.mouse.move(1, 1);
+    await summary.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('.card-media-inventory').evaluate(e => e.open), true);
+    assert.equal(await visibleOutsideCard(), true, 'keyboard disclosure must not be clipped');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('.card-media-inventory').evaluate(e => e.open), false);
+  } finally {
+    await browser.close();
+  }
+});

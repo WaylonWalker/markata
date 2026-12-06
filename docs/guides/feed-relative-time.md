@@ -8,4 +8,4 @@ tags:
   - feeds
 ---
 
-Recent timestamped posts show compact elapsed time, such as `30s ago` or `30min ago`, in cards and simple lists. Hover for the exact local timestamp. Older, future and date-only posts keep their absolute dates. Without JavaScript, all dates remain absolute.
+Recent posts with a clock in `date`, `publishdate`, or `pubdate` display elapsed time, for example `30s ago`, `30min ago`, or `2d ago`. Hover, focus or tap the timestamp for the exact local time. A date without a clock stays absolute, as do future posts and posts at least 30 days old. Use an RFC3339 timestamp such as `2026-12-05T10:22:30-06:00` for seconds precision. Without JavaScript the original absolute date remains available.

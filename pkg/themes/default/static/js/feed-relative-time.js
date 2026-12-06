@@ -2,43 +2,58 @@
   'use strict';
   if (window.__markataFeedRelativeTime) return;
   window.__markataFeedRelativeTime = true;
-  const original = new WeakMap();
   const day = 86400000;
-  const selector = '.card time.dt-published[datetime], .simple-item time.dt-published[datetime]';
-  function refresh() {
-    const now = Date.now();
-    for (const el of document.querySelectorAll(selector)) {
-      const raw = el.getAttribute('datetime');
-      const stamp = Date.parse(raw);
-      if (!Number.isFinite(stamp)) continue;
-      if (!original.has(el)) original.set(el, el.textContent);
-      const delta = now - stamp;
-      // Date-only frontmatter can be normalized to midnight. Do not invent a time.
-      const uncertain = /^\d{4}-\d{2}-\d{2}$/.test(raw) || /T00:00:00(?:\.0+)?(?:Z|[+-]\d{2}:\d{2})$/.test(raw);
-      const seconds = Math.floor(delta / 1000);
-      let label = original.get(el);
-      if (!uncertain && delta >= 0 && delta < 30 * day) {
-        if (seconds < 60) label = seconds + 's ago';
-        else if (seconds < 3600) label = Math.floor(seconds / 60) + 'min ago';
-        else if (seconds < 86400) label = Math.floor(seconds / 3600) + 'h ago';
-        else label = Math.floor(seconds / 86400) + 'd ago';
-      }
-      if (!uncertain) {
-        el.title = new Date(stamp).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'long'});
-        el.setAttribute('aria-label', label + ' — ' + el.title);
-      }
-      if (el.textContent !== label) el.textContent = label;
-    }
-  }
+  const selector = 'time[data-feed-time-precision]';
+  const original = new WeakMap();
   let timer;
-  function tick() {
+  const precisionFormat = {
+    minute: {year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'},
+    second: {dateStyle: 'medium', timeStyle: 'long'}
+  };
+  function relative(delta, precision, fallback) {
+    if (delta < 0 || delta >= 30 * day) return fallback;
+    const seconds = Math.floor(delta / 1000);
+    if (seconds < 60) return precision === 'minute' ? '<1min ago' : seconds + 's ago';
+    if (seconds < 3600) return Math.floor(seconds / 60) + 'min ago';
+    if (seconds < 86400) return Math.floor(seconds / 3600) + 'h ago';
+    return Math.floor(seconds / 86400) + 'd ago';
+  }
+  function refresh() {
     clearTimeout(timer);
     if (document.hidden) return;
-    refresh();
-    if (document.querySelector(selector)) timer = setTimeout(tick, 1000);
+    const now = Date.now();
+    let next = Infinity;
+    for (const el of document.querySelectorAll(selector)) {
+      const precision = el.dataset.feedTimePrecision;
+      if (precision !== 'minute' && precision !== 'second') continue;
+      const stamp = Date.parse(el.getAttribute('datetime'));
+      if (!Number.isFinite(stamp)) continue;
+      if (!original.has(el)) {
+        original.set(el, el.textContent);
+        const exact = new Date(stamp).toLocaleString(undefined, precisionFormat[precision]);
+        el.dataset.hoverTitle = 'Published';
+        el.dataset.hoverDescription = exact;
+        el.title = exact;
+        el.tabIndex = 0;
+      }
+      const delta = now - stamp;
+      const label = relative(delta, precision, original.get(el));
+      if (el.textContent !== label) el.textContent = label;
+      if (delta < 0) next = Math.min(next, -delta);
+      else if (delta < 30 * day) {
+        const unit = delta < 60000 && precision === 'second' ? 1000 : delta < 3600000 ? 60000 : delta < day ? 3600000 : day;
+        next = Math.min(next, unit - delta % unit);
+      }
+    }
+    if (Number.isFinite(next)) timer = setTimeout(refresh, Math.max(50, Math.min(next, 60000)));
   }
-  document.addEventListener('visibilitychange', tick);
-  document.addEventListener('htmx:afterSwap', tick);
-  window.addEventListener('view-transition-complete', tick);
-  tick();
+  document.addEventListener('visibilitychange', refresh);
+  document.addEventListener('htmx:afterSwap', refresh);
+  window.addEventListener('view-transition-complete', refresh);
+  document.addEventListener('click', event => {
+    const el = event.target.closest?.(selector + '[data-hover-description]');
+    if (!el || event.pointerType !== 'touch') return;
+    window.MarkataHoverCards?.show(el);
+  });
+  refresh();
 })();

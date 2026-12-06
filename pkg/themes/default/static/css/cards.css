@@ -1364,3 +1364,11 @@ aside .card-link .card-excerpt {
 }
 
 }
+
+/* Reserve metadata width so live labels do not move adjacent metadata. */
+.card-meta time[data-feed-time-precision], .simple-item time[data-feed-time-precision] {
+  min-inline-size: 12ch;
+  font-variant-numeric: tabular-nums;
+  cursor: help;
+}
+time[data-feed-time-precision]:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 2px; }
