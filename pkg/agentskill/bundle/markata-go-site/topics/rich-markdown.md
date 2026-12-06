@@ -87,7 +87,10 @@ allow the page origin through CORS. For published local models use
 `![Part](/assets/models/part.stl)` with the file under the configured static
 assets directory. Relative URLs follow browser URL resolution. Direct HTTP(S)
 STL links use CORS without cross-origin credentials and do not request a
-Dropper poster. Do not claim other formats are supported until enabled.
+Dropper poster. Go workspace preview reads contained STL assets (up to 64 MiB)
+through the authenticated parent editor. Root-relative URLs work without a
+known page slug; page-relative URLs require an active post with a known slug.
+Do not claim other formats are supported until enabled.
 
 ## Native Markdown tabs
 
