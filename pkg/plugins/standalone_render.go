@@ -359,7 +359,8 @@ func standaloneModelAssets(articleHTML string) []string {
 	if len(assets) == 0 {
 		return nil
 	}
-	shared := []string{vendor + "three.min.js", vendor + "OrbitControls.js", vendor + "BufferGeometryUtils.js"}
+	shared := make([]string, 0, 3+len(assets))
+	shared = append(shared, vendor+"three.min.js", vendor+"OrbitControls.js", vendor+"BufferGeometryUtils.js")
 	return append(shared, assets...)
 }
 
