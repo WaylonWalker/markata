@@ -7,6 +7,7 @@ on:
       - 'docs/**'
       - 'docs-site/**'
       - 'scripts/md-3d-model-direct.browser.test.cjs'
+      - 'scripts/md-3mf-loader.browser.test.cjs'
       - 'markata-docs.toml'
       - 'cmd/markata-go/**'
       - 'pkg/**'
@@ -21,6 +22,7 @@ on:
       - 'docs/**'
       - 'docs-site/**'
       - 'scripts/md-3d-model-direct.browser.test.cjs'
+      - 'scripts/md-3mf-loader.browser.test.cjs'
       - 'markata-docs.toml'
       - 'cmd/markata-go/**'
       - 'pkg/**'
@@ -79,6 +81,8 @@ jobs:
           npx --no-install playwright install --with-deps chromium
       - name: Verify rendered homepage and documentation in browsers
         run: node --test scripts/docs-site.browser.test.cjs
+      - name: Verify bundled 3MF loader and assembly fixtures
+        run: node --test scripts/md-3mf-loader.browser.test.cjs
       - name: Verify direct model loading in Chromium
         run: node --test scripts/md-3d-model-direct.browser.test.cjs
       - name: Save documentation screenshots
