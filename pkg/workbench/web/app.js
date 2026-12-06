@@ -42,8 +42,46 @@ const placeEditorCursor = position => {
   editor.focus();
   editor.setCursor({line,ch});
 };
+let pendingPreviewModelReads = 0;
+async function servePreviewModel(event) {
+  const port = event.ports[0];
+  if (!port) return;
+  const raw = event.data.url;
+  const rendered = activeRender;
+  const reject = () => { port.postMessage({error:'Local model is unavailable'}); port.close(); };
+  // The sandbox may request only a model explicitly present in the current
+  // rendered Markdown, never an arbitrary URL or workspace file.
+  if (typeof raw !== 'string' || !raw.startsWith('/') || raw.startsWith('//') ||
+      !rendered || rendered.version !== revision || pendingPreviewModelReads >= 2) {
+    reject(); return;
+  }
+  const template = document.createElement('template');
+  template.innerHTML = rendered.data.html;
+  const allowed = Array.from(template.content.querySelectorAll('[data-markata-model][data-model-source="direct"]'))
+    .some(node => node.getAttribute('data-model-url') === raw);
+  if (!allowed) { reject(); return; }
+  let url;
+  try { url = new URL(raw, location.origin); }
+  catch { reject(); return; }
+  if (url.origin !== location.origin || !/\.stl$/i.test(url.pathname)) { reject(); return; }
+  pendingPreviewModelReads++;
+  try {
+    const filename = decodeURIComponent(url.pathname.slice(1));
+    const response = await fetch('/workspace/model?path='+encodeURIComponent(filename), {
+      credentials:'same-origin', cache:'no-store', signal:AbortSignal.timeout(30000),
+    });
+    if (!response.ok) throw new Error('Model request failed');
+    const buffer = await response.arrayBuffer();
+    if (activeRender !== rendered || revision !== rendered.version || buffer.byteLength > 64*1024*1024)
+      throw new Error('Stale or oversized model');
+    port.postMessage({buffer}, [buffer]);
+  } catch { port.postMessage({error:'Local model is unavailable'}); }
+  finally { pendingPreviewModelReads--; port.close(); }
+}
+
 window.addEventListener('message',event=>{
   if (event.source !== frame.contentWindow) return;
+  if (event.data?.type === 'preview-model-request') { void servePreviewModel(event); return; }
   if (event.data?.type === 'preview-content-ready') {
     markPreviewContentReady();
     previewFontpack=null;
