@@ -83,8 +83,11 @@ Markata renders a WebP poster from Dropper's preview API. Selecting the poster
 loads the STL and an interactive browser viewer in the same page. Drag or use
 arrow keys to rotate. Scroll or press **+**/**−** to zoom; press **0** to
 reset. The site build and editor preview use the same rendering. Dropper must
-allow the page origin through CORS. Local STL files and files on untrusted
-hosts stay unchanged.
+allow the page origin through CORS. For published local models use
+`![Part](/assets/models/part.stl)` with the file under the configured static
+assets directory. Relative URLs follow browser URL resolution. Direct HTTP(S)
+STL links use CORS without cross-origin credentials and do not request a
+Dropper poster. Do not claim other formats are supported until enabled.
 
 ## Native Markdown tabs
 
