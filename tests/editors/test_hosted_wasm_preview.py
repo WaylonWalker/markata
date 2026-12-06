@@ -107,7 +107,8 @@ def main():
             'endloop\nendfacet\nendsolid part\n'
         )
         (model_dir / 'not-referenced.stl').write_text('solid private\nendsolid private\n')
-        (site / 'relative-model.md').write_text(
+        (site / 'posts').mkdir(exist_ok=True)
+        (site / 'posts/relative-model.md').write_text(
             '---\ntitle: Relative model\nslug: relative-model\npublished: true\n---\n'
             '\n![Relative](./part.stl)\n'
         )
@@ -272,8 +273,11 @@ def main():
                     expect(widget.locator('canvas')).to_have_count(0)
                     # Open a saved page with a known slug. The relative URL
                     # must resolve to its published directory, not the editor.
+                    page.wait_for_function("""() => window.MarkataSiteTree.files().some(
+                        file => file.path === 'posts/relative-model.md' && file.slug === 'relative-model')""",
+                        timeout=30000)
                     page.evaluate("""async () => {
-                        await window.MarkataSiteTree.openFile('relative-model.md');
+                        await window.MarkataSiteTree.openFile('posts/relative-model.md');
                     }""")
                     relative_widget = preview.locator('[data-markata-model][data-model-url="./part.stl"]')
                     expect(relative_widget).to_have_count(1, timeout=30000)
