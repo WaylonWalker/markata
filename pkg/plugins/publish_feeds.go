@@ -175,7 +175,10 @@ func (p *PublishFeedsPlugin) Write(m *lifecycle.Manager) error {
 			return err
 		}
 	}
-	return reconcileShortsRoutes(config.OutputDir, feedConfigs, m.Posts())
+	if err := reconcileShortsRoutes(config.OutputDir, feedConfigs, m.Posts()); err != nil {
+		return err
+	}
+	return p.reconcileDailyRoutes(config.OutputDir, feedConfigs)
 }
 
 func getCachedFeedConfigs(m *lifecycle.Manager) []models.FeedConfig {

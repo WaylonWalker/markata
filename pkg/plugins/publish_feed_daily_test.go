@@ -150,3 +150,30 @@ func TestPublishDailyActivityPages(t *testing.T) {
 		t.Error("primary feed still links to disabled Daily view")
 	}
 }
+
+func TestDailyRouteReconciliationRemovesDeletedFeed(t *testing.T) {
+	output := t.TempDir()
+	cfg := lifecycle.NewConfig()
+	cfg.OutputDir = output
+	plugin := NewPublishFeedsPlugin()
+	feed := models.FeedConfig{
+		Slug: "activity", Views: []string{models.FeedViewDefault, models.FeedViewDaily},
+		Formats: models.FeedFormats{HTML: true},
+	}
+	if err := plugin.publishFeed(&feed, cfg, output); err != nil {
+		t.Fatal(err)
+	}
+	if err := plugin.reconcileDailyRoutes(output, []models.FeedConfig{feed}); err != nil {
+		t.Fatal(err)
+	}
+	page := filepath.Join(output, "activity", dailyActivityDir, dailyIndexFile)
+	if _, err := os.Stat(page); err != nil {
+		t.Fatal(err)
+	}
+	if err := plugin.reconcileDailyRoutes(output, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(page); !os.IsNotExist(err) {
+		t.Fatalf("deleted feed's daily page remains: %v", err)
+	}
+}
