@@ -1,11 +1,16 @@
 package plugins
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/WaylonWalker/markata/pkg/lifecycle"
 	"github.com/WaylonWalker/markata/pkg/models"
 )
 
@@ -37,7 +42,7 @@ func TestDailyOutputCleanupPreservesReplacement(t *testing.T) {
 		t.Fatalf("stale page remains: %v", err)
 	}
 	got, err := os.ReadFile(filepath.Join(dir, "index.html"))
-	if err != nil || string(got) != string(replacement) {
+	if err != nil || !bytes.Equal(got, replacement) {
 		t.Fatalf("replacement not preserved: %s, %v", got, err)
 	}
 }
@@ -47,5 +52,74 @@ func TestDailyViewRejectsRouteCollision(t *testing.T) {
 	posts := []*models.Post{{Slug: "daily/2026-12-05", Published: true}}
 	if err := validateDailyRoutes(feeds, posts); err == nil {
 		t.Fatal("daily route must reject an existing post")
+	}
+}
+
+func TestPublishDailyActivityPages(t *testing.T) {
+	output := t.TempDir()
+	cfg := lifecycle.NewConfig()
+	cfg.OutputDir = output
+	stamp := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
+	feed := &models.FeedConfig{
+		Slug: "activity", Title: "Development log",
+		Views: []string{models.FeedViewDefault, models.FeedViewDaily},
+		Formats: models.FeedFormats{HTML: true},
+		ItemsPerPage: 10,
+	}
+	for i := range 105 {
+		title := fmt.Sprintf("Activity %03d", i)
+		date := stamp.Add(time.Duration(i) * time.Minute)
+		feed.Posts = append(feed.Posts, &models.Post{
+			Slug: fmt.Sprintf("p%03d", i), Href: fmt.Sprintf("/p%03d/", i), Title: &title,
+			Date: &date, Published: true, ArticleHTML: `<img src="/image.png" alt="">`,
+			RawFrontmatter: "date: " + date.Format(time.RFC3339),
+		})
+	}
+	older := stamp.AddDate(0, 0, -1)
+	feed.Posts = append(feed.Posts, &models.Post{Slug: "older", Href: "/older/", Date: &older, Published: true, ArticleHTML: "older"})
+	feed.Posts = append(feed.Posts, &models.Post{Slug: "private-secret", Href: "/private-secret/", Date: &stamp, Published: true, Private: true})
+	feed.Posts = append(feed.Posts, &models.Post{Slug: "draft-secret", Href: "/draft-secret/", Date: &stamp, Published: true, Draft: true})
+	plugin := NewPublishFeedsPlugin()
+	if err := plugin.publishFeed(feed, cfg, output); err != nil {
+		t.Fatal(err)
+	}
+	read := func(parts ...string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(append([]string{output, "activity"}, parts...)...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	first := read("daily", dailyIndexFile)
+	if n := strings.Count(first, `class="daily-post h-entry"`); n != 100 {
+		t.Fatalf("latest day has %d rows; want 100", n)
+	}
+	for _, want := range []string{"105 posts", "Activity 104", "01:44", "card-media-inventory", "/activity/daily/2026-12-05/page/2/", "/activity/daily/2026-12-04/"} {
+		if !strings.Contains(first, want) {
+			t.Errorf("daily page missing %q", want)
+		}
+	}
+	for _, unwanted := range []string{"Activity 000", "private-secret", "draft-secret"} {
+		if strings.Contains(first, unwanted) {
+			t.Errorf("daily page unexpectedly includes %q", unwanted)
+		}
+	}
+	second := read("daily", "2026-12-05", "page", "2", dailyIndexFile)
+	if n := strings.Count(second, `class="daily-post h-entry"`); n != 5 {
+		t.Fatalf("second page has %d rows; want 5", n)
+	}
+	if !strings.Contains(read(dailyIndexFile), `href="/activity/daily/"`) {
+		t.Error("primary feed missing Daily link")
+	}
+	feed.Views = []string{models.FeedViewDefault}
+	if err := plugin.publishFeed(feed, cfg, output); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(output, "activity", "daily", "2026-12-05", "page", "2", dailyIndexFile)); !os.IsNotExist(err) {
+		t.Fatalf("disabled daily output remains: %v", err)
+	}
+	if strings.Contains(read(dailyIndexFile), `href="/activity/daily/"`) {
+		t.Error("primary feed still links to disabled Daily view")
 	}
 }

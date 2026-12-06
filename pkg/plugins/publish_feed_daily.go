@@ -18,6 +18,7 @@ import (
 const (
 	dailyActivityDir    = "daily"
 	dailyActivityMarker = ".markata-daily"
+	dailyIndexFile      = "index.html"
 )
 
 func dailyViewEnabled(fc *models.FeedConfig) bool {
@@ -48,7 +49,7 @@ func cleanupDailyActivity(dir string) error {
 		return fmt.Errorf("invalid daily output manifest: %w", err)
 	}
 	for name, hash := range manifest {
-		if !filepath.IsLocal(name) || filepath.Base(name) != "index.html" {
+		if !filepath.IsLocal(name) || filepath.Base(name) != dailyIndexFile {
 			return fmt.Errorf("invalid daily output path %q", name)
 		}
 		path := filepath.Join(dir, name)
@@ -153,7 +154,7 @@ func (p *PublishFeedsPlugin) publishDailyActivity(fc *models.FeedConfig, config 
 		return err
 	}
 	dir := filepath.Join(feedDir, dailyActivityDir)
-	if _, err := os.Stat(filepath.Join(dir, "index.html")); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, dailyIndexFile)); err == nil {
 		if _, err := os.Stat(filepath.Join(dir, dailyActivityMarker)); err != nil {
 			return fmt.Errorf("daily view route %q is already occupied", dir)
 		}
@@ -200,7 +201,6 @@ func (p *PublishFeedsPlugin) publishDailyActivity(fc *models.FeedConfig, config 
 	return p.writeDailyManifest(dir, manifest)
 }
 
-//nolint:gocyclo // Page context and navigation are kept together.
 func (p *PublishFeedsPlugin) writeDailyActivityPage(engine *templates.Engine, fc *models.FeedConfig, config *models.Config, dir, date string, posts []*models.Post, links []dailyDayLink, number, total int, newer, older, root string, manifest dailyOutputManifest) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -236,7 +236,7 @@ func (p *PublishFeedsPlugin) writeDailyActivityPage(engine *templates.Engine, fc
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir, "index.html")
+	path := filepath.Join(dir, dailyIndexFile)
 	name, err := filepath.Rel(root, path)
 	if err != nil {
 		return err
