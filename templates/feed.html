@@ -63,7 +63,7 @@
           {% if feed.views.daily %}<a class="feed-view-link" href="{% if feed.slug %}/{{ feed.slug }}/daily/{% else %}/daily/{% endif %}">Daily</a>{% endif %}
           <button type="button" data-calendar-mode="calendar" aria-pressed="false">Calendar</button>
         </nav>
-        {% elif feed.views.simple and feed.formats.simple_html or feed.views.daily %}
+        {% elif feed.views.daily or (feed.views.simple and feed.formats.simple_html) %}
         <nav class="feed-view-links" aria-label="Feed views"><span aria-current="page">Posts</span> {% if feed.views.simple and feed.formats.simple_html %}<a class="feed-view-link" href="{% if feed.slug %}/{{ feed.slug }}/simple/{% else %}/simple/{% endif %}">Simple</a>{% endif %} {% if feed.views.daily %}<a class="feed-view-link" href="{% if feed.slug %}/{{ feed.slug }}/daily/{% else %}/daily/{% endif %}">Daily</a>{% endif %}</nav>
         {% endif %}
         {% endif %}
@@ -106,7 +106,7 @@
         {% if feed.views.daily %}<a class="feed-view-link" href="{% if feed.slug %}/{{ feed.slug }}/daily/{% else %}/daily/{% endif %}">Daily</a>{% endif %}
           <button type="button" data-calendar-mode="calendar" aria-pressed="false">Calendar</button>
       </nav>
-      {% elif feed.views.simple and feed.formats.simple_html or feed.views.daily %}
+      {% elif feed.views.daily or (feed.views.simple and feed.formats.simple_html) %}
       <nav class="feed-view-links" aria-label="Feed views"><span aria-current="page">Posts</span> {% if feed.views.simple and feed.formats.simple_html %}<a class="feed-view-link" href="{% if feed.slug %}/{{ feed.slug }}/simple/{% else %}/simple/{% endif %}">Simple</a>{% endif %} {% if feed.views.daily %}<a class="feed-view-link" href="{% if feed.slug %}/{{ feed.slug }}/daily/{% else %}/daily/{% endif %}">Daily</a>{% endif %}</nav>
       {% endif %}
       {% endif %}

@@ -12,15 +12,24 @@ fs.mkdirSync(output,{recursive:true});
     for (const [mode,width,height] of [['dark',1440,1000],['light',412,880]]) {
       const context = await browser.newContext({viewport:{width,height},colorScheme:mode,reducedMotion:'reduce'});
       try {
+        await context.addInitScript(theme => localStorage.setItem("color-mode", theme), mode);
         const page = await context.newPage();
         await page.goto(base+'/activity/daily/',{waitUntil:'networkidle'});
         await page.locator('.daily-post').first().waitFor();
+        assert.equal(await page.locator('html').getAttribute('data-theme'),mode);
+        const firstRowTop = await page.locator('.daily-post').first().evaluate(el=>el.getBoundingClientRect().top);
+        assert.ok(firstRowTop < (width > 600 ? 330 : 360), 'dense activity header: '+firstRowTop);
         assert.equal(await page.locator('.daily-post').count(),100);
         assert.match(await page.locator('.daily-day-heading').innerText(),/148 posts/);
         assert.equal(await page.locator('.daily-post-title').first().innerText(),'M4 reconstruction validation');
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1),'no horizontal overflow');
         await page.screenshot({path:path.join(output,'daily-'+mode+'.png')});
         const media = page.locator('.daily-post .card-media-inventory summary').first();
+        if (width > 600) {
+          await media.hover();
+          await page.screenshot({path:path.join(output,"daily-hover-dark.png")});
+          await page.mouse.move(1,1);
+        }
         await media.click();
         assert.equal(await media.locator('..').evaluate(e=>e.open),true);
         await page.screenshot({path:path.join(output,'daily-media-'+mode+'.png')});

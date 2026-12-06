@@ -62,8 +62,8 @@ func TestPublishDailyActivityPages(t *testing.T) {
 	stamp := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
 	feed := &models.FeedConfig{
 		Slug: "activity", Title: "Development log",
-		Views: []string{models.FeedViewDefault, models.FeedViewDaily},
-		Formats: models.FeedFormats{HTML: true},
+		Views:        []string{models.FeedViewDefault, models.FeedViewDaily},
+		Formats:      models.FeedFormats{HTML: true},
 		ItemsPerPage: 10,
 	}
 	for i := range 105 {
@@ -76,9 +76,11 @@ func TestPublishDailyActivityPages(t *testing.T) {
 		})
 	}
 	older := stamp.AddDate(0, 0, -1)
-	feed.Posts = append(feed.Posts, &models.Post{Slug: "older", Href: "/older/", Date: &older, Published: true, ArticleHTML: "older"})
-	feed.Posts = append(feed.Posts, &models.Post{Slug: "private-secret", Href: "/private-secret/", Date: &stamp, Published: true, Private: true})
-	feed.Posts = append(feed.Posts, &models.Post{Slug: "draft-secret", Href: "/draft-secret/", Date: &stamp, Published: true, Draft: true})
+	feed.Posts = append(feed.Posts,
+		&models.Post{Slug: "older", Href: "/older/", Date: &older, Published: true, ArticleHTML: "older"},
+		&models.Post{Slug: "private-secret", Href: "/private-secret/", Date: &stamp, Published: true, Private: true},
+		&models.Post{Slug: "draft-secret", Href: "/draft-secret/", Date: &stamp, Published: true, Draft: true},
+	)
 	plugin := NewPublishFeedsPlugin()
 	if err := plugin.publishFeed(feed, cfg, output); err != nil {
 		t.Fatal(err)
