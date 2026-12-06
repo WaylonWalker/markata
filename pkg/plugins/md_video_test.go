@@ -811,3 +811,49 @@ func TestModelPreviewFormat(t *testing.T) {
 		}
 	}
 }
+
+func TestDirectModelURLs(t *testing.T) {
+	for _, raw := range []string{
+		"/assets/models/part.STL?rx=90",
+		"./part.stl",
+		"../assets/part.stl",
+		"https://cdn.example.test/part.stl?download=1",
+	} {
+		t.Run(raw, func(t *testing.T) {
+			got := replaceDropperSTLImages(`<img src="` + raw + `" alt="Part">`)
+			for _, want := range []string{
+				`data-model-source="direct"`,
+				`data-model-format="stl"`,
+				`data-model-url="` + raw + `"`,
+				`Open original 3D model`,
+			} {
+				if !strings.Contains(got, want) {
+					t.Errorf("missing %q in %s", want, got)
+				}
+			}
+			if strings.Contains(got, "/fmt/") || strings.Contains(got, "<img") {
+				t.Errorf("direct model must not request a derived poster: %s", got)
+			}
+		})
+	}
+	for _, raw := range []string{
+		"file:///tmp/part.stl",
+		"javascript:part.stl",
+		"data:part.stl",
+		"//example.test/part.stl",
+		"https://user:password@example.test/part.stl",
+		"/assets/part.step",
+		"/assets/part.stl.exe",
+	} {
+		if _, ok := directModelURL(raw); ok {
+			t.Errorf("accepted unsupported URL %q", raw)
+		}
+	}
+}
+
+func TestDirectModelPreservesAuthoredLink(t *testing.T) {
+	got := replaceDropperSTLImages(`<a href="/article/"><img src="/assets/part.stl" alt="My part"></a>`)
+	if !strings.Contains(got, `href="/article/">My part</a>`) || !strings.Contains(got, `data-model-url="/assets/part.stl"`) {
+		t.Fatalf("authored destination or model missing: %s", got)
+	}
+}
