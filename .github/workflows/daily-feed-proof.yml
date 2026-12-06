@@ -1,0 +1,54 @@
+name: Daily feed browser proof
+on:
+  pull_request:
+    paths:
+      - "pkg/plugins/*daily*.go"
+      - "pkg/themes/default/templates/daily-feed.html"
+      - "pkg/themes/default/static/css/daily-feed.css"
+      - "scripts/daily-feed*.cjs"
+      - ".github/workflows/daily-feed-proof.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build fixture with the real Markata CLI
+        run: |
+          node scripts/daily-feed-fixture.cjs "$RUNNER_TEMP/daily-feed"
+          go build -o "$RUNNER_TEMP/markata" ./cmd/markata-go
+          cd "$RUNNER_TEMP/daily-feed"
+          "$RUNNER_TEMP/markata" build --clean
+          test -s output/activity/daily/index.html
+      - name: Install Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx --no-install playwright install --with-deps chromium
+      - name: Capture generated pages and verify navigation
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/daily-feed/output" &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8765/activity/daily/ > /dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/daily-feed-proof.browser.test.cjs
+      - name: Upload visual evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: daily-feed-visual-proof
+          path: test-results/feed-daily/
+          if-no-files-found: warn
+          retention-days: 21
