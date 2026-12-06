@@ -385,7 +385,7 @@ func directModelURL(raw string) (string, bool) {
 		return "", false
 	}
 	if u.IsAbs() {
-		if (u.Scheme != "https" && u.Scheme != schemeHTTP) || u.Host == "" {
+		if (u.Scheme != schemeHTTPS && u.Scheme != schemeHTTP) || u.Host == "" {
 			return "", false
 		}
 	} else if u.Host != "" {
