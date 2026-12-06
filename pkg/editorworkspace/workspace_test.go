@@ -274,7 +274,7 @@ func TestWorkspace_ReadModelConfinesConfiguredAssetRoot(t *testing.T) {
 	if err := os.MkdirAll(modelsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "markata-go.toml"), []byte("assets_dir = \"public\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "markata-go.toml"), []byte("[markata-go]\nassets_dir = \"public\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	want := []byte("solid part\nendsolid part\n")
