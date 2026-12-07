@@ -710,6 +710,9 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         self.addCleanup(context.close)
         page = context.new_page()
         page.goto(self.url)
+        navigations = []
+        page.on("framenavigated", lambda frame: navigations.append(frame.url) if frame == page.main_frame else None)
+        page.evaluate("window.MarkataSiteTree.import('# Scratch kept across creation\\n')")
         page.wait_for_function(
             "() => Boolean(window.MarkataShortcuts?.all?.().some(c => c.id === 'workbench.newPost'))"
         )
@@ -728,9 +731,19 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         self.addCleanup(lambda: post.unlink(missing_ok=True))
         page.locator("#create-submit").click()
         expect(page.locator("#active-file")).to_contain_text(destination, timeout=10000)
+        self.assertEqual(navigations, [], "creating a post must not reload the editor")
         self.assertIn('title: "A ping with a real title"', post.read_text(encoding="utf-8"))
         page.evaluate("window.MarkataFrontmatter.open()")
         expect(page.locator("#fm-summary-title")).to_have_text("A ping with a real title")
+        page.evaluate("window.MarkataSiteTree.openPicker()")
+        page.locator("#files-query").fill(destination.split("/")[-1])
+        expect(page.locator("#files-results")).to_contain_text(destination)
+        page.locator(".file-picker .commands-close").click()
+        page.locator("#workspace-tab-files").click()
+        expect(page.locator("#site-files").get_by_role("treeitem", name=destination.split("/")[-1])).to_be_visible()
+        page.locator("#site-files").get_by_role("treeitem", name="draft.md").click()
+        self.assertEqual(page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()"),
+                         "# Scratch kept across creation\n")
 
     def test_quick_publish_only_active_post(self):
         context = self.browser.new_context()

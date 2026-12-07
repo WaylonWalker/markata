@@ -82,6 +82,12 @@ All editors MUST:
    explicitly overridden during creation, except for the CLI creation defaults below.
 9. Reject paths that escape the site root and report invalid starter metadata.
 
+After the web workbench creates a file, it MUST add that file to the current
+file tree and picker and open it without reloading the page. The previous
+document's recovery state MUST be preserved as with any other file switch.
+If creation succeeds but opening the new file fails, the workbench MUST keep
+the created file and report the open failure without submitting creation again.
+
 The built-in Link starter MUST include a title variable, the current date,
 `published: false`, `url`, and `image` fields. The web workbench MUST require a
 valid HTTP(S) URL and store it in `url` exactly as entered.

@@ -516,7 +516,8 @@ a starter to open its details form. The title and destination folder start with
 template defaults. The slug field stays empty when using the suggestion; its
 ghost text and the destination path update as the title changes. Enter a custom
 slug only when you want to override the title-derived filename. Creating the
-post opens the new file in the editor, where later edits autosave to the site.
+post opens the new file in the editor without reloading the page. It also
+appears in the file tree and Open file picker. Later edits autosave to the site.
 The Link starter opens with focus in its source URL field. Photo and Shot
 starters open with focus in the image URL field, ready for a pasted URL or
 clipboard image. Other starters open with the title selected.
