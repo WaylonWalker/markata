@@ -4883,3 +4883,9 @@ plugins.RegisterPluginConstructor("my_plugin", func() lifecycle.Plugin {
 ```
 
 See [[plugin-development|Plugin Development Guide]] for complete instructions.
+
+### Experimental Kubernetes labs
+
+The optional `experimental_kubernetes_labs` hook resolves named clusters in a
+single Markdown article and publishes the fixed selector simulation assets.
+Enable it for local fixture work. See the [selector lab guide](/docs/guides/kubernetes-selector-lab/).
