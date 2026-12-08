@@ -1,6 +1,6 @@
 # Kubernetes labs (experimental)
 
-Status: proposed; runtime validation is tracked in #2264, overall roadmap in #2263. No author-facing syntax is stabilized by this spike.
+Status: experimental. Issue #2264 tracks the runtime and #2265 tracks the local fixed-fixture article. The syntax is provisional. See #2263 for the roadmap.
 
 ## Engine boundary
 
@@ -29,6 +29,40 @@ The runtime fixture starts two clusters with three default nodes each. It confir
 
 ## Gate before release
 
-`tools/kubernetes-labs` now has a lockfile, focused tests, a local browser bundle, and an offline Chromium smoke script. Continue to run these checks in CI. The measured bundle is about 1.1 MiB before further optimization; this is not yet a production payload budget. Integrate with Markdown renderer, feature-gated assets, editor, and static fallbacks only after broader article acceptance is designed and tested. Article scenarios must not claim kubectl/K9s access, real-cluster import, or production metrics. Future prose-first interactions must preserve article reading flow and pass keyboard, screen-reader, and mobile checks. Author-facing guides and bundled skill changes follow when syntax lands. Do not mark #2264 complete until its renderer-level acceptance criteria are met.
+`tools/kubernetes-labs` now has a lockfile, focused tests, a local browser bundle, and an offline Chromium smoke script. Continue to run these checks in CI. The measured bundle is about 1.1 MiB before further optimization; this is not yet a production payload budget. Integrate with Markdown renderer, feature-gated assets, editor, and static fallbacks only after broader article acceptance is designed and tested. Article scenarios must not claim kubectl/K9s access, real-cluster import, or production metrics. Future prose-first interactions must preserve article reading flow and pass keyboard, screen-reader, and mobile checks. The experimental selector hook and author guide below cover only the two fixed fixtures. Do not mark #2264 complete until its renderer-level acceptance criteria are met.
 
 Future issue scopes: #2265–#2274. Real kubectl/K9s and Helm/Kustomize are non-blocking.
+
+## Experimental selector article (#2265)
+
+The optional `experimental_kubernetes_labs` hook resolves fences within one
+post during render. The default hook set leaves the fences as code. Definitions
+are invisible and can follow references. Each fence starts with one YAML
+mapping. Unknown fields, duplicate definitions, invalid names, unsupported
+operations and unresolved references produce build diagnostics with the post
+path and fence number. A failed article must not produce a partial live lab.
+
+| Fence | Fields |
+| --- | --- |
+| `k8s-cluster` | `name` and `fixture` (`selector-match` or `selector-mismatch`). Alternatively, use `name` followed by YAML documents for the exact fixture Deployment and Service, in that order. |
+| `k8s-view` | `cluster` and optional plain-text `title`. Shows the Service's ready endpoint count and the last simulated request result. |
+| `k8s-action` | `cluster` and `operation` (`request` or `repair-selector`). |
+
+Cluster names start with a lowercase ASCII letter and contain at most 32
+lowercase letters, digits and hyphens. A post supports up to two clusters.
+The renderer compares decoded manifests with the pinned fixture and sends only
+a fixture identifier to the simulation. Article copy and source formats can
+retain the original Markdown. All author text in rendered labels is
+HTML-escaped. General manifests, images, request targets, and executable
+commands are outside the contract.
+
+Views offer an explicit start button. Before activation, the article shows a
+static description and requests no engine. A page owns one adapter per started
+cluster. A mounted view reads the current store and subscribes until removed.
+A request records the real adapter result. Repair updates the existing
+Service, waits for convergence and clears the previous request result.
+Each action requires a click. Scrolling and remounting never apply actions.
+Page teardown closes the adapters. Other pages and feeds require no lab module.
+
+This is a local, fixed-fixture experiment. Public author-configurable labs
+remain blocked on the network boundary and validation gates in #2279.

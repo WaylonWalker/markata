@@ -297,3 +297,15 @@ Official renderer wheels include readable Lucide/Feather notices in dist-info/li
 Executable installed wheels can render from read-only site-packages. Preserve
 the executable bit when packaging; prefer the persistent Go server for frequent
 interactive renders. See the Python renderer guide for packaging and size details.
+
+## Experimental Kubernetes selector article
+
+For a local fixed-fixture experiment, enable the optional
+`experimental_kubernetes_labs` hook. Use a `k8s-cluster` fence with `name` and
+`fixture: selector-mismatch` or `fixture: selector-match`. Reference that name
+with `cluster` in separate `k8s-view` and `k8s-action` fences. Put the view near
+the evidence it explains. Use `operation: request` or `operation: repair-selector`
+beside the relevant prose. Views of one name share state for that page.
+Use another name for an isolated comparison. Keep the expected outcome in prose.
+Public author-configurable labs await issue #2279. Use the fixed selector
+article for the exact inline YAML contract. See `docs/guides/kubernetes-selector-lab.md`.
