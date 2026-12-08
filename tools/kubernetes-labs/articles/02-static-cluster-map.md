@@ -23,16 +23,22 @@ sample application. It uses checked-in manifests from the pinned
 ## The slice we are mapping
 
 ```text
-Browser request ──▶ frontend Service
-                     └── selects app=frontend ──▶ frontend Pods
-frontend Deployment ──▶ frontend ReplicaSet ──manages──▶ frontend Pods
+Conceptual in-cluster caller ──▶ frontend Service (ClusterIP)
+                                  └── selects app=frontend ──▶ frontend Pods
+frontend Deployment ──controls──▶ frontend ReplicaSet
+frontend ReplicaSet ──manages──▶ frontend Pods
 
-frontend Pods ──call──▶ productcatalogservice Service
-                         └── selects app=productcatalogservice
-                             ──▶ productcatalogservice Pods
-productcatalogservice Deployment ──▶ productcatalogservice ReplicaSet
-                                      ──manages──▶ productcatalogservice Pods
+frontend Pods ──declared address──▶ productcatalogservice Service (ClusterIP)
+                                      └── selects app=productcatalogservice
+                                          ──▶ productcatalogservice Pods
+productcatalogservice Deployment ──controls──▶ productcatalogservice ReplicaSet
+productcatalogservice ReplicaSet ──manages──▶ productcatalogservice Pods
 ```
+
+The first caller is conceptual and in-cluster; it is not a browser request.
+The snapshot has no Ingress or LoadBalancer resource, so this map does not show
+how an external user would enter the application. Both Services shown are
+ClusterIP Services.
 
 The pinned frontend Deployment declares
 `PRODUCT_CATALOG_SERVICE_ADDR=productcatalogservice:3550`. That configuration

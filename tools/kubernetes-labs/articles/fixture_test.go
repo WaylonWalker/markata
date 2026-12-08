@@ -51,10 +51,14 @@ func TestStaticArticlesUseCanonicalFixtureAndSafeTopology(t *testing.T) {
 	mapText := string(mapArticle)
 	for _, want := range []string{
 		"fixtures/online-boutique-topology.yaml",
+		"Conceptual in-cluster caller",
+		"frontend Service (ClusterIP)",
 		"frontend Service",
 		"selects app=frontend",
 		"frontend ReplicaSet",
 		"manages──▶ frontend Pods",
+		"not a browser request",
+		"no Ingress or LoadBalancer",
 		"productcatalogservice Service",
 		"selects app=productcatalogservice",
 		"productcatalogservice ReplicaSet",
