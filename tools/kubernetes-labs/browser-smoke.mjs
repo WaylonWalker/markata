@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const article = process.argv.includes("--article");
+const screenshotDir = process.env.K8S_ARTICLE_SCREENSHOT_DIR;
 const root = fileURLToPath(new URL(article ? "./article/output/" : ".", import.meta.url));
 const chromium = process.env.CHROMIUM_BIN || "chromium";
 const mime = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".woff2": "font/woff2" };
@@ -90,7 +91,15 @@ try {
   await command("Page.enable");
   if (article) {
     const { checkArticle } = await import("./article-smoke.mjs");
-    await checkArticle({ command, evaluate, until, requests, exceptions, origin: `http://localhost:${port}` });
+    const captureScreenshot = screenshotDir ? async (name, { width, height, mobile }) => {
+      await mkdir(screenshotDir, { recursive: true });
+      await command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile, screenWidth: width, screenHeight: height });
+      await evaluate('document.querySelector("markata-k8s-view")?.scrollIntoView({ block: "center", behavior: "instant" })');
+      await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+      const screenshot = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+      await writeFile(join(screenshotDir, name), Buffer.from(screenshot.data, "base64"));
+    } : undefined;
+    await checkArticle({ command, evaluate, until, requests, exceptions, origin: `http://localhost:${port}`, captureScreenshot });
   } else {
     const appURL = `http://localhost:${port}/`;
     await command("Page.navigate", { url: appURL });

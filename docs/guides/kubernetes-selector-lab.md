@@ -23,6 +23,12 @@ request. The Service selects `app: missing`, has zero endpoints, and returns
 Send another rollout request. Both rollout views now show two endpoints and HTTP
 200. The control stays at zero. Reload the page to start over.
 
+The same site includes [`/postmortem/`](http://localhost:8235/postmortem/), a
+constructed SRE exercise. It compares independent healthy and broken fixtures,
+sends the same simulated request to each, then repairs the incident selector.
+Its request outcomes and endpoint counts come from the local engine; the page
+does not claim real incident times, user impact, or production metrics.
+
 The experiment uses two fixed Webernetes fixtures. Public author-configurable
 labs remain blocked on network isolation and manifest and resource validation.
 [Release gate #2279](https://github.com/WaylonWalker/markata/issues/2279)

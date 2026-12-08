@@ -74,11 +74,14 @@ Any future renderer acceptance must also verify keyboard operation, screen
 reader status updates, narrow mobile layout, lazy loading on unrelated pages,
 and clear simulation labels before author-facing syntax is proposed.
 
-## Render the experimental selector article
+## Render the experimental article site
 
 The standalone spike above remains available. The separate `article/` site
-exercises the optional Markata hook. From this directory, rebuild its bundled
-engine and fixture comparison data after changes to the adapter or lockfile.
+exercises the optional Markata hook with a selector lesson and a constructed
+SRE postmortem. Both articles use the same pinned local engine and fixed
+fixtures; neither reports production telemetry. From this directory, rebuild
+its bundled engine and fixture comparison data after changes to the adapter
+or lockfile.
 
 ```sh
 npm ci
@@ -88,9 +91,9 @@ go build -o /tmp/markata-lab ../../cmd/markata-go
 npm run test:article
 ```
 
-The article test opens the generated ordinary page before the selector article.
-It checks lazy loading, removes both rollout views during repair, remounts
-fresh copies, and checks the real request result and the independent control.
-A normal site build uses the embedded assets without Node. Bundled runtime
+The article test opens the generated ordinary page before the interactive
+articles. It checks lazy loading, shared views, request results, selector
+repair, and independent controls in both articles. A normal site build uses
+the embedded assets without Node. Bundled runtime
 licenses and upstream NOTICE text ship beside the module in `LICENSES.txt`.
 Public author-configurable labs remain blocked on #2279.

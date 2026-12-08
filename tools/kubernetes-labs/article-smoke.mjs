@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 // Run against the site produced by 'markata-go build', including its actual theme.
-export async function checkArticle({ command, evaluate, until, requests, exceptions, origin }) {
+export async function checkArticle({ command, evaluate, until, requests, exceptions, origin, captureScreenshot }) {
   await command("Page.navigate", { url: origin + "/notes/" });
   await until("location.pathname === '/notes/' && document.readyState === 'complete'");
   assert.ok(!requests.some(url => url.includes("/assets/kubernetes-lab/")));
@@ -73,4 +73,57 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   const offsite = requests.filter(url => /^https?:/.test(url) && !url.startsWith(origin + "/"));
   assert.deepEqual(offsite, []);
   console.log("Article passed: refused → HTTP 200, ready endpoints 2 / 0 / 2 after remount, one engine load, zero off-site requests.");
+
+  await command("Page.navigate", { url: origin + "/postmortem/" });
+  await until("location.pathname === '/postmortem/' && document.readyState === 'complete'");
+  const postmortemFallback = await evaluate(`(async () => {
+    const parse = async (path, type) => new DOMParser().parseFromString(await (await fetch(path)).text(), type);
+    const html = await parse("/postmortem/", "text/html");
+    const rss = await parse("/rss.xml", "application/xml");
+    const item = Array.from(rss.querySelectorAll("item")).find(x => x.querySelector("link").textContent.endsWith("/postmortem/"));
+    return { article: html.querySelector(".post-content").textContent, feed: item.querySelector("description").textContent };
+  })()`);
+  assert.match(postmortemFallback.article, /Training exercise, not a historical incident/);
+  assert.match(postmortemFallback.article, /does not show a real Deployment rollout, readiness probe/);
+  assert.match(postmortemFallback.feed, /constructed SRE exercise/);
+  assert.doesNotMatch(postmortemFallback.feed, /<button|<script|engine\.mjs/);
+
+  await command("Page.navigate", { url: origin + "/postmortem/" });
+  await until("document.querySelector('markata-k8s-view button')?.disabled === false");
+  const postmortemViews = 'document.querySelectorAll("markata-k8s-view")';
+  const postmortemActions = 'document.querySelectorAll("markata-k8s-action button")';
+  const postmortemCounts = `Array.from(${postmortemViews}, v => v.querySelector("[data-count]").textContent)`;
+  const postmortemResults = `Array.from(${postmortemViews}, v => v.querySelector("[data-result]").textContent)`;
+  const postmortemSelectors = `Array.from(${postmortemViews}, v => v.querySelector("[data-selector]").textContent)`;
+  const captureLabState = async name => {
+    if (!captureScreenshot) return;
+    await evaluate(`${postmortemViews}[0].scrollIntoView({ block: "center" })`);
+    await captureScreenshot(`postmortem-${name}-desktop.png`, { width: 1440, height: 1000, mobile: false });
+    await evaluate(`${postmortemViews}[0].scrollIntoView({ block: "center" })`);
+    await captureScreenshot(`postmortem-${name}-mobile.png`, { width: 390, height: 844, mobile: true });
+  };
+  assert.deepEqual(await evaluate(`${postmortemViews}.length`), 3);
+  assert.deepEqual(await evaluate(`${postmortemActions}.length`), 4);
+  await evaluate(`${postmortemViews}[0].querySelector("button").click(); ${postmortemViews}[1].querySelector("button").click()`);
+  await until(`!${postmortemActions}[0].disabled && !${postmortemActions}[1].disabled && ${postmortemCounts}[0] === "0" && ${postmortemCounts}[1] === "2"`);
+  await evaluate(`${postmortemActions}[0].click(); ${postmortemActions}[1].click()`);
+  await until(`${postmortemResults}[0] === "ECONNREFUSED" && ${postmortemResults}[1] === "HTTP 200"`);
+  assert.deepEqual(await evaluate(postmortemCounts), ["0", "2", "0"]);
+  assert.deepEqual(await evaluate(postmortemResults), ["ECONNREFUSED", "HTTP 200", "ECONNREFUSED"]);
+  await captureLabState("failure");
+
+  await evaluate(`${postmortemActions}[2].click()`);
+  await until(`${postmortemCounts}[0] === "2" && ${postmortemCounts}[2] === "2"`);
+  assert.deepEqual(await evaluate(postmortemSelectors), ["app: web", "app: web", "app: web"]);
+  assert.deepEqual(await evaluate(postmortemResults), ["Unsent", "HTTP 200", "Unsent"]);
+  await until(`!${postmortemActions}[3].disabled`);
+  await evaluate(`${postmortemActions}[3].click()`);
+  await until(`${postmortemResults}[0] === "HTTP 200"`);
+  assert.deepEqual(await evaluate(postmortemCounts), ["2", "2", "2"]);
+  assert.deepEqual(await evaluate(postmortemResults), ["HTTP 200", "HTTP 200", "HTTP 200"]);
+  await captureLabState("recovered");
+  assert.deepEqual(exceptions, []);
+  const allOffsite = requests.filter(url => /^https?:/.test(url) && !url.startsWith(origin + "/"));
+  assert.deepEqual(allOffsite, []);
+  console.log("Postmortem passed: same request returned ECONNREFUSED / HTTP 200, repair converged at 2 / 2 / 2 endpoints, zero off-site requests.");
 }

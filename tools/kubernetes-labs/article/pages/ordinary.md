@@ -8,3 +8,6 @@ tags: [kubernetes]
 ---
 
 [Trace a Service selector](/selector/) in the local experimental lab.
+
+[Read the empty-endpoint postmortem](/postmortem/) and compare a broken
+Service with a healthy control before repairing the selector.
