@@ -1,0 +1,16 @@
+{
+  "name": "markata-kubernetes-labs-spike",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild browser.mjs --bundle --platform=browser --format=esm --outfile=dist/browser.js",
+    "check": "node --check runtime.mjs && node --check browser.mjs",
+    "test": "node --test runtime.test.mjs"
+  },
+  "dependencies": {
+    "@ngrok/webernetes": "0.6.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}
