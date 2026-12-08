@@ -16,17 +16,18 @@ It is not a live cluster, container execution, or production measurement.
 
 ## Drafts
 
-1. [The Service That Couldn’t Find the Store](01-service-selectors.md) is a
-   technical walkthrough of Deployment labels and Service selectors with a
-   small, engine-backed HTTP simulation. It uses the Online Boutique storefront
-   only as familiar context; it does not run Online Boutique. The runtime does
-   not support a kubectl/K9s terminal, so the example does not imitate one.
+1. **First acceptance article:** [The Service That Couldn’t Find the Store](01-service-selectors.md)
+   is a technical walkthrough of Deployment labels and Service selectors with
+   an intended engine-backed HTTP simulation. It uses Online Boutique only as
+   familiar context; it does not run Online Boutique. The runtime does not
+   support a kubectl/K9s terminal, so the example does not imitate one. Its
+   fixture source is shared with the adapter rather than duplicated as YAML.
 2. [A Safe Map of a Sample Storefront](02-static-cluster-map.md) maps a static,
    sanitized snapshot of two Online Boutique services. No cluster connection,
    credentials, or live discovery is used.
 3. [The Empty Endpoint Incident](03-empty-endpoint-postmortem.md) is a
-   constructed SRE exercise about selector drift, diagnosis, and recovery. Its
-   timeline and traffic samples are explicitly illustrative.
+   constructed SRE exercise about selector drift and diagnosis. Its timeline
+   is illustrative and its recovery step remains proposed work.
 4. [A Store in Three Clicks](04-guided-overview.md) is a prose-first guided
    overview where future scroll steps and buttons would change a shared lab
    state. Those controls are a design, not implemented functionality.
@@ -35,12 +36,15 @@ It is not a live cluster, container execution, or production measurement.
 used by draft 2. `sources.md` records upstream provenance, license, immutable
 revision, selection rationale, and limitations.
 
+Draft 1 is the critical acceptance article. Drafts 2–4 are optional companion
+designs; they are not release gates for the selector walkthrough.
+
 ## Editorial implementation plan
 
 - Keep the first release centered on one observable question: does the Service
   selector match the Deployment's pod labels?
-- Use an engine-backed, deterministic request outcome only where the pinned
-  runtime actually exposes it. Label fixed response bodies as simulated.
+- Use request outcomes only after exercising the validated runtime. Label
+  fixed response bodies as simulated.
 - Keep manifest-topology snapshots read-only and reproducible. Never collect
   cluster credentials or imply that a static map reflects current state.
 - Make scenario events, synthetic request counts, and illustrative timing

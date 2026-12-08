@@ -1,6 +1,6 @@
 ---
 title: "Postmortem: The Empty Endpoint Incident"
-description: "Practice diagnosing and recovering from a Service selector mismatch in a controlled Kubernetes lab."
+description: "A constructed SRE exercise for diagnosing a Service selector mismatch and planning recovery."
 date: 2026-12-08
 published: false
 tags:

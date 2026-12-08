@@ -27,47 +27,16 @@ relationships; it does not run the Online Boutique application.
 
 ## Start with the request path
 
-The Deployment asks for two replicas. Each Pod template carries the label
-`app: web`. The Service selects `app: web` and forwards port 80 to port 8080.
-The controller creates Pods from the Deployment template; the Service finds
-matching Pods through the selector.
+The canonical fixture is the `fixture()` function in the
+[canonical fixture](../runtime.mjs). This article does not keep a second copy of
+its manifest. The fixture asks for two replicas, labels their Pods `app: web`,
+and gives the `web` Service the same selector. The Deployment's controller
+creates Pods; the Service independently selects matching Pods and forwards
+port 80 to port 8080.
 
-```yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: web
-spec:
-  replicas: 2
-  selector:
-    matchLabels:
-      app: web
-  template:
-    metadata:
-      labels:
-        app: web
-    spec:
-      containers:
-        - name: web
-          image: markata/http:1.0 # Registered simulation image; no container is launched.
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: web
-spec:
-  type: NodePort
-  selector:
-    app: web
-  ports:
-    - port: 80
-      targetPort: 8080
-      nodePort: 31003
-```
-
-The image name is registered by the lab fixture. It serves the same short
-response for every request. It is a teaching stand-in, not a store frontend,
-and the response does not come from an OCI image.
+The fixture registers `markata/http:1.0` as a simulated image. It returns the
+same short response for each request. It is a teaching stand-in, not a store
+frontend, and no OCI image or application container runs.
 
 ## Break one relationship
 
