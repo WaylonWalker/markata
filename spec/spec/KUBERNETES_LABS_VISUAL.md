@@ -208,7 +208,7 @@ error: <engine error text, shown verbatim>
 
 - Font `--font-mono` at `--text-sm`. Background `--color-background` with `--color-border`. Max height 14rem with internal scroll.
 - Container `role="log"` with `aria-live="off"`. The reader reads the transcript; the status line announces results.
-- Empty state: "No output yet. Start the lane to see pod events."
+- Empty state: "No output yet. Run a supported command to see output."
 
 ### 5.10 Comparison table
 
