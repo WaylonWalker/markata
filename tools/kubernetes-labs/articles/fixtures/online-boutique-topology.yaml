@@ -1,0 +1,82 @@
+# STATIC SANITIZED SNAPSHOT — DOCUMENTATION ONLY — DO NOT APPLY
+# Derived from GoogleCloudPlatform/microservices-demo/release/kubernetes-manifests.yaml
+# at v0.10.7 (5b608cb1dfe317d05e4f1bb8c99b7618452fde87).
+# Copyright 2025 Google LLC. Upstream license: Apache-2.0.
+# Keeps frontend and productcatalogservice Deployment/Service topology only.
+# Removes environment, probes, service accounts, security/identity settings,
+# annotations, and cluster-specific configuration. Images are placeholders.
+# The resource structure is valid, but is NOT RUNNABLE AS SHIPPED. Placeholder
+# images will fail to pull, and omitted configuration prevents the app from
+# running.
+# This is not a live cluster export. DO NOT APPLY IT TO A CLUSTER.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  labels:
+    app: frontend
+spec:
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+    spec:
+      containers:
+      - name: server
+        image: example.invalid/online-boutique/frontend:v0.10.7
+        ports:
+        - containerPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  labels:
+    app: frontend
+spec:
+  type: ClusterIP
+  selector:
+    app: frontend
+  ports:
+  - name: http
+    port: 80
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: productcatalogservice
+  labels:
+    app: productcatalogservice
+spec:
+  selector:
+    matchLabels:
+      app: productcatalogservice
+  template:
+    metadata:
+      labels:
+        app: productcatalogservice
+    spec:
+      containers:
+      - name: server
+        image: example.invalid/online-boutique/productcatalogservice:v0.10.7
+        ports:
+        - containerPort: 3550
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: productcatalogservice
+  labels:
+    app: productcatalogservice
+spec:
+  type: ClusterIP
+  selector:
+    app: productcatalogservice
+  ports:
+  - name: grpc
+    port: 3550
+    targetPort: 3550
