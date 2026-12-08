@@ -67,6 +67,7 @@ The docs explain *why* and *usage* - user-friendly guides, examples, tutorials.
 | [INSTALL.md](./spec/INSTALL.md) | Entry point with language/library choices |
 | [STATIC_VISUALIZATIONS.md](./spec/STATIC_VISUALIZATIONS.md) | Internal backend SVG rendering, asset cache/publication, trust limits |
 | [SPEC.md](./spec/SPEC.md) | Core architecture, CLI, concurrency |
+| [KUBERNETES_LABS_SECURITY.md](./spec/KUBERNETES_LABS_SECURITY.md) | Proposed isolation, resource limits, and release evidence for author-configurable labs |
 | [EDITORIAL_HISTORY.md](./spec/EDITORIAL_HISTORY.md) | Editorial history, lazy source comparisons, and editor credits |
 | [EDITORIAL_AUTHORING.md](./spec/EDITORIAL_AUTHORING.md) | Isolated attributed commits for humans and agents |
 | [EXCALIDRAW.md](./spec/EXCALIDRAW.md) | Excalidraw scene format and workbench authoring behavior |

@@ -73,3 +73,12 @@ requirements:
     tests: []
     status: partial
     notes: markata-go exposes dynamic Extra fields rather than the runtime schema-composition API described by the portable spec.
+  - id: LAB-001
+    level: MUST
+    scope: markata-go
+    summary: Public author-configurable Kubernetes labs require adversarial Chromium evidence for isolation, budgets, and disposal.
+    spec: spec/spec/KUBERNETES_LABS_SECURITY.md
+    implementation: []
+    tests: []
+    status: planned
+    notes: The fixed-fixture runtime gate in issue 2264 has a narrower scope. Issue 2279 tracks this release gate.
