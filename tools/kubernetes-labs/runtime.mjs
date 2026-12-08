@@ -51,12 +51,20 @@ function timeoutError(operation, timeoutMs) {
   return error;
 }
 
-function withTimeout(promise, timeoutMs, operation) {
+function withTimeout(promise, timeoutMs, operation, reportedTimeoutMs = timeoutMs) {
   let timer;
   return Promise.race([
     Promise.resolve(promise),
-    new Promise((_, reject) => { timer = setTimeout(() => reject(timeoutError(operation, timeoutMs)), timeoutMs); }),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(timeoutError(operation, reportedTimeoutMs)), timeoutMs);
+    }),
   ]).finally(() => clearTimeout(timer));
+}
+
+function withDeadline(promiseFactory, deadline, operation, timeoutMs) {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) return Promise.reject(timeoutError(operation, timeoutMs));
+  return withTimeout(promiseFactory(), remaining, operation, timeoutMs);
 }
 
 function throwWithCleanup(primaryError, cleanupError, message) {
@@ -122,17 +130,18 @@ export function openLab({
   function ensureOpen() {
     if (closed) throw new Error("Cluster is closed");
   }
-  async function waitForConvergence(timeoutMs = convergenceTimeoutMs) {
-    const deadline = Date.now() + timeoutMs;
+  async function waitForRoutingUntil(deadline, onTimeout) {
     while (!state().ready) {
       ensureOpen();
       const remaining = deadline - Date.now();
-      if (remaining <= 0) {
-        throw new Error("Timed out waiting for the Service and EndpointSlice informers");
-      }
+      if (remaining <= 0) throw onTimeout();
       await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)));
     }
     return state();
+  }
+  async function waitForConvergence(timeoutMs = convergenceTimeoutMs) {
+    return waitForRoutingUntil(Date.now() + timeoutMs,
+      () => new Error("Timed out waiting for the Service and EndpointSlice informers"));
   }
   function updateEndpointSlice(event, value) {
     if (closed || value.metadata?.labels?.["kubernetes.io/service-name"] !== "web") return;
@@ -177,20 +186,19 @@ export function openLab({
     if (!closePromise) {
       closed = true;
       // In 0.6.1 Cluster.close() cancels its context, then closes servers and
-      // clears the clock. Calling it while init() is still creating servers can
-      // let init resume after close and add work to an already-cleared clock.
-      // Cancel first, let init unwind, then perform the public teardown.
+      // clears the clock. It does not await init(), so public teardown must wait
+      // for init to settle; otherwise a delayed server.boot() can add clock work
+      // after close has cleared the clock. The returned close promise is bounded
+      // and rejects on timeout while this cleanup continues in the background.
       const cancelContext = cluster.cancelContext;
       if (typeof cancelContext === "function") cancelContext.call(cluster);
-      closePromise = (async () => {
+      const settleStartup = startupTask
+        ? startupTask.then(() => undefined, () => undefined)
+        : Promise.resolve();
+      const cleanupTask = (async () => {
+        await settleStartup;
         const errors = [];
         const deadline = Date.now() + cleanupTimeout;
-        if (startupTask) {
-          const startupWait = Math.max(1, Math.min(1000, Math.floor(cleanupTimeout / 2)));
-          const settleStartup = startupTask.then(() => undefined, () => undefined);
-          try { await withTimeout(settleStartup, startupWait, "Startup cancellation"); }
-          catch (error) { errors.push(error); }
-        }
         let clusterClose;
         try { clusterClose = cluster.close(); }
         catch (error) { clusterClose = Promise.reject(error); }
@@ -206,8 +214,33 @@ export function openLab({
         if (errors.length === 1) throw errors[0];
         if (errors.length > 1) throw new AggregateError(errors, "Cluster teardown failed");
       })();
+      closePromise = withTimeout(cleanupTask, cleanupTimeout, "Cluster teardown");
     }
     return closePromise;
+  }
+  async function closeAfterRequestTimeout(error) {
+    try { await close(); }
+    catch (cleanupError) {
+      throwWithCleanup(error, cleanupError, "Request timeout and cluster teardown failed");
+    }
+    throw error;
+  }
+  function guardInitContinuations() {
+    for (const server of cluster.servers) {
+      const boot = server.boot.bind(server);
+      server.boot = async (...args) => {
+        ensureOpen();
+        await boot(...args);
+        ensureOpen();
+      };
+    }
+    const createControlPlanePod = cluster.createControlPlanePod;
+    if (typeof createControlPlanePod === "function") {
+      cluster.createControlPlanePod = async (...args) => {
+        ensureOpen();
+        return createControlPlanePod.apply(cluster, args);
+      };
+    }
   }
   async function start() {
     cluster.registerImage(HttpImage);
@@ -251,6 +284,7 @@ export function openLab({
     ensureOpen();
   }
 
+  guardInitContinuations();
   startupTask = start();
   const ready = withTimeout(startupTask, startupTimeout, "Cluster startup")
     .catch(async primaryError => {
@@ -294,22 +328,27 @@ export function openLab({
     },
     async request(target = "http://192.168.1.1:31003/") {
       ensureOpen();
-      await ready;
-      ensureOpen();
       if (target !== "http://192.168.1.1:31003/") {
         throw new Error("External and caller-supplied network targets are disabled");
       }
-      await waitForConvergence();
+      const deadline = Date.now() + requestTimeout;
       try {
-        const response = await withTimeout(cluster.fetch(target), requestTimeout, "Simulated request");
+        await withDeadline(() => ready, deadline, "Simulated request", requestTimeout);
+        ensureOpen();
+        await waitForRoutingUntil(deadline,
+          () => timeoutError("Simulated request", requestTimeout));
+        ensureOpen();
+      } catch (error) {
+        if (error.code === "MARKATA_LAB_TIMEOUT") await closeAfterRequestTimeout(error);
+        throw error;
+      }
+      try {
+        const response = await withDeadline(() => cluster.fetch(target), deadline,
+          "Simulated request", requestTimeout);
         return { status: response.status, body: response.body, error: null, code: null };
       } catch (error) {
         if (closed) throw new Error("Cluster is closed", { cause: error });
-        if (error.code === "MARKATA_LAB_TIMEOUT") {
-          try { await close(); }
-          catch (cleanupError) { throwWithCleanup(error, cleanupError, "Request timeout and cluster teardown failed"); }
-          throw error;
-        }
+        if (error.code === "MARKATA_LAB_TIMEOUT") await closeAfterRequestTimeout(error);
         return { status: null, body: "", error: String(error), code: networkCode(error) };
       }
     },

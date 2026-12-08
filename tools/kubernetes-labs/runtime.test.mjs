@@ -147,6 +147,55 @@ test("dispose during actual Cluster.init cancels startup before informers attach
   await assert.rejects(lab.request(), /closed/);
 });
 
+test("bounded close waits to tear down until a delayed real server boot has unwound", { timeout: 30000 }, async () => {
+  let cluster;
+  let releaseBoot;
+  let enteredBoot;
+  let realBootCalls = 0;
+  let closeCalls = 0;
+  let tasksBeforeRealBoot;
+  let tasksAfterRealBoot;
+  const bootEntered = new Promise(resolve => { enteredBoot = resolve; });
+  const bootGate = new Promise(resolve => { releaseBoot = resolve; });
+  const lab = openLab({
+    cleanupTimeout: 100,
+    clusterFactory: options => {
+      cluster = new Cluster(options);
+      const close = cluster.close.bind(cluster);
+      cluster.close = () => { closeCalls++; return close(); };
+      const firstServer = cluster.servers[0];
+      const boot = firstServer.boot.bind(firstServer);
+      firstServer.boot = async ctx => {
+        enteredBoot();
+        await bootGate;
+        tasksBeforeRealBoot = cluster.clock.pendingTaskCount();
+        realBootCalls++;
+        const result = await boot(ctx);
+        tasksAfterRealBoot = cluster.clock.pendingTaskCount();
+        return result;
+      };
+      return cluster;
+    },
+  });
+
+  await bootEntered;
+  await assert.rejects(lab.close(), error => error.code === "MARKATA_LAB_TIMEOUT"
+    && /Cluster teardown timed out after 100 ms/.test(error.message));
+  assert.equal(closeCalls, 0, "public close must not clear the clock while init still owns it");
+  assert.equal(cluster.clock.pendingTaskCount(), 0);
+
+  releaseBoot();
+  await assert.rejects(lab.ready, /Cluster startup and teardown failed/);
+  await until(() => closeCalls === 1 && cluster.clock.pendingTaskCount() === 0, 5000);
+  assert.equal(realBootCalls, 1, "the delayed real server boot must be exercised");
+  assert.ok(tasksAfterRealBoot > tasksBeforeRealBoot,
+    "the released real boot must create clock work before final teardown");
+  assert.equal(cluster.servers.slice(1).some(server => server.ctx), false,
+    "closed initialization must stop before starting later nodes");
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.equal(cluster.clock.pendingTaskCount(), 0, "late init work must be cleared by final teardown");
+});
+
 test("startup timeout closes an initializer that ignores cancellation and blocks late continuation", { timeout: 30000 }, async () => {
   let cluster;
   let releaseInit;
@@ -266,6 +315,91 @@ test("routing stays pending if the EndpointSlice informer has delivered no event
     assert.equal(lab.state().ready, false);
     await assert.rejects(lab.waitForConvergence(100), /EndpointSlice informers/);
   } finally {
+    await lab.close();
+  }
+});
+
+test("request preserves startup errors instead of converting them to network results", async () => {
+  const startupError = new Error("engine initialization failed");
+  const lab = openLab({
+    clusterFactory: options => {
+      const cluster = new Cluster(options);
+      cluster.init = async () => { throw startupError; };
+      return cluster;
+    },
+  });
+  await assert.rejects(lab.request(), error => error === startupError);
+  await lab.close();
+});
+
+test("request uses one deadline for delayed route convergence and slow engine fetch", { timeout: 30000 }, async () => {
+  const requestTimeout = 450;
+  const routeDelay = 250;
+  const responseDelay = 300;
+  const queuedEndpointEvents = [];
+  const events = [];
+  let holdEndpointEvents = true;
+  let delayRequest = false;
+  let slowFetchStarted = false;
+  let releaseRouteTimer;
+  let cluster;
+  let cancelledAt;
+  const lab = openLab({
+    requestTimeout,
+    onEvent: event => events.push(event),
+    clusterOptions: {
+      latencyProvider: {
+        clusterNetworkRequestLatency: () => {
+          if (delayRequest) {
+            slowFetchStarted = true;
+            return responseDelay;
+          }
+          return 0;
+        },
+        clusterNetworkResponseLatency: () => 0,
+        containerTerminationLatency: () => 0,
+      },
+    },
+    clusterFactory: options => {
+      cluster = new Cluster(options);
+      const cancelContext = cluster.cancelContext.bind(cluster);
+      cluster.cancelContext = () => {
+        cancelledAt ??= Date.now();
+        return cancelContext();
+      };
+      const informer = cluster.informer.bind(cluster);
+      cluster.informer = (resource, callback, informerOptions) => resource === "endpointslices"
+        ? informer(resource, (event, value) => {
+          if (holdEndpointEvents) queuedEndpointEvents.push(() => callback(event, value));
+          else callback(event, value);
+        }, informerOptions)
+        : informer(resource, callback, informerOptions);
+      return cluster;
+    },
+  });
+  try {
+    await lab.ready;
+    await until(() => queuedEndpointEvents.length > 0);
+    delayRequest = true;
+    const startedAt = Date.now();
+    releaseRouteTimer = setTimeout(() => {
+      holdEndpointEvents = false;
+      for (const deliver of queuedEndpointEvents.splice(0)) deliver();
+    }, routeDelay);
+    await assert.rejects(lab.request(), error => error.code === "MARKATA_LAB_TIMEOUT"
+      && /Simulated request timed out after 450 ms/.test(error.message));
+    clearTimeout(releaseRouteTimer);
+    releaseRouteTimer = undefined;
+    const elapsed = Date.now() - startedAt;
+    const deadlineAt = cancelledAt - startedAt;
+    assert.ok(deadlineAt >= requestTimeout - 40, `shared deadline fired early at ${deadlineAt} ms`);
+    assert.ok(deadlineAt < requestTimeout + 100, `shared deadline exceeded its bound at ${deadlineAt} ms`);
+    assert.ok(elapsed < requestTimeout + 1000, `timeout cleanup was unexpectedly slow at ${elapsed} ms`);
+    assert.ok(events.some(event => event.type === "request"), "request must reach the actual engine");
+    assert.equal(slowFetchStarted, true, "engine request latency must consume the remaining budget");
+    assert.equal(lab.state().closed, true);
+  } finally {
+    clearTimeout(releaseRouteTimer);
     await lab.close();
   }
 });

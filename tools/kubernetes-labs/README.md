@@ -14,10 +14,12 @@ npm run test:browser
 ```
 
 The browser smoke test starts Chromium with external host resolution blocked,
-serves the checked-in page and generated local bundle, and exercises both
-clusters. It checks healthy and broken Service endpoint sets, actual simulated
-HTTP results, selector repair, scaling, close/reset and restart. Set
-`CHROMIUM_BIN` if Chromium is not on `PATH`.
+attaches network observation to an `about:blank` page, then navigates to the
+fixture. It checks the first page request and all later requests for off-site
+traffic while exercising both clusters. It also checks healthy and broken
+Service endpoint sets, actual simulated HTTP results, selector repair,
+scaling, close/reset and restart. Set `CHROMIUM_BIN` if Chromium is not on
+`PATH`.
 
 To inspect the page manually, run `python3 -m http.server 8000` and open
 http://localhost:8000/. Start both clusters and wait until the Service and
@@ -27,15 +29,17 @@ endpoints; Send stays available and the simulated request reports
 Repair the broken selector, then send again to see HTTP 200 there. Scale,
 close/reset, and restart. The page labels all workload behavior as simulated.
 
-Startup, request, and cleanup have 30 s, 15 s, and 5 s deadlines. The adapter
-returns a close handle before startup finishes. In Webernetes 0.6.1, public
-`Cluster.close()` cancels the context but does not wait for `Cluster.init()`;
-the adapter therefore calls the package's runtime-private `cancelContext`,
-waits briefly for init to unwind, and then calls public `close()` to release
-nodes and clear the clock. This hook is tied to the pinned package version and
-must be re-audited before upgrades. Closed-state checks prevent late startup
-completion from attaching informers or applying fixtures. An in-flight engine
-request uses the same context and is rejected when close cancels it. The UI
+Startup, request, and cleanup have 30 s, 15 s, and 5 s deadlines. One absolute
+request deadline covers startup readiness, route convergence, and the engine
+fetch. The adapter returns a close handle before startup finishes. In
+Webernetes 0.6.1, public `Cluster.close()` cancels the context but does not
+wait for `Cluster.init()`. The adapter cancels the package's runtime-private
+`cancelContext`, waits for init to settle, then calls public `close()` to
+release nodes and clear the clock. If init does not settle within the cleanup
+deadline, `close()` rejects and cleanup continues in the background; it does
+not report a successful close while init may still add clock tasks. Closed
+guards stop later node boots and control-plane pod creation. This hook is tied
+to the pinned package version and must be re-audited before upgrades. The UI
 clears its busy state in `finally`, including after timeout.
 
 No external browser scripts or services are requested by the fixture. The

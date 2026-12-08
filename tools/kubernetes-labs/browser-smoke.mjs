@@ -45,7 +45,7 @@ try {
     }
   }
   if (!debugPort) throw new Error("Timed out waiting for Chromium DevTools");
-  const targetResponse = await fetch(`http://127.0.0.1:${debugPort}/json/new?http://localhost:${port}/`, { method: "PUT" });
+  const targetResponse = await fetch(`http://127.0.0.1:${debugPort}/json/new?about:blank`, { method: "PUT" });
   const target = await targetResponse.json();
   socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolveOpen, rejectOpen) => { socket.onopen = resolveOpen; socket.onerror = rejectOpen; });
@@ -87,7 +87,8 @@ try {
   await command("Network.enable");
   await command("Runtime.enable");
   await command("Page.enable");
-  await command("Page.navigate", { url: `http://localhost:${port}/` });
+  const appURL = `http://localhost:${port}/`;
+  await command("Page.navigate", { url: appURL });
   await until('document.querySelector("#start")?.disabled === false');
   await evaluate('document.querySelector("#start").click()');
   await until('document.querySelector("#send")?.disabled === false');
@@ -125,6 +126,8 @@ try {
   await evaluate('document.querySelector("#reset").click()');
   await until('document.querySelector("#status").textContent.includes("Closed both")');
   const externalRequests = requests.filter(url => !url.startsWith(`http://localhost:${port}/`));
+  assert.ok(requests.length > 0, "network observation must capture the first page request");
+  assert.equal(requests[0], appURL, "the first observed request must be the initial app navigation");
   assert.deepEqual(externalRequests, [], "browser must not request external assets or services");
   assert.deepEqual(exceptions, [], "browser runtime must not throw uncaught exceptions");
   const bundleBytes = (await stat(join(root, "dist/browser.js"))).size;
