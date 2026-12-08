@@ -15,11 +15,17 @@ You do not need to know Kubernetes commands to follow a request through a
 cluster. Start with one question: when someone opens the storefront, which Pods
 can answer?
 
-> **Guide status:** This is an interaction design for a future article. The
-> current spike has no scroll-state authoring, synchronized buttons, or shared
-> article view. The spike code defines a fixed HTTP response behind an
-> engine-modeled Deployment and Service, but its runtime dependency is not
-> installed here, so that behavior has not been executed in this checkout.
+> **Guide status:** The spike page code lays out a side-by-side comparison of
+> independent healthy and broken fixtures. Its controls start both, send the
+> same request, scale both, and close/reset them; separate panes show Pod
+> snapshots and responses. Runtime behavior was not verified in this checkout.
+> Scroll-state authoring and prose-synchronized controls are proposed work, not
+> implemented features.
+
+The comparison starts with identical Deployments and Pods labeled `app: web`.
+The healthy Service selector is `app: web`; the broken Service selector is
+`app: missing`. The broken fixture is a second cluster, not an edit to the
+healthy cluster.
 
 ## 1. The storefront asks for copies
 
@@ -27,9 +33,9 @@ A Deployment describes the number of copies it wants and the labels to place
 on each Pod. In this guide, imagine two copies of the frontend. Each copy has
 the label `app: web`.
 
-**Future guided control:** `Show the two Pods` would focus the matching Pods in
-the topology view. The prose stays in place and explains what changed. The view
-would use simulated Pod state, with a visible label beside it.
+**Current control:** `Start clusters` creates both fixtures. Each pane shows
+the simulated Pod snapshot. The prose explains the two replicas and their
+labels.
 
 ## 2. The Service looks for a label
 
@@ -37,19 +43,27 @@ A Service does not know that a Pod is “the frontend” because of its name. It
 selects Pods by labels. When its selector is `app: web`, it can choose the two
 Pods from step one.
 
-**Future guided control:** `Show the Service path` would highlight the Service
-and its matching Pods. Readers could follow the path without operating a
-terminal or reading generated metrics.
+**Current control:** `Send request to both` makes the same simulated request
+to each fixture. The response panes let readers compare the result while the
+Pod labels remain visible. The spike does not render a topology or edit
+manifests.
 
 ## 3. Change the selector
 
-Now change the Service selector to `app: missing`. The Pods still exist. Their
-labels have not changed. The Service no longer finds them, so the simulation's
-fixed HTTP request fails. Restore `app: web` and try again.
+The broken fixture has Service selector `app: missing`, while its Pods still
+carry `app: web`. The Service no longer finds them, so the simulated HTTP
+request fails. Compare it with the healthy fixture, whose Service selector is
+`app: web`.
 
-**Future guided control:** `Break the match` and `Restore the match` would
-change the same lab state that the topology and request view display. A reset
-button would return the selector to its starting value.
+The current spike creates those fixtures separately; it cannot change a
+selector in place. `Close / reset` shuts down both fixtures. Starting again
+recreates the same healthy/broken comparison; a recovery experiment can use the
+healthy response as its control.
+
+**Proposed future interaction:** `Break the match` and `Restore the match`
+could edit the selector in one shared lab state if the runtime adds manifest
+editing. A reset button could return that state to its starting value. These
+controls are not available today.
 
 ## What this guide can and cannot show
 

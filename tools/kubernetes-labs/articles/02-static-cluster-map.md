@@ -23,18 +23,15 @@ sample application. It uses checked-in manifests from the pinned
 ## The slice we are mapping
 
 ```text
-                         ┌──────────────────────┐
-Browser request ────────▶│ frontend Service     │
-                         └──────────┬───────────┘
-                                    │ selects app=frontend
-                         ┌──────────▼───────────┐
-                         │ frontend Deployment  │
-                         └──────────┬───────────┘
-                                    │ calls productcatalogservice
-                         ┌──────────▼───────────┐
-                         │ productcatalogservice│
-                         │ Service → Deployment │
-                         └──────────────────────┘
+Browser request ──▶ frontend Service
+                     └── selects app=frontend ──▶ frontend Pods
+frontend Deployment ──▶ frontend ReplicaSet ──manages──▶ frontend Pods
+
+frontend Pods ──call──▶ productcatalogservice Service
+                         └── selects app=productcatalogservice
+                             ──▶ productcatalogservice Pods
+productcatalogservice Deployment ──▶ productcatalogservice ReplicaSet
+                                      ──manages──▶ productcatalogservice Pods
 ```
 
 The source release contains more services and dependencies. This map keeps the
@@ -61,7 +58,9 @@ observations and require a separate, authorized source of current data.
 - Image references are replaced with `example.invalid` placeholders.
 - Environment values, service accounts, probes, annotations, and cluster
   identity details are omitted.
-- The excerpt is intentionally not deployable. Do not apply it to a cluster.
+- The YAML has valid Kubernetes resource structure, so a cluster could accept
+  it. Do not apply it: placeholder images will fail to pull, and omitted
+  configuration means the sample app cannot run as shipped.
 - It is not a copy of anyone’s live cluster state, and it contains no credentials.
 
 The current browser engine does not execute Online Boutique images or its gRPC

@@ -5,7 +5,10 @@
 # Keeps frontend and productcatalogservice Deployment/Service topology only.
 # Removes environment, probes, service accounts, security/identity settings,
 # annotations, and cluster-specific configuration. Images are placeholders.
-# This is not a live cluster export or deployable configuration.
+# The resource structure is valid, but is NOT RUNNABLE AS SHIPPED. Placeholder
+# images will fail to pull, and omitted configuration prevents the app from
+# running.
+# This is not a live cluster export. DO NOT APPLY IT TO A CLUSTER.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

@@ -17,8 +17,10 @@ is a small, static, sanitized excerpt and is not a deployment bundle.
 keeps only the `frontend` and `productcatalogservice` Deployment/Service
 relationships. It removes environment, identity, probes, annotations, and
 cluster-specific configuration. Container image references are replaced with
-`example.invalid` placeholders. The file is intentionally not deployable and
-must never be applied to a cluster.
+`example.invalid` placeholders. The resources are structurally valid and a
+cluster could accept them, but the placeholders will fail to pull and omitted
+configuration means the sample cannot run as shipped. The file must never be
+applied to a cluster.
 
 The manifest source identifies Google LLC copyright and Apache License 2.0.
 The upstream LICENSE is included at

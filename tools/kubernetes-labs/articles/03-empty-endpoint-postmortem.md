@@ -14,16 +14,17 @@ tags:
 
 > **Exercise, not a historical incident.** This scenario is constructed for
 > training. Its times, request counts, and customer impact are illustrative,
-> not observed telemetry. The current lab can model a selector mismatch and a
-> request failure, but does not generate production traffic or incident
-> metrics.
+> not observed telemetry. The current spike code defines a selector mismatch
+> and request comparison, but runtime behavior is unverified in this checkout.
+> It does not generate production traffic or incident metrics.
 
 ## Summary
 
-A storefront release changed the Service selector from `app: frontend` to
-`app: missing`. The Deployment still created Pods labeled
-`app: frontend`. Pods remained ready, but the Service selected none of them.
-Requests to the service failed until the selector was restored.
+A release changed the Service selector from `app: web` to `app: missing`. The
+Deployment still created Pods labeled `app: web`. Pods remained ready, but the
+Service selected none of them. Requests to the service failed until the
+selector was restored. This is the current spike's tiny simulated HTTP app,
+not the Online Boutique frontend.
 
 This failure is useful because it separates three signals that are often
 collapsed during an incident: the Deployment has ready Pods, the Service has
@@ -37,7 +38,7 @@ no matching backends, and the request path fails.
 | 09:02 | The rollout reports two ready Pods. | Deployment and Pod state; readiness alone does not prove Service routing. |
 | 09:04 | The synthetic request fails. | Engine request result and Service selector. |
 | 09:07 | The responder finds no matching backend labels. | Selector-to-label comparison. |
-| 09:10 | The responder restores `app: frontend`. | Updated Service manifest. |
+| 09:10 | The responder restores `app: web`. | Updated Service manifest. |
 | 09:11 | The synthetic request succeeds again. | Engine request result after recovery. |
 
 The clock values illustrate the exercise sequence. They are not deterministic
@@ -55,16 +56,17 @@ behavior.
 
 ## Recovery experiment
 
-1. Start the healthy fixture with two ready simulated Pods labeled
-   `app: frontend`.
-2. Start a separate broken fixture whose Service selector is
-   `app: missing`, as in the current spike fixture.
-3. Send a simulated request to each fixture and compare the results.
+1. Start the healthy fixture with two simulated Pods labeled `app: web`.
+2. Start the separate broken fixture with Pods labeled `app: web` and Service
+   selector `app: missing`, as in the current spike fixture.
+3. Send the same simulated request to both fixtures and compare the results.
 4. Inspect the selector and Pod labels in the broken fixture.
-5. Close the broken fixture and reopen the healthy fixture to model recovery.
-   The current adapter cannot edit or roll back a running manifest.
-6. Reset and repeat. Verify the request outcomes before describing the
-   exercise as repeatable; do not claim deterministic timing or scheduling.
+5. **Proposed recovery step:** restore the Service selector to `app: web`,
+   create a fresh fixture, and verify its request succeeds. The runtime cannot
+   edit a running manifest, and the current page only resets and starts both
+   fixtures; it does not offer a recovery control.
+6. Reset and repeat the comparison. Verify request outcomes before describing
+   the exercise as repeatable; do not claim deterministic timing or scheduling.
 
 The current spike code defines Pod snapshots, Deployment scaling, and a
 simulated request result from its fixed HTTP image. Its package dependency is
@@ -73,7 +75,7 @@ here. The spike does not expose a historical event stream or realistic traffic
 generator. A future article UI may show the steps above as a replay timeline,
 but it must label the timeline as exercise data and avoid fabricated latency,
 availability, or customer impact metrics. A future runtime with manifest edits
-could make the rollback an in-session action; that feature does not exist in
+could make the recovery an in-session action; that feature does not exist in
 this spike.
 
 ## Follow-up actions
