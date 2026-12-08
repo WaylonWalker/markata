@@ -60,6 +60,21 @@ test('suppresses recent markers and varies deterministic rerolls', () => {
   assert.notDeepEqual(Array.from(first, item => item.id), reroll());
 });
 
+test('excludes recently shown prompt IDs after many palette openings', () => {
+  const {api} = loadPromptEngine();
+  const now = new Date('2026-12-08T14:00:00-06:00');
+  const recentSets = [];
+  for (let seed = 0; seed < 12; seed++) {
+    const excludedPromptIDs = recentSets.flat();
+    const selected = api.selectPrompts({now, seed, excludedPromptIDs});
+    assert.equal(selected.length, 3, `seed ${seed} should return three prompts`);
+    assert.equal(new Set(selected.map(item => item.id)).size, 3);
+    assert.ok(selected.every(item => !excludedPromptIDs.includes(item.id)), `seed ${seed} reused a recent prompt`);
+    recentSets.push(selected.map(item => item.id));
+    if (recentSets.length > 5) recentSets.shift();
+  }
+});
+
 test('keeps bounded local selection history without storing document text', () => {
   let saved = null;
   const storage = {
