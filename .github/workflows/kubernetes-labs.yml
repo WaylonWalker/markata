@@ -1,0 +1,44 @@
+name: Kubernetes labs runtime
+
+on:
+  pull_request:
+    paths:
+      - "tools/kubernetes-labs/**"
+      - "spec/spec/KUBERNETES_LABS.md"
+      - ".github/workflows/kubernetes-labs.yml"
+  push:
+    branches: [main]
+    paths:
+      - "tools/kubernetes-labs/**"
+      - "spec/spec/KUBERNETES_LABS.md"
+      - ".github/workflows/kubernetes-labs.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tools/kubernetes-labs/package-lock.json
+      - id: chrome
+        uses: browser-actions/setup-chrome@v1
+      - name: Install locked dependencies
+        working-directory: tools/kubernetes-labs
+        run: npm ci
+      - name: Check, test and bundle
+        working-directory: tools/kubernetes-labs
+        run: |
+          npm run check
+          npm test
+          npm run build
+      - name: Run offline Chromium smoke against the bundle
+        working-directory: tools/kubernetes-labs
+        env:
+          CHROMIUM_BIN: ${{ steps.chrome.outputs.chrome-path }}
+        run: npm run test:browser

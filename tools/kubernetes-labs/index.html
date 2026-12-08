@@ -15,11 +15,12 @@ button { padding: .7rem; margin: .25rem; }
 <button id="start" disabled>Start clusters</button>
 <button id="send" disabled>Send request to both</button>
 <button id="scale" disabled>Scale both to 3</button>
+<button id="repair" disabled>Repair broken selector</button>
 <button id="reset" disabled>Close / reset</button>
 <p id="status" role="status">Loading local bundle…</p>
 <main>
-<section><h2>Healthy selector</h2><h3>Pods</h3><pre id="healthy-pods">[]</pre><h3>Response</h3><pre id="healthy-response">null</pre></section>
-<section><h2>Broken selector</h2><h3>Pods</h3><pre id="broken-pods">[]</pre><h3>Response</h3><pre id="broken-response">null</pre></section>
+<section><h2>Healthy selector</h2><h3>Cluster state</h3><pre id="healthy-state">null</pre><h3>Pods</h3><pre id="healthy-pods">[]</pre><h3>Response</h3><pre id="healthy-response">null</pre><h3>Network event</h3><pre id="healthy-events">[]</pre></section>
+<section><h2>Broken selector</h2><h3>Cluster state</h3><pre id="broken-state">null</pre><h3>Pods</h3><pre id="broken-pods">[]</pre><h3>Response</h3><pre id="broken-response">null</pre><h3>Network event</h3><pre id="broken-events">[]</pre></section>
 </main>
 <script type="module" src="./dist/browser.js"></script>
 </html>
