@@ -15,7 +15,7 @@ Contrast values in this document were computed with the WCAG 2.x relative-lumina
 3. **Lab-specific status tones.** Lab states use `--lab-*` tokens from section 8, not the existing `--color-success`, `--color-warning`, and `--color-error`. *Why:* in light mode those existing values fail 3:1 for graphics: success `#10b981` is 2.54:1 on white and warning `#f59e0b` is 2.15:1.
 4. **No timing or performance numbers.** Comparison metrics are structural only: ready pods, selected pods, HTTP result, probe path. *Why:* the spec says "Do not infer real network performance" and the engine's timing is unverified.
 5. **Prose carries the explanation.** The article must make the same point without the lab. The lab demonstrates; it does not hold the only copy of the outcome. *Why:* readers on feeds, with JavaScript disabled, or with a blocked bundle still get the lesson.
-6. **No engine download until the reader asks.** The overview (decision 8) plays recorded fixtures and loads no engine. The engine loads only after a reader presses **Load technical mode**, following the existing 3D-model embed pattern in `pkg/plugins/md_video.go`. Save Data (from the existing adaptive-loading preference) keeps technical mode unloaded until pressed. *Why:* the spec forbids engine imports on ordinary pages, and the bundle size is not yet measured (section 12).
+6. **No engine download until the reader asks.** The overview (decision 8) plays recorded fixtures inline in the page and loads no engine. The engine loads only after a reader presses **Load technical mode**, following the existing 3D-model embed pattern in `pkg/plugins/md_video.go`. Scroll position, visibility, and the adaptive-loading preference never trigger engine loading, and no engine request (bundle, module import, preload, or data) is made before the click. *Why:* the spec forbids engine imports on ordinary pages, and the bundle size is not yet measured (section 12).
 7. **Feeds get text, a static image, and a link.** No script, no iframe, no live state. *Why:* feed readers strip or block script, and the spec requires that private content stay out of feeds.
 8. **Two depths, one story.** The default is a *guided overview*: prose is the main interface, and a stage shows the state each step describes, driven by scroll position and Previous/Next buttons. The opt-in *technical walkthrough* adds inspection views backed by the live engine. Both depths read one step model (section 19). *Why:* teaching readers need the concept before the tooling, and a live engine should not be a prerequisite for understanding the article.
 9. **Technical depth is simulated and allowlisted.** Inspection offers only read-only commands the runtime can truthfully produce, each a button, with no free-text input. The output is labelled "Simulated, not kubectl". A K9s-style multi-pane console is not offered in version 1. *Why:* the spike cannot yet supply endpoints, events, logs, or describe data, and a real-looking console would imply conformance the project has not verified (section 18.3).
@@ -45,7 +45,8 @@ The design may show only what the runtime exposes. Current state:
 |---|---|---|
 | Pod name, node, phase, ready | Yes, from `snapshot()` | Node can be `null`. Show "node unknown". |
 | Pod removed | Delete event removes the pod | No Terminating state exists. Do not design a termination animation until one is exposed. |
-| Starting vs. probe failing | No | Both render as **Not ready**. The inspector explains the probe path. |
+| Pending vs. probe failing | `phase` is available (`Pending`, `Running`, `Unknown`, or missing). `ready` is a boolean | `Pending` pods show as **Pending**. A `Running` pod with `ready: false` shows as **Not ready**. The snapshot cannot tell a starting container from a failing probe, so the UI claims neither. The inspector explains the probe path, gated by section 14 item 1. |
+| Ready counts | Only the boolean `ready` per pod | Every count, such as "2 of 2", is computed by the UI and labelled **derived**. The engine reports no ready count. |
 | Service endpoints | No. EndpointSlice is not in the snapshot | Until it is exposed, show "Service selects: yes or no" from the lane's fixture selector and mark the count as derived. Do not invent endpoint IPs. |
 | HTTP result | `status`, `body`, `error` | Failure shape is unverified (`status: null` with `error`, or a non-2xx status). Treat both as **Failed**. Show the error text in the terminal. |
 | Readiness probes | Not in the fixture. Engine support is unverified | **Blocking** for this article. See section 14. |
@@ -131,9 +132,9 @@ Nodes: **Client**, **Node port** (`node-1:31003`), **Service** (`web`, NodePort)
 | Edge Service to pods | Pod selected and ready | Solid, 1px `--lab-outline` | none |
 | Edge Service to pods | No ready endpoint | Dashed, `--lab-outline`, with a stop marker at the Service | "No ready endpoint" |
 | Pod card | Ready, selected | Solid outline, OK icon | "Ready" |
-| Pod card | Not ready | Dashed outline, Warn icon | "Not ready" |
-| Pod card | Starting | Half icon, Info tone | "Starting" |
-| Pod card | Ready, not selected (selector mismatch) | Dashed outline, OK icon | "Ready, not selected by Service" |
+| Pod card | Not ready (phase `Running`, `ready: false`) | Dashed outline, Warn icon | "Not ready" |
+| Pod card | Pending (phase `Pending`) | Half icon, Info tone | "Pending" |
+| Pod card | Ready, not selected (selector mismatch; derived from the fixture selector, since snapshots carry no labels) | Dashed outline, OK icon | "Ready, not selected by Service" |
 | Pod card | Unknown phase | Question icon, muted | "Unknown" |
 | Pod card | Newly added | Fades in (section 9) | none |
 
@@ -149,7 +150,7 @@ See section 7. States: Idle, In flight, Succeeded, Failed. Results are text: "20
 
 ### 5.5 Buttons
 
-| Button | Shown when | Disabled reason (shown as text, linked with `aria-describedby`) |
+| Control | Shown when | Unavailable reason (always visible as text, linked with `aria-describedby`) |
 |---|---|---|
 | Start | Lane stopped | "Lab is closed" if the page is unloading |
 | Send request | At least one pod ready | "Wait for a ready pod" |
@@ -158,13 +159,21 @@ See section 7. States: Idle, In flight, Succeeded, Failed. Results are text: "20
 | Fix probe | Rollout lane, Not ready, before Corrected | Hidden once Corrected |
 | Reset | Lane started or failed | "Another action is running" while busy |
 
-Button states: default, hover (border to `--color-border-strong`), focus-visible (existing 2px `--color-primary` outline, 2px offset), pressed (existing `--press-scale: 0.97`, `--duration-press` 160ms; no scale under reduced motion), disabled (muted text plus visible reason; never opacity alone), busy (label changes to "Starting…" and the lane gets `aria-busy="true"`).
+Button states: default, hover (border to `--color-border-strong`), focus-visible (existing 2px `--color-primary` outline, 2px offset), pressed (existing `--press-scale: 0.97`, `--duration-press` 160ms; no scale under reduced motion), unavailable (rule below the table), busy (label changes to "Starting…" and the lane gets `aria-busy="true"`).
+
+**Unavailable controls.** Lab controls never use the native `disabled` attribute. A disabled element leaves the focus order and hides its reason from keyboard and screen-reader users. An unavailable control instead:
+
+- keeps focus and sets `aria-disabled="true"`;
+- shows its reason as visible text beside the control group, always rendered, never only on hover or focus;
+- links the reason with `aria-describedby`;
+- ignores activation: a click or key press does nothing, the reason stays visible, and no request, command, or fix runs;
+- uses muted text plus the visible reason, never opacity alone.
 
 Touch targets: at `(pointer: coarse)`, minimum 44×44 CSS px, matching the existing coarse-pointer rule.
 
 ### 5.6 Replica stepper
 
-Label "Replicas", a minus button, a read-only value (`<output>`), a plus button. Range 1 to 5, default 2. At a bound, the relevant button is disabled and its reason is shown as text.
+Label "Replicas", a minus button, a read-only value (`<output>`), a plus button. Range 1 to 5, default 2. At a bound, the relevant button is unavailable under the rule in section 5.5: `aria-disabled`, the visible reason, and guarded activation.
 
 ### 5.7 Inspector tabs
 
@@ -176,23 +185,25 @@ WAI-ARIA tabs: **YAML** and **Terminal**. Selected tab has a 2px `--color-primar
 - `<pre><code>` with horizontal scroll inside the `pre`. Do not wrap YAML lines (`white-space: pre`). The spike's `pre-wrap` is for prose-like output only.
 - Corrected state: the readiness path line carries a visible text marker, `# changed`. Do not rely on a colored bar alone.
 - Syntax coloring is optional. If used, token colors must meet 4.5:1 on `--color-background`. Default is plain text with keys in weight 600.
-- Label the block "Manifests applied to this lane".
+- Label the block "Simulated manifest view: fixture echo, not observed cluster state". It shows the fixture as applied, so it cannot reveal engine-side defaults or drift.
 
 ### 5.9 Terminal inspector
 
 - **Depth:** technical depth only (section 18). The overview never shows a terminal. The rules below apply to the technical depth.
 - Heading line: **"Simulated output. Not kubectl."** This stays visible in every state.
-- Transcript shows the commands the lab ran, with the result text beneath each. Column names may mirror `kubectl` for familiarity; the label stays visible.
-- Example (illustrative; actual output depends on the engine):
+- Transcript shows each command run, with its result beneath it. Column headings use the runtime's own field names (`NAME`, `NODE`, `PHASE`, `READY`) and do not imitate `kubectl` columns. `READY` is the engine's boolean, not a count.
+- Example (illustrative; actual output depends on the engine). The request lines show one of the two unverified failure shapes (section 14 item 3). Derived lines are prefixed with `# derived:`.
 
 ```
 Simulated output. Not kubectl.
 $ get pods -l app=web
-NAME    READY  STATUS   NODE
-web-a   1/1    Running  node-1
-web-b   0/1    Running  node-1
+NAME   NODE    PHASE    READY
+web-a  node-1  Running  true
+web-b  node-1  Running  false
+# derived: 1 of 2 pods ready (counted from READY)
 $ request http://node-1:31003/
-error: no ready endpoint for service web
+status: null
+error: <engine error text, shown verbatim>
 ```
 
 - Font `--font-mono` at `--text-sm`. Background `--color-background` with `--color-border`. Max height 14rem with internal scroll.
@@ -204,8 +215,8 @@ error: no ready endpoint for service web
 | Row | Reference | Rollout (or Corrected) |
 |---|---|---|
 | Probe path | `/ready` | `/readiness` (Rollout) or `/ready` (Corrected) |
-| Pods ready | "2 of 2" | "0 of 2" |
-| Selected by Service | "2 of 2" | "0 of 2" |
+| Pods ready (derived from `ready`) | "2 of 2" | "0 of 2" |
+| Selected by Service (derived from the fixture selector) | "2 of 2" | "0 of 2" |
 | Last HTTP result | "200 OK" | "Failed" |
 | Replicas | 2 | 2 |
 
@@ -223,7 +234,7 @@ Contents: a static topology figure (two pictures: Rollout before fix, Corrected 
 |---|---|---|
 | Bundle fails to load | Inline notice: "Technical mode could not load. The overview and the recorded snapshot are unaffected." | `role="alert"` |
 | Cluster start fails | Lane error: "Start failed: {message}. Reset and try again." | `role="alert"` |
-| Another action is running | Disabled reason text on the button | none |
+| Another action is running | Unavailable reason shown as visible text (section 5.5) | none |
 | Expected failed request | Lane status "Failed" and summary sentence | `role="status"` (summary only) |
 | Page unloaded | Lab shows "Closed" if it is reopened from history | none |
 
@@ -352,7 +363,7 @@ Keyboard and focus:
 - Tab order: lane heading, lane actions, inspector tabs, then the comparison table.
 - Tabs follow the WAI-ARIA tabs pattern (section 5.7).
 - After **Fix probe**, the button disappears. Move focus to the Rollout lane heading (`tabindex="-1"`) so focus is not lost.
-- Disabled buttons stay focusable and expose their reason with `aria-describedby`. This follows the rule that users should be able to learn why an action is unavailable.
+- Unavailable controls keep focus and use `aria-disabled="true"`, never the native `disabled` attribute (section 5.5). Their reason is visible text, linked with `aria-describedby`. Activation is guarded, so nothing runs.
 
 Color, contrast, and forced colors:
 
@@ -398,7 +409,7 @@ Rules:
 - **Feeds exclude the lab.** They include the summary text, the table as text, the static image, and a link. No script, no iframe, no live state.
 - **Feed content must not include private or encrypted content** (`FEEDS.md`).
 - **Alt text** for the static figure states the outcome, not the layout. Example: "Rollout lane before fix: 0 of 2 pods ready; the Service has no ready endpoint. After fix: 2 of 2 ready; request returns 200 OK."
-- **Adaptive loading** uses the existing preference (Auto, Save Data, Full Quality). Auto and Save Data keep the lab static until the reader asks. Only Full Quality may load the lab when it scrolls into view. This is the only mode that loads without a click.
+- **Adaptive loading** (Auto, Save Data, Full Quality) changes no engine load in this design. Technical mode is never loaded by scroll, visibility, or any preference. It needs the explicit **Load technical mode** click, and no engine request is made before it. The overview's fixtures are inline in the page, so the overview makes no request at all. If the fixtures move to separate files later, a scroll-triggered fetch is allowed only for those fixture files. It is never allowed for engine code or data.
 - **Payload:** the bundle size is not known. Measure it before committing to a budget. Do not write a size on the button until it is measured.
 
 ## 13. Copy deck
@@ -407,7 +418,7 @@ Rules:
 - Lane names: "Reference" and "Rollout". After fix, the Rollout lane shows "Corrected".
 - Depth switch: "Overview", "Technical", "Depth"
 - Buttons: "Start", "Send request", "Send request to both", "Fix probe", "Reset", "Reset both", "Load technical mode", "Previous step", "Next step", "Clear transcript", "Copy transcript"
-- Disabled reasons: "Start first", "Wait for a ready pod", "Another action is running", "Minimum 1", "Maximum 5"
+- Unavailable reasons: "Start first", "Wait for a ready pod", "Another action is running", "Minimum 1", "Maximum 5"
 - Status pills: "Stopped", "Starting", "Ready", "Not ready", "Failed", "Corrected"
 - Summary sentences: see section 5.2
 - Caption: "Simulated results from this page. Not a performance measurement."
@@ -420,7 +431,7 @@ Rules:
 
 These decide whether the article can ship as described.
 
-1. **Readiness probe support (blocking).** The spike's fixture has no readiness probe. The engine's probe modeling is unverified. `KUBERNETES_LABS.md` says unsupported resources "must be diagnosed rather than silently emulated". If probes are unsupported, the lab shows a diagnostic ("Readiness probes are not simulated by this engine") and the article is re-scoped to the selector case. Do not fake probes with a flag.
+1. **Readiness probe support (blocking).** The spike's fixture has no readiness probe. The engine's probe modeling is unverified. `KUBERNETES_LABS.md` says unsupported resources "must be diagnosed rather than silently emulated". **Gate:** no readiness-probe claim, probe-path manifest line, or "Not ready" Rollout state may ship until probe support is verified. Overview steps 2 to 4 and the probe-path rows depend on it. **Fallback if unsupported:** show the diagnostic "Readiness probes are not simulated by this engine" in place of those steps, re-scope the article to the selector case (the spike's current scenario, where pods are ready but not selected), and retitle the article. Do not fake probes with a flag.
 2. **Endpoints in the snapshot.** The lab needs EndpointSlice data to show real "selected" counts. Until then, the counts are derived and labelled as such.
 3. **Failure response shape.** Confirm whether a failed request returns `status: null` or a non-2xx status, and make the UI handle both.
 4. **`fix()` on a live cluster.** Confirm that re-applying the corrected Deployment updates pod readiness without reopening the cluster.
@@ -500,10 +511,10 @@ A design-agent critique reviews the screenshot set, the built page's DOM snapsho
 9. The terminal banner "Simulated output. Not kubectl." is visible in every terminal state.
 10. The prose states each lab's expected outcome before the lab.
 11. Blockers in section 14 items 1 to 4 are resolved or the article is re-scoped in writing before the lab is wired into the renderer.
-12. The overview loads with no engine request. The network log shows no engine bundle until **Load technical mode** is pressed.
+12. Before **Load technical mode** is pressed, the network log shows no request for any engine asset: no bundle, module import, preload, or data file. Scroll, visibility, and adaptive-loading settings cause no engine request. The overview makes no lab-data request at all.
 13. Overview steps change from scroll position alone and from Previous/Next. Each step's stage matches its fixture, and the rail and stage agree after any change.
 14. Scroll-driven changes are not announced. Button-driven changes are announced once, through one polite status line.
-15. The technical depth shows only the commands in section 18.2 marked "Supported". Every other command is absent, and a note says why.
+15. The technical depth shows only the commands in section 18.2 marked "Supported" or "Simulated manifest view". Every other command is absent, and a note says why.
 16. The technical depth's banner ("Simulated, not Kubernetes or kubectl") is visible in every state, and no output contains timestamps, IP addresses, or hostnames other than the fixture's own names.
 17. At 320px, Overview and Technical both reflow to one column. Technical lanes switch by a segmented control. Neither depth needs two-dimensional scrolling outside code blocks.
 
@@ -549,7 +560,7 @@ The steps follow a postmortem shape, with no times. Each step is an `h2` in the 
 | 4 | Fix and verify | `corrected` | Show that the fix works | 2 of 2 ready. Request: 200 OK |
 | 5 | What changed | `compare` | Summarize | Structural comparison table (section 5.10) |
 
-Each state is a recorded fixture: committed data generated from a spike run, not a live cluster. Each fixture carries the line "Recorded simulated run."
+Each state is a recorded fixture: committed data generated from a spike run, not a live cluster. Each fixture carries the line "Recorded simulated run." The fixtures are inline in the page markup, so the overview adds no network traffic. Steps 2 to 4 depend on probe support (section 14 item 1). If probes are unsupported, use that item's fallback instead of these steps.
 
 ### 17.2 Stage anatomy
 
@@ -557,7 +568,7 @@ The stage is HTML, not a canvas, so it keeps text, theme tokens, and screen-read
 
 - Header: "Lab state · Step n of 5", with the status pill (section 5.1).
 - Summary sentence (section 5.2 wording).
-- Pod list: name, status icon with text, node name. The node is `node-1`.
+- Pod list: name, status icon with text, and node name (`node-1`). Snapshot fields only. Counts such as "2 of 2 ready" are derived from the boolean `ready` and are marked derived, as in section 5.10.
 - Request line: "Request: 200 OK" or "Request: failed, no ready pod".
 - Footer: "Recorded simulated run. Not a live cluster. Not Kubernetes."
 
@@ -572,7 +583,7 @@ The stage is HTML, not a canvas, so it keeps text, theme tokens, and screen-read
 ### 17.4 Controls
 
 - **Rail:** a ROADS `steps` road in scroll mode, with the five step anchors as entries. Its active marking follows `ROADS.md`. Without JavaScript, the rail is a linked list. ROADS already requires this.
-- **Control bar:** Previous and Next buttons, each named for its target step ("Next step: The rollout breaks"). At the ends, the relevant button is disabled, with the reason as text: "First step" or "Last step".
+- **Control bar:** Previous and Next buttons, each named for its target step ("Next step: The rollout breaks"). At the ends, the relevant button is unavailable under the section 5.5 rule: `aria-disabled`, the visible reason "First step" or "Last step", and guarded activation.
 - **Button or rail action:** scrolls to the target step heading, sets the stage, and pins it (section 17.3). Focus moves to that step's heading (`tabindex="-1"`) so keyboard users continue from the right place.
 
 ### 17.5 Responsive behavior
@@ -623,11 +634,11 @@ The overview succeeds when a reader can answer three questions without the stage
 
 | Surface | Command or view | Status | Basis |
 |---|---|---|---|
-| Pod list | `get pods -l app=web` | **Supported** | `snapshot()` exposes name, node, phase, and ready |
+| Pod list | `get pods -l app=web` | **Supported** | Output is the snapshot's own fields: `name`, `node` (may be null), `phase` (defaults to `Unknown`), and `ready` (boolean). A count such as "1 of 2 ready" is derived and labelled as such |
 | Pod detail | Select a pod: name, node, phase, ready | **Partial** | Only the snapshot fields. No probe configuration, conditions, or restart counts |
-| Service manifest | `get service web` | **Supported**, as applied | Echoes the fixture |
-| Deployment manifest | `get deployment web` | **Supported**, as applied | Echoes the fixture |
-| Request | `request http://node-1:31003/` | **Supported** | `request()` exposes status, body, and error |
+| Service manifest | `get service web` | **Simulated manifest view** | Fixture echo of the applied object. Not observed cluster state |
+| Deployment manifest | `get deployment web` | **Simulated manifest view** | Fixture echo of the applied object. Not observed cluster state |
+| Request | `request http://node-1:31003/` | **Supported** | Prints the runtime's own `status`, `body`, and `error` fields, verbatim. The failure shape is unverified (section 14 item 3) |
 | Endpoints | `get endpoints web` | Not offered | EndpointSlice is not exposed |
 | Events | `get events` | Not offered | The Event informer is not subscribed |
 | Describe | `describe pod ...` | Not offered | Conditions, probe configuration, and restarts are not in the snapshot |
@@ -647,7 +658,7 @@ Each "Not offered" row is listed in a small note inside the technical view, with
 - **Lanes:** the Reference and Rollout lanes from section 5.2, each with a topology and a status pill.
 - **Pods:** a listbox pattern (section 18.8). Arrow keys move the selection, Enter opens the pod detail beneath the list, and Escape returns focus to the list.
 - **Inspector tabs:** **Commands** and **Manifests** replace the YAML and Terminal labels in section 5.7.
-- **Commands:** one button per allowlisted command, labelled with the exact command text. Each button runs only when its lane is started. Disabled reasons appear as text (section 5.5).
+- **Commands:** one button per allowlisted command, labelled with the exact command text. Each button runs only when its lane is started. Unavailable commands follow section 5.5: `aria-disabled`, a visible reason, and guarded activation.
 - **Transcript:** each command line is echoed, followed by its output. There are no timestamps, and the newest output is at the bottom. A **Clear transcript** button and a **Copy transcript** button sit above it. Copy writes plain text with the simulated banner included.
 - **Manifests:** the YAML from section 5.8, with `# changed` after a fix.
 
@@ -679,7 +690,7 @@ Each "Not offered" row is listed in a small note inside the technical view, with
 - The pod list is a `role="listbox"` with roving `tabindex`. The selected option has `aria-selected="true"`. Arrow keys move between pods, and Home and End go to the first and last pod.
 - The transcript is `role="log"` with `aria-live="off"`. Readers move through it. Status changes are announced by the lane's status line.
 - **Copy transcript** and **Clear transcript** report their result through one polite status line ("Transcript copied" or "Transcript cleared").
-- Command buttons are real buttons with exact command names. Their disabled reasons are linked with `aria-describedby`.
+- Command buttons are real buttons with exact command names. Unavailable commands follow section 5.5: `aria-disabled`, a visible reason linked with `aria-describedby`, and guarded activation.
 - Forced colors and `prefers-contrast: more` follow section 10.
 
 ## 19. Depth switch and shared state contract
@@ -696,13 +707,14 @@ Each "Not offered" row is listed in a small note inside the technical view, with
 One model drives both depths:
 
 ```text
-step: 1..5                     // the active step
-lanes.reference: state         // status, ready count, selected count, probe path
-lanes.rollout: state           // same fields; "corrected" after the fix
-request: null | { status, error }
+step: 1..5                                             // the active step
+lanes.<name>.pods: [{ name, node, phase, ready }]      // snapshot fields only; node may be null
+lanes.<name>.derived: { readyCount, selectedCount }    // computed by the UI and labelled derived
+lanes.<name>.fixture: { probePath, selector, replicas } // from the applied fixture, not engine state; probe fields gated by section 14 item 1
+lanes.<name>.request: null | { status, body, error }   // the runtime's request() result, unchanged
 ```
 
-- **Overview:** reads the recorded fixtures for steps 1 to 5 (section 17.1).
+- **Overview:** reads the recorded fixtures for steps 1 to 5 (section 17.1), inlined in the page.
 - **Technical:** produces the same model from the live engine.
 - **Drift test:** for each scripted step, the live model must equal the recorded fixture, field for field. A failing test means the overview's story no longer matches what the engine produces. Regenerate the fixture or fix the runtime before release (section 14 item 9).
 
