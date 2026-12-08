@@ -1,6 +1,9 @@
 import { BaseImage, Cluster } from "@ngrok/webernetes";
 
 const convergenceTimeoutMs = 15000;
+const startupTimeoutMs = 30000;
+const requestTimeoutMs = 15000;
+const cleanupTimeoutMs = 5000;
 
 class HttpImage extends BaseImage {
   static imageName = "markata/http";
@@ -42,25 +45,62 @@ function networkCode(error) {
   return null;
 }
 
-export async function openLab({ seed = 42, broken = false, onChange = () => {}, onEvent = () => {},
-  onError = () => {} } = {}) {
-  const cluster = new Cluster({ seed });
+function timeoutError(operation, timeoutMs) {
+  const error = new Error(`${operation} timed out after ${timeoutMs} ms`);
+  error.code = "MARKATA_LAB_TIMEOUT";
+  return error;
+}
+
+function withTimeout(promise, timeoutMs, operation) {
+  let timer;
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise((_, reject) => { timer = setTimeout(() => reject(timeoutError(operation, timeoutMs)), timeoutMs); }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+function throwWithCleanup(primaryError, cleanupError, message) {
+  throw new AggregateError([primaryError, cleanupError], message, { cause: primaryError });
+}
+
+export function openLab({
+  seed = 42,
+  broken = false,
+  replicas = 2,
+  onChange = () => {},
+  onEvent = () => {},
+  onError = () => {},
+  clusterOptions = {},
+  clusterFactory = options => new Cluster(options),
+  startupTimeout = startupTimeoutMs,
+  requestTimeout = requestTimeoutMs,
+  cleanupTimeout = cleanupTimeoutMs,
+} = {}) {
+  if (!Number.isInteger(replicas) || replicas < 0 || replicas > 5) {
+    throw new RangeError("Expected 0–5 fixture replicas");
+  }
+  const cluster = clusterFactory({ seed, ...clusterOptions });
   const pods = new Map();
   const endpointSlices = new Map();
   let service;
+  let routingInitialized = false;
   let isBroken = broken;
   let podInformer;
   let serviceInformer;
   let endpointInformer;
   let closed = false;
   let closePromise;
+  let startupTask;
 
-  function notify() {
-    onChange(snapshot());
-  }
   function snapshot() {
     return [...pods.values()].map(pod => Object.freeze({ ...pod }))
       .sort((a, b) => a.name.localeCompare(b.name));
+  }
+  function notify() {
+    if (!closed) onChange(snapshot());
+  }
+  function updateRoutingState() {
+    routingInitialized = Boolean(service) && endpointSlices.size > 0;
   }
   function endpointCount() {
     return [...endpointSlices.values()].flatMap(slice => slice.endpoints ?? [])
@@ -68,48 +108,100 @@ export async function openLab({ seed = 42, broken = false, onChange = () => {}, 
   }
   function state() {
     return Object.freeze({
+      closed,
       serviceReady: Boolean(service),
       endpointCount: endpointCount(),
       endpointSliceObserved: endpointSlices.size > 0,
-      ready: Boolean(service) && endpointSlices.size > 0 && (isBroken ? endpointCount() === 0 : endpointCount() > 0),
+      routingInitialized: !closed && routingInitialized && Boolean(service),
+      // A known Service plus an EndpointSlice informer event is enough
+      // to enable a request. Zero matching endpoints is a meaningful result.
+      ready: !closed && routingInitialized && Boolean(service),
       nodeCount: cluster.servers.length,
     });
   }
-  function failIfNotOpen() {
+  function ensureOpen() {
     if (closed) throw new Error("Cluster is closed");
   }
   async function waitForConvergence(timeoutMs = convergenceTimeoutMs) {
     const deadline = Date.now() + timeoutMs;
     while (!state().ready) {
-      failIfNotOpen();
+      ensureOpen();
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
-        throw new Error(`Timed out waiting for ${isBroken ? "empty" : "ready"} Service endpoints`);
+        throw new Error("Timed out waiting for the Service and EndpointSlice informers");
       }
       await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)));
     }
     return state();
   }
+  function updateEndpointSlice(event, value) {
+    if (closed || value.metadata?.labels?.["kubernetes.io/service-name"] !== "web") return;
+    const key = value.metadata?.uid ?? `${value.metadata?.namespace ?? "default"}/${value.metadata?.name}`;
+    if (event === "delete") endpointSlices.delete(key);
+    else endpointSlices.set(key, value);
+    updateRoutingState();
+    notify();
+  }
   async function waitForReadyPods(count, timeoutMs = convergenceTimeoutMs) {
     const deadline = Date.now() + timeoutMs;
     while (snapshot().filter(pod => pod.ready).length !== count) {
-      failIfNotOpen();
+      ensureOpen();
       const remaining = deadline - Date.now();
       if (remaining <= 0) throw new Error(`Timed out waiting for ${count} ready Pods`);
       await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)));
     }
   }
-  async function stopInformer(informer) {
-    if (informer) await informer.stop();
+  async function waitForEndpointCount(count, timeoutMs = convergenceTimeoutMs) {
+    const deadline = Date.now() + timeoutMs;
+    while (endpointCount() < count) {
+      ensureOpen();
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error(`Timed out waiting for ${count} ready Service endpoints`);
+      await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)));
+    }
+  }
+  async function stopInformer(informer, deadline, errors) {
+    if (!informer) return;
+    let stopping;
+    try { stopping = informer.stop(); }
+    catch (error) { errors.push(error); return; }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      errors.push(timeoutError("Informer teardown", cleanupTimeout));
+      return;
+    }
+    try { await withTimeout(stopping, remaining, "Informer teardown"); }
+    catch (error) { errors.push(error); }
   }
   function close() {
     if (!closePromise) {
       closed = true;
+      // In 0.6.1 Cluster.close() cancels its context, then closes servers and
+      // clears the clock. Calling it while init() is still creating servers can
+      // let init resume after close and add work to an already-cleared clock.
+      // Cancel first, let init unwind, then perform the public teardown.
+      const cancelContext = cluster.cancelContext;
+      if (typeof cancelContext === "function") cancelContext.call(cluster);
       closePromise = (async () => {
         const errors = [];
-        try { await cluster.close(); } catch (error) { errors.push(error); }
+        const deadline = Date.now() + cleanupTimeout;
+        if (startupTask) {
+          const startupWait = Math.max(1, Math.min(1000, Math.floor(cleanupTimeout / 2)));
+          const settleStartup = startupTask.then(() => undefined, () => undefined);
+          try { await withTimeout(settleStartup, startupWait, "Startup cancellation"); }
+          catch (error) { errors.push(error); }
+        }
+        let clusterClose;
+        try { clusterClose = cluster.close(); }
+        catch (error) { clusterClose = Promise.reject(error); }
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) errors.push(timeoutError("Cluster teardown", cleanupTimeout));
+        else {
+          try { await withTimeout(clusterClose, remaining, "Cluster teardown"); }
+          catch (error) { errors.push(error); }
+        }
         for (const informer of [podInformer, serviceInformer, endpointInformer]) {
-          try { await stopInformer(informer); } catch (error) { errors.push(error); }
+          await stopInformer(informer, deadline, errors);
         }
         if (errors.length === 1) throw errors[0];
         if (errors.length > 1) throw new AggregateError(errors, "Cluster teardown failed");
@@ -117,13 +209,17 @@ export async function openLab({ seed = 42, broken = false, onChange = () => {}, 
     }
     return closePromise;
   }
-
-  try {
+  async function start() {
     cluster.registerImage(HttpImage);
-    cluster.on("request", event => onEvent(Object.freeze({ type: "request", code: networkCode(event.error), latencyMs: event.latencyMs })));
-    cluster.on("response", event => onEvent(Object.freeze({ type: "response", status: event.response?.status ?? null,
-      code: networkCode(event.error), latencyMs: event.latencyMs })));
+    cluster.on("request", event => {
+      if (!closed) onEvent(Object.freeze({ type: "request", code: networkCode(event.error), latencyMs: event.latencyMs }));
+    });
+    cluster.on("response", event => {
+      if (!closed) onEvent(Object.freeze({ type: "response", status: event.response?.status ?? null,
+        code: networkCode(event.error), latencyMs: event.latencyMs }));
+    });
     await cluster.init();
+    ensureOpen();
     podInformer = cluster.informer("pods", (event, pod) => {
       const name = pod.metadata?.name;
       if (closed || !name || pod.metadata?.labels?.app !== "web") return;
@@ -138,60 +234,84 @@ export async function openLab({ seed = 42, broken = false, onChange = () => {}, 
     serviceInformer = cluster.informer("services", (event, value) => {
       if (closed || value.metadata?.name !== "web") return;
       service = event === "delete" ? undefined : value;
+      updateRoutingState();
       notify();
     }, { namespace: "default", onError: error => { if (!closed) onError(error); } });
     endpointInformer = cluster.informer("endpointslices", (event, value) => {
-      if (closed || value.metadata?.labels?.["kubernetes.io/service-name"] !== "web") return;
-      const key = value.metadata?.uid ?? `${value.metadata?.namespace ?? "default"}/${value.metadata?.name}`;
-      if (key) {
-        if (event === "delete") endpointSlices.delete(key);
-        else endpointSlices.set(key, value);
-        notify();
-      }
+      updateEndpointSlice(event, value);
     }, { namespace: "default", onError: error => { if (!closed) onError(error); } });
-    await cluster.apply(fixture({ broken }));
-    return {
-      snapshot,
-      state,
-      waitForConvergence,
-      async scale(replicas) {
-        failIfNotOpen();
-        if (!Number.isInteger(replicas) || replicas < 1 || replicas > 5) throw new RangeError("Expected 1–5 replicas");
-        await cluster.apply([fixture({ broken: isBroken, replicas })[0]]);
-        await waitForReadyPods(replicas);
-      },
-      async replacePod() {
-        failIfNotOpen();
-        const victim = snapshot().find(pod => pod.ready);
-        if (!victim) throw new Error("No ready pod to replace");
-        await cluster.api.corev1.deleteNamespacedPod({ namespace: "default", name: victim.name });
-        return victim.uid;
-      },
-      async setBroken(nextBroken) {
-        failIfNotOpen();
-        isBroken = Boolean(nextBroken);
-        await cluster.apply([fixture({ broken: isBroken })[1]]);
-        return waitForConvergence();
-      },
-      async request(target = "http://node-1:31003/") {
-        failIfNotOpen();
-        if (target !== "http://node-1:31003/") {
-          throw new Error("External and caller-supplied network targets are disabled");
-        }
-        await waitForConvergence();
-        try {
-          const response = await cluster.fetch("http://node-1:31003/");
-          return { status: response.status, body: response.body, error: null, code: null };
-        } catch (error) {
-          return { status: null, body: "", error: String(error), code: networkCode(error) };
-        }
-      },
-      close,
-    };
-  } catch (error) {
-    try { await close(); } catch (closeError) {
-      throw new AggregateError([error, closeError], "Cluster startup and teardown failed");
-    }
-    throw error;
+    ensureOpen();
+    await cluster.apply(fixture({ broken, replicas }));
+    ensureOpen();
+    const serviceList = await cluster.api.corev1.listNamespacedService({ namespace: "default" });
+    ensureOpen();
+    service = serviceList.items.find(item => item.metadata?.name === "web");
+    updateRoutingState();
+    notify();
+    ensureOpen();
   }
+
+  startupTask = start();
+  const ready = withTimeout(startupTask, startupTimeout, "Cluster startup")
+    .catch(async primaryError => {
+      try { await close(); }
+      catch (cleanupError) { throwWithCleanup(primaryError, cleanupError, "Cluster startup and teardown failed"); }
+      throw primaryError;
+    });
+
+  return {
+    ready,
+    snapshot,
+    state,
+    close,
+    waitForConvergence,
+    async scale(replicas) {
+      ensureOpen();
+      await ready;
+      ensureOpen();
+      if (!Number.isInteger(replicas) || replicas < 1 || replicas > 5) throw new RangeError("Expected 1–5 replicas");
+      await cluster.apply([fixture({ broken: isBroken, replicas })[0]]);
+      await waitForReadyPods(replicas);
+    },
+    async replacePod() {
+      ensureOpen();
+      await ready;
+      ensureOpen();
+      const victim = snapshot().find(pod => pod.ready);
+      if (!victim) throw new Error("No ready pod to replace");
+      await cluster.api.corev1.deleteNamespacedPod({ namespace: "default", name: victim.name });
+      return victim.uid;
+    },
+    async setBroken(nextBroken) {
+      ensureOpen();
+      await ready;
+      ensureOpen();
+      isBroken = Boolean(nextBroken);
+      await cluster.apply([fixture({ broken: isBroken })[1]]);
+      if (isBroken) await waitForConvergence();
+      else await waitForEndpointCount(1);
+      return state();
+    },
+    async request(target = "http://192.168.1.1:31003/") {
+      ensureOpen();
+      await ready;
+      ensureOpen();
+      if (target !== "http://192.168.1.1:31003/") {
+        throw new Error("External and caller-supplied network targets are disabled");
+      }
+      await waitForConvergence();
+      try {
+        const response = await withTimeout(cluster.fetch(target), requestTimeout, "Simulated request");
+        return { status: response.status, body: response.body, error: null, code: null };
+      } catch (error) {
+        if (closed) throw new Error("Cluster is closed", { cause: error });
+        if (error.code === "MARKATA_LAB_TIMEOUT") {
+          try { await close(); }
+          catch (cleanupError) { throwWithCleanup(error, cleanupError, "Request timeout and cluster teardown failed"); }
+          throw error;
+        }
+        return { status: null, body: "", error: String(error), code: networkCode(error) };
+      }
+    },
+  };
 }

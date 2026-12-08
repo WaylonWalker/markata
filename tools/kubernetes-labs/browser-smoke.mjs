@@ -91,8 +91,14 @@ try {
   await until('document.querySelector("#start")?.disabled === false');
   await evaluate('document.querySelector("#start").click()');
   await until('document.querySelector("#send")?.disabled === false');
-  assert.match(await evaluate('document.querySelector("#status").textContent'), /converged/);
-  const nodes = await evaluate('({healthy:JSON.parse(document.querySelector("#healthy-state").textContent).nodeCount,broken:JSON.parse(document.querySelector("#broken-state").textContent).nodeCount})');
+  assert.match(await evaluate('document.querySelector("#status").textContent'), /routes are initialized/);
+  await until('JSON.parse(document.querySelector("#healthy-pods").textContent).filter(pod=>pod.ready).length === 2');
+  const initialStates = await evaluate('({healthy:JSON.parse(document.querySelector("#healthy-state").textContent),broken:JSON.parse(document.querySelector("#broken-state").textContent)})');
+  assert.equal(initialStates.broken.ready, true, "an observed empty EndpointSlice must enable Send");
+  assert.equal(initialStates.broken.endpointSliceObserved, true);
+  assert.equal(initialStates.broken.endpointCount, 0, "the mismatched selector must have no ready endpoints");
+  assert.equal(initialStates.broken.nodeCount, 3);
+  const nodes = { healthy: initialStates.healthy.nodeCount, broken: initialStates.broken.nodeCount };
   assert.deepEqual(nodes, { healthy: 3, broken: 3 });
   await evaluate('document.querySelector("#send").click()');
   await until('document.querySelector("#broken-response").textContent.includes("ECONNREFUSED")');
@@ -101,6 +107,11 @@ try {
   assert.equal(initial.broken.code, "ECONNREFUSED");
   await evaluate('document.querySelector("#repair").click()');
   await until('document.querySelector("#status").textContent.includes("selector repaired")');
+  await until('JSON.parse(document.querySelector("#broken-state").textContent).endpointCount === 2');
+  const repairedStates = await evaluate('({healthy:JSON.parse(document.querySelector("#healthy-state").textContent),broken:JSON.parse(document.querySelector("#broken-state").textContent)})');
+  assert.equal(repairedStates.healthy.endpointCount, 2);
+  assert.equal(repairedStates.broken.endpointCount, 2);
+  assert.equal(repairedStates.broken.nodeCount, 3, "selector repair must not replace cluster nodes");
   await evaluate('document.querySelector("#send").click()');
   await until('JSON.parse(document.querySelector("#broken-response").textContent).status === 200');
   const busyControls = await evaluate('(()=>{document.querySelector("#scale").click();return {send:document.querySelector("#send").disabled,scale:document.querySelector("#scale").disabled,repair:document.querySelector("#repair").disabled,reset:document.querySelector("#reset").disabled}})()');

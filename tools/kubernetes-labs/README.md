@@ -20,9 +20,23 @@ HTTP results, selector repair, scaling, close/reset and restart. Set
 `CHROMIUM_BIN` if Chromium is not on `PATH`.
 
 To inspect the page manually, run `python3 -m http.server 8000` and open
-http://localhost:8000/. Start both clusters, wait for Service convergence, send
-the same request to both, repair the broken selector, scale, close/reset, and
-restart. The page labels all workload behavior as simulated.
+http://localhost:8000/. Start both clusters and wait until the Service and
+EndpointSlice informers report route state. The broken selector has zero ready
+endpoints; Send stays available and the simulated request reports
+`ECONNREFUSED`. Wait for two ready pods on the healthy side to see HTTP 200.
+Repair the broken selector, then send again to see HTTP 200 there. Scale,
+close/reset, and restart. The page labels all workload behavior as simulated.
+
+Startup, request, and cleanup have 30 s, 15 s, and 5 s deadlines. The adapter
+returns a close handle before startup finishes. In Webernetes 0.6.1, public
+`Cluster.close()` cancels the context but does not wait for `Cluster.init()`;
+the adapter therefore calls the package's runtime-private `cancelContext`,
+waits briefly for init to unwind, and then calls public `close()` to release
+nodes and clear the clock. This hook is tied to the pinned package version and
+must be re-audited before upgrades. Closed-state checks prevent late startup
+completion from attaching informers or applying fixtures. An in-flight engine
+request uses the same context and is rejected when close cancels it. The UI
+clears its busy state in `finally`, including after timeout.
 
 No external browser scripts or services are requested by the fixture. The
 runtime rejects caller-supplied URLs; `cluster.fetch` only receives the fixed

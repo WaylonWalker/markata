@@ -1,5 +1,6 @@
 import { openLab } from "./runtime.mjs";
 import { allSettledOrThrow } from "./pair.mjs";
+import { withBusyState } from "./busy.mjs";
 
 const start = document.querySelector("#start");
 const send = document.querySelector("#send");
@@ -31,37 +32,40 @@ async function closeAll() {
 }
 async function run(action) {
   if (busy || disposed) return;
-  busy = true;
-  controls();
-  try { await action(); }
-  catch (error) { status.textContent = String(error); }
-  finally { busy = false; controls(); }
+  await withBusyState(async () => {
+    try { await action(); }
+    catch (error) { if (!disposed) status.textContent = String(error); }
+  }, nextBusy => { busy = nextBusy; controls(); });
 }
 start.addEventListener("click", () => run(async () => {
   status.textContent = "Starting isolated simulated clusters…";
   try {
     for (const [name, broken] of [["healthy", false], ["broken", true]]) {
       let lab;
-      lab = await openLab({ broken,
+      lab = openLab({ broken,
         onChange: pods => { output(name + "-pods", pods); if (lab) output(name + "-state", lab.state()); controls(); },
         onEvent: event => output(name + "-events", event),
         onError: error => { status.textContent = String(error); } });
-      if (disposed) { await lab.close(); break; }
       labs.push(lab);
       output(name + "-state", lab.state());
       controls();
+      await lab.ready;
+      if (disposed) { await closeAll(); break; }
     }
     if (!disposed) {
       await allSettledOrThrow(labs.map(lab => lab.waitForConvergence()));
-      status.textContent = "Both Services converged. Send the same simulated request to each cluster.";
+      if (disposed) return;
+      status.textContent = "Both Service routes are initialized. Requests show the current simulated result, including no-endpoint failures.";
     }
   } catch (error) {
-    await closeAll();
+    try { await closeAll(); }
+    catch (cleanupError) { throw new AggregateError([error, cleanupError], "Startup and teardown failed", { cause: error }); }
     throw error;
   }
 }));
 send.addEventListener("click", () => run(async () => {
   const results = await allSettledOrThrow(labs.map(lab => lab.request()));
+  if (disposed) return;
   output("healthy-response", results[0]);
   output("broken-response", results[1]);
 }));
@@ -70,10 +74,12 @@ scale.addEventListener("click", () => run(async () => {
 }));
 repair.addEventListener("click", () => run(async () => {
   await labs[1].setBroken(false);
+  if (disposed) return;
   status.textContent = "Broken Service selector repaired. Both clusters now have ready endpoints.";
 }));
 reset.addEventListener("click", () => run(async () => {
   await closeAll();
+  if (disposed) return;
   for (const name of ["healthy", "broken"]) {
     output(name + "-pods", []);
     output(name + "-state", null);

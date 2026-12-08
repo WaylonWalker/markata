@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { Cluster } from "@ngrok/webernetes";
+import { withBusyState } from "./busy.mjs";
 import { allSettledOrThrow } from "./pair.mjs";
 import { fixture, openLab } from "./runtime.mjs";
 
@@ -33,12 +35,22 @@ test("paired operations keep their caller waiting after an early rejection", asy
   assert.equal(settled, true);
 });
 
+test("busy controls recover after startup failure", async () => {
+  let busy = false;
+  await assert.rejects(withBusyState(async () => {
+    assert.equal(busy, true);
+    throw new Error("startup failed");
+  }, value => { busy = value; }), /startup failed/);
+  assert.equal(busy, false);
+});
+
 test("two actual clusters converge, route, repair, scale, replace a Pod and close", { timeout: 90000 }, async () => {
   const errors = [];
   const updates = { healthy: 0, broken: 0 };
   const healthy = await openLab({ onError: error => errors.push(error), onChange: () => updates.healthy++ });
   const broken = await openLab({ broken: true, onError: error => errors.push(error), onChange: () => updates.broken++ });
   try {
+    await Promise.all([healthy.ready, broken.ready]);
     await Promise.all([healthy.waitForConvergence(), broken.waitForConvergence()]);
     assert.equal(healthy.state().nodeCount, 3);
     assert.equal(broken.state().nodeCount, 3);
@@ -69,6 +81,7 @@ test("two actual clusters converge, route, repair, scale, replace a Pod and clos
     assert.equal(broken.snapshot().filter(pod => pod.ready).length, 2);
 
     await broken.setBroken(false);
+    await until(() => broken.state().endpointCount === 2);
     assert.equal((await broken.request()).status, 200);
     assert.equal(broken.state().endpointCount, 2);
     assert.deepEqual(errors, []);
@@ -89,6 +102,7 @@ test("closing a cluster cancels pending scaling and settles teardown", { timeout
   let updates = 0;
   const lab = await openLab({ onChange: () => updates++ });
   try {
+    await lab.ready;
     await lab.waitForConvergence();
     const pendingScale = lab.scale(5);
     const closing = lab.close();
@@ -99,6 +113,158 @@ test("closing a cluster cancels pending scaling and settles teardown", { timeout
     const afterClose = updates;
     await new Promise(resolve => setTimeout(resolve, 150));
     assert.equal(updates, afterClose, "no queued informer updates may run after close resolves");
+  } finally {
+    await lab.close();
+  }
+});
+
+test("dispose during actual Cluster.init cancels startup before informers attach", { timeout: 30000 }, async () => {
+  let cluster;
+  let enteredInit;
+  const initEntered = new Promise(resolve => { enteredInit = resolve; });
+  let updates = 0;
+  const lab = openLab({
+    onChange: () => updates++,
+    clusterFactory: options => {
+      cluster = new Cluster(options);
+      const init = cluster.init.bind(cluster);
+      cluster.init = () => {
+        const running = init();
+        enteredInit();
+        return running;
+      };
+      return cluster;
+    },
+  });
+  await initEntered;
+  const closing = lab.close();
+  await closing;
+  await assert.rejects(lab.ready, /closed|context canceled/i);
+  assert.equal(lab.state().closed, true);
+  assert.ok(cluster.ctx.err(), "Cluster.close must cancel the upstream cluster context");
+  assert.equal(cluster.clock.pendingTaskCount(), 0, "server work created during init must not outlive close");
+  assert.equal(updates, 0, "startup disposal must not attach informers or notify subscribers");
+  await assert.rejects(lab.request(), /closed/);
+});
+
+test("startup timeout closes an initializer that ignores cancellation and blocks late continuation", { timeout: 30000 }, async () => {
+  let cluster;
+  let releaseInit;
+  let updates = 0;
+  const startedAt = Date.now();
+  const lab = openLab({
+    startupTimeout: 100,
+    cleanupTimeout: 300,
+    onChange: () => updates++,
+    clusterFactory: options => {
+      cluster = new Cluster(options);
+      cluster.init = () => new Promise(resolve => { releaseInit = resolve; });
+      return cluster;
+    },
+  });
+  await assert.rejects(lab.ready, error => {
+    const primary = error instanceof AggregateError ? error.errors[0] : error;
+    return /Cluster startup timed out/.test(String(primary));
+  });
+  assert.equal(lab.state().closed, true);
+  assert.ok(cluster.ctx.err(), "startup timeout must close the actual Cluster");
+  assert.equal(cluster.clock.pendingTaskCount(), 0);
+  assert.ok(Date.now() - startedAt < 1000, "startup timeout plus cleanup must remain bounded");
+  releaseInit();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(updates, 0, "late init completion must not install informers or notify subscribers");
+});
+
+test("startup failure stays primary when cluster teardown also fails", async () => {
+  const startupError = new Error("primary startup failure");
+  const cleanupError = new Error("secondary close failure");
+  const lab = openLab({
+    clusterFactory: options => {
+      const cluster = new Cluster(options);
+      cluster.init = async () => { throw startupError; };
+      cluster.close = async () => { throw cleanupError; };
+      return cluster;
+    },
+  });
+  await assert.rejects(lab.ready, error => error instanceof AggregateError
+    && error.errors[0] === startupError
+    && error.errors[1] === cleanupError
+    && error.cause === startupError);
+});
+
+test("dispose during a real in-flight fetch cancels it and leaves no post-close updates", { timeout: 30000 }, async () => {
+  let cluster;
+  let updates = 0;
+  const events = [];
+  const lab = openLab({
+    onChange: () => updates++,
+    onEvent: event => { events.push(event); },
+    clusterOptions: {
+      latencyProvider: {
+        clusterNetworkRequestLatency: () => 60000,
+        clusterNetworkResponseLatency: () => 0,
+        containerTerminationLatency: () => 0,
+      },
+    },
+    clusterFactory: options => { cluster = new Cluster(options); return cluster; },
+  });
+  try {
+    await lab.ready;
+    await lab.waitForConvergence();
+    await until(() => lab.snapshot().filter(pod => pod.ready).length === 2);
+    const request = lab.request();
+    await until(() => events.some(event => event.type === "request"), 5000);
+    const beganClose = Date.now();
+    await lab.close();
+    await assert.rejects(request, /Cluster is closed/);
+    assert.ok(Date.now() - beganClose < 2000, "Cluster.close should cancel the upstream fetch context promptly");
+    assert.ok(cluster.ctx.err());
+    assert.ok(cluster.servers.every(server => server.ctx?.err()), "each node context must be cancelled");
+    assert.equal(cluster.clock.pendingTaskCount(), 0, "Cluster.close must clear its pending simulated timers");
+    const afterClose = updates;
+    const eventsAfterClose = events.length;
+    await new Promise(resolve => setTimeout(resolve, 150));
+    assert.equal(updates, afterClose);
+    assert.equal(events.length, eventsAfterClose, "network subscribers must stay silent after close");
+  } finally {
+    await lab.close();
+  }
+});
+
+test("routing informer permits a request when a selector mismatch has zero endpoints", { timeout: 30000 }, async () => {
+  const lab = openLab({ broken: true });
+  try {
+    await lab.ready;
+    await lab.waitForConvergence();
+    assert.equal(lab.state().ready, true);
+    assert.equal(lab.state().endpointSliceObserved, true);
+    assert.equal(lab.state().endpointCount, 0);
+    await until(() => lab.snapshot().filter(pod => pod.ready).length === 2);
+    const result = await lab.request();
+    assert.equal(result.status, null);
+    assert.equal(result.code, "ECONNREFUSED");
+  } finally {
+    await lab.close();
+  }
+});
+
+test("routing stays pending if the EndpointSlice informer has delivered no event", { timeout: 30000 }, async () => {
+  const lab = openLab({
+    replicas: 0,
+    clusterFactory: options => {
+      const cluster = new Cluster(options);
+      const informer = cluster.informer.bind(cluster);
+      cluster.informer = (resource, callback, informerOptions) => resource === "endpointslices"
+        ? informer(resource, () => {}, informerOptions)
+        : informer(resource, callback, informerOptions);
+      return cluster;
+    },
+  });
+  try {
+    await lab.ready;
+    assert.equal(lab.state().endpointSliceObserved, false);
+    assert.equal(lab.state().ready, false);
+    await assert.rejects(lab.waitForConvergence(100), /EndpointSlice informers/);
   } finally {
     await lab.close();
   }
