@@ -45,8 +45,10 @@ Pods from step one.
 
 **Current control:** `Send request to both` makes the same simulated request
 to each fixture. The response panes let readers compare the result while the
-Pod labels remain visible. The spike does not render a topology or edit
-manifests.
+Pod snapshots remain visible. Those snapshots include Pod names, nodes, phase,
+and readiness, but they do not include labels. The prose explains the fixture's
+`app: web` selector; a label inspector is proposed work that needs adapter
+support. The spike does not render a topology or edit manifests.
 
 ## 3. Change the selector
 

@@ -70,6 +70,16 @@ func TestStaticArticlesUseCanonicalFixtureAndSafeTopology(t *testing.T) {
 		}
 	}
 
+	guide, err := os.ReadFile("04-guided-overview.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	guideText := string(guide)
+	if !strings.Contains(guideText, "they do not include labels") ||
+		strings.Contains(guideText, "Pod labels remain visible") {
+		t.Fatal("guided overview must not claim labels appear in current snapshots")
+	}
+
 	fixture, err := os.ReadFile("fixtures/online-boutique-topology.yaml")
 	if err != nil {
 		t.Fatal(err)
