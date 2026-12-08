@@ -3234,3 +3234,9 @@ constrained Auto suppress expensive automatic playback. Raw HTML follows its
 own autoplay attribute rather than the Markdown setting. See
 [Adaptive loading](../adaptive-loading/) for user modes and no-JS behavior, and
 [md_video](../plugins/#md_video) for the full plugin configuration.
+
+### Local Kubernetes selector experiment
+
+Add `experimental_kubernetes_labs` to `markata-go.hooks` alongside `default`
+to render fixed selector lab fences. The default hook set leaves them as code.
+See the [local selector lab guide](/docs/guides/kubernetes-selector-lab/).

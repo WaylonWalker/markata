@@ -118,6 +118,7 @@ export function openLab({
     return Object.freeze({
       closed,
       serviceReady: Boolean(service),
+      selectorApp: service?.spec?.selector?.app ?? null,
       endpointCount: endpointCount(),
       endpointSliceObserved: endpointSlices.size > 0,
       routingInitialized: !closed && routingInitialized && Boolean(service),
