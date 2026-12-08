@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Markata Kubernetes labs — runtime spike</title>
+<style>
+body { font: 1rem system-ui; margin: 1rem auto; padding: 0 1rem; max-width: 60rem; color-scheme: light dark; }
+main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); gap: 1rem; }
+section { border: 1px solid currentColor; border-radius: .5rem; padding: 1rem; min-width: 0; }
+pre { overflow-wrap: anywhere; white-space: pre-wrap; }
+button { padding: .7rem; margin: .25rem; }
+</style>
+<h1>Two independent simulated clusters</h1>
+<p>Experimental runtime spike: both clusters have the same deployment, but the broken Service selector does not match any pod. These are simulated HTTP requests, not real containers.</p>
+<button id="start" disabled>Start clusters</button>
+<button id="send" disabled>Send request to both</button>
+<button id="scale" disabled>Scale both to 3</button>
+<button id="reset" disabled>Close / reset</button>
+<p id="status" role="status">Loading local bundle…</p>
+<main>
+<section><h2>Healthy selector</h2><h3>Pods</h3><pre id="healthy-pods">[]</pre><h3>Response</h3><pre id="healthy-response">null</pre></section>
+<section><h2>Broken selector</h2><h3>Pods</h3><pre id="broken-pods">[]</pre><h3>Response</h3><pre id="broken-response">null</pre></section>
+</main>
+<script type="module" src="./dist/browser.js"></script>
+</html>
