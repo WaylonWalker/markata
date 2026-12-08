@@ -4889,3 +4889,7 @@ See [[plugin-development|Plugin Development Guide]] for complete instructions.
 The optional `experimental_kubernetes_labs` hook resolves named clusters in a
 single Markdown article and publishes the fixed selector simulation assets.
 Enable it for local fixture work. See the [selector lab guide](/docs/guides/kubernetes-selector-lab/).
+Cluster definitions may also use a post-relative `source.path` or a pinned
+HTTPS Git source. Resolution is build-time only and accepts only the same two
+fixed fixtures; it does not enable arbitrary manifest execution. See the guide
+for source limits, cache behavior, and the #2279 release gate.

@@ -56,6 +56,37 @@ retain the original Markdown. All author text in rendered labels is
 HTML-escaped. General manifests, images, request targets, and executable
 commands are outside the contract.
 
+### Build-time manifest sources (#2266)
+
+A cluster definition MAY replace `fixture` or inline YAML with `source`. A local
+`source.path` is resolved relative to the Markdown file and may name one YAML
+file or a directory of YAML files. Directory entries are sorted by
+slash-normalized relative path before parsing. A remote source MUST use a
+public GitHub HTTPS repository URL without user information, query, or
+fragment, an immutable full 40-hex commit ID, and a repository-relative
+`subdirectory`.
+Mutable branch and tag names are not accepted as pins. The selected file set
+must decode to exactly one of the two existing Deployment/Service fixtures.
+The source is resolved during rendering; it is never sent to the browser.
+
+Local paths and symlinks MUST remain within the directory containing the
+article. Git subdirectories MUST remain within the pinned repository tree.
+Sources are limited to 1 MiB total and Git resolution to 30 seconds. Missing
+files, directories, commits, or subdirectories fail the build with the article
+path and fence number. Diagnostics MUST NOT include YAML bodies, Git stderr,
+repository credentials, or values from Secret objects. Secret resources and
+credential-bearing Git URLs are rejected. Raw source is never written to the
+generated article, feeds, or the reusable public cache. The private
+`.markata-cache/kubernetes-labs` build cache stores only a validated fixture ID
+and content digest, keyed by repository,
+commit, and subdirectory; it supports offline rebuilds for an unchanged pin.
+No cache entry is written before fixture and secret checks pass.
+
+This source form does not enable general Kubernetes manifests. The fixed
+fixture admission checks in this section remain mandatory until the network,
+resource, and secret gates in #2279 are complete. There is no reader runtime
+fetch, manifest execution, or claim that arbitrary authored YAML is safe.
+
 Views offer an explicit start button. Before activation, the article shows a
 static description and requests no engine. Every referenced cluster must have
 at least one view because views provide the explicit start control. A cluster

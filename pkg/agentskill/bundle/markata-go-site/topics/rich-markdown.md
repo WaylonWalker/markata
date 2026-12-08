@@ -314,3 +314,16 @@ template at the site origin root; custom templates and URL subpaths are not
 supported.
 Public author-configurable labs await issue #2279. Use the fixed selector
 article for the exact inline YAML contract. See `docs/guides/kubernetes-selector-lab.md`.
+
+For a local fixed-fixture source, use `source.path` with a YAML file or a
+directory relative to the Markdown file. Directory entries are sorted by
+relative path. A remote source needs a public GitHub HTTPS repository, a full 40-hex
+commit ID, and a repository-relative `subdirectory`; branch and tag pins and
+credentials in URLs are rejected. Builds resolve sources at render time and
+publish only a matching fixed fixture ID. Sources are limited to 1 MiB and Git
+resolution to 30 seconds. Both the compressed and expanded remote archive are
+limited to 1 MiB. The private `.markata-cache/kubernetes-labs` cache stores
+only the validated fixture ID and digest for offline reuse. Missing sources fail with path and fence
+diagnostics that omit contents. Secret resources and arbitrary manifests are
+rejected. This does not enable general author-configurable labs, and readers
+never fetch source data. Keep the #2279 release gate in place.

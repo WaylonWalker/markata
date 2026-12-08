@@ -53,19 +53,26 @@ func (*kubernetesLabsPlugin) CriticalStageErrors(stage lifecycle.Stage) bool {
 
 func (p *kubernetesLabsPlugin) Render(m *lifecycle.Manager) error {
 	p.hasComponents = false
+	var renderErrors []error
 	for _, post := range m.Posts() {
 		if post.Skip || !strings.Contains(post.ArticleHTML, "language-k8s-") {
 			continue
 		}
-		body, live, err := renderLabFences(post.ArticleHTML)
+		body, live, err := renderLabFencesWithSources(post.ArticleHTML, filepath.Dir(filepath.Join(m.Config().ContentDir, post.Path)), labSourceCacheRoot(m.Config().ContentDir))
 		if err != nil {
-			return fmt.Errorf("post %s: %w", post.Path, err)
+			// A critical render error must not leave an unvalidated source fence
+			// available to templates, feeds, or source-copy output.
+			post.ArticleHTML = ""
+			post.Content = ""
+			post.Set("has_kubernetes_lab", false)
+			renderErrors = append(renderErrors, fmt.Errorf("post %s: %w", post.Path, err))
+			continue
 		}
 		post.ArticleHTML = body
 		post.Set("has_kubernetes_lab", live)
 		p.hasComponents = p.hasComponents || live
 	}
-	return nil
+	return errors.Join(renderErrors...)
 }
 
 func (p *kubernetesLabsPlugin) Write(m *lifecycle.Manager) error {
@@ -99,7 +106,7 @@ type labFence struct {
 	kind, cluster, fixture, title, operation string
 }
 
-func parseLabFence(kind, body string) (labFence, error) {
+func parseLabFenceWithSources(kind, body, articleDir, cacheDir string) (labFence, error) {
 	f := labFence{kind: kind}
 	if len(body) > 8192 {
 		return f, errors.New("lab fence exceeds 8 KiB")
@@ -108,21 +115,11 @@ func parseLabFence(kind, body string) (labFence, error) {
 	decoder.KnownFields(true)
 	switch kind {
 	case labClusterKind:
-		var def struct{ Name, Fixture string }
-		if err := decoder.Decode(&def); err != nil {
+		cluster, err := parseLabClusterFence(decoder, articleDir, cacheDir)
+		if err != nil {
 			return f, err
 		}
-		f.cluster, f.fixture = def.Name, def.Fixture
-		if f.fixture == "" {
-			fixture, err := matchInlineFixture(decoder)
-			if err != nil {
-				return f, err
-			}
-			f.fixture = fixture
-		}
-		if f.fixture != "selector-match" && f.fixture != "selector-mismatch" {
-			return f, errors.New("expected selector-match or selector-mismatch fixture")
-		}
+		f.cluster, f.fixture = cluster.cluster, cluster.fixture
 	case "view":
 		var view struct{ Cluster, Title string }
 		if err := decoder.Decode(&view); err != nil {
@@ -152,6 +149,44 @@ func parseLabFence(kind, body string) (labFence, error) {
 	return f, nil
 }
 
+func parseLabClusterFence(decoder *yaml.Decoder, articleDir, cacheDir string) (labFence, error) {
+	var def struct {
+		Name    string         `yaml:"name"`
+		Fixture string         `yaml:"fixture"`
+		Source  *labSourceSpec `yaml:"source"`
+	}
+	if err := decoder.Decode(&def); err != nil {
+		return labFence{}, errors.New("invalid cluster definition YAML")
+	}
+	f := labFence{kind: labClusterKind, cluster: def.Name, fixture: def.Fixture}
+	if !labClusterName.MatchString(f.cluster) {
+		return labFence{}, errors.New("invalid cluster name")
+	}
+	if def.Source != nil {
+		if f.fixture != "" {
+			return labFence{}, errors.New("choose fixture or source")
+		}
+		if articleDir == "" || cacheDir == "" {
+			return labFence{}, errors.New("manifest sources require a post build context")
+		}
+		fixture, err := resolveLabSource(*def.Source, articleDir, cacheDir)
+		if err != nil {
+			return labFence{}, err
+		}
+		f.fixture = fixture
+	} else if f.fixture == "" {
+		fixture, err := matchInlineFixture(decoder)
+		if err != nil {
+			return labFence{}, err
+		}
+		f.fixture = fixture
+	}
+	if f.fixture != labFixtureSelectorMatch && f.fixture != labFixtureSelectorBroken {
+		return labFence{}, errors.New("expected selector fixture")
+	}
+	return f, nil
+}
+
 // Match only the adapter's compiled fixtures. Never pass manifest data to JavaScript.
 func matchInlineFixture(decoder *yaml.Decoder) (string, error) {
 	var resources [2]any
@@ -173,6 +208,10 @@ func matchInlineFixture(decoder *yaml.Decoder) (string, error) {
 }
 
 func renderLabFences(body string) (rendered string, live bool, err error) {
+	return renderLabFencesWithSources(body, "", "")
+}
+
+func renderLabFencesWithSources(body, articleDir, cacheDir string) (rendered string, live bool, err error) {
 	matches := labBlockPattern.FindAllStringSubmatchIndex(body, -1)
 	if len(matches) == 0 {
 		return body, false, nil
@@ -181,7 +220,7 @@ func renderLabFences(body string) (rendered string, live bool, err error) {
 	fences := make([]labFence, 0, len(matches))
 	for i, match := range matches {
 		kind := body[match[2]:match[3]]
-		f, err := parseLabFence(kind, html.UnescapeString(body[match[4]:match[5]]))
+		f, err := parseLabFenceWithSources(kind, html.UnescapeString(body[match[4]:match[5]]), articleDir, cacheDir)
 		if err != nil {
 			return "", false, fmt.Errorf("k8s-%s fence %d: %w", kind, i+1, err)
 		}
@@ -248,7 +287,7 @@ func (f labFence) component(fixture string) string {
 		return fmt.Sprintf(`<markata-k8s-action %s data-operation=%q><span data-control=%q>%s</span> <output></output></markata-k8s-action>`, attrs, f.operation, label, fallback)
 	}
 	selector := labPodLabel
-	if fixture == "selector-mismatch" {
+	if fixture == labFixtureSelectorBroken {
 		selector = "missing"
 	}
 	return fmt.Sprintf(`<markata-k8s-view %s><figure><figcaption><small>Simulated cluster · %s</small><strong>%s</strong></figcaption><dl><div><dt>Service selector</dt><dd data-selector>app: %s</dd></div><div><dt>Ready endpoints</dt><dd data-count>—</dd></div><div><dt>Latest request</dt><dd data-result data-state="unsent">Unsent</dd></div><div><dt>Last successful request</dt><dd data-last-success>Unsent</dd></div></dl><span data-control="Start cluster"></span> <output>Initial configuration</output></figure></markata-k8s-view>`, attrs, f.cluster, html.EscapeString(f.title), selector)

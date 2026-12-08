@@ -90,6 +90,44 @@ It rejects other fields, images, ports and resource types. The simulator receive
 only a fixture ID. Markata’s copy and source formats can include the original Markdown.
 Keep credentials out of article source.
 
+## Resolve local or pinned Git sources at build time
+
+A cluster can point to one local YAML file or to a directory containing YAML
+files. Paths are relative to the Markdown file. Directory files are sorted by
+their relative path before parsing.
+
+```yaml
+name: rollout
+source:
+  path: manifests/
+```
+
+For a Git source, use a public GitHub HTTPS repository and a full immutable
+commit ID:
+
+```yaml
+name: rollout
+source:
+  repository: https://github.com/example/kubernetes-lab-fixtures.git
+  commit: 0123456789abcdef0123456789abcdef01234567
+  subdirectory: selector
+```
+
+The selected files must still decode to exactly one of the two fixed selector
+fixtures. Branch names, tags, credentials in repository URLs, Secret resources,
+and general manifests are rejected. Source resolution happens during the
+build. The generated page contains only the fixture ID and makes no source
+request at reader runtime. The compressed and expanded Git archive are each
+limited to 1 MiB, and Git resolution is limited to 30 seconds. Missing files
+or pins fail the build with the article path and fence number; diagnostics do
+not include source contents or Git output.
+
+The private `.markata-cache/kubernetes-labs` cache stores only the validated
+fixture ID and content digest. It can reuse an unchanged pinned Git source
+offline. It does not store raw Git
+repository contents or credentials. Keep the public author-configurable lab
+release blocked until the [#2279 isolation and validation gate](https://github.com/WaylonWalker/markata/issues/2279) is complete.
+
 A fence error includes the article path and fence number. Correct the reference
 or definition there and rebuild. The browser loads the local engine on the
 first start. A request shows pending and error states separately from the last
