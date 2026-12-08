@@ -122,8 +122,13 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   assert.deepEqual(await evaluate(postmortemCounts), ["2", "2", "2"]);
   assert.deepEqual(await evaluate(postmortemResults), ["HTTP 200", "HTTP 200", "HTTP 200"]);
   await captureLabState("recovered");
+  await command("Page.reload", { ignoreCache: true });
+  await until(`document.readyState === "complete" && ${postmortemViews}.length === 3 && ${postmortemViews}[0].querySelector("button")?.disabled === false`);
+  assert.deepEqual(await evaluate(postmortemCounts), ["—", "—", "—"]);
+  assert.deepEqual(await evaluate(postmortemResults), ["Unsent", "Unsent", "Unsent"]);
+  assert.deepEqual(await evaluate(postmortemSelectors), ["app: missing", "app: web", "app: missing"]);
   assert.deepEqual(exceptions, []);
   const allOffsite = requests.filter(url => /^https?:/.test(url) && !url.startsWith(origin + "/"));
   assert.deepEqual(allOffsite, []);
-  console.log("Postmortem passed: same request returned ECONNREFUSED / HTTP 200, repair converged at 2 / 2 / 2 endpoints, zero off-site requests.");
+  console.log("Postmortem passed: same request returned ECONNREFUSED / HTTP 200, repair converged at 2 / 2 / 2 endpoints, reload reset both fixtures, zero off-site requests.");
 }
