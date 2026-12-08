@@ -49,10 +49,11 @@ collected incident data.
 
 The Service selector and Deployment template labels were edited independently.
 A selector value that matched no Pod label was syntactically valid, so the
-Deployment could remain healthy while the Service had no endpoints. The
-exercise models this mismatch by changing only the selector. It does not model
-a full rollout pipeline, EndpointSlice controller, or real application
-behavior.
+Deployment could remain healthy while the Service had no matching backends.
+The exercise models this mismatch by changing only the selector. The engine
+models EndpointSlices, but the article adapter exposes Pod snapshots and
+request results, not EndpointSlice snapshots. It also does not model a full
+rollout pipeline or real application behavior.
 
 ## Recovery experiment
 

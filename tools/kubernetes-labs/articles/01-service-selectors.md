@@ -50,8 +50,6 @@ spec:
       containers:
         - name: web
           image: markata/http:1.0 # Registered simulation image; no container is launched.
-          ports:
-            - containerPort: 8080
 ---
 apiVersion: v1
 kind: Service

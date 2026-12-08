@@ -34,10 +34,16 @@ productcatalogservice Deployment ──▶ productcatalogservice ReplicaSet
                                       ──manages──▶ productcatalogservice Pods
 ```
 
-The source release contains more services and dependencies. This map keeps the
-frontend and product catalog path because it makes two Deployment-to-Service
-relationships visible without copying the entire application. The snapshot is
-at [`fixtures/online-boutique-topology.yaml`](fixtures/online-boutique-topology.yaml).
+The pinned frontend Deployment declares
+`PRODUCT_CATALOG_SERVICE_ADDR=productcatalogservice:3550`. That configuration
+names the catalog Service; it is not evidence of observed network traffic.
+This map keeps the frontend and product catalog path because it makes two
+Deployment-to-Service relationships visible without copying the entire
+application. The snapshot at
+[`fixtures/online-boutique-topology.yaml`](fixtures/online-boutique-topology.yaml)
+omits the environment variable, so the dependency label in the diagram comes
+from the [pinned upstream release manifest](https://github.com/GoogleCloudPlatform/microservices-demo/blob/5b608cb1dfe317d05e4f1bb8c99b7618452fde87/release/kubernetes-manifests.yaml),
+not from the sanitized fixture or runtime traffic.
 
 ## Read the labels before the arrows
 
