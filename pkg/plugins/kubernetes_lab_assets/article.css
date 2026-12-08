@@ -1,0 +1,30 @@
+markata-k8s-view, markata-k8s-action { display: block; margin-block: 1.25rem; }
+markata-k8s-view figure {
+  margin: 0;
+  padding: clamp(1rem, 3vw, 1.75rem);
+  border: 1px solid var(--color-border, currentColor);
+  border-inline-start: .3rem solid var(--color-primary, currentColor);
+  background: var(--color-surface, transparent);
+  border-radius: .375rem;
+}
+markata-k8s-view figcaption { display: grid; gap: .25rem; text-align: start; }
+markata-k8s-view small { font: inherit; font-size: .85rem; }
+markata-k8s-view strong { font-size: 1.3rem; overflow-wrap: anywhere; }
+markata-k8s-view dl { display: flex; flex-wrap: wrap; gap: .75rem 2rem; margin: 1rem 0; }
+markata-k8s-view dt { font-size: .85rem; }
+markata-k8s-view dd { margin: 0; font-family: monospace; }
+:is(markata-k8s-view, markata-k8s-action) button {
+  min-height: 44px;
+  padding: .45rem .9rem;
+  border: 1px solid currentColor;
+  border-radius: .375rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+:is(markata-k8s-view, markata-k8s-action) button:disabled { opacity: .65; cursor: default; }
+:is(markata-k8s-view, markata-k8s-action) output { font-size: .9rem; }
+
+markata-k8s-action { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; }

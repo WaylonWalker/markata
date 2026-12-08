@@ -1,0 +1,88 @@
+package plugins
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestKubernetesLab_ArticleFixture(t *testing.T) {
+	input, err := os.ReadFile("../../tools/kubernetes-labs/article/pages/selector.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	renderer := NewRenderMarkdownPlugin()
+	markdown, err := renderer.doRender(string(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	html, live, err := renderLabFences(markdown)
+	if err != nil || !live {
+		t.Fatalf("render live fixture: live=%v err=%v", live, err)
+	}
+	for _, tag := range []string{"<markata-k8s-action", "<markata-k8s-view"} {
+		if got := strings.Count(html, tag); got != 3 {
+			t.Fatalf("got %d %s elements", got, tag)
+		}
+	}
+	for _, forbidden := range []string{"language-k8s-", "apiVersion", "markata/http", "<script"} {
+		if strings.Contains(html, forbidden) {
+			t.Errorf("unexpected %s in article", forbidden)
+		}
+	}
+	if _, _, err := renderLabFences(strings.Replace(markdown, "replicas: 2", "replicas: 20", 1)); err == nil {
+		t.Error("accepted modified inline fixture")
+	}
+}
+
+func TestKubernetesLab_FenceDiagnostics(t *testing.T) {
+	const cluster = "```k8s-cluster\nname: demo\nfixture: selector-match\n```\n"
+	renderer := NewRenderMarkdownPlugin()
+	for _, tc := range []struct{ name, source, want string }{
+		{"duplicate", cluster + cluster, "fence 2: duplicate cluster"},
+		{"unknown", "```k8s-view\ncluster: other\n```", "fence 1: unknown cluster"},
+		{"unresolved action", "```k8s-action\ncluster: other\noperation: request\n```", "fence 1: unknown cluster"},
+		{"unknown operation", cluster + "```k8s-action\ncluster: demo\noperation: exec\n```", "expected request or repair-selector"},
+		{"unknown field", cluster + "```k8s-view\ncluster: demo\nimage: test\n```", "field image not found"},
+		{"injected name", strings.Replace(cluster, "name: demo", "name: '<button>'", 1), "invalid cluster name"},
+		{"third cluster", cluster + strings.ReplaceAll(cluster, "demo", "two") + strings.ReplaceAll(cluster, "demo", "three"), "maximum two"},
+		{"extra document", strings.Replace(cluster, "selector-match\n", "selector-match\n---\nfoo: bar\n", 1), "trailing YAML"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			html, err := renderer.doRender(tc.source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, live, err := renderLabFences(html)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || body != "" || live {
+				t.Errorf("got body %q, live=%v, err=%v, want %s", body, live, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestKubernetesLab_TitleAndLiteralFence(t *testing.T) {
+	renderer := NewRenderMarkdownPlugin()
+	md := "```k8s-view\ncluster: demo\ntitle: 'A <tag> & B'\n```\n\n```k8s-cluster\nname: demo\nfixture: selector-match\n```"
+	raw, err := renderer.doRender(md)
+	if err != nil {
+		t.Fatal(err)
+	}
+	html, _, err := renderLabFences(raw)
+	if err != nil || !strings.Contains(html, "A &lt;tag&gt; &amp; B") {
+		t.Fatalf("%s: %v", html, err)
+	}
+	raw, err = renderer.doRender("````markdown\n" + md + "\n````")
+	if err != nil {
+		t.Fatal(err)
+	}
+	html, live, err := renderLabFences(raw)
+	if err != nil || live || html != raw {
+		t.Fatal("literal fence example activated a lab")
+	}
+	for _, plugin := range DefaultPlugins() {
+		if plugin.Name() == kubernetesLabHook {
+			t.Fatal("experimental renderer enabled by default")
+		}
+	}
+}
