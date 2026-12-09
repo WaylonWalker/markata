@@ -63,6 +63,11 @@ checkout can still differ from its own HEAD. The raw Git totals and detailed
 comparison against local HEAD MUST remain available. Editing a sent post again
 MUST restore its review count. A staged, deleted, or conflicted path MUST NOT
 be discounted solely because its working source matches a prior receipt.
+The editor gutter MUST compare a post with its last confirmed sent source when
+a receipt exists, so an already sent post has no change markers. New edits
+after that send MUST show markers. Without a usable receipt, the gutter MUST
+compare with local HEAD. This gutter baseline MUST NOT replace the local HEAD
+baseline used by full Review.
 If receipt inspection fails, the inventory MUST retain the raw Git count and
 report the diagnostic server-side rather than hide a change.
 The default Changes list and review queue MUST show only files that still need

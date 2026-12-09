@@ -83,6 +83,9 @@ func TestPublishReviewUsesExactCommittedSourceNotWorkingIndex(t *testing.T) {
 	if got.CanPublish || got.BaselineKind != "last-committed" {
 		t.Fatalf("must not advertise a deployment: %+v", got)
 	}
+	if got.LastSentSource != nil {
+		t.Fatalf("post without a receipt must use local HEAD for gutter: %+v", got)
+	}
 	if got.Head == "" || strings.Contains(got.Head, "\n") {
 		t.Fatalf("bad HEAD: %q", got.Head)
 	}
