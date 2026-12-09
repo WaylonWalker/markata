@@ -5,6 +5,36 @@ const startupTimeoutMs = 30000;
 const requestTimeoutMs = 15000;
 const cleanupTimeoutMs = 5000;
 let nextReadinessSeed = 42;
+const resourceKinds = Object.freeze(["pods", "deployments", "replicasets", "services", "endpointslices"]);
+
+function cloneAndFreeze(value) {
+  if (Array.isArray(value)) return Object.freeze(value.map(cloneAndFreeze));
+  if (value && typeof value === "object") {
+    const copy = {};
+    for (const [key, item] of Object.entries(value)) copy[key] = cloneAndFreeze(item);
+    return Object.freeze(copy);
+  }
+  return value;
+}
+
+function resourceKey(value) {
+  return value.metadata?.uid ?? `${value.metadata?.namespace ?? "default"}/${value.metadata?.name ?? ""}`;
+}
+
+function isFixedResource(kind, value) {
+  if (value.metadata?.namespace && value.metadata.namespace !== "default") return false;
+  switch (kind) {
+    case "pods": return value.metadata?.labels?.app === "web";
+    case "deployments":
+    case "replicasets":
+      return value.metadata?.labels?.app === "web"
+        || value.spec?.selector?.matchLabels?.app === "web"
+        || value.spec?.template?.metadata?.labels?.app === "web";
+    case "services": return value.metadata?.name === "web";
+    case "endpointslices": return value.metadata?.labels?.["kubernetes.io/service-name"] === "web";
+    default: return false;
+  }
+}
 
 class HttpImage extends BaseImage {
   static imageName = "markata/http";
@@ -99,27 +129,53 @@ export function openLab({
     throw new RangeError("Expected 0–5 fixture replicas");
   }
   const cluster = clusterFactory({ seed, ...clusterOptions });
-  const pods = new Map();
-  const endpointSlices = new Map();
+  const resources = Object.fromEntries(resourceKinds.map(kind => [kind, new Map()]));
+  const subscribers = new Set();
+  const endpointSlices = resources.endpointslices;
   let service;
   let routingInitialized = false;
   let isBroken = broken;
   let probeFailed = false;
   let probeChanging = false;
   let lastRequest = null;
-  let podInformer;
-  let serviceInformer;
-  let endpointInformer;
+  const informers = [];
   let closed = false;
   let closeTask;
   let startupTask;
 
   function snapshot() {
-    return [...pods.values()].map(pod => Object.freeze({ ...pod }))
+    return [...resources.pods.values()].map(pod => Object.freeze({
+      uid: pod.metadata?.uid ?? resourceKey(pod),
+      name: pod.metadata?.name,
+      node: pod.spec?.nodeName ?? null,
+      phase: pod.status?.phase ?? "Unknown",
+      restartCount: pod.status?.containerStatuses?.find(container => container.name === "web")?.restartCount ?? null,
+      ready: pod.status?.conditions?.some(c => c.type === "Ready" && c.status === "True") ?? false,
+    }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }
   function notify() {
-    if (!closed) onChange(snapshot());
+    if (!closed) {
+      const podSnapshot = snapshot();
+      onChange(podSnapshot);
+    }
+  }
+  function observe(kind, event, value) {
+    if (closed || !value || !isFixedResource(kind, value)) return;
+    const key = resourceKey(value);
+    const operation = event === "delete" ? "delete" : event;
+    if (!["add", "update", "delete"].includes(operation)) return;
+    const map = resources[kind];
+    if (operation === "delete") map.delete(key);
+    else map.set(key, value);
+    if (kind === "services") service = operation === "delete" ? undefined : value;
+    if (kind === "endpointslices") updateRoutingState();
+    const change = Object.freeze({ type: operation, kind, resource: cloneAndFreeze(value) });
+    for (const listener of subscribers) {
+      try { listener(change); }
+      catch (error) { onError(error); }
+    }
+    notify();
   }
   function updateRoutingState() {
     routingInitialized = Boolean(service) && endpointSlices.size > 0;
@@ -167,12 +223,7 @@ export function openLab({
       () => new Error("Timed out waiting for the Service and EndpointSlice informers"));
   }
   function updateEndpointSlice(event, value) {
-    if (closed || value.metadata?.labels?.["kubernetes.io/service-name"] !== "web") return;
-    const key = value.metadata?.uid ?? `${value.metadata?.namespace ?? "default"}/${value.metadata?.name}`;
-    if (event === "delete") endpointSlices.delete(key);
-    else endpointSlices.set(key, value);
-    updateRoutingState();
-    notify();
+    observe("endpointslices", event, value);
   }
   async function waitForReadyPods(count, timeoutMs = convergenceTimeoutMs) {
     const deadline = Date.now() + timeoutMs;
@@ -192,10 +243,30 @@ export function openLab({
       await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)));
     }
   }
+  async function deleteObservedPod(name) {
+    ensureOpen();
+    if (readinessProbe) throw new Error("The readiness fixture has a fixed workload and Service");
+    await ready;
+    ensureOpen();
+    if (typeof name !== "string" || !name) throw new TypeError("Expected an observed fixed-workload Pod name");
+    const victim = [...resources.pods.values()].find(pod => pod.metadata?.name === name);
+    if (!victim) throw new Error("Pod is not part of the currently observed fixed workload");
+    const uid = victim.metadata?.uid ?? resourceKey(victim);
+    await cluster.api.corev1.deleteNamespacedPod({ namespace: "default", name });
+    const deadline = Date.now() + convergenceTimeoutMs;
+    while ([...resources.pods.values()].some(pod => (pod.metadata?.uid ?? resourceKey(pod)) === uid)) {
+      ensureOpen();
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw timeoutError(`Observed deletion of Pod ${name}`, convergenceTimeoutMs);
+      await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)));
+    }
+    return uid;
+  }
   function close() {
     const startingClose = !closed;
     if (startingClose) {
       closed = true;
+      subscribers.clear();
       // In 0.6.1 Cluster.close() cancels its context, then closes servers and
       // clears the clock. It does not await init(), so public teardown must wait
       // for init to settle; otherwise a delayed server.boot() can add clock work
@@ -211,7 +282,6 @@ export function openLab({
         : Promise.resolve();
       const cleanupTask = (async () => {
         await settleStartup;
-        const informers = [podInformer, serviceInformer, endpointInformer].filter(Boolean);
         const stops = [
           Promise.resolve().then(() => cluster.close()),
           ...informers.map(informer => Promise.resolve().then(() => informer.stop())),
@@ -313,35 +383,16 @@ export function openLab({
     });
     await cluster.init();
     ensureOpen();
-    podInformer = cluster.informer("pods", (event, pod) => {
-      const name = pod.metadata?.name;
-      if (closed || !name || pod.metadata?.labels?.app !== "web") return;
-      const key = pod.metadata?.uid ?? `${pod.metadata?.namespace ?? "default"}/${name}`;
-      if (event === "delete") pods.delete(key);
-      else pods.set(key, {
-        uid: key, name, node: pod.spec?.nodeName ?? null, phase: pod.status?.phase ?? "Unknown",
-        restartCount: pod.status?.containerStatuses?.find(container => container.name === "web")?.restartCount ?? null,
-        ready: pod.status?.conditions?.some(c => c.type === "Ready" && c.status === "True") ?? false,
-      });
-      notify();
-    }, { namespace: "default", onError: error => { if (!closed) onError(error); } });
-    serviceInformer = cluster.informer("services", (event, value) => {
-      if (closed || value.metadata?.name !== "web") return;
-      service = event === "delete" ? undefined : value;
-      updateRoutingState();
-      notify();
-    }, { namespace: "default", onError: error => { if (!closed) onError(error); } });
-    endpointInformer = cluster.informer("endpointslices", (event, value) => {
-      updateEndpointSlice(event, value);
-    }, { namespace: "default", onError: error => { if (!closed) onError(error); } });
+    for (const kind of resourceKinds) {
+      const informer = cluster.informer(kind, (event, value) => {
+        if (kind === "endpointslices") updateEndpointSlice(event, value);
+        else observe(kind, event, value);
+      }, { namespace: "default", onError: error => { if (!closed) onError(error); } });
+      informers.push(informer);
+    }
     ensureOpen();
     await cluster.apply(fixture({ broken, replicas, readinessProbe }));
     ensureOpen();
-    const serviceList = await cluster.api.corev1.listNamespacedService({ namespace: "default" });
-    ensureOpen();
-    service = serviceList.items.find(item => item.metadata?.name === "web");
-    updateRoutingState();
-    notify();
     ensureOpen();
   }
 
@@ -357,6 +408,20 @@ export function openLab({
   return {
     ready,
     snapshot,
+    resourceSnapshot(kind) {
+      if (!resourceKinds.includes(kind)) {
+        throw new TypeError(`Unsupported Kubernetes lab resource kind: ${String(kind)}`);
+      }
+      return Object.freeze([...resources[kind].values()]
+        .map(cloneAndFreeze)
+        .sort((a, b) => (a.metadata?.name ?? "").localeCompare(b.metadata?.name ?? "")));
+    },
+    subscribeResourceChanges(listener) {
+      if (typeof listener !== "function") throw new TypeError("Expected a resource change listener");
+      if (closed) return () => {};
+      subscribers.add(listener);
+      return () => subscribers.delete(listener);
+    },
     state,
     close,
     cleanupCompletion: () => closeTask,
@@ -399,6 +464,7 @@ export function openLab({
       await cluster.apply([fixture({ broken: isBroken, replicas })[0]]);
       await waitForReadyPods(replicas);
     },
+    deletePod: deleteObservedPod,
     async replacePod() {
       ensureOpen();
       if (readinessProbe) throw new Error("The readiness fixture has a fixed workload and Service");
@@ -406,8 +472,7 @@ export function openLab({
       ensureOpen();
       const victim = snapshot().find(pod => pod.ready);
       if (!victim) throw new Error("No ready pod to replace");
-      await cluster.api.corev1.deleteNamespacedPod({ namespace: "default", name: victim.name });
-      return victim.uid;
+      return deleteObservedPod(victim.name);
     },
     async setBroken(nextBroken) {
       ensureOpen();
