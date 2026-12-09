@@ -1,9 +1,58 @@
 // Each article owns its clusters. Removing a view only removes its subscription.
 const articles = new Map();
+const ownedLabs = new Set();
+const drainingStores = new Set();
+const maxLabsPerPage = 2;
+let pageClosing = false;
 let nextReasonId = 0;
 let nextReadinessDescriptionID = 0;
+
+function notifyArticles() {
+  const views = new Set();
+  for (const article of articles.values()) {
+    if (!article.connected) continue;
+    for (const store of article.stores.values()) {
+      for (const view of store.views) views.add(view);
+    }
+  }
+  for (const view of views) view.render();
+}
+
+class ArticleStore {
+  constructor(element) {
+    this.element = element;
+    this.stores = new Map();
+    this.resetPhase = null;
+    this.closed = false;
+  }
+
+  get connected() {
+    return !this.closed && this.element.isConnected && !pageClosing;
+  }
+
+  get resetReason() {
+    if (this.resetPhase === "working") return "Resetting clusters. Reload the page if cleanup stalls.";
+    if (this.resetPhase === "failed") return "Reset incomplete. Retry Reset experiment or reload the page.";
+    return "";
+  }
+
+  async reset() {
+    const stores = [...this.stores.values()];
+    if (!this.connected || this.resetPhase === "working" || stores.some(store => store.busy)) return;
+    this.resetPhase = "working";
+    notifyArticles();
+    try {
+      await Promise.all(stores.map(store => store.perform("reset")));
+    } finally {
+      this.resetPhase = stores.some(store => store.lab) ? "failed" : null;
+      if (this.connected) notifyArticles();
+    }
+  }
+}
+
 class ClusterStore {
-  constructor(fixture) {
+  constructor(article, fixture) {
+    this.article = article;
     this.fixture = fixture;
     this.readinessProbe = fixture === "readiness-probe";
     this.views = new Set();
@@ -11,6 +60,8 @@ class ClusterStore {
     this.busy = false;
     this.activeOperation = null;
     this.closed = false;
+    this.cleanup = null;
+    this.cleanupError = null;
     this.result = "Unsent";
     this.resultState = "unsent";
     this.lastSuccess = "Unsent";
@@ -24,8 +75,43 @@ class ClusterStore {
     this.probeChanged = false;
   }
 
+  get cleanupReason() {
+    if (this.cleanup) return "Closing the cluster. Reload the page if cleanup stalls.";
+    if (this.cleanupError !== null) {
+      return this.readinessProbe
+        ? "Cluster cleanup is incomplete. Retry Reset experiment or reload the page."
+        : "Cluster cleanup is incomplete. Reload the page to start again.";
+    }
+    if (this.lab?.state()?.closed) {
+      return this.readinessProbe
+        ? "Cluster closed. Select Reset experiment to start again."
+        : "Cluster closed. Reload the page to start again.";
+    }
+    return "";
+  }
+
+  get observedState() {
+    if (this.cleanupReason) return null;
+    return this.lab?.state();
+  }
+
+  startBlockReason() {
+    if (this.closed || !this.article.connected) return "This article has closed.";
+    if (this.article.resetReason) return this.article.resetReason;
+    if (ownedLabs.size < maxLabsPerPage) return "";
+    if ([...drainingStores].some(store => store.cleanupError !== null)) {
+      return "Cluster cleanup from a previous preview failed. Reload the page to start again.";
+    }
+    if (drainingStores.size) {
+      return "Waiting for clusters from the previous preview to close. Reload the page if cleanup stalls.";
+    }
+    return "This page already has two cluster instances. Reset the experiment or reload the page.";
+  }
+
   requestAdmission() {
     if (this.closed) return { allowed: false, code: "closed", reason: "This cluster has closed." };
+    const cleanupReason = this.article.resetReason || this.cleanupReason;
+    if (cleanupReason) return { allowed: false, code: "cleanup", reason: cleanupReason };
     if (this.busy) return { allowed: false, code: "busy", reason: "A cluster operation is already in progress." };
     if (!this.lab) return { allowed: false, code: "not-started", reason: "Start the cluster before sending a request." };
 
@@ -77,11 +163,14 @@ class ClusterStore {
   }
 
   notify() {
+    if (this.closed || !this.article.connected) return;
     for (const view of this.views) view.render();
   }
 
   async perform(operation) {
-    if (this.busy || this.closed) return;
+    if (this.busy || this.closed || !this.article.connected) return;
+    if (operation !== "reset" && (this.article.resetPhase || this.cleanupReason)) return;
+    if (operation === "start" && (this.lab || this.startBlockReason())) return;
     if (operation === "request") {
       const admission = this.requestAdmission();
       if (!admission.allowed) {
@@ -98,32 +187,46 @@ class ClusterStore {
     this.notify();
     try {
       if (operation === "start") {
-        if (this.lab) return;
         this.message = "Starting cluster…";
         this.notify();
         const { openLab } = await import("./engine.mjs");
-        if (this.closed) return;
+        if (this.startBlockReason()) {
+          this.message = "Initial configuration";
+          return;
+        }
         const lab = openLab({
           broken: this.fixture === "selector-mismatch",
           readinessProbe: this.readinessProbe,
           onChange: pods => {
+            if (this.closed || !this.article.connected || this.cleanup || this.cleanupError !== null) return;
             this.pods = pods;
             this.podSnapshotObserved = true;
             if (this.readinessProbe && !this.initialPodUID && pods.length) this.initialPodUID = pods[0].uid;
             this.notify();
           },
-          onError: error => { this.message = String(error); this.notify(); },
+          onError: error => {
+            if (this.closed || !this.article.connected || this.cleanup || this.cleanupError !== null) return;
+            this.message = String(error);
+            this.notify();
+          },
+          onCloseStart: () => {
+            this.clearWorkloadObservations();
+            this.notify();
+          },
         });
         this.lab = lab;
-        this.notify();
+        ownedLabs.add(this);
+        notifyArticles();
         await lab.ready;
         if (this.closed) return;
         await lab.waitForConvergence();
+        if (this.closed) return;
         this.message = "Cluster started";
       } else if (operation === "request" && this.lab) {
         this.message = "Sending request…";
         this.notify();
         const response = await this.lab.request();
+        if (this.closed) return;
         this.result = response.status ? `HTTP ${response.status}` : response.code || response.error;
         this.resultState = response.status >= 200 && response.status < 300 ? "success" : "error";
         this.lastAttempt = {
@@ -136,11 +239,13 @@ class ClusterStore {
       } else if (operation === "fail-readiness" && this.lab && this.readinessProbe) {
         this.message = "Failing readiness probe…";
         await this.lab.setProbeFailed(true);
+        if (this.closed) return;
         this.probeChanged = true;
         this.message = "Readiness probe failed";
       } else if (operation === "restore-readiness" && this.lab && this.readinessProbe) {
         this.message = "Restoring readiness probe…";
         await this.lab.setProbeFailed(false);
+        if (this.closed) return;
         this.probeChanged = true;
         this.message = "Readiness probe restored";
       } else if (operation === "repair-selector" && this.lab) {
@@ -148,16 +253,30 @@ class ClusterStore {
         this.message = "Updating Service…";
         this.notify();
         await this.lab.setBroken(false);
+        if (this.closed) return;
         this.message = "Selector repaired";
       } else if (operation === "reset") {
-        const lab = this.lab;
-        await lab?.close();
-        this.lab = null;
-        this.clearObservations();
+        await this.closeLab();
+        if (this.closed) return;
         this.message = "Cluster reset";
       }
     } catch (error) {
-      const failure = error instanceof Error ? error.message : String(error);
+      if (this.closed) return;
+      if (operation === "reset" && !this.lab) {
+        this.message = "Cluster reset";
+        return;
+      }
+      let primaryError = error;
+      if (operation === "request" && this.lab?.state()?.closed) {
+        this.clearWorkloadObservations();
+        if (error instanceof AggregateError && error.cause?.code === "MARKATA_LAB_TIMEOUT") {
+          primaryError = error.cause;
+          const closeError = error.errors[1];
+          this.cleanupError = closeError instanceof Error ? closeError.message : String(closeError);
+          this.observeLateCleanup(this.lab, closeError, () => { this.cleanupError = null; });
+        }
+      }
+      const failure = primaryError instanceof Error ? primaryError.message : String(primaryError);
       this.message = operation === "request" ? `Request failed: ${failure}` : failure;
       this.operationError = { operation, message: failure };
       if (operation === "request") {
@@ -167,19 +286,13 @@ class ClusterStore {
         this.resultState = "error";
       }
       if (operation === "start") {
-        const lab = this.lab;
-        if (!lab) {
-          this.clearObservations();
-        } else {
-          try {
-            await lab.close();
-            this.lab = null;
-            this.clearObservations();
-          } catch (closeError) {
-            const cleanup = closeError instanceof Error ? closeError.message : String(closeError);
-            this.operationError = { operation, message: `${failure}; cleanup failed: ${cleanup}` };
-            this.message = `Cluster start failed and cleanup failed: ${cleanup}`;
-          }
+        try {
+          await this.closeLab();
+        } catch (closeError) {
+          if (this.closed) return;
+          const cleanup = closeError instanceof Error ? closeError.message : String(closeError);
+          this.operationError = { operation, message: `${failure}; cleanup failed: ${cleanup}` };
+          this.message = `Cluster start failed and cleanup failed: ${cleanup}`;
         }
       }
     } finally {
@@ -189,11 +302,15 @@ class ClusterStore {
     }
   }
 
-  clearObservations() {
+  clearWorkloadObservations() {
     this.pods = [];
     this.podSnapshotObserved = false;
     this.initialPodUID = null;
     this.probeChanged = false;
+  }
+
+  clearObservations() {
+    this.clearWorkloadObservations();
     this.result = "Unsent";
     this.resultState = "unsent";
     this.lastSuccess = "Unsent";
@@ -201,37 +318,71 @@ class ClusterStore {
     this.lastAttempt = null;
   }
 
-  close() {
-    this.closed = true;
-    this.views.clear();
-    if (!this.closePromise) {
-      this.closePromise = Promise.resolve().then(() => this.lab?.close()).then(() => {
-        this.lab = null;
-      });
-      this.closePromise.catch(() => { this.closePromise = null; });
+  releaseLab(lab) {
+    if (this.lab !== lab) return;
+    this.lab = null;
+    this.cleanupError = null;
+    ownedLabs.delete(this);
+    drainingStores.delete(this);
+    if (this.operationError?.operation === "reset") {
+      this.operationError = null;
+      this.message = "Cluster reset";
     }
-    return this.closePromise;
+    if (this.article.resetPhase === "failed" && [...this.article.stores.values()].every(store => !store.lab)) {
+      this.article.resetPhase = null;
+    }
+  }
+
+  observeLateCleanup(lab, error, onSuccess) {
+    // A caller's deadline does not end the adapter's cleanup task.
+    const completion = error?.code === "MARKATA_LAB_TIMEOUT" ? lab.cleanupCompletion() : null;
+    if (!completion) return false;
+    void completion.then(() => {
+      if (this.lab !== lab) return;
+      onSuccess();
+      if (!pageClosing) notifyArticles();
+    }, failure => {
+      if (this.lab !== lab) return;
+      this.cleanupError = failure instanceof Error ? failure.message : String(failure);
+      if (!pageClosing) notifyArticles();
+    }).catch(console.error);
+    return true;
+  }
+
+  closeLab() {
+    if (this.cleanup) return this.cleanup;
+    this.clearObservations();
+    if (!this.lab) return Promise.resolve();
+    const lab = this.lab;
+    this.cleanupError = null;
+    this.cleanup = Promise.resolve().then(() => lab.close()).then(() => this.releaseLab(lab), error => {
+      if (!this.observeLateCleanup(lab, error, () => this.releaseLab(lab))) {
+        this.cleanupError = error instanceof Error ? error.message : String(error);
+      }
+      throw error;
+    }).finally(() => {
+      this.cleanup = null;
+      if (!pageClosing) notifyArticles();
+    });
+    this.notify();
+    return this.cleanup;
   }
 }
 
 function storeFor(element) {
-  const article = element.closest("article") || document;
-  if (!articles.has(article)) articles.set(article, new Map());
-  const stores = articles.get(article);
   const { cluster, fixture } = element.dataset;
-  if (!stores.has(cluster)) stores.set(cluster, new ClusterStore(fixture));
-  return stores.get(cluster);
+  return storeForCluster(articleStoreFor(element), cluster, fixture);
 }
 
-function articleStoresFor(element) {
+function articleStoreFor(element) {
   const article = element.closest("article") || document;
-  if (!articles.has(article)) articles.set(article, new Map());
+  if (!articles.has(article)) articles.set(article, new ArticleStore(article));
   return articles.get(article);
 }
 
-function storeForCluster(element, cluster) {
-  const stores = articleStoresFor(element);
-  if (!stores.has(cluster)) stores.set(cluster, new ClusterStore("readiness-probe"));
+function storeForCluster(article, cluster, fixture = "readiness-probe") {
+  const { stores } = article;
+  if (!stores.has(cluster)) stores.set(cluster, new ClusterStore(article, fixture));
   return stores.get(cluster);
 }
 
@@ -284,11 +435,13 @@ class LabComponent extends HTMLElement {
   render() {
     const { lab, message, busy } = this.store;
     const operation = this.dataset.operation;
-    const state = lab?.state();
+    const cleanupReason = this.store.cleanupReason;
+    const state = this.store.observedState;
+    const startReason = lab ? "" : this.store.startBlockReason();
     const requestAdmission = operation === "request" ? this.store.requestAdmission() : null;
     let focusOutputAfterRender = false;
     if (this.localName === "markata-k8s-topology") {
-      this.renderTopology(state, message, busy);
+      this.renderTopology(state, message, busy, startReason, cleanupReason);
       return;
     }
     if (operation) {
@@ -302,26 +455,27 @@ class LabComponent extends HTMLElement {
       if (this.reason) {
         const reasonText = operation === "request"
           ? requestAdmission.reason
-          : !lab ? "Start the cluster before using this action."
+          : cleanupReason || (!lab ? "Start the cluster before using this action."
             : operation === "repair-selector" && state?.selectorApp !== "missing" ? "The Service selector already matches the web workload."
-              : busy ? message : "";
+              : busy ? message : "");
         this.reason.textContent = reasonText;
         this.reason.hidden = !reasonText;
       }
     } else {
       if (this.button) {
-      if (lab && !this.button.hidden && document.activeElement === this.button) this.startFocusLost = true;
-      this.button.disabled = false;
-      this.button.hidden = Boolean(lab);
-      this.button.setAttribute("aria-disabled", String(busy || Boolean(lab)));
+        if (lab && !this.button.hidden && document.activeElement === this.button) this.startFocusLost = true;
+        this.button.disabled = false;
+        this.button.hidden = Boolean(lab);
+        this.button.setAttribute("aria-disabled", String(busy || Boolean(lab) || Boolean(startReason)));
+        this.describeStart(this.button, startReason);
       }
       if (this.store.readinessProbe) {
-        const pod = this.store.pods[0];
+        const pod = cleanupReason ? null : this.store.pods[0];
         this.querySelector("[data-pod]").textContent = pod?.name ?? "Not observed";
         this.querySelector("[data-phase]").textContent = pod?.phase ?? "Not observed";
         const uid = this.querySelector("[data-uid]");
         uid.textContent = pod?.uid ?? "Not observed";
-        if (pod?.uid) uid.title = `Pod UID within this cluster: ${pod.uid}`;
+        uid.title = pod?.uid ? `Pod UID within this cluster: ${pod.uid}` : "";
         this.querySelector("[data-restarts]").textContent = pod?.restartCount ?? "Not observed";
         this.querySelector("[data-probe]").textContent = state?.probeResponseStatus ? `HTTP ${state.probeResponseStatus}` : "Not observed";
         this.querySelector("[data-ready]").textContent = pod ? String(pod.ready) : "Not observed";
@@ -361,6 +515,8 @@ class LabComponent extends HTMLElement {
       status = "Selector matches";
     }
     if (!this.readOnly && !operation && message === "Request complete") status = "";
+    if (cleanupReason && (!operation || this.store.operationError?.operation !== operation)) status = cleanupReason;
+    if (!this.readOnly && !operation && startReason) status = startReason;
     if (this.output.textContent !== status) this.output.textContent = status;
     if (this.startFocusLost && this.button?.hidden) {
       this.output.focus();
@@ -369,7 +525,16 @@ class LabComponent extends HTMLElement {
     if (focusOutputAfterRender) this.output.focus();
   }
 
-  renderTopology(state, message, busy) {
+  describeStart(start, reason) {
+    if (reason) {
+      if (!this.output.id) this.output.id = `markata-k8s-reason-${++nextReasonId}`;
+      start.setAttribute("aria-describedby", this.output.id);
+    } else if (this.output.id && start.getAttribute("aria-describedby") === this.output.id) {
+      start.removeAttribute("aria-describedby");
+    }
+  }
+
+  renderTopology(state, message, busy, startReason, cleanupReason) {
     const start = this.querySelector('button[data-operation="start"]');
     const request = this.querySelector('button[data-operation="request"]');
     const reason = this.querySelector("[data-reason]");
@@ -382,7 +547,7 @@ class LabComponent extends HTMLElement {
     const waitingForPodSnapshot = admission.code === "pod-snapshot-missing" || admission.code === "pod-snapshot-incomplete";
     const waitingForPods = admission.code === "endpoint-convergence" && selectorApp === "web" && readyPods < (state?.endpointCount ?? 0);
     const waitingForEndpointConvergence = admission.code === "endpoint-convergence" && !waitingForPods;
-    const phaseText = state?.closed ? "Closed"
+    const phaseText = cleanupReason ? "Closed"
       : !this.store.lab && busy ? "Starting"
         : !this.store.lab && message !== "Initial configuration" ? "Error"
           : !this.store.lab ? "Idle"
@@ -407,7 +572,11 @@ class LabComponent extends HTMLElement {
 
     const nodeRoot = this.querySelector("[data-nodes]");
     nodeRoot.replaceChildren();
-    if (!this.store.lab) {
+    if (cleanupReason) {
+      const empty = document.createElement("p");
+      empty.textContent = "Pod placement is unavailable after the cluster closes.";
+      nodeRoot.append(empty);
+    } else if (!this.store.lab) {
       const empty = document.createElement("p");
       empty.textContent = "Start the cluster to inspect Pod placement.";
       nodeRoot.append(empty);
@@ -446,7 +615,8 @@ class LabComponent extends HTMLElement {
     if (this.store.lab && !start.hidden && document.activeElement === start) this.startFocusLost = true;
     start.hidden = Boolean(this.store.lab);
     start.disabled = false;
-    start.setAttribute("aria-disabled", String(busy));
+    start.setAttribute("aria-disabled", String(busy || Boolean(startReason)));
+    this.describeStart(start, startReason);
     const requestUnavailable = !admission.allowed && !busy;
     const focusRequestStatus = requestUnavailable && document.activeElement === request;
     request.disabled = requestUnavailable;
@@ -492,6 +662,8 @@ class LabComponent extends HTMLElement {
         : !this.store.lastAttempt
         ? "unsent"
         : this.store.lastAttempt.state;
+    if (startReason) status = startReason;
+    else if (cleanupReason && !this.store.operationError) status = cleanupReason;
     if (this.output.textContent !== status) this.output.textContent = status;
     if (this.startFocusLost && start.hidden) {
       this.output.focus();
@@ -539,11 +711,11 @@ class LabComponent extends HTMLElement {
 }
 class ReadinessComponent extends HTMLElement {
   connectedCallback() {
+    this.article = articleStoreFor(this);
     this.stores = new Map([
-      [this.dataset.baseline, storeForCluster(this, this.dataset.baseline)],
-      [this.dataset.probe, storeForCluster(this, this.dataset.probe)],
+      [this.dataset.baseline, storeForCluster(this.article, this.dataset.baseline)],
+      [this.dataset.probe, storeForCluster(this.article, this.dataset.probe)],
     ]);
-    this.resetting = false;
     this.lanes = new Map([...this.querySelectorAll("[data-lane]")].map(lane => [lane.dataset.lane, lane]));
     this.descriptionPrefix = `k8s-readiness-${++nextReadinessDescriptionID}`;
     for (const placeholder of this.querySelectorAll("span[data-control]")) {
@@ -588,46 +760,37 @@ class ReadinessComponent extends HTMLElement {
     }
     const operation = button.dataset.operation;
     if (operation === "reset") {
-      void this.resetBoth();
+      void this.article.reset().catch(console.error);
       return;
     }
     const store = this.stores.get(button.dataset.cluster);
-    if (store) void store.perform(operation);
-  }
-
-  async resetBoth() {
-    if (this.resetting || [...this.stores.values()].some(store => store.busy || store.closed)) return;
-    this.resetting = true;
-    this.render();
-    try {
-      await Promise.all([...this.stores.values()].map(store => store.perform("reset")));
-    } finally {
-      this.resetting = false;
-      this.render();
-    }
+    if (store) void store.perform(operation).catch(console.error);
   }
 
   render() {
+    const resetGuidance = this.article.resetReason;
     let anyStarted = false;
     for (const lane of this.lanes.values()) {
       const store = this.stores.get(lane.dataset.cluster);
-      const state = store.lab?.state();
-      const pod = store.pods[0];
+      const cleanupReason = store.cleanupReason;
+      const state = store.observedState;
+      const pod = cleanupReason ? null : store.pods[0];
       const started = Boolean(store.lab);
       anyStarted ||= started;
       const settled = Boolean(state?.ready && state.endpointSliceObserved && pod &&
         state.endpointCount === (pod.ready ? 1 : 0));
       const requestAdmission = store.requestAdmission();
       lane.dataset.state = store.busy ? "working"
-        : !started ? store.operationError?.operation === "start" ? "error" : "idle"
-          : !settled ? "working"
-            : state?.probeResponseStatus === 503 ? "probe-failing" : "ready";
+        : cleanupReason || (!started && store.operationError?.operation === "start") ? "error"
+          : !started ? "idle"
+            : !settled ? "working"
+              : state?.probeResponseStatus === 503 ? "probe-failing" : "ready";
       const laneStatus = lane.querySelector("[data-lane-status]");
       const laneStatusText = store.busy ? "Working"
-        : !started
-        ? store.operationError?.operation === "start" ? "Error" : "Not started"
-        : !settled ? "Waiting"
-          : state?.probeResponseStatus === 503 ? "Not Ready" : "Ready";
+        : cleanupReason ? store.cleanupError !== null ? "Cleanup incomplete" : "Closed"
+          : !started ? store.operationError?.operation === "start" ? "Error" : "Not started"
+            : !settled ? "Waiting"
+              : state?.probeResponseStatus === 503 ? "Not Ready" : "Ready";
       laneStatus.textContent = laneStatusText;
       laneStatus.dataset.state = laneStatusText.toLowerCase().replaceAll(" ", "-");
       lane.querySelector("[data-pod]").textContent = pod?.name ?? "Not observed";
@@ -646,7 +809,7 @@ class ReadinessComponent extends HTMLElement {
         uidContinuity.textContent = "";
       }
       lane.querySelector("[data-restarts]").textContent = pod?.restartCount ?? "Not observed";
-      lane.querySelector("[data-probe]").textContent = `HTTP ${state?.probeResponseStatus ?? 200}`;
+      lane.querySelector("[data-probe]").textContent = cleanupReason ? "Not observed" : `HTTP ${state?.probeResponseStatus ?? 200}`;
       lane.querySelector("[data-ready]").textContent = pod ? String(pod.ready) : "Not observed";
       lane.querySelector("[data-count]").textContent = state?.endpointSliceObserved ? String(state.endpointCount) : "Not observed";
       lane.querySelector("[data-summary-ready]").textContent = pod ? String(pod.ready) : "Not observed";
@@ -673,7 +836,8 @@ class ReadinessComponent extends HTMLElement {
       const startHadFocus = document.activeElement === start;
       start.hidden = started;
       start.disabled = false;
-      start.setAttribute("aria-disabled", String(store.busy || store.closed || started));
+      const startReason = started ? "" : store.startBlockReason();
+      start.setAttribute("aria-disabled", String(store.busy || store.closed || started || Boolean(startReason)));
       const requestButton = lane.querySelector('button[data-operation="request"]');
       requestButton.disabled = false;
       requestButton.setAttribute("aria-disabled", String(!requestAdmission.allowed));
@@ -693,8 +857,9 @@ class ReadinessComponent extends HTMLElement {
             : responseStatus !== 503;
         fail.closest("[data-control-group]").hidden = fail.hidden;
         restore.closest("[data-control-group]").hidden = restore.hidden;
-        fail.setAttribute("aria-disabled", String(store.busy || store.closed || !started || !settled || responseStatus === 503));
-        restore.setAttribute("aria-disabled", String(store.busy || store.closed || !started || !settled || responseStatus === 200));
+        const probeActionBlocked = store.busy || store.closed || !started || !settled || Boolean(resetGuidance);
+        fail.setAttribute("aria-disabled", String(probeActionBlocked || responseStatus === 503));
+        restore.setAttribute("aria-disabled", String(probeActionBlocked || responseStatus === 200));
       }
       for (const button of lane.querySelectorAll("button[data-operation]")) {
         const operation = button.dataset.operation;
@@ -715,7 +880,8 @@ class ReadinessComponent extends HTMLElement {
       {
         const output = lane.querySelector("output");
         let status;
-        if (store.busy) status = "Working…";
+        if (store.activeOperation === "reset") status = resetGuidance || cleanupReason;
+        else if (store.busy) status = "Working…";
         else if (store.operationError) {
           const label = store.operationError.operation === "start" ? "Cluster start failed"
             : store.operationError.operation === "request" ? "Request failed"
@@ -725,6 +891,8 @@ class ReadinessComponent extends HTMLElement {
             ? "Request failed."
             : `${label}: ${store.operationError.message}`;
         }
+        else if (cleanupReason) status = cleanupReason;
+        else if (startReason) status = startReason;
         else if (!started) status = store.message === "Cluster reset" ? "Cluster reset. Start this cluster again to begin." : "Cluster has not been started.";
         else if (!settled) status = "Waiting for Pod and EndpointSlice state to settle.";
         else if (store.message === "Request complete") status = "Request complete.";
@@ -736,11 +904,14 @@ class ReadinessComponent extends HTMLElement {
     }
     const baseline = this.stores.get(this.dataset.baseline);
     const probe = this.stores.get(this.dataset.probe);
-    const probeState = probe.lab?.state();
+    const probeState = probe.observedState;
     const probePod = probe.pods[0];
     const comparisonStatus = this.querySelector("[data-comparison-status]");
     let comparisonText;
-    if (!baseline.lab || !probe.lab) {
+    const cleanupGuidance = resetGuidance || baseline.cleanupReason || probe.cleanupReason;
+    if (cleanupGuidance) {
+      comparisonText = cleanupGuidance;
+    } else if (!baseline.lab || !probe.lab) {
       comparisonText = !baseline.lab && !probe.lab
         ? "Start each cluster to compare readiness."
         : "Start the other cluster to compare both lanes.";
@@ -755,7 +926,8 @@ class ReadinessComponent extends HTMLElement {
     }
     comparisonStatus.textContent = comparisonText;
     const comparison = comparisonStatus.closest(".k8s-readiness__comparison");
-    comparison.dataset.state = !baseline.lab && !probe.lab ? "idle"
+    comparison.dataset.state = cleanupGuidance ? "waiting"
+      : !baseline.lab && !probe.lab ? "idle"
       : !baseline.lab || !probe.lab ? "waiting"
         : !probeState?.ready || !probeState.endpointSliceObserved || !probePod ? "waiting"
         : probeState.probeResponseStatus === 503 && !probePod.ready && probeState.endpointCount === 0 ? "probe-failing"
@@ -765,23 +937,27 @@ class ReadinessComponent extends HTMLElement {
     reset.disabled = false;
     const resetTools = this.querySelector("[data-reset-tools]");
     const resetHadFocus = document.activeElement === reset;
-    resetTools.dataset.available = String(anyStarted);
-    resetTools.setAttribute("aria-hidden", String(!anyStarted));
-    resetTools.inert = !anyStarted;
-    const resetUnavailable = this.resetting || [...this.stores.values()].some(store => store.busy || store.closed);
+    const resetting = this.article.resetPhase === "working";
+    const showReset = anyStarted || resetting;
+    resetTools.dataset.available = String(showReset);
+    resetTools.setAttribute("aria-hidden", String(!showReset));
+    resetTools.inert = !showReset;
+    const resetUnavailable = resetting || [...this.stores.values()].some(store => store.busy || store.closed);
     reset.setAttribute("aria-disabled", String(resetUnavailable));
     const resetReason = this.querySelector("[data-reset-reason]");
-    resetReason.textContent = resetUnavailable ? "Wait for both clusters to finish before resetting." : "";
-    resetReason.hidden = !resetUnavailable || !anyStarted;
+    resetReason.textContent = resetting ? resetGuidance : resetUnavailable ? "Wait for both clusters to finish before resetting." : "";
+    resetReason.hidden = !resetUnavailable || !showReset;
     if (resetUnavailable) reset.setAttribute("aria-describedby", resetReason.id);
     else reset.removeAttribute("aria-describedby");
-    if (resetHadFocus && !anyStarted) comparisonStatus.focus();
+    if (resetHadFocus && !showReset) comparisonStatus.focus();
   }
 
   actionReason(operation, store, state, started, settled, requestAdmission) {
     if (store.closed) return "This cluster is closed. Reset both clusters to begin again.";
+    if (this.article.resetReason) return this.article.resetReason;
+    if (store.cleanupReason) return store.cleanupReason;
     if (store.busy) return "Working. Wait for this cluster to finish.";
-    if (operation === "start") return started ? "This cluster has already started." : "";
+    if (operation === "start") return started ? "This cluster has already started." : store.startBlockReason();
     if (!started) return "Start this cluster first.";
     if (operation === "request") return requestAdmission.allowed ? "" : requestAdmission.reason;
     if (!settled) return "Waiting for Pod and EndpointSlice state to settle.";
@@ -796,21 +972,31 @@ customElements.define("markata-k8s-topology", class extends LabComponent {});
 customElements.define("markata-k8s-action", class extends LabComponent {});
 customElements.define("markata-k8s-readiness", ReadinessComponent);
 
-function closeArticle(article, stores) {
-  for (const store of stores.values()) {
-    void store.close().catch(error => console.error("Kubernetes lab cleanup failed", error));
+function closeArticle(article) {
+  article.closed = true;
+  articles.delete(article.element);
+  for (const store of article.stores.values()) {
+    store.closed = true;
+    store.views.clear();
+    if (!store.lab) continue;
+    drainingStores.add(store);
+    void store.closeLab().catch(error => console.error("Kubernetes lab cleanup failed", error));
   }
-  articles.delete(article);
 }
 // Also release an article replaced by same-document navigation.
 const observer = new MutationObserver(() => {
-  for (const [article, stores] of articles) {
-    if (!article.isConnected) closeArticle(article, stores);
+  let changed = false;
+  for (const article of articles.values()) {
+    if (article.connected) continue;
+    closeArticle(article);
+    changed = true;
   }
+  if (changed) notifyArticles();
 });
 observer.observe(document.documentElement, { childList: true, subtree: true });
 window.addEventListener("pagehide", event => {
   if (event.persisted) return;
+  pageClosing = true;
   observer.disconnect();
-  for (const [article, stores] of articles) closeArticle(article, stores);
+  for (const article of articles.values()) closeArticle(article);
 });

@@ -542,6 +542,14 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await evaluate(`${standaloneIncident}.querySelector("button").click()`);
   await until(`${topologyResults}[1].includes("HTTP 200")`);
   assert.equal(await evaluate(`${topologyViews}[1].querySelector("[data-last-success]").textContent`), "HTTP 200");
+  await expireRequest(evaluate, `${topologyViews}[1].store`);
+  assert.deepEqual(await evaluate(`(()=>{
+    const view=${topologyViews}[1];
+    return [view.store.pods.length,view.querySelector("[data-phase]").textContent,
+      view.querySelector("[data-nodes] .k8s-topology__pod-name"),view.querySelector("[data-count]").textContent,
+      view.querySelector("[data-last-success]").textContent];
+  })()`), [0, "Closed", null, "Not observed", "HTTP 200"]);
+  assert.match(await evaluate(`${topologyViews}[1].querySelector("output").textContent`), /Request failed: Simulated request timed out/);
   assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "the mobile topology must not overflow horizontally");
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
   assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "dark reduced-motion layout must remain within the mobile viewport");
@@ -942,25 +950,56 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   assert.equal(await evaluate(`${probeStore}.lab.state().lastRequest.status`), 200, "the engine's prior success remains distinct from the thrown attempt");
   await evaluate(`${probeStore}.lab.request=${probeStore}.__originalRequest; delete ${probeStore}.__originalRequest`);
 
-  await evaluate(`window.__readinessLabs=[${baseStore}.lab,${probeStore}.lab]`);
   await evaluate(`{
-    const lab=${probeStore}.lab;
-    const close=lab.close.bind(lab);
-    let failOnce=true;
-    lab.close=async()=>{if(failOnce){failOnce=false;throw new Error("simulated close failure")};return close()};
-    window.__probeClose=close;
+    const labs=window.__readinessLabs=[${baseStore}.lab,${probeStore}.lab];
+    const closes=window.__resetCloses=[0,0];
+    const [closeBaseline,closeProbe]=labs.map(lab=>lab.close.bind(lab));
+    const baselineGate=new Promise(resolve=>{window.__releaseBaseline=resolve});
+    labs[0].close=async()=>{
+      closes[0]++;
+      await baselineGate;
+      return closeBaseline();
+    };
+    labs[1].close=async()=>{
+      if(++closes[1] === 1) throw new Error("simulated close failure");
+      return closeProbe();
+    };
   }`);
   await evaluate(`${readiness}.querySelector('button[data-operation="reset"]').click()`);
-  await until(`${probeStore}.operationError?.operation === "reset" && !${probeStore}.busy && !${baseStore}.busy`);
+  await until(`${probeStore}.operationError?.operation === "reset" && ${baseStore}.busy`);
+  await evaluate(`{
+    const view=${readiness};
+    window.__resetMirror=view.cloneNode(true);
+    view.after(window.__resetMirror);
+  }`);
+  const mirrorReset = `window.__resetMirror.querySelector('button[data-operation="reset"]')`;
+  assert.equal(await evaluate(`${mirrorReset}.getAttribute("aria-disabled")`), "true", "every readiness placement shares pending reset");
+  await evaluate(`${mirrorReset}.click(); window.__resetMirror.article.reset()`);
+  assert.deepEqual(await evaluate("window.__resetCloses"), [1, 1], "a concurrent remount cannot close either adapter twice");
+  await evaluate("window.__releaseBaseline()");
+  await until(`${readiness}.article.resetPhase === "failed"`);
+  assert.equal(await evaluate(`${baseStore}.lab`), null, "the successful lane releases its adapter");
   assert.equal(await evaluate(`${probeStore}.lab === window.__readinessLabs[1]`), true, "failed reset retains ownership of the cluster");
-  assert.equal(await evaluate(`${probeStore}.pods.length`), 1, "failed reset retains observations for the still-owned instance");
+  assert.deepEqual(await evaluate(`[
+    ${probeStore}.pods.length,
+    ${probe}.querySelector('[data-probe]').textContent,
+    ${probe}.querySelector('[data-count]').textContent,
+    ${probe}.querySelector('[data-summary-result]').textContent,
+    ${compactViews}[1].querySelector('[data-uid]').title
+  ]`), [0, "Not observed", "Not observed", "Not sent", ""], "failed cleanup clears stale observations in all placements");
   assert.equal(await evaluate(`${probe}.querySelector("output").textContent`), "Reset failed: simulated close failure");
-  assert.equal(await evaluate(`${probe}.querySelector('[data-lane-status]').textContent`), "Ready", "a failed reset does not erase the still-observed readiness state");
-  await evaluate(`${probeStore}.perform("start")`);
+  assert.equal(await evaluate(`${probe}.querySelector('[data-lane-status]').textContent`), "Cleanup incomplete");
+  assert.match(await evaluate(`${readiness}.querySelector('[data-comparison-status]').textContent`), /Retry Reset experiment or reload the page/);
+  assert.equal(await evaluate(`${baseline}.querySelector('[data-operation="start"]').getAttribute("aria-disabled")`), "true");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-operation="request"]').getAttribute("aria-disabled")`), "true");
+  await evaluate(`Promise.all([${baseStore}.perform("start"),${probeStore}.perform("start"),${probeStore}.perform("request")])`);
+  assert.equal(await evaluate(`${baseStore}.lab`), null, "the successful lane cannot restart during a partial reset");
   assert.equal(await evaluate(`${probeStore}.lab === window.__readinessLabs[1]`), true, "a start attempt cannot allocate a duplicate after close fails");
-  await evaluate(`${probeStore}.lab.close=window.__probeClose; delete window.__probeClose`);
-  await evaluate(`${readiness}.querySelector('button[data-operation="reset"]').click()`);
-  await until(`${baseStore}.lab === null && ${probeStore}.lab === null && !${baseStore}.busy && !${probeStore}.busy`);
+  assert.equal(await evaluate(`${probeStore}.lastAttempt`), null, "a direct request cannot use a draining adapter");
+  await evaluate(`${mirrorReset}.click()`);
+  await until(`${readiness}.article.resetPhase === null`);
+  assert.deepEqual(await evaluate("window.__resetCloses"), [1, 2], "retry closes only the still-owned adapter");
+  await evaluate("window.__resetMirror.remove()");
   assert.deepEqual(await evaluate(`[${baseline},${probe}].map(lane=>[lane.querySelector('[data-pod]').textContent,lane.querySelector('[data-count]').textContent,lane.querySelector('[data-summary-result]').textContent])`), [
     ["Not observed", "Not observed", "Not sent"], ["Not observed", "Not observed", "Not sent"],
   ]);
@@ -975,10 +1014,256 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "the readiness article must not overflow horizontally");
 
   assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, 3);
+  await checkPreviewCleanup({ command, evaluate, until });
   const externalRequests = requests.filter(url => /^https?:/.test(url) && !url.startsWith(origin + "/"));
   assert.deepEqual(externalRequests, []);
   assert.deepEqual(exceptions, []);
-  const offsite = requests.filter(url => /^https?:/.test(url) && !url.startsWith(origin + "/"));
-  assert.deepEqual(offsite, []);
-  console.log("Article passed: selector/topology checks and readiness probe failure/recovery, same-state remount, reset, offline fallback, mobile layout, and zero off-site requests. Readiness screenshots saved under tools/kubernetes-labs/article/screenshots/.");
+  console.log("Article passed: selector/topology, readiness failure and recovery, paired reset, preview teardown, offline fallback, mobile layout, and zero off-site requests.");
+}
+
+async function checkPreviewCleanup({ command, evaluate, until }) {
+  await evaluate(`(async()=>{
+    const {openLab} = await import("/assets/kubernetes-lab/engine.mjs");
+    const original = document.querySelector("markata-k8s-readiness").closest("article");
+    const preview = window.__preview = {
+      original,
+      current: original,
+      template: original.cloneNode(true),
+      handles: new Set(),
+      detachedRenders: 0,
+      rejections: [],
+      view() { return this.current.querySelector("markata-k8s-readiness"); },
+      stores() { return [...this.view().stores.values()]; },
+      starts() { return [...this.view().querySelectorAll('[data-operation="start"]')]; },
+      swap(next = this.template.cloneNode(true)) {
+        this.current.replaceWith(next);
+        this.current = next;
+      },
+      deferClose(lab, waitForClose) {
+        // Keep the adapter's own deadline and completion tracking around a gated cluster close.
+        const close = lab.close.bind(lab);
+        const deferred = openLab({
+          cleanupTimeout:100,
+          clusterFactory:()=>({
+            servers:[],registerImage(){},on(){},init(){},apply(){},
+            informer:()=>({stop(){}}),
+            api:{corev1:{listNamespacedService:()=>({items:[]})}},
+            async close() {
+              await waitForClose();
+              return close();
+            },
+          }),
+        });
+        void deferred.ready.catch(()=>{});
+        lab.close = deferred.close;
+        lab.cleanupCompletion = deferred.cleanupCompletion;
+      },
+      observe() {
+        const view = this.view();
+        const render = view.render;
+        view.render = () => {
+          if (!view.isConnected) this.detachedRenders++;
+          for (const {lab} of view.stores.values()) {
+            if (lab) this.handles.add(lab);
+          }
+          render.call(view);
+        };
+      },
+    };
+    window.addEventListener("unhandledrejection", event => preview.rejections.push(String(event.reason)));
+    preview.observe();
+    preview.starts().forEach(button => button.click());
+  })()`);
+  const preview = "window.__preview";
+  await until(`${preview}.stores().every(store=>store.requestAdmission().allowed)`);
+  assert.equal(await evaluate(`${preview}.stores().every(store=>!window.__readinessLabs.includes(store.lab))`), true, "Start after a successful reset opens fresh adapters");
+  await evaluate(`{
+    const preview = ${preview};
+    preview.originalStores = preview.stores();
+    const [delayed, rejected] = preview.originalStores.map(store => store.lab);
+    preview.deferClose(delayed, () => new Promise(resolve => { preview.release = resolve }));
+    const close = delayed.close;
+    delayed.close = () => close().catch(error => {
+      preview.closeError = error.code;
+      throw error;
+    });
+    rejected.close = () => new Promise((resolve, reject) => { preview.reject = reject });
+    delayed.request = () => new Promise((resolve, reject) => { preview.rejectRequest = reject });
+    void preview.originalStores[0].perform("request");
+    preview.swap();
+  }`);
+  await until(`${preview}.reject && ${preview}.originalStores.every(store=>store.closed)`);
+  const startReasons = `${preview}.starts().map(button => document.getElementById(button.getAttribute("aria-describedby"))?.textContent)`;
+  await until(`${preview}.closeError === "MARKATA_LAB_TIMEOUT" && ${preview}.release && !${preview}.originalStores[0].cleanup`);
+  assert.equal(await evaluate(`${preview}.originalStores[0].lab !== null`), true, "a timed-out close keeps its slot while deferred cleanup runs");
+  assert.equal(await evaluate(`${preview}.starts().every(button=>button.getAttribute("aria-disabled") === "true")`), true);
+  assert.equal(await evaluate(`${startReasons}.every(reason=>reason?.includes("Waiting for clusters from the previous preview to close"))`), true);
+
+  // Remount the same article node, then replace it again while its old stores drain.
+  await evaluate(`${preview}.swap(${preview}.original)`);
+  assert.equal(await evaluate(`${preview}.stores().every(store=>!${preview}.originalStores.includes(store))`), true);
+  await evaluate(`${preview}.swap(); ${preview}.reject(new Error("preview close failed")); ${preview}.rejectRequest(new Error("disposed during request"))`);
+  await until(`${preview}.originalStores[1].cleanupError === "preview close failed"`);
+  for (let swap = 0; swap < 3; swap++) {
+    await evaluate(`${preview}.swap(); ${preview}.observe(); ${preview}.starts().forEach(button=>button.click())`);
+    await evaluate(`Promise.all(${preview}.stores().map(store=>store.perform("start")))`);
+    assert.equal(await evaluate(`${preview}.stores().every(store=>store.lab === null)`), true, "waiting and rejected cleanup still occupy their slots");
+    assert.equal(await evaluate(`${startReasons}.every(reason=>reason?.includes("Reload the page to start again"))`), true);
+    assert.equal(await evaluate(`${preview}.handles.size`), 2);
+  }
+
+  await evaluate(`${preview}.release()`);
+  await until(`${preview}.originalStores[0].lab === null && ${preview}.starts().every(button=>button.getAttribute("aria-disabled") === "false")`);
+  await evaluate(`{
+    const preview = ${preview};
+    const view = preview.view();
+    const render = view.render;
+    view.render = () => {
+      const [store] = preview.stores();
+      if (store.lab && !preview.stalledStore) {
+        preview.stalledStore = store;
+        const startup = store.lab.ready;
+        store.lab.ready = startup.then(() => new Promise(() => {}));
+        preview.deferClose(store.lab, () => new Promise(() => { preview.stalledCloseEntered = true; }));
+        const close = store.lab.close;
+        store.lab.close = () => {
+          preview.stalledCloseCalls = (preview.stalledCloseCalls || 0) + 1;
+          return close();
+        };
+      }
+      render.call(view);
+    };
+    preview.starts().forEach(button=>button.click());
+  }`);
+  await until(`${preview}.stalledStore?.busy && !${preview}.stores()[1].busy`);
+  assert.equal(await evaluate(`${preview}.stores()[1].lab`), null, "simultaneous starts compete for the single free slot");
+  await evaluate(`${preview}.swap()`);
+  await until(`${preview}.stalledCloseCalls === 1 && ${preview}.stalledCloseEntered && !${preview}.stalledStore.cleanup`);
+  for (let swap = 0; swap < 3; swap++) {
+    await evaluate(`${preview}.swap(); ${preview}.observe(); ${preview}.starts().forEach(button=>button.click())`);
+    await evaluate(`Promise.all(${preview}.stores().map(store=>store.perform("start")))`);
+    assert.equal(await evaluate(`${preview}.stores().every(store=>store.lab === null)`), true, "a never-settling close cannot free capacity");
+    assert.equal(await evaluate(`${preview}.handles.size`), 3);
+    assert.equal(await evaluate(`[...${preview}.handles].filter(lab=>!lab.state().closed).length`), 2);
+  }
+  assert.equal(await evaluate(`${preview}.originalStores[1].lab !== null && ${preview}.stalledStore.lab !== null`), true, "the page retains both unresolved adapters");
+  assert.equal(await evaluate(`${preview}.stalledCloseCalls`), 1, "later preview swaps do not restart a pending close");
+  assert.equal(await evaluate(`${preview}.originalStores.every(store=>store.views.size === 0) && ${preview}.stalledStore.views.size === 0`), true);
+  assert.equal(await evaluate(`${preview}.detachedRenders`), 0, "disposal and late request settlement never render detached subscribers");
+  assert.deepEqual(await evaluate(`${preview}.rejections`), []);
+
+  await command("Page.reload");
+  await until(`!window.__preview && document.querySelector('markata-k8s-readiness button[data-operation="start"]')?.getAttribute("aria-disabled") === "false"`);
+  await evaluate(`document.querySelectorAll('markata-k8s-readiness button[data-operation="start"]').forEach(button=>button.click())`);
+  await until(`[...document.querySelector("markata-k8s-readiness").stores.values()].every(store=>store.requestAdmission().allowed)`);
+  const probeStore = `document.querySelector("markata-k8s-readiness").stores.get("incident")`;
+  await until(`${probeStore}.pods[0]?.ready && ${probeStore}.lab.state().endpointCount === 1`);
+  await evaluate(`${probeStore}.perform("request")`);
+  assert.equal(await evaluate(`${probeStore}.lastSuccess`), "HTTP 200");
+  const closedViews = `(()=>{
+    const lane=document.querySelector('markata-k8s-readiness [data-lane="probe"]');
+    const mirror=document.querySelector('markata-k8s-view[data-fixture="readiness-probe"][data-cluster="incident"]');
+    return [${probeStore}.pods.length,${probeStore}.initialPodUID,
+      lane.querySelector("[data-lane-status]").textContent,
+      ...[lane,mirror].flatMap(view=>["uid","ready","count"].map(field=>view.querySelector("[data-"+field+"]").textContent)),
+      mirror.querySelector("[data-uid]").title,mirror.querySelector("[data-last-success]").textContent];
+  })()`;
+  const unobserved = ["Not observed", "Not observed", "Not observed"];
+  await expireRequest(evaluate, probeStore, {
+    async pending() {
+      await until("Boolean(window.__releaseRequestCleanup && window.__expireRequestCleanup)");
+      assert.equal(await evaluate(`${probeStore}.requestPending && !${probeStore}.operationError`), true, "the request must still be waiting for cleanup");
+      assert.deepEqual(await evaluate(closedViews), [0, null, "Working", ...unobserved, ...unobserved, "", "HTTP 200"],
+        "the adapter clears workload observations before request teardown completes");
+    },
+    async incomplete() {
+      assert.deepEqual(await evaluate(closedViews), [0, null, "Cleanup incomplete", ...unobserved, ...unobserved, "", "HTTP 200"]);
+      assert.match(await evaluate(`${probeStore}.cleanupError`), /Cluster teardown timed out/);
+    },
+  });
+  await until(`${probeStore}.cleanupError === null`);
+  assert.deepEqual(await evaluate(closedViews), [0, null, "Closed", ...unobserved, ...unobserved, "", "HTTP 200"]);
+  assert.match(await evaluate(`document.querySelector('[data-lane="probe"] [data-summary-result]').textContent`), /Request failed: Simulated request timed out/);
+  assert.match(await evaluate(`document.querySelector('markata-k8s-view[data-fixture="readiness-probe"][data-cluster="incident"] [data-result]').textContent`), /Request failed: Simulated request timed out/);
+  await evaluate(`document.querySelector('markata-k8s-readiness button[data-operation="reset"]').click()`);
+  await until(`document.querySelector("markata-k8s-readiness").article.resetPhase === null`);
+  await checkResetAfterFailedStart({ evaluate, until });
+}
+
+async function expireRequest(evaluate, storeExpression, cleanupChecks) {
+  await evaluate(`(()=>{
+    const store=${storeExpression};
+    const schedule=window.setTimeout;
+    const allSettled=Promise.allSettled;
+    if (${Boolean(cleanupChecks)}) {
+      Promise.allSettled=function(tasks) {
+        Promise.allSettled=allSettled;
+        const gate=new Promise(resolve=>{window.__releaseRequestCleanup=resolve});
+        return Promise.all([allSettled.call(this,tasks),gate]).then(([results])=>results);
+      };
+    }
+    window.setTimeout=(callback,delay,...args)=>{
+      // Expire the adapter's real request deadline without waiting 15 seconds.
+      if(delay>=14900 && delay<=15000){
+        callback(...args);
+        return 0;
+      }
+      const timer=schedule(callback,delay,...args);
+      if (${Boolean(cleanupChecks)} && delay===5000 && !window.__expireRequestCleanup) {
+        window.__expireRequestCleanup=()=>{
+          clearTimeout(timer);
+          callback(...args);
+        };
+      }
+      return timer;
+    };
+    window.__expiringRequest=(async()=>{
+      try {
+        await store.perform("request");
+        return {closed:store.lab.state().closed, result:store.lastAttempt?.result};
+      } finally {
+        window.setTimeout=schedule;
+        Promise.allSettled=allSettled;
+      }
+    })().catch(error=>({error:String(error)}));
+  })()`);
+  if (cleanupChecks) {
+    try {
+      await cleanupChecks.pending();
+      await evaluate("window.__expireRequestCleanup()");
+      await evaluate("window.__expiringRequest");
+      await cleanupChecks.incomplete();
+    }
+    finally { await evaluate("window.__releaseRequestCleanup?.()"); }
+  }
+  const outcome = await evaluate("window.__expiringRequest");
+  assert.deepEqual(outcome, { closed: true, result: "Request failed: Simulated request timed out after 15000 ms" });
+}
+
+async function checkResetAfterFailedStart({ evaluate, until }) {
+  const readiness = `document.querySelector("markata-k8s-readiness")`;
+  const baseline = `${readiness}.querySelector('[data-lane="baseline"]')`;
+  const baseStore = `${readiness}.stores.get("healthy")`;
+  const probeStore = `${readiness}.stores.get("incident")`;
+  await evaluate(`{
+    const view=${readiness};
+    const store=${baseStore};
+    const render=view.render;
+    view.render=()=>{
+      if (store.lab) {
+        store.lab.waitForConvergence=async()=>{throw new Error("simulated startup failure")};
+        view.render=render;
+      }
+      render.call(view);
+    };
+    ${baseline}.querySelector('[data-operation="start"]').click();
+  }`);
+  await until(`${baseStore}.operationError?.operation === "start" && !${baseStore}.busy && !${baseStore}.lab`);
+  assert.equal(await evaluate(`${baseline}.querySelector("[data-lane-status]").textContent`), "Error");
+  await evaluate(`${readiness}.querySelector('[data-lane="probe"] [data-operation="start"]').click()`);
+  await until(`${probeStore}.requestAdmission().allowed`);
+  await evaluate(`${readiness}.querySelector('[data-operation="reset"]').click()`);
+  await until(`${readiness}.article.resetPhase === null && !${probeStore}.lab`);
+  assert.equal(await evaluate(`${baseStore}.operationError`), null, "reset clears a failed start even after its adapter is gone");
+  assert.equal(await evaluate(`${baseline}.querySelector("[data-lane-status]").textContent`), "Not started");
 }

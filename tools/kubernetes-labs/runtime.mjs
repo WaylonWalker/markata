@@ -88,6 +88,7 @@ export function openLab({
   onChange = () => {},
   onEvent = () => {},
   onError = () => {},
+  onCloseStart = () => {},
   clusterOptions = {},
   clusterFactory = options => new Cluster(options),
   startupTimeout = startupTimeoutMs,
@@ -191,21 +192,9 @@ export function openLab({
       await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)));
     }
   }
-  async function stopInformer(informer, deadline, errors) {
-    if (!informer) return;
-    let stopping;
-    try { stopping = informer.stop(); }
-    catch (error) { errors.push(error); return; }
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) {
-      errors.push(timeoutError("Informer teardown", cleanupTimeout));
-      return;
-    }
-    try { await withTimeout(stopping, remaining, "Informer teardown"); }
-    catch (error) { errors.push(error); }
-  }
   function close() {
-    if (!closed) {
+    const startingClose = !closed;
+    if (startingClose) {
       closed = true;
       // In 0.6.1 Cluster.close() cancels its context, then closes servers and
       // clears the clock. It does not await init(), so public teardown must wait
@@ -222,20 +211,13 @@ export function openLab({
         : Promise.resolve();
       const cleanupTask = (async () => {
         await settleStartup;
-        const errors = [];
-        const deadline = Date.now() + cleanupTimeout;
-        let clusterClose;
-        try { clusterClose = cluster.close(); }
-        catch (error) { clusterClose = Promise.reject(error); }
-        const remaining = deadline - Date.now();
-        if (remaining <= 0) errors.push(timeoutError("Cluster teardown", cleanupTimeout));
-        else {
-          try { await withTimeout(clusterClose, remaining, "Cluster teardown"); }
-          catch (error) { errors.push(error); }
-        }
-        for (const informer of [podInformer, serviceInformer, endpointInformer]) {
-          await stopInformer(informer, deadline, errors);
-        }
+        const informers = [podInformer, serviceInformer, endpointInformer].filter(Boolean);
+        const stops = [
+          Promise.resolve().then(() => cluster.close()),
+          ...informers.map(informer => Promise.resolve().then(() => informer.stop())),
+        ];
+        const results = await Promise.allSettled(stops);
+        const errors = results.filter(result => result.status === "rejected").map(result => result.reason);
         if (errors.length === 1) throw errors[0];
         if (errors.length > 1) throw new AggregateError(errors, "Cluster teardown failed");
       })();
@@ -245,7 +227,12 @@ export function openLab({
       });
       closeTask = trackedCleanup;
     }
-    return withTimeout(closeTask, cleanupTimeout, "Cluster teardown");
+    const closing = withTimeout(closeTask, cleanupTimeout, "Cluster teardown");
+    if (startingClose) {
+      try { onCloseStart(); }
+      catch (error) { console.error("Kubernetes lab close notification failed", error); }
+    }
+    return closing;
   }
   async function closeAfterRequestTimeout(error) {
     try { await close(); }
@@ -372,6 +359,7 @@ export function openLab({
     snapshot,
     state,
     close,
+    cleanupCompletion: () => closeTask,
     waitForConvergence,
     async setProbeFailed(failed) {
       ensureOpen();

@@ -18,6 +18,13 @@ The documented engine supports Deployment/ReplicaSet, Pod, Service (ClusterIP/No
 - Return a disposable lab handle before startup completes. Bound startup, requests, and cleanup to 30 s, 15 s, and 5 s. One absolute request deadline covers initialization readiness, route convergence, and the engine fetch. Dispose during init must cancel the engine context before startup can install informers or apply resources. Guard each awaited node boot and control-plane pod boundary so late init stops before beginning more startup work.
 - In Webernetes 0.6.1, `Cluster.init()` has no `AbortSignal` parameter. `Cluster.close()` cancels its context synchronously, then awaits node shutdown before closing etcd and clearing the clock. Its implementation does not await an in-flight `init()`, so calling public close while a node boot is delayed can let init create work after the clock is cleared. With this exact locked version, the adapter invokes the package's runtime-private `cancelContext` method first and waits for init to settle before calling public `close()`. The bounded adapter close rejects if init has not settled by its deadline; deferred cleanup continues, and a successful close only resolves after nodes, informers, and the clock are stopped. Re-audit this private lifecycle hook before any package upgrade. `Cluster.fetch()` passes the cluster context to the network layer; its fallback fetch listens for context cancellation and aborts its `AbortController`. Dispose during fetch must settle the adapter request promptly.
 - Close clusters and informers when disposed. Await both sides of paired UI operations before restoring controls. Cleanup errors must not replace the primary startup/request error. No subscriber updates may occur after close resolves, and UI busy state must clear in a `finally` path.
+- The cleanup deadline bounds each caller's wait. The adapter exposes a
+  separate task that confirms success only after the cluster and all
+  informers stop. Reading the task does not start another attempt. A
+  timeout does not cancel an underlying stop or start a duplicate.
+- The adapter signals the start of close before it waits for cleanup. The
+  article uses this signal to remove current workload observations during
+  cleanup, including when a request times out.
 - Reject caller-supplied and external request targets at the adapter boundary. The spike sends only its fixed simulated NodePort request; its offline Chromium test must record no off-site requests.
 - Future renderer wiring must use existing Markata locally bundled renderer assets; this first spike lives under tools/ and is not a supported site renderer.
 
@@ -70,7 +77,17 @@ Service and waits for convergence. The last completed request attempt and last
 successful request remain visible as historical results until Reset; current
 selector, Pod and EndpointSlice observations remain separate.
 Each action requires a click. Scrolling and remounting never apply actions.
-Page teardown closes the adapters. Other pages and feeds require no lab module.
+Page teardown or same-document article replacement starts closing the old
+adapters and immediately detaches their subscribers. A replacement article
+gets fresh stores. Count all instances that are starting, running, or awaiting
+confirmed teardown toward a limit of two per page, across all article
+generations. Check this limit again immediately before opening an adapter.
+Retain each detached adapter in a draining registry until its cleanup
+succeeds. A close rejection or timeout leaves the slot reserved. When the
+adapter confirms that deferred cleanup succeeded, free the slot and refresh
+the controls in the current article. Replacement controls show when cleanup
+holds the budget and direct the reader to reload if cleanup fails or stalls.
+Other pages and feeds require no lab module.
 
 This is a local, fixed-fixture experiment. Public author-configurable labs
 remain blocked on the network boundary and validation gates in #2279.
@@ -239,12 +256,21 @@ summary. Identify observed Pod and EndpointSlice fields in the lane summaries
 and use "Not observed" before a snapshot exists. Keep the Ready lane status at
 4.5:1 text contrast in light themes, and retain each lane's state border on
 mobile.
-A reset closes both clusters and returns the article stores to their unstarted
-state. Starting again opens new instances. Repeated readiness fences may reuse the same two clusters only in
-the same baseline/probe roles; the renderer rejects swapped roles because
-those controls mutate shared article state. If startup fails after snapshots
-arrive, discard those Pod observations and the initial UID before retrying. No
-scroll or remount operation changes state.
+A reset closes both clusters and clears their observations. Starting again
+opens new instances after both closes succeed. Reset also clears errors and
+history from a lane whose earlier startup failed and released its adapter.
+Reset progress and failure
+belong to the article so repeated or remounted controls share them. If either
+close fails, retain that adapter and report a cleanup failure on its lane.
+Keep both lanes unavailable for other actions until the reader retries Reset
+experiment successfully or reloads the page. A retry closes only adapters
+still owned by the article. A cluster pending cleanup does not present its
+prior Pod or routing observations as current state. If startup fails after
+snapshots arrive, discard those observations and the initial UID before
+retrying. Repeated readiness fences may reuse the same two clusters only in
+the same baseline/probe roles. The renderer rejects swapped roles because
+these controls mutate shared article state. Scrolling or remounting a view
+does not trigger a lab action.
 
 The component reports only the adapter's captured evidence: Pod name and
 phase, full UID, restart count, fixture probe response status, Pod Ready
@@ -269,11 +295,14 @@ distinct dashed and solid borders. The request result spells out
 All views of a cluster share separate pending, latest-completed-attempt, and
 last-success values. A thrown request is shown as the latest failed attempt
 without replacing the engine's previous request snapshot or last success.
-Request failures remain separate from observed workload readiness: a transport
-error must not relabel a Pod Ready when the Pod and EndpointSlice snapshots
-still report a settled Ready state.
-Reset clears this history only after close succeeds; a failed close retains
-the cluster handle and its observations for retry.
+Request failures remain separate from observed workload readiness. If a
+transport error leaves the cluster open, keep its Pod and EndpointSlice
+observations. If a request timeout closes the cluster, clear its current
+workload observations and retain the failed attempt and last success as
+request history. If cleanup fails or times out, show incomplete cleanup on
+that lane and preserve the primary request error. A later success clears the
+cleanup error. Reset clears the request history. A failed close retains the
+cluster handle for retry.
 When a lane's observed Pod UID remains the same as its initial UID, the view
 states this visibly; it must not rely on a tooltip to explain continuity.
 

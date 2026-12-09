@@ -64,8 +64,11 @@ Pod Ready condition, and EndpointSlice ready endpoint count. The configured
 probe response is shown separately as input. All views of one cluster share the pending
 request, latest completed attempt, and last successful request. A thrown
 request appears as the latest failed attempt without replacing the previous
-success or changing the observed Ready status. A failed close keeps cluster
-ownership and observations so Reset can be retried. Unavailable controls
+success or changing the observed Ready status. If a request timeout closes the
+cluster, its views clear the Pod and EndpointSlice observations and keep both
+request results. If cleanup fails or times out, the lane shows **Cleanup
+incomplete**. If a reset fails, both lanes pause until cleanup succeeds.
+Unavailable controls
 explain why they cannot run beside the specific action; their accessible
 description points to the same visible reason. Activating an unavailable
 control has no effect. Each
@@ -75,6 +78,11 @@ does not start or reset a cluster.
 Repeated readiness comparisons must keep each cluster in the same lane. The
 renderer rejects a later comparison that swaps the baseline and probe names.
 If startup fails, retrying discards any Pod snapshot from the failed instance.
+
+If reset fails, select **Reset experiment** again. If cleanup still fails or
+stalls, reload the page. If a previous preview blocks **Start cluster** while
+it closes, wait for the control to become available. If the previous preview
+fails to close, reload the page.
 
 ## Scope and limits
 

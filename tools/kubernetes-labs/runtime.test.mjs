@@ -183,12 +183,19 @@ test("bounded close stops a delayed real node boot before it schedules kubelet t
 
   await runtimeProbeEntered;
   assert.ok(cluster.servers[0].ctx, "the first real server boot must be in progress");
-  await assert.rejects(lab.close(), error => error.code === "MARKATA_LAB_TIMEOUT"
+  const closing = lab.close();
+  const completion = lab.cleanupCompletion();
+  let completed = false;
+  const confirmed = completion.then(() => { completed = true; return true; }, () => false);
+  await assert.rejects(closing, error => error.code === "MARKATA_LAB_TIMEOUT"
     && /Cluster teardown timed out after 100 ms/.test(error.message));
+  assert.equal(lab.cleanupCompletion(), completion);
+  assert.equal(completed, false, "the bounded rejection must not report cleanup complete");
   assert.equal(closeCalls, 0, "public close must not clear the clock while init still owns it");
   assert.equal(cluster.servers[0].kubelet.runtimeStatusUpdaterPromise, undefined);
 
   releaseRuntimeProbe();
+  assert.equal(await confirmed, true, "cleanup must complete without another caller invoking close");
   const startup = await readySettled;
   assert.equal(startup.status, "rejected");
   await until(() => closeCalls === 1 && cluster.clock.pendingTaskCount() === 0, 5000);
@@ -202,7 +209,7 @@ test("bounded close stops a delayed real node boot before it schedules kubelet t
     "closed initialization must stop before starting later nodes");
   await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal(cluster.clock.pendingTaskCount(), 0, "late init work must be cleared by final teardown");
-  await lab.close();
+  assert.equal(lab.cleanupCompletion(), completion, "late cleanup must retain its successful confirmation");
 });
 
 test("startup timeout closes an initializer that ignores cancellation and blocks late continuation", { timeout: 30000 }, async () => {
@@ -268,12 +275,77 @@ test("cluster close can be retried after cleanup rejects", { timeout: 30000 }, a
 
   await lab.ready;
   await assert.rejects(lab.close(), /temporary cluster close failure/);
+  assert.equal(lab.cleanupCompletion(), undefined, "failed attempts must not report confirmed cleanup");
   assert.equal(closeAttempts, 1);
 
   await lab.close();
   assert.equal(closeAttempts, 2);
   assert.equal(lab.state().closed, true);
   assert.equal(cluster.clock.pendingTaskCount(), 0);
+});
+
+test("close deadlines leave cluster and informer cleanup tracked until both finish", { timeout: 30000 }, async () => {
+  const clusterGate = Promise.withResolvers();
+  const informerGate = Promise.withResolvers();
+  const clusterStopped = Promise.withResolvers();
+  let closeCalls = 0;
+  let stopCalls = 0;
+  let closeEvents = 0;
+  const lab = openLab({
+    cleanupTimeout: 100,
+    onCloseStart: () => closeEvents++,
+    clusterFactory: options => {
+      const cluster = new Cluster(options);
+      const close = cluster.close.bind(cluster);
+      cluster.close = async () => {
+        closeCalls++;
+        await clusterGate.promise;
+        await close();
+        clusterStopped.resolve();
+      };
+      const informer = cluster.informer.bind(cluster);
+      cluster.informer = (resource, callback, informerOptions) => {
+        const watch = informer(resource, callback, informerOptions);
+        if (resource === "pods") {
+          const stop = watch.stop.bind(watch);
+          watch.stop = async () => {
+            stopCalls++;
+            await informerGate.promise;
+            await stop();
+          };
+        }
+        return watch;
+      };
+      return cluster;
+    },
+  });
+  try {
+    await lab.ready;
+    const closing = lab.close();
+    const completion = lab.cleanupCompletion();
+    let success = false;
+    const confirmed = completion.then(() => { success = true; return true; }, () => false);
+    assert.equal(lab.state().closed, true);
+    assert.equal(closeEvents, 1, "the close callback runs before teardown settles");
+    await assert.rejects(closing, { code: "MARKATA_LAB_TIMEOUT" });
+    assert.equal(lab.cleanupCompletion(), completion);
+    assert.equal(success, false);
+    assert.equal(stopCalls, 1, "informer shutdown starts even if cluster shutdown stalls");
+
+    clusterGate.resolve();
+    await clusterStopped.promise;
+    await assert.rejects(lab.close(), { code: "MARKATA_LAB_TIMEOUT" });
+    assert.equal(success, false, "stopping the cluster alone cannot confirm cleanup");
+    assert.deepEqual([closeCalls, stopCalls, closeEvents], [1, 1, 1], "retry waits on the existing cleanup");
+
+    informerGate.resolve();
+    assert.equal(await confirmed, true);
+    assert.equal(lab.cleanupCompletion(), completion);
+  } finally {
+    clusterGate.resolve();
+    informerGate.resolve();
+    await lab.close();
+  }
 });
 
 test("dispose during a real in-flight fetch cancels it and leaves no post-close updates", { timeout: 30000 }, async () => {
