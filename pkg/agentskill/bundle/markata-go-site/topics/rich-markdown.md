@@ -297,3 +297,7 @@ Official renderer wheels include readable Lucide/Feather notices in dist-info/li
 Executable installed wheels can render from read-only site-packages. Preserve
 the executable bit when packaging; prefer the persistent Go server for frequent
 interactive renders. See the Python renderer guide for packaging and size details.
+
+## Published code diffs
+
+Use a `diff` fence inside `md-diff` for a single-file unified patch with computed addition/deletion counts. Provide actual hunk headers and original patch lines; do not fabricate counts. Use the existing fence title syntax for filenames. This is a static report, not an editor or apply action.

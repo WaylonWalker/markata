@@ -1001,6 +1001,29 @@ No syntax highlighting applied
 </code></pre>
 ```
 
+### Published unified diffs
+
+Use a normal `diff` code fence for a patch. Wrap a single-file unified patch
+in `md-diff` to show a static addition/deletion summary, calculated from
+validated hunk lengths. File headers are not counted. The original patch
+remains available through the usual code copy controls. Malformed or
+unsupported patches remain visible without a misleading summary. This
+component never applies patches or reads a Git repository.
+
+~~~~markdown
+::: md-diff
+
+```diff title="deployment.yaml"
+@@ -1,2 +1,3 @@
+ spec:
+-  replicas: 1
++  replicas: 3
++  minReadySeconds: 10
+```
+
+:::
+~~~~
+
 ### Syntax Highlighting
 
 Specify the language after the opening fence for syntax highlighting:

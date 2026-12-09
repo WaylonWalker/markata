@@ -367,7 +367,7 @@ func (r *containerHTMLRenderer) renderSectionKicker(w util.BufWriter, _ []byte, 
 // renderContainer renders a Container node to HTML.
 //
 //nolint:errcheck // WriteString errors are handled at a higher level in goldmark
-func (r *containerHTMLRenderer) renderContainer(w util.BufWriter, _ []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
+func (r *containerHTMLRenderer) renderContainer(w util.BufWriter, source []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
 	container, ok := n.(*Container)
 	if !ok {
 		return ast.WalkContinue, nil
@@ -448,6 +448,7 @@ func (r *containerHTMLRenderer) renderContainer(w util.BufWriter, _ []byte, n as
 		_, _ = w.WriteString(">\n")
 		r.renderGauge(w, container)
 		r.renderSparkline(w, container)
+		r.renderDiffSummary(w, source, container)
 	} else {
 		_, _ = w.WriteString("</" + tag + ">\n")
 	}

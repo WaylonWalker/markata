@@ -5830,3 +5830,17 @@ body.reader-mode::after {
     .post-content .md-tabs .md-tab-fallback-label { display: block !important; }
   }
 }
+
+@layer components {
+  .post-content .md-diff-summary {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: .8rem;
+    font-family: var(--font-mono, monospace);
+    font-size: .85em;
+    margin-block: .5rem;
+  }
+  .post-content .md-diff-added { color: var(--color-success, var(--color-text)); }
+  .post-content .md-diff-removed { color: var(--color-error, var(--color-text)); }
+}

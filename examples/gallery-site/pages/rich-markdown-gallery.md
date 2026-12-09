@@ -298,3 +298,19 @@ go install github.com/WaylonWalker/markata/cmd/markata@main
 ::::
 
 :::
+
+## Published code changes
+
+Illustrative deployment change, with computed patch counts:
+
+::: md-diff
+
+```diff title="deployment.yaml"
+@@ -1,2 +1,3 @@
+ spec:
+-  replicas: 1
++  replicas: 3
++  minReadySeconds: 10
+```
+
+:::

@@ -196,3 +196,7 @@ Implementations SHOULD test at minimum:
 3. content after an inner close remains inside the outer container
 4. named and attributed `:::` lines are treated as openers
 5. bare colon-only markers are the documented closing form
+
+## Published unified diffs
+
+An `md-diff` container with exactly one direct `diff` fence MAY render a static addition/deletion summary only when all unified hunk lengths validate. Metadata headers MUST NOT count as edits. The original fence MUST remain unchanged, readable and copyable. Malformed/unsupported or oversized patches MUST NOT get a misleading summary. No repository access, patch application or executable behavior is implied.
