@@ -8,6 +8,8 @@ class ClusterStore {
     this.busy = false;
     this.closed = false;
     this.result = "Unsent";
+    this.resultState = "unsent";
+    this.lastSuccess = "Unsent";
     this.message = "Initial configuration";
   }
 
@@ -37,24 +39,37 @@ class ClusterStore {
         this.message = "Cluster started";
       } else if (operation === "request" && this.lab) {
         this.message = "Sending request…";
+        this.result = "Pending";
+        this.resultState = "pending";
         this.notify();
         const response = await this.lab.request();
         this.result = response.status ? `HTTP ${response.status}` : response.code || response.error;
+        this.resultState = response.status >= 200 && response.status < 300 ? "success" : "error";
+        if (this.resultState === "success") this.lastSuccess = this.result;
         this.message = "Request complete";
       } else if (operation === "repair-selector" && this.lab) {
         if (this.lab.state().selectorApp !== "missing") return;
         this.result = "Unsent";
+        this.resultState = "unsent";
+        this.lastSuccess = "Unsent";
         this.message = "Updating Service…";
         this.notify();
         await this.lab.setBroken(false);
         this.message = "Selector repaired";
       }
     } catch (error) {
-      this.message = String(error);
+      const failure = error instanceof Error ? error.message : String(error);
+      this.message = operation === "request" ? `Request failed: ${failure}` : failure;
+      if (operation === "request") {
+        this.result = "Request failed";
+        this.resultState = "error";
+      }
       if (operation === "start" || this.lab?.state().closed) {
         const lab = this.lab;
         this.lab = null;
         this.result = "Unsent";
+        this.resultState = "unsent";
+        this.lastSuccess = "Unsent";
         await lab?.close();
       }
     } finally {
@@ -119,6 +134,8 @@ class LabComponent extends HTMLElement {
       this.querySelector("[data-selector]").textContent = "app: " + (state?.selectorApp ?? initial);
       this.querySelector("[data-count]").textContent = state?.endpointSliceObserved ? state.endpointCount : "—";
       this.querySelector("[data-result]").textContent = this.store.result;
+      this.querySelector("[data-result]").dataset.state = this.store.resultState;
+      this.querySelector("[data-last-success]").textContent = this.store.lastSuccess;
     }
     let status = message;
     if (operation && !lab && message === "Initial configuration") status = "Start the cluster to use this action";

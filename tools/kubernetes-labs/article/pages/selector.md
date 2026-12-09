@@ -9,15 +9,15 @@ tags: [kubernetes]
 
 Two Pods serve HTTP with the label `app: web`. Their Service looks for
 `app: missing`. A request can reach the Service port and still find no
-backend. Start the rollout cluster to inspect that gap.
+backend. Start the target cluster to inspect that gap.
 
 ```k8s-view
-cluster: rollout
+cluster: target
 title: Where does the Service send traffic?
 ```
 
 ```k8s-action
-cluster: rollout
+cluster: target
 operation: request
 ```
 
@@ -40,23 +40,23 @@ cluster: control
 title: Unchanged comparison Service
 ```
 
-## Repair the rollout
+## Repair the selector
 
-Change the rollout Service selector to `app: web`. The two existing Pods
+Change the target Service selector to `app: web`. The two existing Pods
 now match. Watch the ready endpoint count below, then send another request.
 
 ```k8s-action
-cluster: rollout
+cluster: target
 operation: repair-selector
 ```
 
 ```k8s-view
-cluster: rollout
+cluster: target
 title: Check the request path again
 ```
 
 ```k8s-action
-cluster: rollout
+cluster: target
 operation: request
 ```
 
@@ -64,7 +64,7 @@ The repaired Service returns HTTP 200. Scroll back to the first view to see
 the same result. The control Service still has zero endpoints.
 
 ```k8s-cluster
-name: rollout
+name: target
 ---
 apiVersion: apps/v1
 kind: Deployment
