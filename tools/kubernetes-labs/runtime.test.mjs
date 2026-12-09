@@ -47,8 +47,11 @@ test("busy controls recover after startup failure", async () => {
 test("two actual clusters converge, route, repair, scale, replace a Pod and close", { timeout: 90000 }, async () => {
   const errors = [];
   const updates = { healthy: 0, broken: 0 };
+  const changes = { healthy: [], broken: [] };
   const healthy = await openLab({ onError: error => errors.push(error), onChange: () => updates.healthy++ });
   const broken = await openLab({ broken: true, onError: error => errors.push(error), onChange: () => updates.broken++ });
+  const unsubscribeHealthy = healthy.subscribeResourceChanges(change => changes.healthy.push(change));
+  const unsubscribeBroken = broken.subscribeResourceChanges(change => changes.broken.push(change));
   try {
     await Promise.all([healthy.ready, broken.ready]);
     await Promise.all([healthy.waitForConvergence(), broken.waitForConvergence()]);
@@ -57,6 +60,23 @@ test("two actual clusters converge, route, repair, scale, replace a Pod and clos
     await until(() => [healthy, broken].every(lab => lab.snapshot().filter(pod => pod.ready).length === 2));
     await until(() => healthy.state().endpointCount === 2);
     assert.equal(broken.state().endpointCount, 0);
+
+    for (const lab of [healthy, broken]) {
+      assert.equal(lab.resourceSnapshot("pods").length, 2);
+      assert.equal(lab.resourceSnapshot("deployments").length, 1);
+      assert.equal(lab.resourceSnapshot("replicasets").length, 1);
+      assert.equal(lab.resourceSnapshot("services").length, 1);
+      assert.equal(lab.resourceSnapshot("endpointslices").length, 1);
+      const [deployment] = lab.resourceSnapshot("deployments");
+      assert.ok(Object.isFrozen(deployment));
+      assert.ok(Object.isFrozen(deployment.spec));
+      assert.throws(() => { deployment.spec.replicas = 99; }, TypeError);
+      assert.throws(() => lab.resourceSnapshot("nodes"), /Unsupported Kubernetes lab resource kind/);
+    }
+    assert.equal(healthy.resourceSnapshot("services")[0].spec.selector.app, "web");
+    assert.equal(broken.resourceSnapshot("services")[0].spec.selector.app, "missing");
+    assert.ok(changes.healthy.some(change => change.kind === "pods" && change.type === "add"));
+    assert.ok(changes.healthy.some(change => change.kind === "deployments" && change.type === "add"));
 
     assert.deepEqual(await healthy.request(), {
       status: 200, body: "hello from Markata's simulated HTTP server\n", error: null, code: null,
@@ -71,26 +91,65 @@ test("two actual clusters converge, route, repair, scale, replace a Pod and clos
     assert.throws(() => { before[0].name = "tampered"; }, TypeError);
     assert.notEqual(healthy.snapshot()[0].name, "tampered");
 
-    const removedUID = await healthy.replacePod();
+    const replacedUID = await healthy.replacePod();
+    await until(() => healthy.snapshot().filter(pod => pod.ready).length === 2
+      && !healthy.snapshot().some(pod => pod.uid === replacedUID));
+    assert.equal(new Set(healthy.snapshot().map(pod => pod.uid)).size, 2);
+
+    await assert.rejects(healthy.deletePod("not-a-fixture-pod"), /not part of the currently observed fixed workload/);
+    const beforeDelete = new Set(healthy.resourceSnapshot("pods").map(pod => pod.metadata.uid));
+    const victimName = healthy.snapshot().find(pod => pod.ready).name;
+    const removedUID = await healthy.deletePod(victimName);
+    assert.ok(changes.healthy.some(change => change.kind === "pods" && change.type === "delete"
+      && change.resource.metadata.uid === removedUID));
     await until(() => healthy.snapshot().filter(pod => pod.ready).length === 2
       && !healthy.snapshot().some(pod => pod.uid === removedUID));
     assert.equal(new Set(healthy.snapshot().map(pod => pod.uid)).size, 2);
+    const afterDelete = new Set(healthy.resourceSnapshot("pods").map(pod => pod.metadata.uid));
+    assert.equal([...beforeDelete].filter(uid => !afterDelete.has(uid)).length, 1);
+    assert.equal([...afterDelete].filter(uid => !beforeDelete.has(uid)).length, 1,
+      "the replacement must be observed with a new UID");
 
+    let detachedEvents = 0;
+    const detach = healthy.subscribeResourceChanges(() => detachedEvents++);
+    detach();
     await healthy.scale(3);
     await until(() => healthy.snapshot().filter(pod => pod.ready).length === 3);
+    assert.equal(healthy.resourceSnapshot("deployments")[0].spec.replicas, 3);
+    assert.equal(healthy.resourceSnapshot("pods").length, 3);
+    assert.equal(detachedEvents, 0, "an unsubscribed listener receives no subsequent informer events");
+    assert.ok(changes.healthy.some(change => change.kind === "replicasets" && change.type === "update"));
     assert.equal(broken.snapshot().filter(pod => pod.ready).length, 2);
 
+    assert.equal(broken.resourceSnapshot("endpointslices").flatMap(slice => slice.endpoints ?? []).length, 0);
     await broken.setBroken(false);
     await until(() => broken.state().endpointCount === 2);
     assert.equal((await broken.request()).status, 200);
     assert.equal(broken.state().endpointCount, 2);
+    assert.equal(broken.resourceSnapshot("services")[0].spec.selector.app, "web");
+    assert.equal(broken.resourceSnapshot("endpointslices").flatMap(slice => slice.endpoints ?? [])
+      .filter(endpoint => endpoint.conditions?.ready !== false).length, 2);
+    assert.ok(changes.broken.some(change => change.kind === "services" && change.type === "update"));
+    assert.ok(changes.broken.some(change => change.kind === "endpointslices" && change.type === "update"));
+    assert.equal(updates.healthy, changes.healthy.length,
+      "the existing onChange callback runs for every observed kind change");
+    assert.equal(updates.broken, changes.broken.length,
+      "the existing onChange callback includes Service and EndpointSlice changes");
     assert.deepEqual(errors, []);
 
+    unsubscribeHealthy();
     const beforeClose = { ...updates };
+    const changesBeforeClose = { healthy: changes.healthy.length, broken: changes.broken.length };
     await Promise.all([healthy.close(), broken.close()]);
     await Promise.all([healthy.close(), broken.close()]);
     await new Promise(resolve => setTimeout(resolve, 150));
     assert.deepEqual(updates, beforeClose, "informers must not update subscribers after close");
+    assert.deepEqual({ healthy: changes.healthy.length, broken: changes.broken.length }, changesBeforeClose,
+      "unsubscribed resource listeners must stay silent");
+    assert.equal(healthy.resourceSnapshot("pods").length, 3,
+      "the healthy lab retains its own scaled workload snapshot");
+    assert.equal(broken.resourceSnapshot("pods").length, 2,
+      "the repaired lab retains its independent workload snapshot");
     await assert.rejects(healthy.request(), /closed/);
     await assert.rejects(broken.request(), /closed/);
   } finally {
@@ -113,6 +172,59 @@ test("closing a cluster cancels pending scaling and settles teardown", { timeout
     const afterClose = updates;
     await new Promise(resolve => setTimeout(resolve, 150));
     assert.equal(updates, afterClose, "no queued informer updates may run after close resolves");
+  } finally {
+    await lab.close();
+  }
+});
+
+test("deletePod bounds a stalled API delete with its informer convergence deadline", { timeout: 30000 }, async () => {
+  const apiDeleteStarted = Promise.withResolvers();
+  const lab = openLab({
+    convergenceTimeout: 100,
+    clusterFactory: options => {
+      const cluster = new Cluster(options);
+      cluster.api.corev1.deleteNamespacedPod = () => {
+        apiDeleteStarted.resolve();
+        return new Promise(() => {});
+      };
+      return cluster;
+    },
+  });
+  try {
+    await lab.ready;
+    await lab.waitForConvergence();
+    const startedAt = Date.now();
+    const deleting = lab.deletePod(lab.snapshot()[0].name);
+    await apiDeleteStarted.promise;
+    await assert.rejects(deleting, error => error.code === "MARKATA_LAB_TIMEOUT"
+      && /Observed deletion of Pod/.test(error.message));
+    assert.ok(Date.now() - startedAt < 1000, "the API request must share the bounded convergence deadline");
+  } finally {
+    await lab.close();
+  }
+});
+
+test("closing during a stalled API delete settles the pending delete caller", { timeout: 30000 }, async () => {
+  const apiDeleteStarted = Promise.withResolvers();
+  const lab = openLab({
+    clusterFactory: options => {
+      const cluster = new Cluster(options);
+      cluster.api.corev1.deleteNamespacedPod = () => {
+        apiDeleteStarted.resolve();
+        return new Promise(() => {});
+      };
+      return cluster;
+    },
+  });
+  try {
+    await lab.ready;
+    await lab.waitForConvergence();
+    const deleting = lab.deletePod(lab.snapshot()[0].name);
+    await apiDeleteStarted.promise;
+    const closeStartedAt = Date.now();
+    await lab.close();
+    await assert.rejects(deleting, /Cluster is closed/);
+    assert.ok(Date.now() - closeStartedAt < 1000, "close must interrupt the delete wait promptly");
   } finally {
     await lab.close();
   }
