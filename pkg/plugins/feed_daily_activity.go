@@ -62,7 +62,8 @@ func groupDailyHours(posts []*models.Post) []dailyHourGroup {
 	rows := templates.PostsToMaps(posts)
 	offsets := make(map[int]struct{})
 	for i, post := range posts {
-		if post == nil || post.Date == nil || rows[i]["feed_time_precision"] == "" {
+		precision, ok := rows[i]["feed_time_precision"].(string)
+		if post == nil || post.Date == nil || !ok || precision == "" {
 			continue
 		}
 		_, offset := post.Date.Zone()
@@ -75,7 +76,7 @@ func groupDailyHours(posts []*models.Post) []dailyHourGroup {
 			continue
 		}
 		key, label := "unknown", "Time not specified"
-		if precision, _ := rows[i]["feed_time_precision"].(string); precision != "" {
+		if precision, ok := rows[i]["feed_time_precision"].(string); ok && precision != "" {
 			key = post.Date.Format("15:00 -07:00")
 			label = post.Date.Format("15:00")
 			if len(offsets) > 1 {
