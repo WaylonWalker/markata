@@ -119,7 +119,8 @@ func TestKubernetesLab_ForwardViewCanStartActionCluster(t *testing.T) {
 		t.Fatalf("render forward references: live=%v err=%v", live, err)
 	}
 	if !strings.Contains(body, `<markata-k8s-view data-cluster="demo" data-fixture="selector-match">`) ||
-		!strings.Contains(body, `<markata-k8s-action data-cluster="demo" data-fixture="selector-match" data-operation="request">`) {
+		!strings.Contains(body, `<markata-k8s-action data-cluster="demo" data-fixture="selector-match" data-operation="request">`) ||
+		!strings.Contains(body, `<span data-reason>Interactive controls require JavaScript.</span>`) {
 		t.Fatalf("forward references were not resolved: %s", body)
 	}
 }

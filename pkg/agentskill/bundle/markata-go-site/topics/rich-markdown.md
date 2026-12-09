@@ -329,6 +329,15 @@ Selector relationship text is derived from the fixed fixture, not observed Pod
 labels. Endpoint counts do not identify target Pods. Do not describe probes,
 Deployment ownership, events, logs, latency, production metrics, or real
 cluster state unless a future adapter exposes and verifies those fields.
+Topology Send and standalone `k8s-action` request controls use the same
+evidence-based gate. Wait for the observed Service, EndpointSlice, and complete
+Pod snapshot for the fixture. For a matching `app: web` selector, endpoint
+count must equal Ready Pod count. For `app: missing`, zero reported endpoints
+is a valid demonstration of connection refusal. An unready readiness fixture
+can also send when its Pod is observed but not Ready and the endpoint count is
+zero. Keep the visible block reason next to the control, and recheck admission
+at dispatch. Never imply that a prior request result reports the cluster's
+current routing state.
 When the current selector matches `app=web`, Send waits until the endpoint count
 equals the Ready Pod snapshot, including after repair. Keep repair failures
 visible in the action's live status if endpoint convergence fails after the

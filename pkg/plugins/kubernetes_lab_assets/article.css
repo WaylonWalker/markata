@@ -75,6 +75,7 @@ markata-k8s-action {
   align-items: center;
   gap: .4rem .75rem;
 }
+markata-k8s-action [data-reason] { color: var(--color-text-muted, currentColor); font-size: .85rem; }
 
 markata-k8s-topology .k8s-topology {
   --topology-gap: clamp(.75rem, 2vw, 1.25rem);

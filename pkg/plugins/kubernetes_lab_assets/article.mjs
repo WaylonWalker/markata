@@ -1,5 +1,6 @@
 // Each article owns its clusters. Removing a view only removes its subscription.
 const articles = new Map();
+let nextReasonId = 0;
 class ClusterStore {
   constructor(fixture) {
     this.fixture = fixture;
@@ -13,6 +14,59 @@ class ClusterStore {
     this.message = "Initial configuration";
     this.operationError = null;
     this.pods = [];
+    this.podSnapshotObserved = false;
+  }
+
+  requestAdmission() {
+    if (this.closed) return { allowed: false, code: "closed", reason: "This cluster has closed." };
+    if (this.busy) return { allowed: false, code: "busy", reason: "A cluster operation is already in progress." };
+    if (!this.lab) return { allowed: false, code: "not-started", reason: "Start the cluster before sending a request." };
+
+    const state = this.lab.state();
+    if (!state?.ready) return { allowed: false, code: "routing-not-ready", reason: "Waiting for Service routing state." };
+    if (!state.endpointSliceObserved) return { allowed: false, code: "endpoint-snapshot-missing", reason: "Waiting for the EndpointSlice snapshot before sending a request." };
+    if (!this.podSnapshotObserved) return { allowed: false, code: "pod-snapshot-missing", reason: "Waiting for the Pod snapshot before sending a request." };
+    const expectedPodCount = this.fixture === "readiness-probe" ? 1
+      : this.fixture === "selector-match" || this.fixture === "selector-mismatch" ? 2
+        : null;
+    if (expectedPodCount === null) {
+      return { allowed: false, code: "fixture-unsupported", reason: "Requests are unavailable for this unsupported workload fixture." };
+    }
+    if (this.pods.length !== expectedPodCount) {
+      return {
+        allowed: false,
+        code: "pod-snapshot-incomplete",
+        reason: `Waiting for all ${expectedPodCount} fixture Pods; ${this.pods.length} reported so far.`,
+      };
+    }
+    if (!Number.isSafeInteger(state.endpointCount) || state.endpointCount < 0) {
+      return { allowed: false, code: "endpoint-count-invalid", reason: "The reported EndpointSlice count is not valid yet." };
+    }
+
+    const readyPods = this.pods.filter(pod => pod.ready).length;
+    if (state.selectorApp === "web" && state.endpointCount !== readyPods) {
+      return {
+        allowed: false,
+        code: "endpoint-convergence",
+        reason: "Waiting for the EndpointSlice count to match the Ready Pod snapshot.",
+      };
+    }
+    if (state.selectorApp === "missing" && state.endpointCount !== 0) {
+      return {
+        allowed: false,
+        code: "endpoint-convergence",
+        reason: "The fixed app: missing selector should report zero endpoints before a request can be sent.",
+      };
+    }
+    if (state.selectorApp !== "web" && state.selectorApp !== "missing") {
+      return { allowed: false, code: "selector-unsupported", reason: "Requests are unavailable for this unsupported Service selector." };
+    }
+
+    return {
+      allowed: true,
+      code: "ready",
+      reason: state.endpointCount === 0 ? "Zero ready endpoints are reported; send is available to show the request result." : "",
+    };
   }
 
   notify() {
@@ -21,6 +75,15 @@ class ClusterStore {
 
   async perform(operation) {
     if (this.busy || this.closed) return;
+    if (operation === "request") {
+      const admission = this.requestAdmission();
+      if (!admission.allowed) {
+        this.operationError = null;
+        this.message = admission.reason;
+        this.notify();
+        return;
+      }
+    }
     this.busy = true;
     this.operationError = null;
     try {
@@ -32,7 +95,7 @@ class ClusterStore {
         if (this.closed) return;
         const lab = openLab({
           broken: this.fixture === "selector-mismatch",
-          onChange: pods => { this.pods = pods; this.notify(); },
+          onChange: pods => { this.pods = pods; this.podSnapshotObserved = true; this.notify(); },
           onError: error => { this.message = String(error); this.notify(); },
         });
         this.lab = lab;
@@ -74,6 +137,8 @@ class ClusterStore {
         this.result = "Unsent";
         this.resultState = "unsent";
         this.lastSuccess = "Unsent";
+        this.pods = [];
+        this.podSnapshotObserved = false;
         await lab?.close();
       }
     } finally {
@@ -114,6 +179,13 @@ class LabComponent extends HTMLElement {
     this.buttons = [...this.querySelectorAll("button[data-operation]")];
     this.button = this.querySelector("button");
     this.output = this.querySelector("output");
+    this.reason = this.querySelector("[data-reason]");
+    if (this.reason) {
+      if (!this.reason.id) this.reason.id = `markata-k8s-reason-${++nextReasonId}`;
+      for (const button of this.buttons) {
+        if (button.dataset.operation === "request") button.setAttribute("aria-describedby", this.reason.id);
+      }
+    }
     if (this.output) {
       this.output.setAttribute("role", "status");
       this.output.setAttribute("aria-live", "polite");
@@ -140,20 +212,29 @@ class LabComponent extends HTMLElement {
     const { lab, message, busy } = this.store;
     const operation = this.dataset.operation;
     const state = lab?.state();
+    const requestAdmission = operation === "request" ? this.store.requestAdmission() : null;
     let focusOutputAfterRender = false;
     if (this.localName === "markata-k8s-topology") {
       this.renderTopology(state, message, busy);
       return;
     }
     if (operation) {
-      const readyPods = this.store.pods.filter(pod => pod.ready).length;
-      const waitsForPods = operation === "request" && state?.endpointCount > readyPods;
-      const unavailable = !state?.ready || waitsForPods ||
-        (operation === "repair-selector" && state.selectorApp !== "missing");
+      const unavailable = operation === "request"
+        ? !requestAdmission.allowed
+        : !state?.ready || (operation === "repair-selector" && state.selectorApp !== "missing");
       const buttonHadFocus = document.activeElement === this.button;
       this.button.disabled = unavailable && !busy;
       this.button.setAttribute("aria-disabled", String(busy || unavailable));
       focusOutputAfterRender = unavailable && !busy && buttonHadFocus;
+      if (this.reason) {
+        const reasonText = operation === "request"
+          ? requestAdmission.reason
+          : !lab ? "Start the cluster before using this action."
+            : operation === "repair-selector" && state?.selectorApp !== "missing" ? "The Service selector already matches the web workload."
+              : busy ? message : "";
+        this.reason.textContent = reasonText;
+        this.reason.hidden = !reasonText;
+      }
     } else {
       if (lab && !this.button.hidden && document.activeElement === this.button) this.startFocusLost = true;
       this.button.disabled = false;
@@ -168,8 +249,8 @@ class LabComponent extends HTMLElement {
     }
     let status = message;
     if (operation && !lab && message === "Initial configuration") status = "Start the cluster to use this action";
-    if (operation === "request" && state?.ready && state.endpointCount > this.store.pods.filter(pod => pod.ready).length && !busy) {
-      status = "Waiting for the listed Pods to report Ready before sending to observed endpoints";
+    if (operation === "request" && requestAdmission && !requestAdmission.allowed && !busy) {
+      status = requestAdmission.reason;
     }
     if (operation === "request" && message === "Request complete") status = this.store.result;
     if (this.store.operationError && this.store.operationError.operation === operation) {
@@ -199,21 +280,21 @@ class LabComponent extends HTMLElement {
     const initialSelector = this.store.fixture === "selector-match" ? "web" : "missing";
     const selectorApp = state?.selectorApp ?? initialSelector;
     const readyPods = this.store.pods.filter(pod => pod.ready).length;
-    const waitingForPodSnapshot = Boolean(this.store.lab) && this.store.pods.length === 0;
-    const waitingForPods = Boolean(state?.endpointCount) && readyPods < state.endpointCount;
-    const waitingForEndpointConvergence = selectorApp === "web"
-      && Boolean(state?.endpointSliceObserved)
-      && readyPods !== state.endpointCount;
+    const admission = this.store.requestAdmission();
+    const waitingForEndpointSnapshot = admission.code === "endpoint-snapshot-missing";
+    const waitingForPodSnapshot = admission.code === "pod-snapshot-missing" || admission.code === "pod-snapshot-incomplete";
+    const waitingForPods = admission.code === "endpoint-convergence" && selectorApp === "web" && readyPods < (state?.endpointCount ?? 0);
+    const waitingForEndpointConvergence = admission.code === "endpoint-convergence" && !waitingForPods;
     const phaseText = state?.closed ? "Closed"
       : !this.store.lab && busy ? "Starting"
         : !this.store.lab && message !== "Initial configuration" ? "Error"
           : !this.store.lab ? "Idle"
-            : !state?.ready ? "Waiting for routing"
+            : !state?.ready || waitingForEndpointSnapshot ? "Waiting for routing"
               : waitingForPodSnapshot || waitingForPods ? "Waiting on Pods"
                 : waitingForEndpointConvergence ? "Waiting for routing"
               : !state.endpointCount ? "No ready endpoints" : "Routing reported";
     phase.textContent = phaseText;
-    phase.dataset.state = state?.ready && state.endpointCount === 0 && !waitingForPods
+    phase.dataset.state = state?.ready && state.endpointSliceObserved && this.store.podSnapshotObserved && state.endpointCount === 0 && !waitingForPods
       ? "zero-endpoints"
       : phaseText.toLowerCase().replaceAll(" ", "-");
     this.querySelector("[data-selector]").textContent = `app: ${selectorApp}`;
@@ -225,6 +306,7 @@ class LabComponent extends HTMLElement {
       ? `${state.endpointCount} ready endpoints reported (count only)`
       : "Not observed";
     count.textContent = endpointText;
+    this.querySelector("[data-last-success]").textContent = this.store.lastSuccess;
 
     const nodeRoot = this.querySelector("[data-nodes]");
     nodeRoot.replaceChildren();
@@ -263,32 +345,19 @@ class LabComponent extends HTMLElement {
       }
     }
 
-    const canRequest = Boolean(state?.ready) && !busy && !waitingForPodSnapshot && !waitingForPods && !waitingForEndpointConvergence;
+    const canRequest = admission.allowed && !busy;
     if (this.store.lab && !start.hidden && document.activeElement === start) this.startFocusLost = true;
     start.hidden = Boolean(this.store.lab);
     start.disabled = false;
     start.setAttribute("aria-disabled", String(busy));
-    const requestUnavailable = !state?.ready || waitingForPodSnapshot || waitingForPods || waitingForEndpointConvergence;
+    const requestUnavailable = !admission.allowed && !busy;
     const focusRequestStatus = requestUnavailable && document.activeElement === request;
     request.disabled = requestUnavailable;
     request.setAttribute("aria-disabled", String(!canRequest || busy));
-    const reasonText = busy
-      ? message
-      : !this.store.lab
-        ? "Start the cluster to send a request."
-        : !state?.ready
-          ? "Waiting for Service routing state."
-          : waitingForPodSnapshot
-            ? "Waiting for the Pod snapshot before sending a request."
-          : waitingForPods
-            ? "Endpoint count is ahead of the Ready Pod snapshots. Wait before sending a request."
-            : waitingForEndpointConvergence
-              ? "This fixture expects endpoints for its Ready Pods. Wait for the Service count to settle."
-            : !state.endpointCount
-              ? "A request can be sent with zero endpoints."
-              : "";
+    const reasonText = busy ? message : admission.reason;
     reason.textContent = reasonText;
     reason.hidden = !reasonText;
+    request.setAttribute("aria-describedby", reason.id);
 
     let status;
     if (this.store.operationError) {
@@ -303,7 +372,7 @@ class LabComponent extends HTMLElement {
     else if (busy && this.store.message.startsWith("Updating Service")) status = "Updating the Service selector.";
     else if (!this.store.lab && message !== "Initial configuration") status = `Cluster error: ${message}`;
     else if (!this.store.lab) status = "Initial configuration. No cluster has been started.";
-    else if (!state?.ready) status = "Waiting for Service routing state.";
+    else if (!state?.ready || waitingForEndpointSnapshot) status = "Waiting for Service and EndpointSlice observations.";
     else if (waitingForPodSnapshot) status = "Waiting for Pod snapshots before reporting endpoint readiness.";
     else if (waitingForPods) status = "Service routing is reported; waiting for Pod snapshots to catch up.";
     else if (waitingForEndpointConvergence) status = "Waiting for the Service endpoint count to catch up with Ready Pod snapshots.";
