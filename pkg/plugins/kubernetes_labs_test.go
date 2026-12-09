@@ -62,7 +62,8 @@ func TestKubernetesLab_TopologyArticle(t *testing.T) {
 		"data-topology-status role=\"status\" aria-live=\"polite\"",
 		"Interactive controls require JavaScript.",
 		"NodePort · 80 → 8080 · 31003",
-		"Selector-to-Pod matching is expected from the fixed fixture configuration",
+		"Fixture expectation: app: web matches the web workload.",
+		"Fixture expectation: app: missing matches no web Pods.",
 		"Pod labels and per-Pod EndpointSlice targets are not exposed.",
 	} {
 		if !strings.Contains(html, expected) {

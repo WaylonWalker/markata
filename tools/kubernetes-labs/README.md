@@ -73,9 +73,10 @@ these constraints visible as the authoring and runtime work expands:
    Prose remains the primary interface; topology views are compact evidence
    placed where the explanation needs them.
 
-Before expanding the public authoring contract, verify keyboard operation,
-screen reader status updates, narrow mobile layout, lazy loading on unrelated
-pages, and clear simulation labels.
+The article browser check covers keyboard activation and focus retention,
+polite live-status updates, narrow mobile layout, lazy loading on unrelated
+pages, and clear simulation labels. A manual screen-reader review remains
+open before broad public-authoring support.
 
 ## Render the experimental selector article
 
@@ -93,7 +94,7 @@ npm run test:article
 ```
 
 The article test opens the generated ordinary page before either lab article.
-It checks lazy loading, removes both rollout views during repair, remounts
+It checks lazy loading, removes both selector views during repair, remounts
 fresh copies, compares healthy and broken topology fixtures, repairs the same
 incident cluster from a separate action, and checks that topology and compact
 views share the real request result. It also checks the mobile viewport and
