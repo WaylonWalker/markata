@@ -11,6 +11,7 @@ class ClusterStore {
     this.resultState = "unsent";
     this.lastSuccess = "Unsent";
     this.message = "Initial configuration";
+    this.pods = [];
   }
 
   notify() {
@@ -29,7 +30,7 @@ class ClusterStore {
         if (this.closed) return;
         const lab = openLab({
           broken: this.fixture === "selector-mismatch",
-          onChange: () => this.notify(),
+          onChange: pods => { this.pods = pods; this.notify(); },
           onError: error => { this.message = String(error); this.notify(); },
         });
         this.lab = lab;
@@ -97,35 +98,46 @@ function storeFor(element) {
 class LabComponent extends HTMLElement {
   connectedCallback() {
     this.store = storeFor(this);
-    const placeholder = this.querySelector("span[data-control]");
-    if (placeholder) {
+    for (const placeholder of this.querySelectorAll("span[data-control]")) {
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = placeholder.dataset.control;
+      button.dataset.operation = placeholder.dataset.operation || this.dataset.operation || "start";
+      for (const attribute of placeholder.attributes) {
+        if (attribute.name.startsWith("aria-")) button.setAttribute(attribute.name, attribute.value);
+      }
+      button.textContent = placeholder.dataset.label || placeholder.dataset.control;
       placeholder.replaceWith(button);
     }
+    this.buttons = [...this.querySelectorAll("button[data-operation]")];
     this.button = this.querySelector("button");
     this.output = this.querySelector("output");
-    this.button.addEventListener("click", this);
+    for (const button of this.buttons) button.addEventListener("click", this);
     this.store.views.add(this);
     this.render();
   }
 
   disconnectedCallback() {
-    this.button?.removeEventListener("click", this);
+    for (const button of this.buttons || []) button.removeEventListener("click", this);
     this.store?.views.delete(this);
   }
 
-  handleEvent() {
-    void this.store.perform(this.dataset.operation || "start").catch(console.error);
+  handleEvent(event) {
+    if (event.currentTarget.getAttribute("aria-disabled") === "true") return;
+    void this.store.perform(event.currentTarget.dataset.operation || this.dataset.operation || "start").catch(console.error);
   }
 
   render() {
     const { lab, message, busy } = this.store;
     const operation = this.dataset.operation;
     const state = lab?.state();
+    if (this.localName === "markata-k8s-topology") {
+      this.renderTopology(state, message, busy);
+      return;
+    }
     if (operation) {
-      this.button.disabled = busy || !state?.ready ||
+      const readyPods = this.store.pods.filter(pod => pod.ready).length;
+      const waitsForPods = operation === "request" && state?.endpointCount > readyPods;
+      this.button.disabled = busy || !state?.ready || waitsForPods ||
         (operation === "repair-selector" && state.selectorApp !== "missing");
     } else {
       this.button.disabled = busy || Boolean(lab);
@@ -139,13 +151,166 @@ class LabComponent extends HTMLElement {
     }
     let status = message;
     if (operation && !lab && message === "Initial configuration") status = "Start the cluster to use this action";
+    if (operation === "request" && state?.ready && state.endpointCount > this.store.pods.filter(pod => pod.ready).length && !busy) {
+      status = "Waiting for the listed Pods to report Ready before sending to observed endpoints";
+    }
     if (operation === "request" && message === "Request complete") status = this.store.result;
     if (operation === "repair-selector" && state?.selectorApp === "web" && !busy) status = "Selector matches";
     if (!operation && message === "Request complete") status = "";
     if (this.output.textContent !== status) this.output.textContent = status;
   }
+
+  renderTopology(state, message, busy) {
+    const start = this.querySelector('button[data-operation="start"]');
+    const request = this.querySelector('button[data-operation="request"]');
+    const reason = this.querySelector("[data-reason]");
+    const phase = this.querySelector("[data-phase]");
+    const initialSelector = this.store.fixture === "selector-match" ? "web" : "missing";
+    const selectorApp = state?.selectorApp ?? initialSelector;
+    const readyPods = this.store.pods.filter(pod => pod.ready).length;
+    const waitingForPodSnapshot = Boolean(this.store.lab) && this.store.pods.length === 0;
+    const waitingForPods = Boolean(state?.endpointCount) && readyPods < state.endpointCount;
+    const waitingForEndpointConvergence = this.store.fixture === "selector-match"
+      && Boolean(state?.endpointSliceObserved)
+      && readyPods > state.endpointCount;
+    const phaseText = state?.closed ? "Closed"
+      : !this.store.lab && busy ? "Starting"
+        : !this.store.lab && message !== "Initial configuration" ? "Error"
+          : !this.store.lab ? "Idle"
+            : !state?.ready ? "Waiting for routing"
+              : waitingForPodSnapshot || waitingForPods ? "Waiting on Pods"
+                : waitingForEndpointConvergence ? "Waiting for routing"
+              : !state.endpointCount ? "No ready endpoints" : "Routing reported";
+    phase.textContent = phaseText;
+    phase.dataset.state = state?.ready && state.endpointCount === 0 && !waitingForPods
+      ? "zero-endpoints"
+      : phaseText.toLowerCase().replaceAll(" ", "-");
+    this.querySelector("[data-selector]").textContent = `app: ${selectorApp}`;
+    const count = this.querySelector("[data-count]");
+    const endpointText = state?.endpointSliceObserved
+      ? `${state.endpointCount} ready endpoints reported (count only)`
+      : "Not observed";
+    count.textContent = endpointText;
+
+    const nodeRoot = this.querySelector("[data-nodes]");
+    nodeRoot.replaceChildren();
+    if (!this.store.lab) {
+      const empty = document.createElement("p");
+      empty.textContent = "Start the cluster to inspect Pod placement.";
+      nodeRoot.append(empty);
+    } else if (!this.store.pods.length) {
+      const pending = document.createElement("p");
+      pending.textContent = "Waiting for the Pod snapshot.";
+      nodeRoot.append(pending);
+    } else {
+      const byNode = new Map();
+      const unscheduled = [];
+      for (const pod of this.store.pods) {
+        if (!pod.node) {
+          unscheduled.push(pod);
+          continue;
+        }
+        if (!byNode.has(pod.node)) byNode.set(pod.node, []);
+        byNode.get(pod.node).push(pod);
+      }
+      for (const [nodeName, pods] of byNode) nodeRoot.append(this.nodeSection(nodeName, pods));
+      const nodeCount = state?.nodeCount || 0;
+      if (nodeCount > 0) {
+        const summary = document.createElement("p");
+        summary.className = "k8s-topology__node-summary";
+        summary.textContent = `${byNode.size} of ${nodeCount} simulated nodes are named in Pod snapshots.`;
+        nodeRoot.append(summary);
+      }
+      if (unscheduled.length) nodeRoot.append(this.nodeSection("Not scheduled", unscheduled));
+      if (!byNode.size && !nodeCount && !unscheduled.length) {
+        const empty = document.createElement("p");
+        empty.textContent = "No Pods in the adapter snapshot.";
+        nodeRoot.append(empty);
+      }
+    }
+
+    const canRequest = Boolean(state?.ready) && !busy && !waitingForPodSnapshot && !waitingForPods && !waitingForEndpointConvergence;
+    start.hidden = Boolean(this.store.lab);
+    start.disabled = busy;
+    start.setAttribute("aria-disabled", String(busy));
+    request.disabled = busy;
+    request.setAttribute("aria-disabled", String(!canRequest || busy));
+    const reasonText = busy
+      ? message
+      : !this.store.lab
+        ? "Start the cluster to send a request."
+        : !state?.ready
+          ? "Waiting for Service routing state."
+          : waitingForPodSnapshot
+            ? "Waiting for the Pod snapshot before sending a request."
+          : waitingForPods
+            ? "Endpoint count is ahead of the Ready Pod snapshots. Wait before sending a request."
+            : waitingForEndpointConvergence
+              ? "This fixture expects endpoints for its Ready Pods. Wait for the Service count to settle."
+            : !state.endpointCount
+              ? "A request can be sent with zero endpoints."
+              : "";
+    reason.textContent = reasonText;
+    reason.hidden = !reasonText;
+
+    let status;
+    if (busy && !this.store.lab) status = "Starting cluster.";
+    else if (!this.store.lab && message !== "Initial configuration") status = `Cluster error: ${message}`;
+    else if (!this.store.lab) status = "Initial configuration. No cluster has been started.";
+    else if (!state?.ready) status = "Waiting for Service routing state.";
+    else if (waitingForPodSnapshot) status = "Waiting for Pod snapshots before reporting endpoint readiness.";
+    else if (waitingForPods) status = "Service routing is reported; waiting for Pod snapshots to catch up.";
+    else if (waitingForEndpointConvergence) status = "Waiting for the Service endpoint count to catch up with Ready Pod snapshots.";
+    else if (this.store.result === "Unsent") status = state.endpointCount === 0
+      ? "No ready endpoints reported. No simulated request sent yet."
+      : "Routing reported. No simulated request sent yet.";
+    else if (this.store.result === "ECONNREFUSED") status = "Last simulated request: Connection refused; the Service has 0 ready endpoints (ECONNREFUSED).";
+    else status = `Last simulated request: ${this.store.result}.`;
+    this.output.dataset.resultState = this.store.result === "Unsent"
+      ? "unsent"
+      : this.store.result.startsWith("HTTP 2") ? "success" : "error";
+    if (this.output.textContent !== status) this.output.textContent = status;
+  }
+
+  nodeSection(name, pods) {
+    const section = document.createElement("section");
+    section.className = "k8s-topology__node";
+    const heading = document.createElement("h4");
+    heading.textContent = name;
+    section.append(heading);
+    if (!pods.length) {
+      const empty = document.createElement("p");
+      empty.className = "k8s-topology__empty";
+      empty.textContent = "No Pod placement is reported.";
+      section.append(empty);
+      return section;
+    }
+    const list = document.createElement("ul");
+    for (const pod of pods) {
+      const item = document.createElement("li");
+      const name = document.createElement("code");
+      name.className = "k8s-topology__pod-name";
+      name.textContent = pod.name;
+      name.title = pod.name;
+      const status = document.createElement("span");
+      const statusText = pod.phase === "Pending" ? "Pending" : pod.phase === "Unknown" ? "Unknown" : pod.ready ? "Ready" : "Not ready";
+      status.className = `k8s-topology__pod-state k8s-topology__pod-state--${statusText.toLowerCase().replaceAll(" ", "-")}`;
+      status.textContent = statusText;
+      const phase = document.createElement("span");
+      phase.className = "k8s-topology__pod-phase";
+      phase.textContent = pod.phase;
+      const metadata = document.createElement("span");
+      metadata.className = "k8s-topology__pod-meta";
+      metadata.append(status, phase);
+      item.append(name, metadata);
+      list.append(item);
+    }
+    section.append(list);
+    return section;
+  }
 }
 customElements.define("markata-k8s-view", class extends LabComponent {});
+customElements.define("markata-k8s-topology", class extends LabComponent {});
 customElements.define("markata-k8s-action", class extends LabComponent {});
 
 function closeArticle(article, stores) {

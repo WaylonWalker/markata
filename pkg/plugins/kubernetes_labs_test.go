@@ -35,17 +35,60 @@ func TestKubernetesLab_ArticleFixture(t *testing.T) {
 	}
 }
 
+func TestKubernetesLab_TopologyArticle(t *testing.T) {
+	input, err := os.ReadFile("../../tools/kubernetes-labs/article/pages/topology.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	renderer := NewRenderMarkdownPlugin()
+	markdown, err := renderer.doRender(string(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	html, live, err := renderLabFences(markdown)
+	if err != nil || !live {
+		t.Fatalf("render live topology fixture: live=%v err=%v", live, err)
+	}
+	if got := strings.Count(html, "<markata-k8s-topology"); got != 3 {
+		t.Fatalf("got %d topology elements, want 3", got)
+	}
+	for _, expected := range []string{
+		"Simulated cluster · healthy",
+		"Simulated cluster · incident",
+		"data-operation=\"start\"",
+		"data-operation=\"request\"",
+		"data-control=\"Start cluster\" data-operation=\"start\" aria-disabled=\"true\">Start cluster</span>",
+		"data-phase data-state=\"idle\">Idle</span>",
+		"data-topology-status role=\"status\" aria-live=\"polite\"",
+		"Interactive controls require JavaScript.",
+		"NodePort · 80 → 8080 · 31003",
+		"Selector-to-Pod matching is expected from the fixed fixture configuration",
+		"Pod labels and per-Pod EndpointSlice targets are not exposed.",
+	} {
+		if !strings.Contains(html, expected) {
+			t.Errorf("rendered topology is missing %q", expected)
+		}
+	}
+	for _, forbidden := range []string{"language-k8s-", "apiVersion", "markata/http", "<script"} {
+		if strings.Contains(html, forbidden) {
+			t.Errorf("unexpected %s in topology article", forbidden)
+		}
+	}
+}
+
 func TestKubernetesLab_FenceDiagnostics(t *testing.T) {
 	const cluster = "```k8s-cluster\nname: demo\nfixture: selector-match\n```\n"
 	renderer := NewRenderMarkdownPlugin()
 	for _, tc := range []struct{ name, source, want string }{
 		{"duplicate", cluster + cluster, "fence 2: duplicate cluster"},
 		{"unknown", "```k8s-view\ncluster: other\n```", "fence 1: unknown cluster"},
+		{"unknown topology cluster", "```k8s-topology\ncluster: other\n```", "fence 1: unknown cluster"},
 		{"unresolved action", "```k8s-action\ncluster: other\noperation: request\n```", "fence 1: unknown cluster"},
 		{"unknown operation", cluster + "```k8s-action\ncluster: demo\noperation: exec\n```", "expected request or repair-selector"},
 		{"action-only cluster", cluster + "```k8s-action\ncluster: demo\noperation: request\n```", "needs a k8s-view fence to start it"},
 		{"definition-only cluster", cluster, "is not referenced by a view or action"},
 		{"unknown field", cluster + "```k8s-view\ncluster: demo\nimage: test\n```", "field image not found"},
+		{"unknown topology field", cluster + "```k8s-topology\ncluster: demo\nimage: test\n```", "field image not found"},
 		{"injected name", strings.Replace(cluster, "name: demo", "name: '<button>'", 1), "invalid cluster name"},
 		{"third cluster", cluster + strings.ReplaceAll(cluster, "demo", "two") + strings.ReplaceAll(cluster, "demo", "three"), "maximum two"},
 		{"extra document", strings.Replace(cluster, "selector-match\n", "selector-match\n---\nfoo: bar\n", 1), "trailing YAML"},
