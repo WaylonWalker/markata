@@ -233,7 +233,7 @@ func verifyPublishRebaseCheckout(ctx context.Context, root, relative, head, sour
 	for _, paths := range []map[string]bool{remoteChanges, working} {
 		for path := range paths {
 			if filepath.Base(path) == ".gitattributes" {
-				return errors.New("Git attributes changed; review the workspace before syncing this post")
+				return errors.New("git attributes changed; review the workspace before syncing this post")
 			}
 		}
 	}
@@ -246,7 +246,7 @@ func verifyPublishRebaseCheckout(ctx context.Context, root, relative, head, sour
 	}
 	checkout, err := publishGitOutput(ctx, root, "cat-file", "--filters", "--path="+relative, head+":"+relative)
 	if err != nil || string(checkout) != source {
-		return errors.New("Git checkout conversion could change the saved source; review the post before syncing")
+		return errors.New("git checkout conversion could change the saved source; review the post before syncing")
 	}
 	return nil
 }
