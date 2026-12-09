@@ -114,9 +114,9 @@ class WorkbenchTest(unittest.TestCase):
             expect(self.frame.locator('tbody tr').first).to_contain_text('B')
 
     def test_import_keymap_mobile_and_size_limit(self):
-        self.page.locator('#open').focus()
+        open_button = self.page.locator('#open')
         with self.page.expect_file_chooser() as chooser:
-            self.page.keyboard.press('Enter')
+            open_button.press('Enter')
         chooser.value.set_files({'name':'notes.md','mimeType':'text/markdown','buffer':b'# Imported'})
         expect(self.frame.locator('h1')).to_have_text('Imported')
         self.page.locator('#keymap').select_option('vim')
