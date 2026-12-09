@@ -32,9 +32,14 @@ const (
 	labFixtureSelectorBroken = "selector-mismatch"
 	labGitHubHost            = "github.com"
 	labHTTPScheme            = "https"
+	labSourceCacheVersion    = 2
+	labSourceCacheMaxBytes   = 4096
+	labArchiveMaxEntries     = 256
+	labFixtureContract       = "selector-fixtures-v1"
 )
 
 var labCommitID = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
+var labGitHubSegment = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 
 type labSourceSpec struct {
 	Path         string `yaml:"path"`
@@ -50,6 +55,7 @@ type labSourceCache struct {
 	Subdirectory string `json:"subdirectory"`
 	Digest       string `json:"digest"`
 	Fixture      string `json:"fixture"`
+	Contract     string `json:"contract"`
 }
 
 type labArchiveFile struct {
@@ -107,9 +113,15 @@ func validateLabGitSource(spec labSourceSpec) error {
 	if strings.Contains(u.Path, "\\") || strings.Contains(u.Path, "..") {
 		return errors.New("invalid Git repository URL")
 	}
-	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" || strings.HasSuffix(parts[1], ".git") && strings.TrimSuffix(parts[1], ".git") == "" {
+	parts := strings.Split(strings.TrimPrefix(u.EscapedPath(), "/"), "/")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 		return errors.New("github source must name one owner and repository")
+	}
+	for _, part := range parts {
+		decoded, decodeErr := url.PathUnescape(part)
+		if decodeErr != nil || decoded == "." || decoded == ".." || !labGitHubSegment.MatchString(decoded) || strings.ContainsAny(decoded, "/\\%\x00\r\n") {
+			return errors.New("invalid GitHub owner or repository path")
+		}
 	}
 	if !labCommitID.MatchString(spec.Commit) {
 		return errors.New("source requires a full immutable 40-character commit ID")
@@ -329,6 +341,10 @@ func fetchLabGitSource(spec labSourceSpec) ([]byte, error) {
 }
 
 func fetchLabGitSourceWithContext(ctx context.Context, spec labSourceSpec) ([]byte, error) {
+	return fetchLabGitSourceWithClient(ctx, spec, &http.Client{})
+}
+
+func fetchLabGitSourceWithClient(ctx context.Context, spec labSourceSpec, client *http.Client) ([]byte, error) {
 	if err := validateLabGitSource(spec); err != nil {
 		return nil, err
 	}
@@ -336,18 +352,20 @@ func fetchLabGitSourceWithContext(ctx context.Context, spec labSourceSpec) ([]by
 	if err != nil {
 		return nil, errors.New("pinned source URL is invalid")
 	}
-	ownerRepo := strings.TrimSuffix(strings.Trim(u.Path, "/"), ".git")
-	archiveURL := "https://codeload.github.com/" + ownerRepo + "/legacy.tar.gz/" + strings.ToLower(spec.Commit)
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	repository := strings.TrimSuffix(parts[1], ".git")
+	archivePath := "/" + url.PathEscape(parts[0]) + "/" + url.PathEscape(repository) + "/legacy.tar.gz/" + strings.ToLower(spec.Commit)
+	archiveURL := (&url.URL{Scheme: labHTTPScheme, Host: "codeload.github.com", Path: archivePath}).String()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, archiveURL, http.NoBody)
 	if err != nil {
 		return nil, errors.New("pinned Git source request failed")
 	}
-	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if req.URL.Scheme != labHTTPScheme || req.URL.Hostname() != "codeload.github.com" || len(via) > 3 {
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if req.URL.Scheme != labHTTPScheme || req.URL.Host != "codeload.github.com" || req.URL.EscapedPath() != archivePath || req.URL.RawQuery != "" || req.URL.Fragment != "" || req.URL.User != nil || len(via) > 3 {
 			return errors.New("pinned source redirect rejected")
 		}
 		return nil
-	}}
+	}
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, errors.New("pinned Git source could not be downloaded")
@@ -376,6 +394,8 @@ func readLabTar(data []byte, subdirectory string) ([]byte, error) {
 	reader := tar.NewReader(bytes.NewReader(data))
 	root := ""
 	var files []labArchiveFile
+	seen := make(map[string]struct{})
+	entryCount := 0
 	for {
 		header, err := reader.Next()
 		if errors.Is(err, io.EOF) {
@@ -383,6 +403,10 @@ func readLabTar(data []byte, subdirectory string) ([]byte, error) {
 		}
 		if err != nil {
 			return nil, errors.New("archive contains an invalid entry")
+		}
+		entryCount++
+		if entryCount > labArchiveMaxEntries {
+			return nil, errors.New("archive contains too many entries")
 		}
 		name, selectedRoot, nextRoot, selected, err := labTarEntryPath(header.Name, root, subdirectory)
 		if err != nil {
@@ -405,6 +429,10 @@ func readLabTar(data []byte, subdirectory string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		if _, duplicate := seen[file.name]; duplicate {
+			return nil, errors.New("archive contains duplicate source paths")
+		}
+		seen[file.name] = struct{}{}
 		files = append(files, file)
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].name < files[j].name })
@@ -453,7 +481,7 @@ func readLabTarFile(reader io.Reader, header *tar.Header, name, selectedRoot str
 }
 
 func labSourceCachePath(cacheDir string, spec labSourceSpec) string {
-	key := sha256.Sum256([]byte(spec.Repository + "\x00" + strings.ToLower(spec.Commit) + "\x00" + spec.Subdirectory))
+	key := sha256.Sum256([]byte(spec.Repository + "\x00" + strings.ToLower(spec.Commit) + "\x00" + spec.Subdirectory + "\x00" + labFixtureContract))
 	return filepath.Join(cacheDir, "kubernetes-labs", hex.EncodeToString(key[:])+".json")
 }
 
@@ -472,8 +500,17 @@ func loadLabSourceCache(cacheDir string, spec labSourceSpec) (string, bool) {
 	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
 		return "", false
 	}
-	data, err := os.ReadFile(file)
+	opened, err := os.Open(file)
 	if err != nil {
+		return "", false
+	}
+	defer opened.Close()
+	openedInfo, err := opened.Stat()
+	if err != nil || !openedInfo.Mode().IsRegular() || openedInfo.Size() > labSourceCacheMaxBytes || !os.SameFile(info, openedInfo) {
+		return "", false
+	}
+	data, err := io.ReadAll(io.LimitReader(opened, labSourceCacheMaxBytes+1))
+	if err != nil || len(data) > labSourceCacheMaxBytes {
 		return "", false
 	}
 	var cache labSourceCache
@@ -481,7 +518,7 @@ func loadLabSourceCache(cacheDir string, spec labSourceSpec) (string, bool) {
 		return "", false
 	}
 	_, digestErr := hex.DecodeString(cache.Digest)
-	if cache.Version != 1 || cache.Repository != spec.Repository || !strings.EqualFold(cache.Commit, spec.Commit) || cache.Subdirectory != spec.Subdirectory || len(cache.Digest) != 64 || digestErr != nil || cache.Fixture != labFixtureSelectorMatch && cache.Fixture != labFixtureSelectorBroken {
+	if cache.Version != labSourceCacheVersion || cache.Contract != labFixtureContract || cache.Repository != spec.Repository || !strings.EqualFold(cache.Commit, spec.Commit) || cache.Subdirectory != spec.Subdirectory || len(cache.Digest) != 64 || digestErr != nil || cache.Fixture != labFixtureSelectorMatch && cache.Fixture != labFixtureSelectorBroken {
 		return "", false
 	}
 	return cache.Fixture, true
@@ -507,7 +544,7 @@ func saveLabSourceCache(cacheDir string, spec labSourceSpec, digest, fixture str
 	if err := os.Chmod(cacheRoot, 0o700); err != nil {
 		return err
 	}
-	data, err := json.Marshal(labSourceCache{Version: 1, Repository: spec.Repository, Commit: strings.ToLower(spec.Commit), Subdirectory: spec.Subdirectory, Digest: digest, Fixture: fixture})
+	data, err := json.Marshal(labSourceCache{Version: labSourceCacheVersion, Repository: spec.Repository, Commit: strings.ToLower(spec.Commit), Subdirectory: spec.Subdirectory, Digest: digest, Fixture: fixture, Contract: labFixtureContract})
 	if err != nil {
 		return err
 	}

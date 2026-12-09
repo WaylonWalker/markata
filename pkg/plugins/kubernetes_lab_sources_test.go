@@ -3,9 +3,12 @@ package plugins
 import (
 	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +22,10 @@ import (
 )
 
 const testLabCommit = "0123456789abcdef0123456789abcdef01234567"
+
+type labRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f labRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func fixtureResources(t *testing.T, fixtureName string) [][]byte {
 	t.Helper()
@@ -148,6 +155,11 @@ func TestKubernetesLabSource_RejectsCredentialAndSecretLeakage(t *testing.T) {
 	if err := validateLabGitSource(spec); err == nil || strings.Contains(err.Error(), fakeCredential) {
 		t.Fatalf("credential URL validation leaked or succeeded: %v", err)
 	}
+	for _, repo := range []string{"https://github.com/example%2frepo.git", "https://github.com/example%252frepo.git", "https://github.com/example/repo.git@evil", "https://github.com/example/repo.git/extra"} {
+		if err := validateLabGitSource(labSourceSpec{Repository: repo, Commit: testLabCommit, Subdirectory: "selector"}); err == nil {
+			t.Errorf("accepted ambiguous repository URL %q", repo)
+		}
+	}
 	secret := []byte("apiVersion: v1\nkind: Secret\nmetadata:\n  name: hidden\ndata:\n  token: " + fakeCredential + "\n")
 	if _, err := matchLabSourceBytes(secret); err == nil || strings.Contains(err.Error(), fakeCredential) {
 		t.Fatalf("Secret validation leaked or succeeded: %v", err)
@@ -162,6 +174,47 @@ func TestKubernetesLabSource_RejectsCredentialAndSecretLeakage(t *testing.T) {
 	}
 	if _, err := matchLabSourceBytes(append(secret, bytes.Repeat([]byte(" "), labSourceMaxBytes)...)); err == nil {
 		t.Fatal("accepted source over the 1 MiB limit")
+	}
+}
+
+func TestKubernetesLabSource_CacheBoundAndContractInvalidation(t *testing.T) {
+	cache := t.TempDir()
+	spec := labSourceSpec{Repository: "https://github.com/example/fixtures.git", Commit: testLabCommit, Subdirectory: "selector"}
+	if err := saveLabSourceCache(cache, spec, strings.Repeat("a", 64), labFixtureSelectorMatch); err != nil {
+		t.Fatal(err)
+	}
+	path := labSourceCachePath(cache, spec)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved labSourceCache
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.Version != labSourceCacheVersion || saved.Contract != labFixtureContract {
+		t.Fatalf("cache contract not recorded: %+v", saved)
+	}
+	if err := os.WriteFile(path, bytes.Repeat([]byte("x"), labSourceCacheMaxBytes+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := loadLabSourceCache(cache, spec); ok {
+		t.Fatal("accepted oversized cache entry")
+	}
+	if err := saveLabSourceCache(cache, spec, strings.Repeat("a", 64), labFixtureSelectorMatch); err != nil {
+		t.Fatal(err)
+	}
+	data, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved.Contract = "stale-fixture-contract"
+	data, _ = json.Marshal(saved)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := loadLabSourceCache(cache, spec); ok {
+		t.Fatal("accepted stale fixture contract cache")
 	}
 }
 
@@ -208,5 +261,55 @@ func TestKubernetesLabSource_GitArchiveSizeAndTimeBounds(t *testing.T) {
 	}
 	if labGitTimeout <= 0 || labGitTimeout > 30*time.Second {
 		t.Fatalf("Git timeout %s is outside the documented bound", labGitTimeout)
+	}
+}
+
+func TestKubernetesLabSource_FetchesPinnedCompressedArchiveAndRejectsRedirectPath(t *testing.T) {
+	resources := fixtureResources(t, labFixtureSelectorMatch)
+	var tarBytes bytes.Buffer
+	tw := tar.NewWriter(&tarBytes)
+	for i, data := range resources {
+		name := []string{"fixture/selector/01-deployment.yaml", "fixture/selector/02-service.yaml"}[i]
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(data)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var compressed bytes.Buffer
+	zw := gzip.NewWriter(&compressed)
+	if _, err := zw.Write(tarBytes.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	spec := labSourceSpec{Repository: "https://github.com/example/fixtures.git", Commit: testLabCommit, Subdirectory: "selector"}
+	var requested string
+	client := &http.Client{Transport: labRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		requested = req.URL.String()
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(compressed.Bytes())), Request: req}, nil
+	})}
+	got, err := fetchLabGitSourceWithClient(context.Background(), spec, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if requested != "https://codeload.github.com/example/fixtures/legacy.tar.gz/"+testLabCommit {
+		t.Fatalf("requested %q", requested)
+	}
+	fixture, err := matchLabSourceBytes(got)
+	if err != nil || fixture != labFixtureSelectorMatch {
+		t.Fatalf("archive fixture=%q err=%v", fixture, err)
+	}
+
+	redirectClient := &http.Client{Transport: labRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": []string{"https://codeload.github.com/example/fixtures/legacy.tar.gz/other"}}, Body: io.NopCloser(strings.NewReader("")), Request: req}, nil
+	})}
+	if _, err := fetchLabGitSourceWithClient(context.Background(), spec, redirectClient); err == nil {
+		t.Fatal("accepted redirect to a different archive pin")
 	}
 }

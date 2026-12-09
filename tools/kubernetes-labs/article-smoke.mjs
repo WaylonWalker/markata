@@ -14,7 +14,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
     const item = Array.from(rss.querySelectorAll("item")).find(x => x.querySelector("link").textContent.endsWith("/selector/"));
     const entry = Array.from(atom.querySelectorAll("entry")).find(x => x.querySelector("link").getAttribute("href").endsWith("/selector/"));
     return {
-      article: html.querySelector(".post-content").textContent,
+      article: html.querySelector(".post-content, .e-content").textContent,
       summary: item.querySelector("description").textContent,
       feedArticle: entry.querySelector("content").textContent,
     };
