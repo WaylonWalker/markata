@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "fixtures": [
+    {
+      "file": "static-baseline.md",
+      "required_features": [],
+      "markers": [
+        "<h1",
+        "<ul"
+      ]
+    },
+    {
+      "file": "status-report.md",
+      "required_features": [],
+      "markers": [
+        "md-stat",
+        "<progress",
+        "248 of 250"
+      ]
+    },
+    {
+      "file": "data-exploration.md",
+      "required_features": [
+        "tables",
+        "chartjs"
+      ],
+      "markers": [
+        "<table",
+        "Latency"
+      ]
+    },
+    {
+      "file": "technical-change.md",
+      "required_features": [
+        "code"
+      ],
+      "markers": [
+        "replicas",
+        "deployment.yaml"
+      ]
+    },
+    {
+      "file": "architecture.md",
+      "required_features": [
+        "mermaid"
+      ],
+      "markers": [
+        "Worker",
+        "md-feature"
+      ]
+    },
+    {
+      "file": "source-explanation.md",
+      "required_features": [
+        "tables"
+      ],
+      "markers": [
+        "<details",
+        "backoff"
+      ]
+    }
+  ],
+  "unimplemented_tasks": [
+    {
+      "id": "shared-state-simulation",
+      "issue": 2309,
+      "reason": "Wait for the supported named experiment state syntax; no invented compatibility score."
+    },
+    {
+      "id": "custom-article-widget",
+      "issue": 2308,
+      "reason": "Wait for supported trusted component declaration and static fallback."
+    },
+    {
+      "id": "interactive-table",
+      "issue": 2324,
+      "reason": "Add fixture after native search is released."
+    },
+    {
+      "id": "rich-diff",
+      "issue": 2322,
+      "reason": "Add fixture after the native diff contract lands."
+    },
+    {
+      "id": "media-story",
+      "issue": 2328,
+      "reason": "Add local image/audio fixture and native layout after authoring contract."
+    }
+  ],
+  "references": [
+    {
+      "name": "ChatGPT",
+      "url": "https://chatgpt.com/"
+    },
+    {
+      "name": "Claude",
+      "url": "https://claude.ai/"
+    },
+    {
+      "name": "GitHub Copilot",
+      "url": "https://code.visualstudio.com/docs/chat/chat-overview"
+    },
+    {
+      "name": "T3 Code",
+      "url": "https://github.com/pingdotgg/t3code"
+    },
+    {
+      "name": "OpenCode",
+      "url": "https://opencode.ai/docs/"
+    },
+    {
+      "name": "Open WebUI",
+      "url": "https://docs.openwebui.com/"
+    },
+    {
+      "name": "Gemini",
+      "url": "https://gemini.google.com/"
+    },
+    {
+      "name": "Observable Framework",
+      "url": "https://observablehq.github.io/framework/"
+    },
+    {
+      "name": "Quarto",
+      "url": "https://quarto.org/docs/interactive/"
+    },
+    {
+      "name": "MyST",
+      "url": "https://mystmd.org/guide/"
+    },
+    {
+      "name": "OpenUI",
+      "url": "https://www.openui.com/docs"
+    },
+    {
+      "name": "A2UI",
+      "url": "https://a2ui.org/"
+    },
+    {
+      "name": "Streamlit",
+      "url": "https://docs.streamlit.io/"
+    },
+    {
+      "name": "VitePress",
+      "url": "https://vitepress.dev/guide/markdown.html"
+    },
+    {
+      "name": "Vercel json-render",
+      "url": "https://github.com/vercel-labs/json-render"
+    },
+    {
+      "name": "assistant-ui",
+      "url": "https://www.assistant-ui.com/"
+    },
+    {
+      "name": "MCP Apps",
+      "url": "https://modelcontextprotocol.io/"
+    }
+  ]
+}
