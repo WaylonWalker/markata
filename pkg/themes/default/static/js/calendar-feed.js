@@ -148,6 +148,9 @@
     }
     const below = Math.max(0, height - edge - anchor.bottom - gap);
     const above = Math.max(0, anchor.top - edge - gap);
+    // Use the same layout viewport for sizing and positioning (100vw can
+    // include a classic vertical scrollbar).
+    preview.style.maxWidth = `${Math.max(0, width - 2 * edge)}px`;
     const naturalHeight = preview.scrollHeight + preview.offsetHeight - preview.clientHeight;
     const opensAbove = naturalHeight > below && above > below;
     preview.style.maxHeight = `${opensAbove ? above : below}px`;
@@ -592,6 +595,14 @@
   document.addEventListener('click', (event) => {
     for (const details of openDays()) {
       if (!details.contains(event.target)) closeDay(details);
+    }
+  });
+  document.addEventListener('focusout', (event) => {
+    // A null relatedTarget can mean a pointer interaction with a scrollbar
+    // or focus leaving the browser; neither should dismiss a reading preview.
+    if (!(event.relatedTarget instanceof Element)) return;
+    for (const details of openDays()) {
+      if (details.contains(event.target) && !details.contains(event.relatedTarget)) closeDay(details);
     }
   });
   document.addEventListener('keydown', (event) => {

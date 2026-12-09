@@ -82,9 +82,10 @@ function fixture() {
         <nav data-calendar-switch hidden><button data-calendar-mode="list">List</button><button data-calendar-mode="calendar">Calendar</button></nav>
         <div class="calendar-feed-years" data-calendar-years hidden></div>
         <ul data-calendar-list data-calendar-primary>
-        ${Array.from({length:16},(_,i)=>`<li data-calendar-post data-date="2026-12-08" data-description="A post description"><a href="/plain/">Post ${i+1}</a></li>`).join('')}
+        ${Array.from({length:16},(_,i)=>`<li data-calendar-post data-date="2026-12-08" data-description="A post description"><a href="${i === 15 ? '/video/' : '/plain/'}">Post ${i+1}</a></li>`).join('')}
         <li data-calendar-post data-date="2026-12-09"><a href="/video/">Other post</a></li>
-        </ul></div></main><footer>Footer above calendar stacking context</footer>
+        <li data-calendar-post data-date="2025-01-15"><a href="/plain/">Older post</a></li>
+        </ul></div><button id="after-calendar">After calendar</button></main><footer>Footer above calendar stacking context</footer>
         <script src="/calendar.js"></script></body></html>`);
     }
     if (route === '/lite.css') {
@@ -239,8 +240,15 @@ test('Calendar hover preview escapes footer and supports real link navigation', 
       const r = el.getBoundingClientRect();
       return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
     }), true, 'Hover must leave the anchor hit-testable');
-    await link.click();
-    await page.waitForURL(origin + '/plain/');
+    await preview.hover();
+    await page.mouse.wheel(0, 3000);
+    const last = preview.getByRole('link', {name:'Post 16 A post description', exact:true});
+    await page.waitForFunction(() => {
+      const el = document.querySelector('.calendar-day-preview:popover-open');
+      return el && el.scrollTop > 0;
+    });
+    await last.click();
+    await page.waitForURL(origin + '/video/');
   }, {viewport:{width:1000,height:700}});
 });
 
@@ -261,8 +269,84 @@ test('Calendar touch preview fits narrow viewport and closes on switching views'
     await preview.waitFor({state:'hidden'});
     await day.tap();
     await preview.waitFor({state:'visible'});
-    await page.getByRole('button', {name:'List'}).evaluate(el => el.click());
+    await page.getByRole('button', {name:'List'}).tap();
     await preview.waitFor({state:'hidden'});
     assert.equal(await page.locator('[data-calendar-years]').isHidden(), true);
   }, {viewport:{width:390,height:700},isMobile:true,hasTouch:true});
+});
+
+test('Calendar keyboard links, focus exit and Escape restore native disclosure focus', {timeout:60000}, async () => {
+  await withBrowser(async (page, origin) => {
+    await page.goto(origin + '/calendar-preview/');
+    const day = page.getByLabel('December 9, 2026: 1 post', {exact:true});
+    await day.waitFor({state:'visible'});
+    await day.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - innerHeight / 2));
+    await page.keyboard.press('Tab');
+    await day.focus();
+    const preview = page.locator('.calendar-day-preview:popover-open');
+    await preview.waitFor({state:'visible'});
+    const link = preview.getByRole('link', {name:'Other post'});
+    await page.keyboard.press('Tab');
+    assert.equal(await link.evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press('Escape');
+    await preview.waitFor({state:'hidden'});
+    assert.equal(await day.evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press('Enter');
+    await preview.waitFor({state:'visible'});
+    await page.keyboard.press('Tab');
+    assert.equal(await link.evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await day.evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.locator('#after-calendar').evaluate(el => el === document.activeElement), true);
+    await preview.waitFor({state:'hidden'});
+    await day.focus();
+    await preview.waitFor({state:'visible'});
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await page.waitForURL(origin + '/video/');
+  });
+});
+
+test('Calendar narrow desktop uses client viewport margins and dismisses on outside click and year change', {timeout:60000}, async () => {
+  await withBrowser(async (page, origin) => {
+    await page.goto(origin + '/calendar-preview/');
+    await page.addStyleTag({content:'html {overflow-y: scroll} ::-webkit-scrollbar {width: 24px}'});
+    const day = page.getByLabel('December 9, 2026: 1 post', {exact:true});
+    await day.waitFor({state:'visible'});
+    await day.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - innerHeight / 2));
+    await day.hover();
+    const preview = page.locator('.calendar-day-preview:popover-open');
+    await preview.waitFor({state:'visible'});
+    assert.equal(await preview.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return r.left >= 7.9 && r.right <= document.documentElement.clientWidth - 7.9;
+    }), true);
+    await page.locator('footer').click({position:{x:2,y:10}});
+    await preview.waitFor({state:'hidden'});
+    await day.hover();
+    await preview.waitFor({state:'visible'});
+    await page.getByRole('button', {name:'← 2025'}).click();
+    await preview.waitFor({state:'hidden'});
+    await page.getByLabel('January 15, 2025: 1 post', {exact:true}).waitFor({state:'visible'});
+  }, {viewport:{width:320,height:700}});
+});
+
+test('Calendar native disclosure fallback retains article links without Popover API', {timeout:60000}, async () => {
+  await withBrowser(async (page, origin) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(HTMLElement.prototype, 'showPopover', {value:undefined, configurable:true});
+    });
+    await page.goto(origin + '/calendar-preview/');
+    const day = page.getByLabel('December 9, 2026: 1 post', {exact:true});
+    await day.waitFor({state:'visible'});
+    await day.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - innerHeight / 2));
+    await day.hover();
+    const preview = page.locator('.calendar-day details[open] .calendar-day-preview');
+    await preview.waitFor({state:'visible'});
+    assert.equal(await preview.getAttribute('popover'), null);
+    await preview.getByRole('link', {name:'Other post'}).click();
+    await page.waitForURL(origin + '/video/');
+  }, {viewport:{width:1000,height:700}});
 });
