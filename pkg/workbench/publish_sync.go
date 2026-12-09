@@ -150,7 +150,7 @@ func (h *Handler) servePublishSync(w http.ResponseWriter, r *http.Request) {
 			"This workspace has unpublished commits. Review them before publishing this post.")
 		return
 	}
-	if err := h.rebaseReviewedPublishCommit(ctx, root, relative, head, base, remoteHead); err != nil {
+	if err := h.rebaseReviewedPublishCommit(ctx, root, relative, head, base, remoteHead, source); err != nil {
 		h.writePublishSyncReview(ctx, w, root, relative, head, remoteHead, err.Error())
 		return
 	}
@@ -180,7 +180,7 @@ func (h *Handler) fetchPublishRemote(ctx context.Context, root, branch, head str
 	return remote, nil
 }
 
-func (h *Handler) rebaseReviewedPublishCommit(ctx context.Context, root, relative, head, base, remoteHead string) error {
+func (h *Handler) rebaseReviewedPublishCommit(ctx context.Context, root, relative, head, base, remoteHead, source string) error {
 	count, err := commitGit(ctx, root, "", "rev-list", "--count", base+".."+head)
 	if err != nil || count != "1" {
 		return errors.New("only this post's single unpublished commit can be synced automatically; review other local commits before publishing")
@@ -208,6 +208,9 @@ func (h *Handler) rebaseReviewedPublishCommit(ctx context.Context, root, relativ
 	if overlap := intersectPaths(remoteChanges, working); len(overlap) != 0 {
 		return errors.New("origin and this workspace changed at least one file; review the overlap before syncing")
 	}
+	if err := verifyPublishRebaseCheckout(ctx, root, relative, head, source, remoteChanges, working); err != nil {
+		return err
+	}
 	if current, err := commitGit(ctx, root, "", "rev-parse", "HEAD"); err != nil || current != head {
 		return errors.New("repository changed during sync; refresh the review")
 	}
@@ -220,6 +223,30 @@ func (h *Handler) rebaseReviewedPublishCommit(ctx context.Context, root, relativ
 	}
 	if current, err := commitGit(ctx, root, "", "rev-parse", "HEAD"); err != nil || current == head {
 		return errors.New("git did not create an updated commit")
+	}
+	return nil
+}
+
+// verifyPublishRebaseCheckout refuses a rebase when checkout conversion could
+// rewrite the reviewed bytes, even if Git considers the worktree clean.
+func verifyPublishRebaseCheckout(ctx context.Context, root, relative, head, source string, remoteChanges, working map[string]bool) error {
+	for _, paths := range []map[string]bool{remoteChanges, working} {
+		for path := range paths {
+			if filepath.Base(path) == ".gitattributes" {
+				return errors.New("git attributes changed; review the workspace before syncing this post")
+			}
+		}
+	}
+	relative = filepath.ToSlash(relative)
+	attrs, err := publishGitOutput(ctx, root, "check-attr", "-z", "filter", "--", relative)
+	// A custom filter may be stateful or execute external programs. Do not
+	// invoke it just to predict whether a subsequent checkout is safe.
+	if err != nil || (string(attrs) != relative+"\x00filter\x00unspecified\x00" && string(attrs) != relative+"\x00filter\x00unset\x00") {
+		return errors.New("cannot verify Git checkout filters; review the saved post before syncing")
+	}
+	checkout, err := publishGitOutput(ctx, root, "cat-file", "--filters", "--path="+relative, head+":"+relative)
+	if err != nil || string(checkout) != source {
+		return errors.New("git checkout conversion could change the saved source; review the post before syncing")
 	}
 	return nil
 }
