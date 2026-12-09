@@ -17,8 +17,10 @@ fs.mkdirSync(output,{recursive:true});
         await page.goto(base+'/activity/daily/',{waitUntil:'networkidle'});
         await page.locator('.daily-post').first().waitFor();
         assert.equal(await page.locator('html').getAttribute('data-theme'),mode);
+        const firstHourTop = await page.locator('.daily-hour-heading').first().evaluate(el=>el.getBoundingClientRect().top);
         const firstRowTop = await page.locator('.daily-post').first().evaluate(el=>el.getBoundingClientRect().top);
-        assert.ok(firstRowTop < (width > 600 ? 330 : 360), 'dense activity header: '+firstRowTop);
+        assert.ok(firstHourTop < (width > 600 ? 330 : 360), 'dense activity header: '+firstHourTop);
+        assert.ok(firstRowTop - firstHourTop <= 36, 'compact hourly heading: '+(firstRowTop-firstHourTop));
         assert.equal(await page.locator('.daily-post').count(),100);
         assert.deepEqual(await page.locator('.daily-hour-heading').allTextContents(),
           ['20:0012 on this page','19:0060 on this page','18:0028 on this page']);
