@@ -128,8 +128,9 @@ The view renders only values exposed by the adapter:
   frozen Pod snapshot. The snapshot is limited to Pods in `default` with
   `app=web`.
 - An expected selector relationship derived from the fixed fixture rule and
-  current Service selector. The component marks this relationship as expected;
-  the adapter does not expose Pod labels to the component.
+  current Service selector. The component updates this explanation when the
+  selector changes, including after repair. The adapter does not expose Pod
+  labels to the component, so this is not presented as observed routing.
 - A ready endpoint count, explicitly labelled as a count. The adapter does not
   expose EndpointSlice target references, so the view never draws a route to a
   particular Pod.
@@ -154,7 +155,10 @@ endpoints`, and `Routing reported`; they describe current observations and do
 not imply overall cluster health. The layout reflows to one column at 320 CSS
 pixels, supports the site's light and dark color tokens, and disables optional
 motion under `prefers-reduced-motion`. Status text remains visible without
-color; dynamic values are inserted as text, never as HTML.
+color; dynamic values are inserted as text, never as HTML. A running request
+stays focusable with `aria-disabled="true"` to block repeat activation without
+dropping keyboard focus. Request and selector-repair failures are announced in
+the polite live region.
 
 This is a partial issue #2267 implementation. Deployment ownership, resource
 filters, workload lifecycle controls, request-flow animation, rollout status,

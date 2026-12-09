@@ -253,8 +253,10 @@ func (f labFence) component(fixture string) string {
 		return fmt.Sprintf(`<markata-k8s-action %s data-operation=%q><span data-control=%q>%s</span> <output></output></markata-k8s-action>`, attrs, f.operation, label, fallback)
 	}
 	selector := labPodLabel
+	routeExpectation := "Fixture expectation: app: web matches the web workload. Pod labels and per-Pod EndpointSlice targets are not exposed."
 	if fixture == "selector-mismatch" {
 		selector = "missing"
+		routeExpectation = "Fixture expectation: app: missing matches no web Pods. Pod labels and per-Pod EndpointSlice targets are not exposed."
 	}
 	if f.kind == labTopologyKind {
 		return fmt.Sprintf(`<markata-k8s-topology %s>
@@ -280,10 +282,10 @@ func (f labFence) component(fixture string) string {
     </dl>
   </section>
   <p class="k8s-topology__last-success">Last successful request: <span data-last-success>Unsent</span></p>
-  <p class="k8s-topology__route" data-route>Selector-to-Pod matching is expected from the fixed fixture configuration; Pod labels and per-Pod EndpointSlice targets are not exposed.</p>
+  <p class="k8s-topology__route" data-route>%s</p>
   <div class="k8s-topology__nodes" data-nodes><p>Pod placement appears after the cluster starts.</p></div>
 </figure>
-</markata-k8s-topology>`, attrs, f.cluster, html.EscapeString(f.title), selector)
+</markata-k8s-topology>`, attrs, f.cluster, html.EscapeString(f.title), selector, html.EscapeString(routeExpectation))
 	}
 	return fmt.Sprintf(`<markata-k8s-view %s><figure><figcaption><small>Simulated cluster · %s</small><strong>%s</strong></figcaption><dl><div><dt>Service selector</dt><dd data-selector>app: %s</dd></div><div><dt>Ready endpoints</dt><dd data-count>—</dd></div><div><dt>Latest request</dt><dd data-result data-state="unsent">Unsent</dd></div><div><dt>Last successful request</dt><dd data-last-success>Unsent</dd></div></dl><span data-control="Start cluster"></span> <output>Initial configuration</output></figure></markata-k8s-view>`, attrs, f.cluster, html.EscapeString(f.title), selector)
 }

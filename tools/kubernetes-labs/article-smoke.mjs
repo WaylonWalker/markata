@@ -21,6 +21,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
       topologyStaticStart: topology.querySelector('markata-k8s-topology [data-control="Start cluster"]')?.textContent,
       topologyStaticReason: topology.querySelector("markata-k8s-topology [data-reason]")?.textContent,
       topologyStaticPhase: topology.querySelector("markata-k8s-topology [data-phase]")?.dataset.state,
+      topologyStaticIncidentRoute: Array.from(topology.querySelectorAll("markata-k8s-topology [data-route]"))[1]?.textContent,
       topologyLoadsEngineDirectly: Boolean(topology.querySelector('script[src*="engine.mjs"]')),
       summary: item.querySelector("description").textContent,
       feedArticle: entry.querySelector("content").textContent,
@@ -37,6 +38,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   assert.equal(fallback.topologyStaticStart, "Start cluster");
   assert.match(fallback.topologyStaticReason, /require JavaScript/);
   assert.equal(fallback.topologyStaticPhase, "idle");
+  assert.match(fallback.topologyStaticIncidentRoute, /app: missing matches no web Pods/);
   assert.match(fallback.topologyArticle, /per-Pod routes are not exposed/);
   assert.equal(fallback.topologyLoadsEngineDirectly, false, "the static fallback must not load the engine directly");
   await command("Page.navigate", { url: origin + "/selector/" });
@@ -147,7 +149,8 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await until(`${matching}.querySelector('[data-operation="request"]').getAttribute("aria-disabled") === "false"`);
   assert.deepEqual(await evaluate(`${topologyViews}.map(view => view.querySelector("[data-phase]").dataset.state)`), ["routing-reported", "zero-endpoints", "zero-endpoints"]);
   assert.doesNotMatch(await evaluate(`${topologyViews}[0].querySelector("figcaption p").textContent`), /Pod labels/);
-  assert.match((await evaluate(`${topologyViews}[0].querySelector("[data-route]").textContent`)), /Selector-to-Pod matching is expected from the fixed fixture configuration/);
+  assert.match((await evaluate(`${topologyViews}[0].querySelector("[data-route]").textContent`)), /Fixture expectation: app: web matches the web workload/);
+  assert.match((await evaluate(`${topologyViews}[1].querySelector("[data-route]").textContent`)), /Fixture expectation: app: missing matches no web Pods/);
   assert.match((await evaluate(`${topologyViews}[1].querySelector("[data-route]").textContent`)), /Pod labels and per-Pod EndpointSlice targets are not exposed/);
   assert.deepEqual(await evaluate(`${topologyViews}.map(view => view.querySelector("[data-topology-status]").getAttribute("aria-live"))`), ["polite", "polite", "polite"]);
   assert.deepEqual(await evaluate(`${topologyViews}.map(view => view.querySelector("[data-reason]").hidden)`), [true, false, false], "only zero-endpoint actions keep an explanatory note");
@@ -180,10 +183,35 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   assert.deepEqual(await evaluate(`${topologyViews}[0].querySelectorAll('[data-operation="request"]')[0].getAttribute("aria-disabled") === "false" && ${topologyViews}[1].querySelectorAll('[data-operation="request"]')[0].getAttribute("aria-disabled") === "false"`), true);
   assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "the mobile article must not overflow horizontally");
 
-  await evaluate(`${topologyViews}[0].querySelector('[data-operation="request"]').focus()`);
+  await evaluate(`{
+    const view=${topologyViews}[0];
+    const lab=view.store.lab;
+    view.__request=lab.request.bind(lab);
+    view.__requestCalls=0;
+    lab.request=async(...args)=>{
+      view.__requestCalls++;
+      await new Promise(resolve=>{view.__releaseRequest=resolve});
+      return view.__request(...args);
+    };
+    view.querySelector('[data-operation="request"]').focus();
+  }`);
   await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", unmodifiedText: "\r", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
   await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  await until(`${topologyViews}[0].store.busy && ${topologyViews}[0].__releaseRequest`);
+  assert.equal(await evaluate(`${topologyViews}[0].querySelector('[data-operation="request"]').disabled`), false, "a running request stays focusable");
+  assert.equal(await evaluate(`${topologyViews}[0].querySelector('[data-operation="request"]').getAttribute("aria-disabled")`), "true");
+  assert.equal(await evaluate(`document.activeElement === ${topologyViews}[0].querySelector('[data-operation="request"]')`), true, "keyboard focus stays on the running request control");
+  await evaluate(`${topologyViews}[0].querySelector('[data-operation="request"]').click()`);
+  assert.equal(await evaluate(`${topologyViews}[0].__requestCalls`), 1, "aria-disabled request controls ignore repeat activation");
+  await evaluate(`${topologyViews}[0].__releaseRequest()`);
   await until(`${topologyResults}[0].includes("HTTP 200")`, 3000);
+  await evaluate(`{
+    const view=${topologyViews}[0];
+    view.store.lab.request=view.__request;
+    delete view.__request;
+    delete view.__requestCalls;
+    delete view.__releaseRequest;
+  }`);
   assert.equal(await evaluate(`${topologyViews}[0].querySelector("[data-topology-status]").dataset.resultState`), "success");
   await evaluate(`${topologyViews}[1].querySelector('[data-operation="request"]').click()`);
   await until(`${topologyResults}[1].includes("ECONNREFUSED")`);
@@ -197,11 +225,39 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
     "Last simulated request: HTTP 200.",
     "Last simulated request: Connection refused; the Service has 0 ready endpoints (ECONNREFUSED).",
   ]);
-  const repair = 'document.querySelector("markata-k8s-action[data-cluster=incident] button")';
-  await evaluate(`${repair}.click()`);
+  await evaluate(`{
+    const view=${topologyViews}[1];
+    view.__request=view.store.lab.request;
+    view.store.lab.request=async()=>{throw new Error("simulated request failure")};
+    view.querySelector('[data-operation="request"]').click();
+  }`);
+  await until(`${topologyViews}[1].querySelector("[data-topology-status]").textContent.includes("Request failed: Error: simulated request failure")`);
+  await evaluate(`{
+    const view=${topologyViews}[1];
+    view.store.lab.request=view.__request;
+    delete view.__request;
+  }`);
+  const incidentAction = 'document.querySelector("markata-k8s-action[data-cluster=incident]")';
+  await evaluate(`{
+    const action=${incidentAction};
+    action.__setBroken=action.store.lab.setBroken;
+    action.store.lab.setBroken=async()=>{throw new Error("simulated selector update failure")};
+    action.querySelector("button").click();
+  }`);
+  await until(`${topologyViews}[1].querySelector("[data-topology-status]").textContent.includes("Selector repair failed: Error: simulated selector update failure")`);
+  await evaluate(`{
+    const action=${incidentAction};
+    action.store.lab.setBroken=action.__setBroken;
+    delete action.__setBroken;
+    action.querySelector("button").click();
+  }`);
   await until(`${topologyCounts}[1].startsWith("2 ready endpoints") && ${topologyCounts}[2].startsWith("2 ready endpoints")`);
+  assert.deepEqual(await evaluate(`${topologyViews}.slice(1).map(view=>view.querySelector("[data-route]").textContent)`), [
+    "Fixture expectation: app: web matches the web workload. Pod labels and per-Pod EndpointSlice targets are not exposed.",
+    "Fixture expectation: app: web matches the web workload. Pod labels and per-Pod EndpointSlice targets are not exposed.",
+  ]);
   await until(`${topologyViews}[1].querySelectorAll(".k8s-topology__pod-state--ready").length === 2`);
-  await until(`${topologyViews}[2].querySelector('[data-operation="request"]').disabled === false`);
+  await until(`${topologyViews}[2].querySelector('[data-operation="request"]').disabled === false && ${topologyViews}[2].querySelector('[data-operation="request"]').getAttribute("aria-disabled") === "false"`);
   await evaluate(`${topologyViews}[2].querySelector('[data-operation="request"]').click()`);
   await until(`${topologyResults}[1].includes("HTTP 200") && ${topologyResults}[2].includes("HTTP 200")`);
   assert.deepEqual(await evaluate(topologyCounts), [
