@@ -58,10 +58,11 @@ operation: request
 
 ## Triage: compare the same request
 
-The two clusters are independent. Start the control cluster, then send the
-same simulated request to each one. Compare the returned result and endpoint
-count. These are engine results from this fixed fixture, not customer
-requests or sampled service-level metrics.
+The two clusters are independent. Start the control cluster, then trigger a
+separate simulated request in each one. Compare the returned result and
+endpoint count. The actions are manual and sequential; the article does not
+run a synchronized replay or shared timeline. These are engine results from
+this fixed fixture, not customer requests or sampled service-level metrics.
 
 ```k8s-view
 cluster: control

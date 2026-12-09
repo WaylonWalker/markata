@@ -19,6 +19,7 @@ import (
 const (
 	kubernetesLabHook = "experimental_kubernetes_labs"
 	labClusterKind    = "cluster"
+	labActionKind     = "action"
 	labPodLabel       = "web"
 )
 
@@ -131,7 +132,7 @@ func parseLabFence(kind, body string) (labFence, error) {
 		if f.title == "" {
 			f.title = "Service endpoints"
 		}
-	case "action":
+	case labActionKind:
 		var action struct{ Cluster, Operation string }
 		if err := decoder.Decode(&action); err != nil {
 			return f, err
@@ -195,6 +196,30 @@ func renderLabFences(body string) (rendered string, live bool, err error) {
 		}
 		fences = append(fences, f)
 	}
+	startViews := make(map[string]bool)
+	referenced := make(map[string]bool)
+	for i, f := range fences {
+		if f.kind == labClusterKind {
+			continue
+		}
+		if _, ok := defs[f.cluster]; !ok {
+			return "", false, fmt.Errorf("k8s-%s fence %d: unknown cluster %q", f.kind, i+1, f.cluster)
+		}
+		referenced[f.cluster] = true
+		if f.kind == "view" {
+			startViews[f.cluster] = true
+		}
+	}
+	for i, f := range fences {
+		if f.kind == labActionKind && !startViews[f.cluster] {
+			return "", false, fmt.Errorf("k8s-action fence %d: cluster %q needs a k8s-view fence to start it", i+1, f.cluster)
+		}
+	}
+	for i, f := range fences {
+		if f.kind == labClusterKind && !referenced[f.cluster] {
+			return "", false, fmt.Errorf("k8s-cluster fence %d: cluster %q is not referenced by a view or action", i+1, f.cluster)
+		}
+	}
 
 	var out strings.Builder
 	last := 0
@@ -204,10 +229,7 @@ func renderLabFences(body string) (rendered string, live bool, err error) {
 		if f.kind == labClusterKind {
 			continue
 		}
-		fixture, ok := defs[f.cluster]
-		if !ok {
-			return "", false, fmt.Errorf("k8s-%s fence %d: unknown cluster %q", f.kind, i+1, f.cluster)
-		}
+		fixture := defs[f.cluster]
 		out.WriteString(f.component(fixture))
 	}
 	out.WriteString(body[last:])
@@ -216,7 +238,7 @@ func renderLabFences(body string) (rendered string, live bool, err error) {
 
 func (f labFence) component(fixture string) string {
 	attrs := fmt.Sprintf(`data-cluster=%q data-fixture=%q`, f.cluster, fixture)
-	if f.kind == "action" {
+	if f.kind == labActionKind {
 		label := "Send simulated request"
 		fallback := "The simulated request uses the web Service’s NodePort."
 		if f.operation == "repair-selector" {
@@ -229,5 +251,5 @@ func (f labFence) component(fixture string) string {
 	if fixture == "selector-mismatch" {
 		selector = "missing"
 	}
-	return fmt.Sprintf(`<markata-k8s-view %s><figure><figcaption><small>Simulated cluster · %s</small><strong>%s</strong></figcaption><dl><div><dt>Service selector</dt><dd data-selector>app: %s</dd></div><div><dt>Ready endpoints</dt><dd data-count>—</dd></div><div><dt>Last request</dt><dd data-result>Unsent</dd></div></dl><span data-control="Start cluster"></span> <output>Initial configuration</output></figure></markata-k8s-view>`, attrs, f.cluster, html.EscapeString(f.title), selector)
+	return fmt.Sprintf(`<markata-k8s-view %s><figure><figcaption><small>Simulated cluster · %s</small><strong>%s</strong></figcaption><dl><div><dt>Service selector</dt><dd data-selector>app: %s</dd></div><div><dt>Ready endpoints</dt><dd data-count>—</dd></div><div><dt>Latest request</dt><dd data-result data-state="unsent">Unsent</dd></div><div><dt>Last successful request</dt><dd data-last-success>Unsent</dd></div></dl><span data-control="Start cluster"></span> <output>Initial configuration</output></figure></markata-k8s-view>`, attrs, f.cluster, html.EscapeString(f.title), selector)
 }

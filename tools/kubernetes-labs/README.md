@@ -38,8 +38,9 @@ wait for `Cluster.init()`. The adapter cancels the package's runtime-private
 release nodes and clear the clock. If init does not settle within the cleanup
 deadline, `close()` rejects and cleanup continues in the background; it does
 not report a successful close while init may still add clock tasks. Closed
-guards stop later node boots and control-plane pod creation. This hook is tied
-to the pinned package version and must be re-audited before upgrades. The UI
+guards stop kubelet loops at the runtime-probe boundary, later node boots, and
+control-plane pod creation. This hook is tied to the pinned package version
+and must be re-audited before upgrades. The UI
 clears its busy state in `finally`, including after timeout.
 
 No external browser scripts or services are requested by the fixture. The
@@ -74,14 +75,11 @@ Any future renderer acceptance must also verify keyboard operation, screen
 reader status updates, narrow mobile layout, lazy loading on unrelated pages,
 and clear simulation labels before author-facing syntax is proposed.
 
-## Render the experimental article site
+## Render the experimental selector article
 
 The standalone spike above remains available. The separate `article/` site
-exercises the optional Markata hook with a selector lesson and a constructed
-SRE postmortem. Both articles use the same pinned local engine and fixed
-fixtures; neither reports production telemetry. From this directory, rebuild
-its bundled engine and fixture comparison data after changes to the adapter
-or lockfile.
+exercises the optional Markata hook. From this directory, rebuild its bundled
+engine and fixture comparison data after changes to the adapter or lockfile.
 
 ```sh
 npm ci
@@ -91,9 +89,16 @@ go build -o /tmp/markata-lab ../../cmd/markata-go
 npm run test:article
 ```
 
-The article test opens the generated ordinary page before the interactive
-articles. It checks lazy loading, shared views, request results, selector
-repair, and independent controls in both articles. A normal site build uses
-the embedded assets without Node. Bundled runtime
+The article test opens the generated ordinary page before the selector article.
+It checks lazy loading, removes both rollout views during repair, remounts
+fresh copies, and checks the real request result and the independent control.
+A normal site build uses the embedded assets without Node. Bundled runtime
 licenses and upstream NOTICE text ship beside the module in `LICENSES.txt`.
 Public author-configurable labs remain blocked on #2279.
+
+The selector article is the first acceptance article. The generated postmortem
+is an optional companion. The previous docs-only postmortem draft now points
+to that canonical article and remains unpublished to prevent duplicate
+content. The browser regression uses keyboard Enter and emulated touch input,
+checks RSS and Atom static fallbacks, and captures desktop/mobile light/dark
+screenshots from the generated article under screenshots/.

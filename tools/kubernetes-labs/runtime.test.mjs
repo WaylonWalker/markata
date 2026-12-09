@@ -147,16 +147,15 @@ test("dispose during actual Cluster.init cancels startup before informers attach
   await assert.rejects(lab.request(), /closed/);
 });
 
-test("bounded close waits to tear down until a delayed real server boot has unwound", { timeout: 30000 }, async () => {
+test("bounded close stops a delayed real node boot before it schedules kubelet tasks", { timeout: 30000 }, async () => {
   let cluster;
-  let releaseBoot;
-  let enteredBoot;
-  let realBootCalls = 0;
+  let releaseRuntimeProbe;
+  let enteredRuntimeProbe;
   let closeCalls = 0;
-  let tasksBeforeRealBoot;
-  let tasksAfterRealBoot;
-  const bootEntered = new Promise(resolve => { enteredBoot = resolve; });
-  const bootGate = new Promise(resolve => { releaseBoot = resolve; });
+  let realRuntimeProbeFinished = false;
+  let tasksAfterRuntimeProbe;
+  const runtimeProbeEntered = new Promise(resolve => { enteredRuntimeProbe = resolve; });
+  const runtimeProbeGate = new Promise(resolve => { releaseRuntimeProbe = resolve; });
   const lab = openLab({
     cleanupTimeout: 100,
     clusterFactory: options => {
@@ -164,32 +163,41 @@ test("bounded close waits to tear down until a delayed real server boot has unwo
       const close = cluster.close.bind(cluster);
       cluster.close = () => { closeCalls++; return close(); };
       const firstServer = cluster.servers[0];
-      const boot = firstServer.boot.bind(firstServer);
-      firstServer.boot = async ctx => {
-        enteredBoot();
-        await bootGate;
-        tasksBeforeRealBoot = cluster.clock.pendingTaskCount();
-        realBootCalls++;
-        const result = await boot(ctx);
-        tasksAfterRealBoot = cluster.clock.pendingTaskCount();
+      const kubelet = firstServer.kubelet;
+      const updateRuntimeUp = kubelet.updateRuntimeUp.bind(kubelet);
+      kubelet.updateRuntimeUp = async (...args) => {
+        const result = await updateRuntimeUp(...args);
+        realRuntimeProbeFinished = true;
+        enteredRuntimeProbe();
+        await runtimeProbeGate;
+        tasksAfterRuntimeProbe = cluster.clock.pendingTaskCount();
         return result;
       };
       return cluster;
     },
   });
+  const readySettled = lab.ready.then(
+    value => ({ status: "fulfilled", value }),
+    error => ({ status: "rejected", error }),
+  );
 
-  await bootEntered;
+  await runtimeProbeEntered;
+  assert.ok(cluster.servers[0].ctx, "the first real server boot must be in progress");
   await assert.rejects(lab.close(), error => error.code === "MARKATA_LAB_TIMEOUT"
     && /Cluster teardown timed out after 100 ms/.test(error.message));
   assert.equal(closeCalls, 0, "public close must not clear the clock while init still owns it");
-  assert.equal(cluster.clock.pendingTaskCount(), 0);
+  assert.equal(cluster.servers[0].kubelet.runtimeStatusUpdaterPromise, undefined);
 
-  releaseBoot();
-  await assert.rejects(lab.ready, /Cluster startup and teardown failed/);
+  releaseRuntimeProbe();
+  const startup = await readySettled;
+  assert.equal(startup.status, "rejected");
   await until(() => closeCalls === 1 && cluster.clock.pendingTaskCount() === 0, 5000);
-  assert.equal(realBootCalls, 1, "the delayed real server boot must be exercised");
-  assert.ok(tasksAfterRealBoot > tasksBeforeRealBoot,
-    "the released real boot must create clock work before final teardown");
+  assert.equal(realRuntimeProbeFinished, true, "the actual first-node runtime probe must finish");
+  assert.equal(tasksAfterRuntimeProbe, 0,
+    "the closed kubelet continuation must stop before scheduling its runtime timers");
+  assert.equal(cluster.servers[0].kubelet.runtimeStatusUpdaterPromise, undefined);
+  assert.equal(cluster.servers[0].kubelet.statusManagerPromise, undefined);
+  assert.equal(cluster.servers[0].kubelet.containerGCPromise, undefined);
   assert.equal(cluster.servers.slice(1).some(server => server.ctx), false,
     "closed initialization must stop before starting later nodes");
   await new Promise(resolve => setTimeout(resolve, 150));
@@ -401,5 +409,67 @@ test("request uses one deadline for delayed route convergence and slow engine fe
   } finally {
     clearTimeout(releaseRouteTimer);
     await lab.close();
+  }
+});
+
+test("the readiness probe changes real routing without restarting the Pod", { timeout: 90000 }, async () => {
+  const lab = openLab({ readinessProbe: true });
+  const independent = openLab({ readinessProbe: true });
+  try {
+    const [initial] = await Promise.all([lab.setProbeFailed(false), independent.setProbeFailed(false)]);
+    assert.ok(Object.isFrozen(initial));
+    assert.equal(initial.probeResponseStatus, 200);
+    assert.equal(initial.endpointCount, 1);
+    assert.equal(initial.lastRequest, null);
+    assert.equal((await lab.request()).status, 200);
+    const [healthyPod] = lab.snapshot();
+    assert.ok(healthyPod.uid);
+    assert.ok(Object.isFrozen(healthyPod));
+    assert.notEqual(independent.snapshot()[0].uid, healthyPod.uid);
+    assert.equal(healthyPod.restartCount, 0);
+    assert.equal(healthyPod.ready, true);
+
+    await assert.rejects(lab.setProbeFailed("503"), /boolean/);
+    await assert.rejects(lab.scale(2), /fixed workload/);
+    await assert.rejects(lab.replacePod(), /fixed workload/);
+    await assert.rejects(lab.setBroken(true), /fixed workload/);
+
+    const unready = await lab.setProbeFailed(true);
+    assert.equal(unready.endpointCount, 0);
+    assert.equal(unready.probeResponseStatus, 503);
+    assert.deepEqual(lab.snapshot(), [{ ...healthyPod, ready: false }]);
+    const failed = await lab.request();
+    assert.equal(failed.status, null);
+    assert.equal(failed.code, "ECONNREFUSED");
+    assert.deepEqual(lab.state().lastRequest, failed);
+    assert.ok(Object.isFrozen(lab.state().lastRequest));
+    assert.equal(independent.state().probeResponseStatus, 200);
+    assert.equal((await independent.request()).status, 200);
+
+    const recovered = await lab.setProbeFailed(false);
+    assert.equal(recovered.endpointCount, 1);
+    assert.equal(recovered.probeResponseStatus, 200);
+    assert.deepEqual(lab.snapshot(), [healthyPod]);
+    assert.equal((await lab.request()).status, 200);
+    assert.equal(lab.state().lastRequest.status, 200);
+    await lab.setProbeFailed(true);
+  } finally {
+    await Promise.all([lab.close(), independent.close()]);
+  }
+
+  assert.equal(lab.state().closed, true);
+  await assert.rejects(lab.setProbeFailed(false), /closed/);
+  await assert.rejects(lab.request(), /closed/);
+
+  const reset = openLab({ readinessProbe: true });
+  try {
+    await reset.ready;
+    await until(() => reset.state().endpointCount === 1 && reset.snapshot()[0]?.ready);
+    assert.equal(reset.snapshot()[0].restartCount, 0);
+    assert.equal(reset.state().probeResponseStatus, 200);
+    assert.equal(reset.state().lastRequest, null);
+    assert.equal((await reset.request()).status, 200);
+  } finally {
+    await reset.close();
   }
 });

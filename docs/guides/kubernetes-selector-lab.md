@@ -17,17 +17,11 @@ cd tools/kubernetes-labs/article
 /tmp/markata-lab serve --port 8235
 ```
 
-Open `http://localhost:8235/selector/`. Start the rollout cluster and send a
+Open `http://localhost:8235/selector/`. Start the target cluster and send a
 request. The Service selects `app: missing`, has zero endpoints, and returns
-`ECONNREFUSED`. Start the control cluster, then repair the rollout selector.
-Send another rollout request. Both rollout views now show two endpoints and HTTP
+`ECONNREFUSED`. Start the control cluster, then repair the target selector.
+Send another target request. Both target views now show two endpoints and HTTP
 200. The control stays at zero. Reload the page to start over.
-
-The same site includes [`/postmortem/`](http://localhost:8235/postmortem/), a
-constructed SRE exercise. It compares independent healthy and broken fixtures,
-sends the same simulated request to each, then repairs the incident selector.
-Its request outcomes and endpoint counts come from the local engine; the page
-does not claim real incident times, user impact, or production metrics.
 
 The experiment uses two fixed Webernetes fixtures. Public author-configurable
 labs remain blocked on network isolation and manifest and resource validation.
@@ -43,35 +37,38 @@ hooks = ["default", "experimental_kubernetes_labs"]
 ```
 
 Place a view where readers first encounter the Service. Put its actions beside
-the paragraphs that explain them. Each view includes a start button.
+the paragraphs that explain them. Each view includes a start button. Every
+cluster used by an action needs at least one view so readers can start it. A
+cluster definition that no view or action uses is a build error. Definitions
+can appear after their references.
 
 ````markdown
 ```k8s-view
-cluster: rollout
-title: Rollout Service
+cluster: target
+title: Target Service
 ```
 
 Send a request to the Service.
 
 ```k8s-action
-cluster: rollout
+cluster: target
 operation: request
 ```
 
 Change the Service selector to match the Pods.
 
 ```k8s-action
-cluster: rollout
+cluster: target
 operation: repair-selector
 ```
 
 ```k8s-view
-cluster: rollout
+cluster: target
 title: Recheck the same Service
 ```
 
 ```k8s-cluster
-name: rollout
+name: target
 fixture: selector-mismatch
 ```
 ````
@@ -79,7 +76,7 @@ fixture: selector-mismatch
 | Fence | Accepted fields |
 | --- | --- |
 | `k8s-cluster` | `name` and `fixture`. Use `selector-match` or `selector-mismatch`. |
-| `k8s-view` | `cluster` and optional plain-text `title`. |
+| `k8s-view` | `cluster` and optional plain-text `title`. Shows the latest request state and last successful request. |
 | `k8s-action` | `cluster` and `operation`. Use `request` or `repair-selector`. |
 
 Define up to two clusters per article. Start each name with a lowercase letter.
@@ -95,5 +92,46 @@ Keep credentials out of article source.
 
 A fence error includes the article path and fence number. Correct the reference
 or definition there and rebuild. The browser loads the local engine on the
-first start. Scrolling between views preserves the cluster and the last request.
-The article's prose and initial configuration remain readable with JavaScript off.
+first start. A request shows pending and error states separately from the last
+successful request. Scrolling between views preserves the cluster and its
+state. Reload the article to reset its clusters; an in-article reset control is
+not part of this slice. The article's prose and initial configuration remain
+readable with JavaScript off.
+
+The initial templates use root-relative `/assets/kubernetes-lab/` URLs. This
+integration supports the default post template at a site served from its origin
+root. Custom theme templates and deployments under a URL subpath are not
+verified or supported.
+
+## Readiness probe fixture for adapter development
+
+The readiness fixture is available in the repository adapter. The article
+fences listed in this guide still select the two selector fixtures.
+
+```js
+import { openLab } from "./tools/kubernetes-labs/runtime.mjs";
+
+const lab = openLab({ readinessProbe: true });
+try {
+  await lab.setProbeFailed(false);
+  console.log((await lab.request()).status); // 200
+  await lab.setProbeFailed(true);
+  console.log((await lab.request()).code); // ECONNREFUSED
+  await lab.setProbeFailed(false);
+  console.log((await lab.request()).status); // 200
+} finally {
+  await lab.close();
+}
+```
+
+The built-in HTTP server returns 503 on the probe path during failure.
+Webernetes marks the Pod and its Service endpoint unready. The Pod stays
+Running with the same UID and restart count. Open a new lab after teardown
+to reset the fixture to its healthy state. This fixture covers readiness
+in the simulation. It uses a fixed simulated image and workload.
+
+Use `snapshot()` to read Pod identity and readiness. Use `state()` to read
+`endpointCount`, `probeResponseStatus`, and `lastRequest`. The probe status
+is a fixture setting. The request result records the latest completed
+NodePort request. Compare Pod UIDs across transitions within each cluster.
+Use distinct seeds if you explicitly set seeds for independent clusters.
