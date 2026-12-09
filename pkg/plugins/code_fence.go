@@ -42,12 +42,13 @@ var (
 // <pre><code class="language-x"> markup. Chroma has lexers for some of them
 // (csv), so they are routed around the highlighter entirely.
 var pluginFenceLanguages = map[string]bool{
-	"k8s-cluster": true,
-	"k8s-view":    true,
-	"k8s-action":  true,
-	"csv":         true,
-	"chartjs":     true,
-	"mermaid":     true,
+	"k8s-cluster":  true,
+	"k8s-view":     true,
+	"k8s-topology": true,
+	"k8s-action":   true,
+	"csv":          true,
+	"chartjs":      true,
+	"mermaid":      true,
 }
 
 // KindPluginFence is the AST node kind for fences handed to other plugins.

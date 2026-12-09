@@ -1,4 +1,11 @@
-markata-k8s-view, markata-k8s-action { display: block; margin-block: 1.25rem; }
+markata-k8s-view,
+markata-k8s-topology,
+markata-k8s-action {
+  display: block;
+  margin-block: 1.25rem;
+}
+markata-k8s-topology { scroll-margin-block-start: .75rem; }
+
 markata-k8s-view figure {
   margin: 0;
   padding: clamp(1rem, 3vw, 1.75rem);
@@ -7,6 +14,7 @@ markata-k8s-view figure {
   background: var(--color-surface, transparent);
   border-radius: .375rem;
 }
+
 markata-k8s-view figcaption { display: grid; gap: .25rem; text-align: start; }
 markata-k8s-view small { font: inherit; font-size: .85rem; }
 markata-k8s-view strong { font-size: 1.3rem; overflow-wrap: anywhere; }
@@ -16,18 +24,270 @@ markata-k8s-view dd { margin: 0; font-family: monospace; }
 markata-k8s-view [data-result][data-state="success"] { color: var(--color-success, currentColor); }
 markata-k8s-view [data-result][data-state="error"] { color: var(--color-error, currentColor); }
 markata-k8s-view [data-result][data-state="pending"] { color: var(--color-warning, currentColor); }
-:is(markata-k8s-view, markata-k8s-action) button {
+:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action) button {
+  min-width: 44px;
   min-height: 44px;
   padding: .45rem .9rem;
-  border: 1px solid currentColor;
+  border: 1px solid var(--color-primary, currentColor);
   border-radius: .375rem;
-  background: transparent;
-  color: inherit;
+  background: var(--color-surface, transparent);
+  color: var(--color-text, currentColor);
   font: inherit;
-  font-weight: 600;
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.25;
   cursor: pointer;
 }
-:is(markata-k8s-view, markata-k8s-action) button:disabled { opacity: .65; cursor: default; }
-:is(markata-k8s-view, markata-k8s-action) output { font-size: .9rem; }
 
-markata-k8s-action { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; }
+:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action) button:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--color-primary, currentColor) 12%, var(--color-surface, transparent));
+}
+
+:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action) button[aria-disabled="true"] {
+  border-color: var(--color-border, currentColor);
+  background: var(--color-surface, transparent);
+  color: var(--color-text-muted, currentColor);
+  cursor: not-allowed;
+}
+
+:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action) button:focus-visible {
+  outline: 3px solid var(--color-primary, currentColor);
+  outline-offset: 3px;
+}
+
+:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action) button:disabled {
+  opacity: .65;
+  cursor: default;
+}
+
+:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action) output {
+  font-size: .9rem;
+}
+
+markata-k8s-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem .75rem;
+}
+
+markata-k8s-topology .k8s-topology {
+  --topology-gap: clamp(.75rem, 2vw, 1.25rem);
+  margin: 0;
+  padding-block: clamp(1rem, 3vw, 1.5rem);
+  border-block: 1px solid var(--color-border, currentColor);
+  color: var(--color-text, inherit);
+  font-family: inherit;
+  font-size: 1rem;
+  font-style: normal;
+  line-height: 1.5;
+}
+
+.k8s-topology figcaption { max-width: 65ch; font-style: normal; text-align: start; }
+.k8s-topology figcaption small {
+  color: var(--color-text-muted, currentColor);
+  font-size: .78rem;
+  letter-spacing: .045em;
+}
+.k8s-topology__phase {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  width: fit-content;
+  margin: 0;
+  padding: .08rem .5rem;
+  border: 1px solid var(--color-border, currentColor);
+  border-radius: 999px;
+  color: var(--color-text, currentColor);
+  font-size: .875rem;
+  font-weight: 700;
+}
+.k8s-topology__phase::before {
+  display: inline-block;
+  width: .42rem;
+  height: .42rem;
+  border-radius: 50%;
+  background: var(--color-text-muted, currentColor);
+  content: "";
+}
+.k8s-topology__phase[data-state="routing-reported"]::before { background: var(--color-success, currentColor); }
+.k8s-topology__phase[data-state="zero-endpoints"]::before { background: var(--color-warning, currentColor); }
+.k8s-topology__phase[data-state="routing-reported"] {
+  border-color: var(--color-success, currentColor);
+  background: color-mix(in srgb, var(--color-success, currentColor) 12%, var(--color-surface, transparent));
+}
+.k8s-topology__phase[data-state="zero-endpoints"] {
+  border-color: var(--color-warning, currentColor);
+  background: color-mix(in srgb, var(--color-warning, currentColor) 12%, var(--color-surface, transparent));
+}
+.k8s-topology__phase[data-state="starting"]::before,
+.k8s-topology__phase[data-state="waiting-for-routing"]::before,
+.k8s-topology__phase[data-state="waiting-on-pods"]::before { background: var(--color-info, currentColor); }
+.k8s-topology__phase[data-state="error"]::before { background: var(--color-error, currentColor); }
+.k8s-topology figcaption h3 {
+  margin: .2rem 0 .35rem;
+  font-size: clamp(1.05rem, 2vw, 1.3rem);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.k8s-topology figcaption p {
+  margin: 0 0 var(--topology-gap);
+  color: var(--color-text-muted, currentColor);
+  font-size: .9rem;
+}
+
+.k8s-topology__service {
+  padding-block: .7rem;
+}
+.k8s-topology__service h4,
+.k8s-topology__node h4 {
+  margin: 0 0 .55rem;
+  font-size: .9rem;
+  font-weight: 650;
+}
+.k8s-topology__service h4 { font-size: 1.1rem; font-weight: 750; }
+.k8s-topology__service dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .7rem 1rem;
+  margin: 0;
+  font-size: .875rem;
+}
+.k8s-topology__service dt { color: var(--color-text-muted, currentColor); font-weight: 650; }
+.k8s-topology__service dd { margin: 0; overflow-wrap: anywhere; }
+.k8s-topology__service dd[data-count] { font-variant-numeric: tabular-nums; }
+
+.k8s-topology__route {
+  margin: .7rem 0;
+  padding-inline-start: .8rem;
+  border-inline-start: 2px solid var(--color-text-muted, currentColor);
+  color: var(--color-text-muted, currentColor);
+  font-size: .875rem;
+}
+.k8s-topology__node-summary {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--color-text-muted, currentColor);
+  font-size: .875rem;
+}
+
+.k8s-topology__nodes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: var(--topology-gap);
+}
+.k8s-topology__nodes > p {
+  margin: 0;
+  color: var(--color-text-muted, currentColor);
+  font-size: .875rem;
+}
+.k8s-topology__node {
+  min-width: 0;
+  padding-block-start: .65rem;
+  border-block-start: 1px solid var(--color-border, currentColor);
+}
+.k8s-topology__node h4 { overflow-wrap: anywhere; }
+.k8s-topology__node ul { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.k8s-topology__node li {
+  display: grid;
+  gap: .35rem;
+  min-width: 0;
+  padding-block: .35rem;
+}
+.k8s-topology__pod-name {
+  display: block;
+  overflow-wrap: anywhere;
+  padding-inline: 0;
+  font-size: .875rem;
+}
+.k8s-topology__pod-meta { display: flex; flex-wrap: wrap; gap: .3rem .65rem; font-size: .85rem; }
+.k8s-topology__pod-state { color: var(--color-text, currentColor); font-weight: 650; }
+.k8s-topology__pod-state::before {
+  display: inline-block;
+  width: .38rem;
+  height: .38rem;
+  margin-inline-end: .3rem;
+  border-radius: 50%;
+  background: var(--color-text-muted, currentColor);
+  content: "";
+}
+.k8s-topology__pod-state--ready::before { background: var(--color-success, currentColor); }
+.k8s-topology__pod-state--pending::before { background: var(--color-warning, currentColor); }
+.k8s-topology__pod-state--not-ready::before,
+.k8s-topology__pod-state--unknown::before { background: var(--color-error, currentColor); }
+.k8s-topology__pod-phase {
+  padding-inline-start: .6rem;
+  border-inline-start: 1px solid var(--color-border, currentColor);
+  color: var(--color-text-muted, currentColor);
+}
+.k8s-topology__empty { margin: 0; color: var(--color-text-muted, currentColor); font-size: .8rem; }
+
+.k8s-topology__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem .85rem;
+  margin-block-start: 1rem;
+}
+.k8s-topology__controls [data-control] {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: .45rem .9rem;
+  border: 1px solid var(--color-border, currentColor);
+  border-radius: .375rem;
+  color: var(--color-text-muted, currentColor);
+  font-weight: 650;
+}
+.k8s-topology__controls [data-reason] {
+  flex-basis: 100%;
+  color: var(--color-text-muted, currentColor);
+  font-size: .85rem;
+}
+.k8s-topology > output {
+  display: block;
+  min-height: 1.4em;
+  margin-block-start: .6rem;
+  color: var(--color-text-muted, currentColor);
+}
+.k8s-topology > output[data-result-state="success"]::before,
+.k8s-topology > output[data-result-state="error"]::before {
+  display: inline-block;
+  width: .45rem;
+  height: .45rem;
+  margin-inline-end: .4rem;
+  border-radius: 50%;
+  background: var(--color-success, currentColor);
+  content: "";
+}
+.k8s-topology > output[data-result-state="error"]::before { background: var(--color-error, currentColor); }
+
+@media (max-width: 47.9rem) {
+  .k8s-topology__nodes { grid-template-columns: minmax(0, 1fr); }
+  .k8s-topology__service dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 30rem) {
+  .k8s-topology__service dl { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
+  .k8s-topology__service dd { margin-block-end: .4rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(markata-k8s-view, markata-k8s-topology, markata-k8s-action) button { transition: none; }
+}
+
+@media (forced-colors: active) {
+  .k8s-topology { color: CanvasText; }
+  .k8s-topology > output::before { background: CanvasText; }
+  .k8s-topology__phase,
+  .k8s-topology__pod-state { color: CanvasText; }
+  .k8s-topology__phase::before,
+  .k8s-topology__pod-state::before { background: CanvasText; }
+  .k8s-topology__service,
+  .k8s-topology__node,
+  .k8s-topology__controls [data-control],
+  :is(markata-k8s-view, markata-k8s-topology, markata-k8s-action) button {
+    border-color: CanvasText;
+  }
+}
