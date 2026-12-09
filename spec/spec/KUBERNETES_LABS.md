@@ -155,10 +155,12 @@ endpoints`, and `Routing reported`; they describe current observations and do
 not imply overall cluster health. The layout reflows to one column at 320 CSS
 pixels, supports the site's light and dark color tokens, and disables optional
 motion under `prefers-reduced-motion`. Status text remains visible without
-color; dynamic values are inserted as text, never as HTML. A running request
-stays focusable with `aria-disabled="true"` to block repeat activation without
-dropping keyboard focus. Request and selector-repair failures are announced in
-the polite live region.
+color; dynamic values are inserted as text, never as HTML. Start and operation
+controls stay focusable while work is in progress and use
+`aria-disabled="true"` to block repeat activation. When a focused Start control
+is hidden after startup, focus moves to that view's live status. Request and
+selector-repair failures are announced in the polite live region. A connection
+refusal is reported separately from the observed EndpointSlice count.
 
 This is a partial issue #2267 implementation. Deployment ownership, resource
 filters, workload lifecycle controls, request-flow animation, rollout status,

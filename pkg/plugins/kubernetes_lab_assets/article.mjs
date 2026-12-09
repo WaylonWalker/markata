@@ -114,6 +114,11 @@ class LabComponent extends HTMLElement {
     this.buttons = [...this.querySelectorAll("button[data-operation]")];
     this.button = this.querySelector("button");
     this.output = this.querySelector("output");
+    if (this.output) {
+      this.output.setAttribute("role", "status");
+      this.output.setAttribute("aria-live", "polite");
+      this.output.tabIndex = -1;
+    }
     for (const button of this.buttons) button.addEventListener("click", this);
     this.store.views.add(this);
     this.render();
@@ -126,7 +131,14 @@ class LabComponent extends HTMLElement {
 
   handleEvent(event) {
     if (event.currentTarget.getAttribute("aria-disabled") === "true") return;
-    void this.store.perform(event.currentTarget.dataset.operation || this.dataset.operation || "start").catch(console.error);
+    const control = event.currentTarget;
+    const operation = control.dataset.operation || this.dataset.operation || "start";
+    void this.store.perform(operation).then(() => {
+      if (operation === "start" && this.startFocusLost && document.activeElement === document.body) {
+        this.output?.focus();
+      }
+      this.startFocusLost = false;
+    }).catch(console.error);
   }
 
   render() {
@@ -140,11 +152,15 @@ class LabComponent extends HTMLElement {
     if (operation) {
       const readyPods = this.store.pods.filter(pod => pod.ready).length;
       const waitsForPods = operation === "request" && state?.endpointCount > readyPods;
-      this.button.disabled = busy || !state?.ready || waitsForPods ||
+      const unavailable = !state?.ready || waitsForPods ||
         (operation === "repair-selector" && state.selectorApp !== "missing");
+      this.button.disabled = unavailable;
+      this.button.setAttribute("aria-disabled", String(busy || unavailable));
     } else {
-      this.button.disabled = busy || Boolean(lab);
+      if (lab && !this.button.hidden && document.activeElement === this.button) this.startFocusLost = true;
+      this.button.disabled = false;
       this.button.hidden = Boolean(lab);
+      this.button.setAttribute("aria-disabled", String(busy || Boolean(lab)));
       const initial = this.store.fixture === "selector-match" ? "web" : "missing";
       this.querySelector("[data-selector]").textContent = "app: " + (state?.selectorApp ?? initial);
       this.querySelector("[data-count]").textContent = state?.endpointSliceObserved ? state.endpointCount : "—";
@@ -236,8 +252,9 @@ class LabComponent extends HTMLElement {
     }
 
     const canRequest = Boolean(state?.ready) && !busy && !waitingForPodSnapshot && !waitingForPods && !waitingForEndpointConvergence;
+    if (this.store.lab && !start.hidden && document.activeElement === start) this.startFocusLost = true;
     start.hidden = Boolean(this.store.lab);
-    start.disabled = busy;
+    start.disabled = false;
     start.setAttribute("aria-disabled", String(busy));
     request.disabled = !state?.ready || waitingForPodSnapshot || waitingForPods || waitingForEndpointConvergence;
     request.setAttribute("aria-disabled", String(!canRequest || busy));
@@ -279,7 +296,14 @@ class LabComponent extends HTMLElement {
     else if (this.store.result === "Unsent") status = state.endpointCount === 0
       ? "No ready endpoints reported. No simulated request sent yet."
       : "Routing reported. No simulated request sent yet.";
-    else if (this.store.result === "ECONNREFUSED") status = "Last simulated request: Connection refused; the Service has 0 ready endpoints (ECONNREFUSED).";
+    else if (this.store.result === "ECONNREFUSED") {
+      const endpointCount = state?.endpointSliceObserved ? state.endpointCount : null;
+      status = endpointCount === 0
+        ? "Last simulated request: Connection refused; the Service has 0 ready endpoints (ECONNREFUSED)."
+        : endpointCount === null
+          ? "Last simulated request: Connection refused (ECONNREFUSED); the endpoint count was not reported."
+          : `Last simulated request: Connection refused (ECONNREFUSED) despite ${endpointCount} ready endpoints reported.`;
+    }
     else status = `Last simulated request: ${this.store.result}.`;
     this.output.dataset.resultState = this.store.operationError
       ? "error"
