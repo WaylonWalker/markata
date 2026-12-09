@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const playwright = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
+const calendarCSS = fs.readFileSync(path.join(__dirname, '../pkg/themes/default/static/css/calendar-feed.css'));
 const scripts = {
   '/view.js': fs.readFileSync(path.join(__dirname, '../pkg/themes/default/static/js/view-transitions.js')),
   '/conditional.js': fs.readFileSync(path.join(__dirname, '../pkg/themes/default/static/js/conditional-css.js')),
@@ -65,6 +66,27 @@ function fixture() {
       res.setHeader('content-type', 'text/javascript');
       return res.end(scripts[route]);
     }
+    if (route === '/calendar.css') {
+      res.setHeader('content-type', 'text/css');
+      return res.end(calendarCSS);
+    }
+    if (route === '/calendar-preview/') {
+      res.setHeader('content-type', 'text/html; charset=utf-8');
+      return res.end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+        <link rel="stylesheet" href="/calendar.css">
+        <style>body{margin:0} main{position:relative;z-index:0;overflow:hidden;padding:12px}
+        footer{position:fixed;bottom:0;left:0;right:0;height:120px;background:#bbb;z-index:100}
+        .calendar-feed{--color-background:white} .calendar-months{grid-template-columns:repeat(2,minmax(0,1fr))}
+        @media(max-width:600px){.calendar-months{grid-template-columns:1fr}}</style></head><body>
+        <main><div class="calendar-feed" data-calendar-feed data-calendar-default="calendar">
+        <nav data-calendar-switch hidden><button data-calendar-mode="list">List</button><button data-calendar-mode="calendar">Calendar</button></nav>
+        <div class="calendar-feed-years" data-calendar-years hidden></div>
+        <ul data-calendar-list data-calendar-primary>
+        ${Array.from({length:16},(_,i)=>`<li data-calendar-post data-date="2026-12-08" data-description="A post description"><a href="/plain/">Post ${i+1}</a></li>`).join('')}
+        <li data-calendar-post data-date="2026-12-09"><a href="/video/">Other post</a></li>
+        </ul></div></main><footer>Footer above calendar stacking context</footer>
+        <script src="/calendar.js"></script></body></html>`);
+    }
     if (route === '/lite.css') {
       res.setHeader('content-type', 'text/css');
       return res.end('lite-youtube{display:block;min-height:10px}');
@@ -87,12 +109,12 @@ function fixture() {
   return { server, requests };
 }
 
-async function withBrowser(run) {
+async function withBrowser(run, pageOptions = {}) {
   const { server, requests } = fixture();
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const browser = await playwright.chromium.launch({headless:true, args:['--no-sandbox']});
   try {
-    const page = await browser.newPage();
+    const page = await browser.newPage(pageOptions);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     const origin = 'http://127.0.0.1:' + server.address().port;
@@ -177,4 +199,70 @@ test('Calendar controls rehydrate on first and repeated View Transitions', {time
     await page.getByRole('button', {name:'Calendar'}).click();
     await page.locator('[data-calendar-years]').waitFor({state:'visible'});
   });
+});
+
+test('Calendar hover preview escapes footer and supports real link navigation', {timeout:60000}, async () => {
+  await withBrowser(async (page, origin) => {
+    await page.goto(origin + '/calendar-preview/');
+    const day = page.getByLabel('December 8, 2026: 16 posts', {exact:true});
+    await day.waitFor({state:'visible'});
+    // A short preview can overlap the footer, but its anchor must win hit testing.
+    const other = page.getByLabel('December 9, 2026: 1 post', {exact:true});
+    await other.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - (innerHeight - 155)));
+    await other.hover();
+    const shortLink = page.locator('.calendar-day-preview:popover-open a');
+    await shortLink.waitFor({state:'visible'});
+    assert.equal(await shortLink.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      const footer = document.querySelector('footer').getBoundingClientRect();
+      const x = r.x + r.width/2;
+      const y = Math.max(r.top, footer.top) + 1;
+      return y < r.bottom && el.contains(document.elementFromPoint(x,y));
+    }), true, 'Preview link must receive clicks where it overlaps the footer');
+    // Put the date just above fixed footer; the long list must flip upward.
+    await day.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - (innerHeight - 180)));
+    await day.hover();
+    const preview = page.locator('.calendar-day-preview:popover-open');
+    await preview.waitFor({state:'visible'});
+    assert.equal(await preview.locator('a').count(), 16);
+    const geometry = await preview.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      const a = el.parentElement.querySelector('summary').getBoundingClientRect();
+      return {fits:r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight,
+        above:r.bottom<=a.top, scrolls:el.scrollHeight>el.clientHeight,
+        topLayer:el.matches(':popover-open')};
+    });
+    assert.deepEqual(geometry, {fits:true,above:true,scrolls:true,topLayer:true});
+    const link = preview.getByRole('link', {name:'Post 1 A post description', exact:true});
+    await link.hover();
+    assert.equal(await link.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    }), true, 'Hover must leave the anchor hit-testable');
+    await link.click();
+    await page.waitForURL(origin + '/plain/');
+  }, {viewport:{width:1000,height:700}});
+});
+
+test('Calendar touch preview fits narrow viewport and closes on switching views', {timeout:60000}, async () => {
+  await withBrowser(async (page, origin) => {
+    await page.goto(origin + '/calendar-preview/');
+    const day = page.getByLabel('December 8, 2026: 16 posts', {exact:true});
+    await day.waitFor({state:'visible'});
+    await day.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - (innerHeight - 180)));
+    await day.tap();
+    const preview = page.locator('.calendar-day-preview:popover-open');
+    await preview.waitFor({state:'visible'});
+    assert.equal(await preview.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight;
+    }), true);
+    await page.keyboard.press('Escape');
+    await preview.waitFor({state:'hidden'});
+    await day.tap();
+    await preview.waitFor({state:'visible'});
+    await page.getByRole('button', {name:'List'}).evaluate(el => el.click());
+    await preview.waitFor({state:'hidden'});
+    assert.equal(await page.locator('[data-calendar-years]').isHidden(), true);
+  }, {viewport:{width:390,height:700},isMobile:true,hasTouch:true});
 });

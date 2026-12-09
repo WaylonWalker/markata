@@ -116,7 +116,7 @@
 
   function renderPreview(details, year, month, day, posts) {
     const preview = element('div', 'calendar-day-preview');
-    preview.style.insetBlockStart = 'calc(100% + 0.12rem)';
+    if (typeof preview.showPopover === 'function') preview.setAttribute('popover', 'manual');
     const dateLabel = `${monthNames[month]} ${day}, ${year}`;
     const postWord = posts.length === 1 ? 'post' : 'posts';
     preview.append(element('div', 'calendar-preview-summary', `${dateLabel} · ${posts.length} ${postWord}`));
@@ -125,6 +125,43 @@
     for (const post of posts) postList.append(postPreview(post));
     preview.append(postList);
     details.append(preview);
+  }
+
+  function closeDay(details) {
+    const preview = details.querySelector('.calendar-day-preview[popover]');
+    if (preview && preview.matches(':popover-open')) preview.hidePopover();
+    details.open = false;
+    delete details.dataset.calendarHoverPreview;
+  }
+
+  function positionPreview(details) {
+    const preview = details.querySelector('.calendar-day-preview[popover]');
+    if (!preview || !preview.matches(':popover-open')) return;
+    const anchor = details.querySelector('summary').getBoundingClientRect();
+    const width = document.documentElement.clientWidth;
+    const height = document.documentElement.clientHeight;
+    const edge = 8;
+    const gap = 2;
+    if (anchor.bottom <= 0 || anchor.top >= height || anchor.right <= 0 || anchor.left >= width) {
+      closeDay(details);
+      return;
+    }
+    const below = Math.max(0, height - edge - anchor.bottom - gap);
+    const above = Math.max(0, anchor.top - edge - gap);
+    const naturalHeight = preview.scrollHeight + preview.offsetHeight - preview.clientHeight;
+    const opensAbove = naturalHeight > below && above > below;
+    preview.style.maxHeight = `${opensAbove ? above : below}px`;
+    const rect = preview.getBoundingClientRect();
+    const left = Math.max(edge, Math.min(anchor.left + (anchor.width - rect.width) / 2, width - edge - rect.width));
+    preview.style.left = `${left}px`;
+    preview.style.top = `${Math.max(edge, opensAbove ? anchor.top - gap - rect.height : anchor.bottom + gap)}px`;
+  }
+
+  function showPreview(details) {
+    const preview = details.querySelector('.calendar-day-preview[popover]');
+    if (!preview) return;
+    if (!preview.matches(':popover-open')) preview.showPopover();
+    positionPreview(details);
   }
 
   function renderMonth(year, month, postsByDate, previewData) {
@@ -267,6 +304,7 @@
       }
       yearSection.append(months);
 
+      for (const details of calendar.querySelectorAll('.calendar-day details[open]')) closeDay(details);
       calendar.replaceChildren();
       if (sortedYears.length > 1) calendar.append(yearNav);
       calendar.append(yearSection);
@@ -300,34 +338,31 @@
     };
 
     const openExclusive = (details, interaction = 'interactive') => {
+      if (details.open) return;
       ensurePreview(details);
       for (const candidate of root.querySelectorAll('.calendar-day details[open]')) {
-        if (candidate !== details) {
-          candidate.open = false;
-          delete candidate.dataset.calendarHoverPreview;
-        }
+        if (candidate !== details) closeDay(candidate);
       }
-      const preview = details.querySelector('.calendar-day-preview');
-      if (interaction === 'hover') {
-        details.dataset.calendarHoverPreview = 'true';
-        if (preview) preview.style.pointerEvents = 'none';
-      } else {
-        delete details.dataset.calendarHoverPreview;
-        if (preview) preview.style.pointerEvents = 'auto';
-      }
+      if (interaction === 'hover') details.dataset.calendarHoverPreview = 'true';
+      else delete details.dataset.calendarHoverPreview;
       details.open = true;
+      showPreview(details);
     };
 
     calendar.addEventListener('pointerover', (event) => {
       if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
-      const details = event.target.closest('.calendar-day details');
-      if (!details || !calendar.contains(details)) return;
-      openExclusive(details, 'hover');
+      const summary = event.target.closest('.calendar-day details > summary');
+      if (!summary || !calendar.contains(summary)) return;
+      openExclusive(summary.parentElement, 'hover');
     });
 
     calendar.addEventListener('focusin', (event) => {
       const details = event.target.closest('.calendar-day details');
-      if (details && calendar.contains(details)) openExclusive(details, 'interactive');
+      // Pointer activation is handled by the summary's native click. Opening
+      // on pointer-induced focus would immediately toggle it closed on touch.
+      if (details && calendar.contains(details) && event.target.matches(':focus-visible')) {
+        openExclusive(details, 'interactive');
+      }
     });
 
     calendar.addEventListener('click', (event) => {
@@ -336,17 +371,22 @@
       const details = summary.parentElement;
       if (details && details.dataset.calendarHoverPreview === 'true') {
         event.preventDefault();
-        openExclusive(details, 'interactive');
+        delete details.dataset.calendarHoverPreview;
       }
     });
 
     calendar.addEventListener('toggle', (event) => {
       const opened = event.target;
-      if (!(opened instanceof HTMLDetailsElement) || !opened.open) return;
+      if (!(opened instanceof HTMLDetailsElement)) return;
+      if (!opened.open) {
+        closeDay(opened);
+        return;
+      }
       ensurePreview(opened);
       for (const details of root.querySelectorAll('.calendar-day details[open]')) {
-        if (details !== opened) details.open = false;
+        if (details !== opened) closeDay(details);
       }
+      showPreview(opened);
     }, true);
 
     return true;
@@ -498,6 +538,9 @@
         }
       }
       if (request !== modeRequest || !root.isConnected) return;
+      if (!calendarMode) {
+        for (const details of calendar.querySelectorAll('.calendar-day details[open]')) closeDay(details);
+      }
       calendar.hidden = !calendarMode;
       for (const node of primaryNodes) node.hidden = calendarMode;
       if (!sourceIsPrimary && sourceList) sourceList.hidden = true;
@@ -534,6 +577,28 @@
     for (const root of document.querySelectorAll('[data-calendar-feed]')) {
       const restoreMode = calendarControllers.get(root);
       if (restoreMode) restoreMode();
+    }
+  });
+  // Query only live calendars; these shared listeners do not retain SPA roots.
+  const openDays = () => document.querySelectorAll('[data-calendar-years] .calendar-day details[open]');
+  const repositionOpenDays = () => {
+    for (const details of openDays()) positionPreview(details);
+  };
+  window.addEventListener('resize', repositionOpenDays);
+  document.addEventListener('scroll', (event) => {
+    if (event.target instanceof Element && event.target.closest('.calendar-day-preview')) return;
+    repositionOpenDays();
+  }, { capture: true, passive: true });
+  document.addEventListener('click', (event) => {
+    for (const details of openDays()) {
+      if (!details.contains(event.target)) closeDay(details);
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    for (const details of openDays()) {
+      if (details.contains(document.activeElement)) details.querySelector('summary').focus();
+      closeDay(details);
     }
   });
   window.addEventListener('view-transition-complete', initializeAll);
