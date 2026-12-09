@@ -227,6 +227,42 @@ export function openLab({
   }
   function guardInitContinuations() {
     for (const server of cluster.servers) {
+      const kubelet = server.kubelet;
+      let bootstrapping = false;
+      // In 0.6.1 Kubelet.run() starts its runtime/status loops immediately after
+      // updateRuntimeUp() returns. Stop a canceled init at that await boundary,
+      // before those loops can register timers on a closing cluster clock.
+      const updateRuntimeUp = kubelet.updateRuntimeUp.bind(kubelet);
+      kubelet.updateRuntimeUp = async (...args) => {
+        if (bootstrapping) ensureOpen();
+        const result = await updateRuntimeUp(...args);
+        if (bootstrapping) ensureOpen();
+        return result;
+      };
+      const startPleg = kubelet.pleg.start.bind(kubelet.pleg);
+      kubelet.pleg.start = async (...args) => {
+        if (bootstrapping) ensureOpen();
+        const result = await startPleg(...args);
+        if (bootstrapping) ensureOpen();
+        return result;
+      };
+      const runKubelet = kubelet.run.bind(kubelet);
+      kubelet.run = async (...args) => {
+        ensureOpen();
+        bootstrapping = true;
+        try {
+          const result = await runKubelet(...args);
+          ensureOpen();
+          return result;
+        } finally {
+          bootstrapping = false;
+        }
+      };
+      const startGarbageCollection = kubelet.startGarbageCollection.bind(kubelet);
+      kubelet.startGarbageCollection = (...args) => {
+        ensureOpen();
+        return startGarbageCollection(...args);
+      };
       const boot = server.boot.bind(server);
       server.boot = async (...args) => {
         ensureOpen();

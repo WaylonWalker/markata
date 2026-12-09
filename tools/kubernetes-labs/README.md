@@ -38,8 +38,9 @@ wait for `Cluster.init()`. The adapter cancels the package's runtime-private
 release nodes and clear the clock. If init does not settle within the cleanup
 deadline, `close()` rejects and cleanup continues in the background; it does
 not report a successful close while init may still add clock tasks. Closed
-guards stop later node boots and control-plane pod creation. This hook is tied
-to the pinned package version and must be re-audited before upgrades. The UI
+guards stop kubelet loops at the runtime-probe boundary, later node boots, and
+control-plane pod creation. This hook is tied to the pinned package version
+and must be re-audited before upgrades. The UI
 clears its busy state in `finally`, including after timeout.
 
 No external browser scripts or services are requested by the fixture. The
