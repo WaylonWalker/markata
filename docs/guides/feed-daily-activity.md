@@ -17,3 +17,7 @@ views = ["default", "simple", "calendar", "daily"]
 ```
 
 Daily opens the latest populated day at `/activity/daily/`. Use Newer, Older or Jump to day to browse populated dates. Each day contains at most 100 posts per page, with a total count and the compact media disclosure. The date-specific URL is shareable. The daily view requires HTML output and does not replace the primary feed.
+
+### Hourly activity
+
+Daily groups consecutive posts under compact hourly headings (for example, 20:00 and 19:00), with counts for the rows on the current page. If a busy hour continues onto the next page, its heading repeats there. Posts without an authored clock appear under Time not specified; an explicitly authored midnight appears under 00:00. Mixed UTC offsets are shown in the headings when needed. The timeline preserves newest-first order and works without JavaScript.

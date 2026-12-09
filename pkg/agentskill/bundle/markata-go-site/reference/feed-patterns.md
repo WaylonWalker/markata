@@ -248,4 +248,4 @@ Wide dedicated calendar pages show four theme-surface month panels per row (thre
 
 ### Daily activity view
 
-For busy publishing feeds opt in with `views = ["default", "simple", "calendar", "daily"]`. The Daily view groups dated posts into static pages with at most 100 rows per page and media counts. Preserve the default view.
+For busy publishing feeds opt in with `views = ["default", "simple", "calendar", "daily"]`. The Daily view groups dated posts into static pages with at most 100 rows per page and media counts. Preserve the default view. The Daily view includes hourly headings with page-local counts; date-only posts have a Time not specified heading. No separate hourly feed or custom template is required.

@@ -259,6 +259,7 @@ func (p *PublishFeedsPlugin) writeDailyActivityPage(engine *templates.Engine, fc
 	ctx.Set("feed_robots", fc.Robots)
 	ctx.Set("needs_cards_css", true)
 	ctx.Set("daily_date", date)
+	ctx.Set("daily_hour_groups", groupDailyHours(posts))
 	ctx.Set("daily_links", links)
 	ctx.Set("daily_newer", newer)
 	ctx.Set("daily_older", older)

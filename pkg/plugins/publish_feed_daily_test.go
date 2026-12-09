@@ -111,6 +111,17 @@ func TestPublishDailyActivityPages(t *testing.T) {
 	if n := strings.Count(second, `class="daily-post h-entry"`); n != 5 {
 		t.Fatalf("second page has %d rows; want 5", n)
 	}
+	for _, want := range []string{"01:00", "45 on this page", "00:00", "55 on this page"} {
+		if !strings.Contains(first, want) {
+			t.Errorf("hourly grouping missing %q", want)
+		}
+	}
+	if !strings.Contains(second, "00:00") || !strings.Contains(second, "5 on this page") {
+		t.Error("hour continuing onto page 2 must have a page-local heading and count")
+	}
+	if !strings.Contains(read("daily", "2026-12-04", dailyIndexFile), "Time not specified") {
+		t.Error("date-only post must not receive a midnight heading")
+	}
 	if !strings.Contains(read(dailyIndexFile), `href="/activity/daily/"`) {
 		t.Error("primary feed missing Daily link")
 	}
