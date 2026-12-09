@@ -4,6 +4,7 @@ const convergenceTimeoutMs = 15000;
 const startupTimeoutMs = 30000;
 const requestTimeoutMs = 15000;
 const cleanupTimeoutMs = 5000;
+let nextReadinessSeed = 42;
 
 class HttpImage extends BaseImage {
   static imageName = "markata/http";
@@ -80,10 +81,10 @@ function throwWithCleanup(primaryError, cleanupError, message) {
 }
 
 export function openLab({
-  seed = 42,
   broken = false,
   replicas = 2,
   readinessProbe = false,
+  seed = readinessProbe ? nextReadinessSeed++ : 42,
   onChange = () => {},
   onEvent = () => {},
   onError = () => {},
@@ -104,6 +105,7 @@ export function openLab({
   let isBroken = broken;
   let probeFailed = false;
   let probeChanging = false;
+  let lastRequest = null;
   let podInformer;
   let serviceInformer;
   let endpointInformer;
@@ -137,7 +139,15 @@ export function openLab({
       // to enable a request. Zero matching endpoints is a meaningful result.
       ready: !closed && routingInitialized && Boolean(service),
       nodeCount: cluster.servers.length,
+      ...(readinessProbe && {
+        probeResponseStatus: probeFailed ? 503 : 200,
+        lastRequest,
+      }),
     });
+  }
+  function captureRequest(result) {
+    if (readinessProbe) lastRequest = Object.freeze({ ...result });
+    return result;
   }
   function ensureOpen() {
     if (closed) throw new Error("Cluster is closed");
@@ -398,11 +408,11 @@ export function openLab({
       try {
         const response = await withDeadline(() => cluster.fetch(target), deadline,
           "Simulated request", requestTimeout);
-        return { status: response.status, body: response.body, error: null, code: null };
+        return captureRequest({ status: response.status, body: response.body, error: null, code: null });
       } catch (error) {
         if (closed) throw new Error("Cluster is closed", { cause: error });
         if (error.code === "MARKATA_LAB_TIMEOUT") await closeAfterRequestTimeout(error);
-        return { status: null, body: "", error: String(error), code: networkCode(error) };
+        return captureRequest({ status: null, body: "", error: String(error), code: networkCode(error) });
       }
     },
   };

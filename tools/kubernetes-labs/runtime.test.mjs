@@ -406,11 +406,18 @@ test("request uses one deadline for delayed route convergence and slow engine fe
 
 test("the readiness probe changes real routing without restarting the Pod", { timeout: 90000 }, async () => {
   const lab = openLab({ readinessProbe: true });
+  const independent = openLab({ readinessProbe: true });
   try {
-    assert.equal((await lab.setProbeFailed(false)).endpointCount, 1);
+    const [initial] = await Promise.all([lab.setProbeFailed(false), independent.setProbeFailed(false)]);
+    assert.ok(Object.isFrozen(initial));
+    assert.equal(initial.probeResponseStatus, 200);
+    assert.equal(initial.endpointCount, 1);
+    assert.equal(initial.lastRequest, null);
     assert.equal((await lab.request()).status, 200);
     const [healthyPod] = lab.snapshot();
     assert.ok(healthyPod.uid);
+    assert.ok(Object.isFrozen(healthyPod));
+    assert.notEqual(independent.snapshot()[0].uid, healthyPod.uid);
     assert.equal(healthyPod.restartCount, 0);
     assert.equal(healthyPod.ready, true);
 
@@ -419,18 +426,27 @@ test("the readiness probe changes real routing without restarting the Pod", { ti
     await assert.rejects(lab.replacePod(), /fixed workload/);
     await assert.rejects(lab.setBroken(true), /fixed workload/);
 
-    assert.equal((await lab.setProbeFailed(true)).endpointCount, 0);
+    const unready = await lab.setProbeFailed(true);
+    assert.equal(unready.endpointCount, 0);
+    assert.equal(unready.probeResponseStatus, 503);
     assert.deepEqual(lab.snapshot(), [{ ...healthyPod, ready: false }]);
     const failed = await lab.request();
     assert.equal(failed.status, null);
     assert.equal(failed.code, "ECONNREFUSED");
+    assert.deepEqual(lab.state().lastRequest, failed);
+    assert.ok(Object.isFrozen(lab.state().lastRequest));
+    assert.equal(independent.state().probeResponseStatus, 200);
+    assert.equal((await independent.request()).status, 200);
 
-    assert.equal((await lab.setProbeFailed(false)).endpointCount, 1);
+    const recovered = await lab.setProbeFailed(false);
+    assert.equal(recovered.endpointCount, 1);
+    assert.equal(recovered.probeResponseStatus, 200);
     assert.deepEqual(lab.snapshot(), [healthyPod]);
     assert.equal((await lab.request()).status, 200);
+    assert.equal(lab.state().lastRequest.status, 200);
     await lab.setProbeFailed(true);
   } finally {
-    await lab.close();
+    await Promise.all([lab.close(), independent.close()]);
   }
 
   assert.equal(lab.state().closed, true);
@@ -442,6 +458,8 @@ test("the readiness probe changes real routing without restarting the Pod", { ti
     await reset.ready;
     await until(() => reset.state().endpointCount === 1 && reset.snapshot()[0]?.ready);
     assert.equal(reset.snapshot()[0].restartCount, 0);
+    assert.equal(reset.state().probeResponseStatus, 200);
+    assert.equal(reset.state().lastRequest, null);
     assert.equal((await reset.request()).status, 200);
   } finally {
     await reset.close();

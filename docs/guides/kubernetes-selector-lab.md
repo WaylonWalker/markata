@@ -118,3 +118,9 @@ Webernetes marks the Pod and its Service endpoint unready. The Pod stays
 Running with the same UID and restart count. Open a new lab after teardown
 to reset the fixture to its healthy state. This fixture covers readiness
 in the simulation. It uses a fixed simulated image and workload.
+
+Use `snapshot()` to read Pod identity and readiness. Use `state()` to read
+`endpointCount`, `probeResponseStatus`, and `lastRequest`. The probe status
+is a fixture setting. The request result records the latest completed
+NodePort request. Compare Pod UIDs across transitions within each cluster.
+Use distinct seeds if you explicitly set seeds for independent clusters.

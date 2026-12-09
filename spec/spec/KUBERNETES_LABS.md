@@ -82,3 +82,14 @@ The Pod UID and container restart count stay the same across probe transitions.
 The fixture rejects selector changes, scaling, and Pod replacement.
 To reset, close the lab and open a new instance of the fixture.
 The article renderer does not expose this fixture or operation.
+
+For this fixture, `state()` includes `probeResponseStatus` and `lastRequest`.
+The probe status is fixture input. The request result comes from the most
+recent completed NodePort request and starts as null. Both the state and
+the captured result are frozen. The Pod snapshot reports the UID, Ready
+condition, and container restart count from the Pod informer. The state
+reports the ready endpoint count from the EndpointSlice informer.
+
+Default readiness instances use different engine seeds. If callers supply
+explicit seeds, use different seeds for independent lanes. Compare a Pod
+UID across transitions only inside its own cluster.
