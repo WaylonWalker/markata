@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 const article = process.argv.includes("--article");
-const root = fileURLToPath(new URL(article ? "./article/output/" : ".", import.meta.url));
+const root = resolve(article ? process.env.K8S_ARTICLE_OUTPUT_DIR || "./article/output" : ".");
 const chromium = process.env.CHROMIUM_BIN || "chromium";
 const mime = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".woff2": "font/woff2" };
 const server = createServer(async (request, response) => {
@@ -90,7 +89,39 @@ try {
   await command("Page.enable");
   if (article) {
     const { checkArticle } = await import("./article-smoke.mjs");
-    await checkArticle({ command, evaluate, until, requests, exceptions, origin: `http://localhost:${port}` });
+    const clickByKeyboard = async selector => {
+      await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+      await command("Emulation.setTouchEmulationEnabled", { enabled: false });
+      const focused = await evaluate("(() => { const el = document.querySelector(" + JSON.stringify(selector) + "); el.focus(); return el === document.activeElement; })()");
+      assert.equal(focused, true, "keyboard target must receive focus");
+      await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", unmodifiedText: "\r", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+      await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+    };
+    const clickByTouch = async selector => {
+      await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true, screenWidth: 390, screenHeight: 844 });
+      await command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+      const point = await evaluate("(() => { const el = document.querySelector(" + JSON.stringify(selector) + "); el.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, height: r.height }; })()");
+      assert.ok(point.height >= 44, "touch target must be at least 44 CSS pixels high");
+      await command("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ id: 1, x: point.x, y: point.y, radiusX: 1, radiusY: 1, force: 1 }] });
+      await command("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
+    const screenshotDir = process.env.K8S_ARTICLE_SCREENSHOT_DIR;
+    const captureScreenshot = screenshotDir ? async (name, { width, height, mobile, colorScheme }) => {
+      await mkdir(screenshotDir, { recursive: true });
+      await command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile, screenWidth: width, screenHeight: height });
+      await command("Emulation.setTouchEmulationEnabled", { enabled: mobile, maxTouchPoints: 1 });
+      await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: colorScheme }] });
+      await evaluate("(() => { const mode = " + JSON.stringify(colorScheme) + "; const root = document.documentElement; if (root.dataset.theme !== mode) document.querySelector('.palette-mode-toggle').click(); return root.dataset.theme; })()");
+      await evaluate('document.querySelector("markata-k8s-view")?.scrollIntoView({ block: "center", behavior: "instant" })');
+      await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+      if (mobile) {
+        const layout = await evaluate("({ width: window.innerWidth, scrollWidth: document.documentElement.scrollWidth })");
+        assert.ok(layout.scrollWidth <= layout.width, "generated article must not overflow the mobile viewport");
+      }
+      const screenshot = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+      await writeFile(join(screenshotDir, name), Buffer.from(screenshot.data, "base64"));
+    } : undefined;
+    await checkArticle({ command, evaluate, until, requests, exceptions, origin: `http://localhost:${port}`, captureScreenshot, clickByKeyboard, clickByTouch });
   } else {
     const appURL = `http://localhost:${port}/`;
     await command("Page.navigate", { url: appURL });

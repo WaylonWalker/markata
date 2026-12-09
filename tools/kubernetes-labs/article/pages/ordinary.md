@@ -7,4 +7,11 @@ slug: notes
 tags: [kubernetes]
 ---
 
-[Trace a Service selector](/selector/) in the local experimental lab.
+[Start with the Service selector lesson](/selector/), the first article in this
+fixed-fixture experiment.
+
+### Optional companion: constructed SRE exercise
+
+The [empty-endpoint postmortem](/postmortem/) reuses the same selector lesson
+to compare a constructed failure and repair. It is supplemental and does not
+describe a historical production incident.

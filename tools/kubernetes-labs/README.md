@@ -95,3 +95,10 @@ fresh copies, and checks the real request result and the independent control.
 A normal site build uses the embedded assets without Node. Bundled runtime
 licenses and upstream NOTICE text ship beside the module in `LICENSES.txt`.
 Public author-configurable labs remain blocked on #2279.
+
+The selector article is the first acceptance article. The generated postmortem
+is an optional companion. The previous docs-only postmortem draft now points
+to that canonical article and remains unpublished to prevent duplicate
+content. The browser regression uses keyboard Enter and emulated touch input,
+checks RSS and Atom static fallbacks, and captures desktop/mobile light/dark
+screenshots from the generated article under screenshots/.

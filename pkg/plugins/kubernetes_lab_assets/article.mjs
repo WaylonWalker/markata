@@ -49,9 +49,6 @@ class ClusterStore {
         this.message = "Request complete";
       } else if (operation === "repair-selector" && this.lab) {
         if (this.lab.state().selectorApp !== "missing") return;
-        this.result = "Unsent";
-        this.resultState = "unsent";
-        this.lastSuccess = "Unsent";
         this.message = "Updating Service…";
         this.notify();
         await this.lab.setBroken(false);
