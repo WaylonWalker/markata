@@ -247,7 +247,11 @@ when local HEAD is an ancestor of the fetched remote head and the reviewed path
 is unchanged. If the local branch contains only the reviewed one-page commit
 after a common base, it MAY rebase that commit onto the fetched remote head only
 when committed and uncommitted changed-path sets do not overlap. It MUST preserve
-unrelated unstaged drafts. After a successful sync, it MUST recheck the reviewed
+unrelated unstaged drafts. Before rebasing, it MUST verify that Git's checkout
+representation of the reviewed commit matches the exact saved source. When
+checkout transformations cannot be verified, including custom filters or
+changes to Git attributes, it MUST stop for review rather than rewrite the
+saved post. After a successful sync, it MUST recheck the reviewed
 source and remote head before committing or pushing.
 
 If the reviewed path changed remotely, histories have no common base, the local

@@ -38,6 +38,9 @@ func initPublishRepository(t *testing.T) (string, *Handler) {
 	}
 	root := t.TempDir()
 	gitForReviewTest(t, root, "init", "-q")
+	// The default fixtures assert exact LF bytes, independent of system Git
+	// settings. Checkout conversion is exercised explicitly by the sync test.
+	gitForReviewTest(t, root, "config", "core.autocrlf", "false")
 	gitForReviewTest(t, root, "config", "user.name", "Markata Review")
 	gitForReviewTest(t, root, "config", "user.email", "markata-review@example.com")
 	if err := os.MkdirAll(filepath.Join(root, "posts"), 0o755); err != nil {
