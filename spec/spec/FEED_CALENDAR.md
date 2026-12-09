@@ -73,6 +73,9 @@ The calendar is progressive enhancement over server-rendered feed data:
 - With JavaScript enabled, the view selector becomes available.
 - Calendar day controls use native `<details>/<summary>` disclosure so keyboard users can reveal posts for a day without custom key handling.
 - Generated calendars include weekday labels and descriptive accessible labels for marked dates.
+- Day previews MUST allow direct pointer and keyboard activation of their post anchors, including when revealed by hover. Moving into a preview MUST NOT disable its links or open another day.
+- In browsers supporting the Popover API, previews MUST use the browser top layer to avoid footer/ancestor clipping, fit within the viewport, and prefer opening above the day when there is insufficient space below. Long previews MUST scroll internally. Older browsers retain a native disclosure with ordinary links.
+- Changing year or presentation MUST dismiss the preview. Escape and outside clicks dismiss an open preview without navigating.
 
 The dedicated `calendar-feed.html` template MAY continue to use its complete server-rendered list as its no-JavaScript fallback and default to Calendar after enhancement.
 

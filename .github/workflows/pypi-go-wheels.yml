@@ -269,6 +269,10 @@ jobs:
   smoke-platforms:
     name: Install Go CLI on ${{ matrix.os }}
     needs: [release-source, wheels]
+    # PRs still cross-build and inspect all eight wheels and exercise Linux.
+    # Require native non-Linux installs on verified releases and recovery,
+    # without consuming scarce desktop runners for ordinary PR validation.
+    if: github.event_name != 'pull_request'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
