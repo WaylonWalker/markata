@@ -3,21 +3,31 @@ import assert from "node:assert/strict";
 // Run against the site produced by 'markata-go build', including its actual theme.
 export async function checkArticle({ command, evaluate, until, requests, exceptions, origin }) {
   const focusRingContrast = async elementExpression => evaluate(`(()=>{
-    const rgb=value=>value.match(/[\\d.]+/g).map(Number).slice(0,3).map(channel=>{
+    const components=value=>value.match(/[\\d.]+/g).map(Number);
+    const rgb=value=>components(value).slice(0,3).map(channel=>{
       channel/=255;
       return channel<=.04045?channel/12.92:((channel+.055)/1.055)**2.4;
     });
     const luminance=value=>{const [r,g,b]=rgb(value);return .2126*r+.7152*g+.0722*b};
     const ratio=(foreground,background)=>{const a=luminance(foreground),b=luminance(background);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
-    const background=element=>{
-      for(let current=element;current;current=current.parentElement){
+    const alpha=value=>{const values=components(value);return values.length>3?values[3]:1};
+    const surface=element=>{
+      for(let current=element.parentElement;current;current=current.parentElement){
+        if(Number(getComputedStyle(current).opacity)!==1)return {color:getComputedStyle(current).backgroundColor,opaque:false};
         const color=getComputedStyle(current).backgroundColor;
-        if(!color.includes("rgba")||Number(color.match(/,\\s*([\\d.]+)\\s*\\)$/)?.[1]??1)>0)return color;
+        const opacity=alpha(color);
+        if(opacity===1)return {color,opaque:true};
+        if(opacity!==0)return {color,opaque:false};
       }
-      return getComputedStyle(document.documentElement).backgroundColor;
+      const color=getComputedStyle(document.documentElement).backgroundColor;
+      return {color,opaque:alpha(color)===1&&Number(getComputedStyle(document.documentElement).opacity)===1};
     };
     const element=${elementExpression};
-    return ratio(getComputedStyle(element).outlineColor,background(element));
+    const outline=getComputedStyle(element).outlineColor;
+    const backdrop=surface(element);
+    const ancestorsOpaque=Array.from((function*(){for(let current=element;current;current=current.parentElement)yield current})())
+      .every(current=>Number(getComputedStyle(current).opacity)===1);
+    return {ratio:ratio(outline,backdrop.color),opaque:alpha(outline)===1&&backdrop.opaque&&ancestorsOpaque,outline,background:backdrop.color};
   })()`);
   await command("Page.navigate", { url: origin + "/notes/" });
   await until("location.pathname === '/notes/' && document.readyState === 'complete'");
@@ -140,7 +150,9 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await until(`${topologyViews}[0].store.busy && document.activeElement === ${topologyViews}[0].querySelector("[data-topology-status]")`);
   assert.equal(await evaluate(`document.activeElement === ${topologyViews}[0].querySelector("[data-topology-status]")`), true, "startup moves focus to the live status as soon as Start is hidden");
   assert.notEqual(await evaluate(`getComputedStyle(${topologyViews}[0].querySelector("[data-topology-status]")).outlineStyle`), "none", "the focused live status has a visible focus ring");
-  assert.ok(await focusRingContrast(`${topologyViews}[0].querySelector("[data-topology-status]")`) >= 3, "the startup focus ring has at least 3:1 contrast against its background");
+  const startupFocusRing = await focusRingContrast(`${topologyViews}[0].querySelector("[data-topology-status]")`);
+  assert.ok(startupFocusRing.opaque, `the startup focus ring and its backdrop must be opaque: ${JSON.stringify(startupFocusRing)}`);
+  assert.ok(startupFocusRing.ratio >= 3, `the startup focus ring has less than 3:1 contrast against its backdrop: ${JSON.stringify(startupFocusRing)}`);
   await until(`${topologyCounts}[0].startsWith("2 ready endpoints") && !${topologyViews}[0].store.busy`);
   assert.equal(await evaluate(`document.activeElement === ${topologyViews}[0].querySelector("[data-topology-status]")`), true, "starting a cluster moves keyboard focus to its live status");
   assert.equal(await evaluate(`${topologyViews}[0].querySelector("[data-topology-status]").getAttribute("aria-live")`), "polite");
@@ -268,14 +280,27 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await evaluate(`{
     const action=${incidentAction};
     action.__setBroken=action.store.lab.setBroken;
-    action.store.lab.setBroken=async()=>{throw new Error("simulated selector update failure")};
+    action.__realSetBroken=action.__setBroken.bind(action.store.lab);
+    action.store.lab.setBroken=async(...args)=>{
+      await action.__realSetBroken(...args);
+      throw new Error("simulated endpoint convergence timeout");
+    };
     action.querySelector("button").click();
   }`);
-  await until(`${topologyViews}[1].querySelector("[data-topology-status]").textContent.includes("Selector repair failed: Error: simulated selector update failure")`);
-  await evaluate(`{
+  await until(`${incidentAction}.store.operationError?.message.includes("simulated endpoint convergence timeout") && ${incidentAction}.store.lab.state().selectorApp === "web"`);
+  assert.equal(await evaluate(`${incidentAction}.querySelector("output").textContent`), "Selector repair failed: Error: simulated endpoint convergence timeout");
+  assert.notEqual(await evaluate(`${incidentAction}.querySelector("output").textContent`), "Selector matches", "a failed convergence must not be announced as a successful repair");
+  await until(`${topologyViews}[1].querySelector("[data-topology-status]").textContent.includes("Selector repair failed: Error: simulated endpoint convergence timeout")`);
+  await evaluate(`(async()=>{
     const action=${incidentAction};
     action.store.lab.setBroken=action.__setBroken;
     delete action.__setBroken;
+    await action.__realSetBroken(true);
+    delete action.__realSetBroken;
+  })()`);
+  await until(`${incidentAction}.store.lab.state().selectorApp === "missing" && ${incidentAction}.store.lab.state().endpointCount === 0`);
+  await evaluate(`{
+    const action=${incidentAction};
     action.__realSetBroken=action.store.lab.setBroken.bind(action.store.lab);
     action.store.lab.setBroken=async(...args)=>{
       const result=await action.__realSetBroken(...args);
@@ -295,7 +320,9 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await until(`!${incidentAction}.store.busy && ${incidentAction}.querySelector("button").disabled && document.activeElement === ${incidentAction}.querySelector("output")`);
   assert.equal(await evaluate(`${incidentAction}.querySelector("output").textContent`), "Selector matches");
   assert.notEqual(await evaluate(`getComputedStyle(${incidentAction}.querySelector("output")).outlineStyle`), "none", "focus remains visible after repair disables its control");
-  assert.ok(await focusRingContrast(`${incidentAction}.querySelector("output")`) >= 3, "the repair focus ring has at least 3:1 contrast against its background");
+  const repairFocusRing = await focusRingContrast(`${incidentAction}.querySelector("output")`);
+  assert.ok(repairFocusRing.opaque, `the repair focus ring and its backdrop must be opaque: ${JSON.stringify(repairFocusRing)}`);
+  assert.ok(repairFocusRing.ratio >= 3, `the repair focus ring has less than 3:1 contrast against its backdrop: ${JSON.stringify(repairFocusRing)}`);
   await evaluate(`{
     const action=${incidentAction};
     action.store.lab.setBroken=action.__realSetBroken;
@@ -309,6 +336,22 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   ]);
   await until(`${topologyViews}[1].querySelectorAll(".k8s-topology__pod-state--ready").length === 2`);
   await until(`${topologyViews}[2].querySelector('[data-operation="request"]').disabled === false && ${topologyViews}[2].querySelector('[data-operation="request"]').getAttribute("aria-disabled") === "false"`);
+  await evaluate(`{
+    const view=${topologyViews}[2];
+    const lab=view.store.lab;
+    view.__settledState=lab.state;
+    lab.state=()=>({...view.__settledState(),endpointCount:1});
+    view.render();
+  }`);
+  assert.equal(await evaluate(`${topologyViews}[2].querySelector('[data-operation="request"]').disabled`), true, "Send stays unavailable while a repaired selector reports only one of two endpoints");
+  assert.equal(await evaluate(`${topologyViews}[2].querySelector("[data-reason]").textContent`), "This fixture expects endpoints for its Ready Pods. Wait for the Service count to settle.");
+  await evaluate(`{
+    const view=${topologyViews}[2];
+    view.store.lab.state=view.__settledState;
+    delete view.__settledState;
+    view.render();
+  }`);
+  await until(`${topologyViews}[2].querySelector('[data-operation="request"]').disabled === false`);
   await evaluate(`{
     const view=${topologyViews}[2];
     const lab=view.store.lab;
