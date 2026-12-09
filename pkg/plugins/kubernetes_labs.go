@@ -250,7 +250,7 @@ func (f labFence) component(fixture string) string {
 			label = "Repair Service selector"
 			fallback = "The repair sets the Service selector to app: web."
 		}
-		return fmt.Sprintf(`<markata-k8s-action %s data-operation=%q><span data-control=%q>%s</span> <output></output></markata-k8s-action>`, attrs, f.operation, label, fallback)
+		return fmt.Sprintf(`<markata-k8s-action %s data-operation=%q><span data-control=%q aria-disabled="true">%s</span> <span data-reason>Interactive controls require JavaScript.</span> <output></output></markata-k8s-action>`, attrs, f.operation, label, fallback)
 	}
 	selector := labPodLabel
 	routeExpectation := "Fixture expectation: app: web matches the web workload. Pod labels and per-Pod EndpointSlice targets are not exposed."

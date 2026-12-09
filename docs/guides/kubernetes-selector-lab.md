@@ -44,6 +44,17 @@ selector repair failures even when the selector changed before endpoint
 convergence failed. A connection refusal does not imply that the observed
 endpoint count is zero.
 
+Topology Send controls and standalone `k8s-action` request controls share one
+request gate for the named cluster. Both wait for a Service, an EndpointSlice,
+and the full Pod snapshot for the selected fixture. If the Service selector
+matches `app: web`, the endpoint count must match the Ready Pod count. If it
+does not match, the observed count must be zero; Send then stays available so
+readers can see the failure. An unready probe fixture can also send when its
+Pod is observed but not Ready and the endpoint count is zero. A short reason
+appears beside a blocked action and is announced to assistive technology. The
+request is checked again when it is dispatched, so an old or directly
+triggered control cannot skip the evidence checks.
+
 Use this fence to place the live topology at the point where the prose explains
 it:
 

@@ -71,6 +71,37 @@ an in-article reset control is not part of this slice and remains tracked by
 #2268 and #2273. Page teardown closes the adapters. Other pages and feeds require
 no lab module.
 
+## Shared request admission (#2292)
+
+Every request control, whether it appears in `k8s-topology` or `k8s-action`,
+uses the same article-scoped admission predicate. The predicate runs when a
+control renders and again immediately before `ClusterStore` dispatches a
+request. A disabled or stale control therefore cannot bypass current evidence.
+
+Admission requires a started cluster with ready routing, an observed
+EndpointSlice, and a complete Pod informer snapshot for the fixed workload.
+The selector fixtures contain two Pods; the readiness fixture contains one.
+This count check prevents the first add event from making a partial Pod list
+look settled. The fixed `app=web` selector fixture is ready for a request only
+when the EndpointSlice ready endpoint count equals the number of Ready Pods in
+that complete snapshot. A stale count of zero or one endpoint for two Ready
+Pods remains blocked until it catches up. The fixed `app=missing` selector
+fixture may send when zero endpoints are observed; that request demonstrates
+the connection refusal. The readiness fixture also may send with its one Pod
+observed but not Ready and zero endpoints because its selector still matches
+`app=web`; that is the intended probe-failure case. Unknown selectors or
+unsupported state are blocked with an explicit reason.
+
+The current admission reason is visible next to each request control and
+connected through `aria-describedby`. Historical request results remain
+separate from the current selector, Pod snapshot, and EndpointSlice evidence.
+Browser regression coverage exercises missing and partial Pod evidence, stale
+endpoint counts, settled matching and mismatching fixtures, a modeled unready
+Pod with zero endpoints, in-progress requests, dispatch rejection, and failure,
+retry, and selector reversal. It verifies that the last successful request
+stays separate from the current route state. The pinned-engine readiness test
+separately verifies the real probe failure and recovery behavior.
+
 The initial templates emit root-relative `/assets/kubernetes-lab/` URLs. This
 slice supports the default post template at a site served from its origin root.
 Custom theme templates and deployments under a URL subpath are not verified or
@@ -111,14 +142,15 @@ UID across transitions only inside its own cluster.
 `k8s-topology` is the first reusable topology component. It reads the same
 article-scoped cluster store as `k8s-view` and `k8s-action`; mounting or
 scrolling a view never creates or changes a cluster. Start and Send require
-explicit reader activation. Send becomes available after the Service,
-EndpointSlice, and Pod snapshots have settled. Whenever the current Service
-selector matches the fixture's `app=web` workload, the endpoint count must
-equal the Ready Pod count in the snapshot. This includes the incident cluster
-after selector repair and prevents a transient request during endpoint
-convergence. A selector that does not match the workload may report zero
-endpoints; Send remains available after the Pod snapshot arrives so readers can
-observe the resulting request failure.
+explicit reader activation. Send and every standalone `k8s-action` request use
+the shared admission predicate in #2292. For the fixed `app=web` workload, the
+EndpointSlice count must equal the Ready Pod count in the snapshot. This
+includes the incident cluster after selector repair and prevents a transient
+request during endpoint convergence. A selector that does not match the
+workload may report zero endpoints; Send remains available after the Pod and
+EndpointSlice snapshots arrive so readers can observe the resulting request
+failure. A readiness fixture with no Ready Pods and zero endpoints may also
+send to demonstrate probe failure.
 
 The view renders only values exposed by the adapter:
 
