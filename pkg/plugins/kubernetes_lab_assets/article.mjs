@@ -133,18 +133,14 @@ class LabComponent extends HTMLElement {
     if (event.currentTarget.getAttribute("aria-disabled") === "true") return;
     const control = event.currentTarget;
     const operation = control.dataset.operation || this.dataset.operation || "start";
-    void this.store.perform(operation).then(() => {
-      if (operation === "start" && this.startFocusLost && document.activeElement === document.body) {
-        this.output?.focus();
-      }
-      this.startFocusLost = false;
-    }).catch(console.error);
+    void this.store.perform(operation).catch(console.error);
   }
 
   render() {
     const { lab, message, busy } = this.store;
     const operation = this.dataset.operation;
     const state = lab?.state();
+    let focusOutputAfterRender = false;
     if (this.localName === "markata-k8s-topology") {
       this.renderTopology(state, message, busy);
       return;
@@ -154,8 +150,9 @@ class LabComponent extends HTMLElement {
       const waitsForPods = operation === "request" && state?.endpointCount > readyPods;
       const unavailable = !state?.ready || waitsForPods ||
         (operation === "repair-selector" && state.selectorApp !== "missing");
-      this.button.disabled = unavailable;
+      this.button.disabled = unavailable && !busy;
       this.button.setAttribute("aria-disabled", String(busy || unavailable));
+      focusOutputAfterRender = this.button.disabled && document.activeElement === this.button;
     } else {
       if (lab && !this.button.hidden && document.activeElement === this.button) this.startFocusLost = true;
       this.button.disabled = false;
@@ -177,6 +174,11 @@ class LabComponent extends HTMLElement {
     if (operation === "repair-selector" && state?.selectorApp === "web" && !busy) status = "Selector matches";
     if (!operation && message === "Request complete") status = "";
     if (this.output.textContent !== status) this.output.textContent = status;
+    if (this.startFocusLost && this.button.hidden) {
+      this.output.focus();
+      this.startFocusLost = false;
+    }
+    if (focusOutputAfterRender) this.output.focus();
   }
 
   renderTopology(state, message, busy) {
@@ -256,7 +258,9 @@ class LabComponent extends HTMLElement {
     start.hidden = Boolean(this.store.lab);
     start.disabled = false;
     start.setAttribute("aria-disabled", String(busy));
-    request.disabled = !state?.ready || waitingForPodSnapshot || waitingForPods || waitingForEndpointConvergence;
+    const requestUnavailable = !state?.ready || waitingForPodSnapshot || waitingForPods || waitingForEndpointConvergence;
+    const focusRequestStatus = requestUnavailable && document.activeElement === request;
+    request.disabled = requestUnavailable;
     request.setAttribute("aria-disabled", String(!canRequest || busy));
     const reasonText = busy
       ? message
@@ -311,6 +315,11 @@ class LabComponent extends HTMLElement {
         ? "unsent"
         : this.store.result.startsWith("HTTP 2") ? "success" : "error";
     if (this.output.textContent !== status) this.output.textContent = status;
+    if (this.startFocusLost && start.hidden) {
+      this.output.focus();
+      this.startFocusLost = false;
+    }
+    if (focusRequestStatus) this.output.focus();
   }
 
   nodeSection(name, pods) {

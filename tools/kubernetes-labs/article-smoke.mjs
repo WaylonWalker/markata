@@ -120,6 +120,9 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await evaluate(`${topologyViews}[0].querySelector('[data-operation="start"]').focus()`);
   await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", unmodifiedText: "\r", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
   await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  await until(`${topologyViews}[0].store.busy && document.activeElement === ${topologyViews}[0].querySelector("[data-topology-status]")`);
+  assert.equal(await evaluate(`document.activeElement === ${topologyViews}[0].querySelector("[data-topology-status]")`), true, "startup moves focus to the live status as soon as Start is hidden");
+  assert.notEqual(await evaluate(`getComputedStyle(${topologyViews}[0].querySelector("[data-topology-status]")).outlineStyle`), "none", "the focused live status has a visible focus ring");
   await until(`${topologyCounts}[0].startsWith("2 ready endpoints") && !${topologyViews}[0].store.busy`);
   assert.equal(await evaluate(`document.activeElement === ${topologyViews}[0].querySelector("[data-topology-status]")`), true, "starting a cluster moves keyboard focus to its live status");
   assert.equal(await evaluate(`${topologyViews}[0].querySelector("[data-topology-status]").getAttribute("aria-live")`), "polite");
@@ -255,7 +258,29 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
     const action=${incidentAction};
     action.store.lab.setBroken=action.__setBroken;
     delete action.__setBroken;
-    action.querySelector("button").click();
+    action.__realSetBroken=action.store.lab.setBroken.bind(action.store.lab);
+    action.store.lab.setBroken=async(...args)=>{
+      const result=await action.__realSetBroken(...args);
+      await new Promise(resolve=>{action.__releaseRepair=resolve});
+      return result;
+    };
+    action.querySelector("button").focus();
+  }`);
+  await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", unmodifiedText: "\r", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  await until(`${incidentAction}.store.busy && ${incidentAction}.store.lab.state().selectorApp === "web" && ${incidentAction}.__releaseRepair`);
+  assert.equal(await evaluate(`${incidentAction}.querySelector("button").disabled`), false, "a repairing action stays focusable");
+  assert.equal(await evaluate(`${incidentAction}.querySelector("button").getAttribute("aria-disabled")`), "true");
+  assert.equal(await evaluate(`document.activeElement === ${incidentAction}.querySelector("button")`), true, "focus stays on the repair control while it runs");
+  await evaluate(`${incidentAction}.__releaseRepair()`);
+  await until(`!${incidentAction}.store.busy && ${incidentAction}.querySelector("button").disabled && document.activeElement === ${incidentAction}.querySelector("output")`);
+  assert.equal(await evaluate(`${incidentAction}.querySelector("output").textContent`), "Selector matches");
+  assert.notEqual(await evaluate(`getComputedStyle(${incidentAction}.querySelector("output")).outlineStyle`), "none", "focus remains visible after repair disables its control");
+  await evaluate(`{
+    const action=${incidentAction};
+    action.store.lab.setBroken=action.__realSetBroken;
+    delete action.__realSetBroken;
+    delete action.__releaseRepair;
   }`);
   await until(`${topologyCounts}[1].startsWith("2 ready endpoints") && ${topologyCounts}[2].startsWith("2 ready endpoints")`);
   assert.deepEqual(await evaluate(`${topologyViews}.slice(1).map(view=>view.querySelector("[data-route]").textContent)`), [
