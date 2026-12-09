@@ -76,9 +76,11 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await until(`!${actions}[0].disabled && ${actions}[1].disabled`);
   await evaluate("detached.forEach(([marker, view]) => marker.replaceWith(view.cloneNode(true)))");
   await until(`${counts}[0] === "2" && ${counts}[2] === "2"`);
+  await until(`${actions}[1].closest("markata-k8s-action").store.busy === false`);
   assert.deepEqual(await evaluate(selectors), ["app: web", "app: missing", "app: web"]);
-  const repairedSelectorResults = normalizeUnsent(await evaluate(results));
-  assert.ok(repairedSelectorResults[0].includes("ECONNREFUSED") && repairedSelectorResults[2].includes("ECONNREFUSED"));
+  const repairedSelectorState = await evaluate(`({results:${results}, stores:Array.from(${views}, view => ({busy:view.store.busy, selectorApp:view.store.lab?.state().selectorApp}))})`);
+  const repairedSelectorResults = normalizeUnsent(repairedSelectorState.results);
+  assert.ok(repairedSelectorResults[0].includes("ECONNREFUSED") && repairedSelectorResults[2].includes("ECONNREFUSED"), JSON.stringify(repairedSelectorState));
   assert.equal(repairedSelectorResults[1], "Unsent");
   await evaluate(`${actions}[2].click()`);
   await until(`${results}[0] === "HTTP 200"`);
@@ -145,11 +147,12 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   }
   await clickByTouch('markata-k8s-action[data-cluster="incident"][data-operation="repair-selector"] button');
   await until(postmortemCounts + '[0] === "2" && ' + postmortemCounts + '[2] === "2"');
+  await until('document.querySelector("markata-k8s-view[data-cluster=incident]").store.busy === false');
   assert.deepEqual(await evaluate(postmortemSelectors), ["app: web", "app: web", "app: web"]);
   const repairedPostmortemResults = normalizeUnsent(await evaluate(postmortemResults));
   assert.ok(repairedPostmortemResults[0].includes("ECONNREFUSED") && repairedPostmortemResults[2].includes("ECONNREFUSED"));
   assert.equal(repairedPostmortemResults[1], "HTTP 200");
-  await until('document.querySelector("markata-k8s-view[data-cluster=incident]").store.busy === false && !' + postmortemActions + '[3].disabled');
+  await until('!' + postmortemActions + '[3].disabled');
   await clickByKeyboard('markata-k8s-action[data-cluster="incident"][data-operation="request"]:last-of-type button');
   await until(postmortemResults + '[0] === "HTTP 200"', 3000);
   assert.deepEqual(await evaluate(postmortemCounts), ["2", "2", "2"]);

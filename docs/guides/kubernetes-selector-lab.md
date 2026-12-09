@@ -22,6 +22,8 @@ request. The Service selects `app: missing`, has zero endpoints, and returns
 `ECONNREFUSED`. Start the control cluster, then repair the target selector.
 Send another target request. Both target views now show two endpoints and HTTP
 200. The control stays at zero. Reload the page to start over.
+Repair progress is reported separately, and the latest request result stays
+visible until you send another request.
 
 The experiment uses two fixed Webernetes fixtures. Public author-configurable
 labs remain blocked on network isolation and manifest and resource validation.

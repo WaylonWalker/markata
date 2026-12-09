@@ -63,9 +63,10 @@ definition that no view or action references is a build error. Definitions may
 appear after their references. A page owns one adapter per started cluster. A
 mounted view reads the current store and subscribes until removed. A request
 shows its pending, error, or completed result separately from the last
-successful request. Repair updates the existing Service, waits for convergence,
-and clears the displayed request state. Each action requires a click. Scrolling
-and remounting never apply actions. Reloading the article resets its clusters;
+successful request. Repair updates the existing Service and waits for
+convergence. It keeps the most recent request result visible while reporting
+repair progress separately. Each action requires a click. Scrolling and
+remounting never apply actions. Reloading the article resets its clusters;
 an in-article reset control is not part of this slice and remains tracked by
 #2268 and #2273. Page teardown closes the adapters. Other pages and feeds require
 no lab module.
