@@ -213,14 +213,34 @@ fixture definitions. The component presents one healthy reference lane and
 one probe-control lane. Each lane starts only after an explicit click. The
 probe lane can fail or restore its HTTP readiness response; both lanes can
 send the same fixed simulated GET request independently. The buttons do not
-dispatch a synchronized pair. Each lane keeps a compact Ready, endpoint,
-latest-request, and restart summary above collapsed Pod and probe details.
-The comparison status and each lane heading name the current Ready or Not Ready
-state; the comparison summary includes the observed configured probe response
-and endpoint count so it remains accurate after recovery.
-A reset closes both clusters and
-returns the article stores to their unstarted state. Starting again opens new
-instances. Repeated readiness fences may reuse the same two clusters only in
+dispatch a synchronized pair. Each lane shows the configured probe response
+as an input, then the observed Ready condition, EndpointSlice count, latest
+request, and restart count above collapsed Pod details. The comparison status
+and each lane heading name the current Ready or Not Ready state; the comparison
+summary includes the observed configured probe response and endpoint count so
+it remains accurate after recovery.
+The comparison header explains that each lane starts independently, and that
+the same request is sent separately from each lane. Give the lanes distinct
+role labels and clear boundaries without adding nested dashboard cards. Align
+the Pod Ready, EndpointSlice, latest request, and restart rows across lanes.
+Keep Start, probe, and Send actions in corresponding rows; the unchanged lane
+uses a short explanation in the probe-action slot. At mobile widths, stack the
+lanes in reading order and keep each control reason beside the control it
+describes. Keep the action matching the configured response visible before
+startup and while observations settle, with an unavailable reason; show Fail
+while the response is HTTP 200 and Restore while it is HTTP 503. Keep the
+active control visible during its operation so keyboard focus is preserved;
+transfer focus to the lane status only if the settled state hides that control.
+Reserve the shared Reset experiment slot before startup, but keep it visually
+hidden and inert until at least one cluster has started. When available, keep
+any unavailable reason inside the shared reset group. The polite lane status
+remains available to assistive technology without repeating the visible metric
+summary. Identify observed Pod and EndpointSlice fields in the lane summaries
+and use "Not observed" before a snapshot exists. Keep the Ready lane status at
+4.5:1 text contrast in light themes, and retain each lane's state border on
+mobile.
+A reset closes both clusters and returns the article stores to their unstarted
+state. Starting again opens new instances. Repeated readiness fences may reuse the same two clusters only in
 the same baseline/probe roles; the renderer rejects swapped roles because
 those controls mutate shared article state. If startup fails after snapshots
 arrive, discard those Pod observations and the initial UID before retrying. No

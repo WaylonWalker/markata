@@ -328,6 +328,11 @@ transition, observed Pod phase/Ready/UID/restart count, EndpointSlice count,
 and actual fixed-request result. The probe and restore controls change only
 the probe cluster; reset closes both clusters. A `k8s-view` placement that
 references either readiness cluster reads the same article-scoped state.
+The comparison shows the configured readiness response as input separately
+from observed Pod and EndpointSlice values. Start each lane independently; the
+matching probe action stays visible before startup with a reason, then changes
+between Fail and Restore as its response changes. Send
+request acts on one lane, and Reset experiment acts on both clusters.
 Without JavaScript, the article keeps a recorded sequence table; it does not
 show functional-looking controls. See `docs/guides/kubernetes-readiness-lab.md`.
 

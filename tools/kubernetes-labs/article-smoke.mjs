@@ -557,6 +557,8 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   const probeStore = `${readiness}.stores.get("incident")`;
   const compactViews = 'document.querySelectorAll("markata-k8s-view[data-fixture=readiness-probe]")';
   const engineRequestsBeforeStart = requests.filter(url => url.endsWith("/engine.mjs")).length;
+  const screenshotDir = new URL("./article/screenshots/", import.meta.url);
+  await mkdir(screenshotDir, { recursive: true });
   assert.equal(await evaluate(`${readiness}.querySelectorAll("[data-fallback]")[0].hidden`), true);
   assert.equal(await evaluate(`${readiness}.querySelectorAll("button[data-operation]").length`), 7);
   assert.deepEqual(await evaluate(`Array.from(${compactViews},view=>view.querySelector("strong").textContent)`), [
@@ -569,14 +571,81 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
     const reset=${readiness}.querySelector('[data-operation="reset"]');
     const reason=${baseline}.querySelector('[data-action-reason="request"]');
     const resetReason=${readiness}.querySelector('[data-reset-reason]');
-    return {requestReason:reason.textContent,requestDescribed:request.getAttribute("aria-describedby")===reason.id,resetReason:resetReason.textContent,resetDescribed:reset.getAttribute("aria-describedby")===resetReason.id};
+    const probe=${probe};
+    const resetTools=${readiness}.querySelector('[data-reset-tools]');
+    const fail=probe.querySelector('[data-operation="fail-readiness"]');
+    const failReason=probe.querySelector('[data-action-reason="fail-readiness"]');
+    const store=${probeStore};
+    return {started:Boolean(store.lab),busy:store.busy,closed:store.closed,probeStatus:store.lab?.state().probeResponseStatus??null,requestAdmission:store.requestAdmission(),requestReason:reason.textContent,requestDescribed:request.getAttribute("aria-describedby")===reason.id,resetAvailable:resetTools.dataset.available,resetAriaHidden:resetTools.getAttribute("aria-hidden"),resetInert:resetTools.inert,resetReasonHidden:resetReason.hidden,resetDescribed:reset.hasAttribute("aria-describedby"),failHidden:fail.hidden,failDisabled:fail.getAttribute("aria-disabled"),failReason:failReason.textContent,failDescribed:fail.getAttribute("aria-describedby")===failReason.id,restoreHidden:probe.querySelector('[data-operation="restore-readiness"]').hidden};
   })()`);
-  assert.deepEqual(initialGuidance, {requestReason:"Unavailable: Send same request. Start this cluster first.",requestDescribed:true,resetReason:"Unavailable: Reset both clusters. Start a cluster first.",resetDescribed:true});
+  assert.deepEqual(initialGuidance, {started:false,busy:false,closed:false,probeStatus:null,requestAdmission:{allowed:false,code:"not-started",reason:"Start the cluster before sending a request."},requestReason:"Start this cluster first.",requestDescribed:true,resetAvailable:"false",resetAriaHidden:"true",resetInert:true,resetReasonHidden:true,resetDescribed:false,failHidden:false,failDisabled:"true",failReason:"Start this cluster first.",failDescribed:true,restoreHidden:true});
+  const initialDisabledStyle = await evaluate(`(()=>{
+    const lane=${baseline};
+    const disabled=lane.querySelector('button[data-operation="request"]');
+    const available=lane.querySelector('button[data-operation="start"]');
+    const colors=value=>value.match(/[\\d.]+/g).slice(0,3).map(channel=>Number(channel)/255);
+    const luminance=value=>colors(value).map(channel=>channel<=.04045?channel/12.92:((channel+.055)/1.055)**2.4).reduce((sum,channel,index)=>sum+channel*[.2126,.7152,.0722][index],0);
+    const background=getComputedStyle(document.body).backgroundColor;
+    const foreground=getComputedStyle(disabled).color;
+    const a=luminance(foreground),b=luminance(background);
+    return {disabled:disabled.getAttribute("aria-disabled"),disabledBorder:getComputedStyle(disabled).borderTopStyle,available:getComputedStyle(available).borderTopStyle,reason:lane.querySelector('[data-action-reason="request"]').textContent,described:disabled.getAttribute("aria-describedby")===lane.querySelector('[data-action-reason="request"]').id,contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+  })()`);
+  assert.equal(initialDisabledStyle.disabled, "true");
+  assert.equal(initialDisabledStyle.disabledBorder, "dashed");
+  assert.equal(initialDisabledStyle.available, "solid");
+  assert.equal(initialDisabledStyle.reason, "Start this cluster first.");
+  assert.equal(initialDisabledStyle.described, true);
+  assert.ok(initialDisabledStyle.contrast >= 4.5, `unavailable request text contrast was ${initialDisabledStyle.contrast}`);
+  const captureNotStarted = async (width, height, mode, name) => {
+    await command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+    await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: mode }, { name: "prefers-reduced-motion", value: "no-preference" }] });
+    await evaluate(`(()=>{
+      const root=document.documentElement;
+      const token=${JSON.stringify(mode === "light" ? "--palette-light" : "--palette-dark")};
+      const palette=getComputedStyle(root).getPropertyValue(token).replace(/["']/g,"").trim();
+      if(typeof window.markata?.paletteSwitcher?.setColorMode === "function") window.markata.paletteSwitcher.setColorMode(${JSON.stringify(mode)});
+      else {root.dataset.theme=${JSON.stringify(mode)};root.classList.toggle("dark",${JSON.stringify(mode)} === "dark");root.dataset.palette=palette;}
+    })()`);
+    await evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+    await evaluate("new Promise(resolve=>setTimeout(resolve,200))");
+    await evaluate(`${readiness}.scrollIntoView({behavior:"instant",block:"start"})`);
+    const progressVisibility = await evaluate(`(()=>{const progress=document.querySelector(".article-progress");if(!progress)return null;const previous=progress.style.visibility;progress.style.visibility="hidden";return previous})()`);
+    const box = await evaluate(`(()=>{const rect=${readiness}.getBoundingClientRect();return {x:0,y:window.scrollY+rect.top,width:document.documentElement.clientWidth,height:Math.ceil(rect.height)}})()`);
+    const capture = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { ...box, scale: 1 } });
+    await writeFile(new URL(name, screenshotDir), Buffer.from(capture.data, "base64"));
+    if (progressVisibility !== null) await evaluate(`document.querySelector(".article-progress").style.visibility=${JSON.stringify(progressVisibility)}`);
+  };
+  await captureNotStarted(1280, 900, "light", "readiness-not-started-desktop-light.png");
+  await captureNotStarted(1280, 900, "dark", "readiness-not-started-desktop-dark.png");
+  await captureNotStarted(390, 844, "light", "readiness-not-started-mobile-light.png");
+  await captureNotStarted(390, 844, "dark", "readiness-not-started-mobile-dark.png");
+  await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
+  await evaluate(`window.markata?.paletteSwitcher?.setColorMode?.("light")`);
+  const measureLaneAlignment = async () => evaluate(`(()=>{
+    const lanes=[${baseline},${probe}];
+    const top=(lane,selector,index=0)=>lane.querySelectorAll(selector)[index].getBoundingClientRect().top;
+    const delta=(selector,index=0)=>Math.abs(top(lanes[0],selector,index)-top(lanes[1],selector,index));
+    return {
+      start:delta('[data-operation="start"]'),
+      probeAction:delta('.k8s-readiness__probe-slot'),
+      request:delta('[data-operation="request"]'),
+      status:delta('.k8s-readiness__status'),
+      details:delta('.k8s-readiness__details > summary'),
+      observations:[0,1,2,3].map(index=>delta('.k8s-readiness__summary > div',index)),
+    };
+  })()`);
+  const assertLaneAlignment = async state => {
+    const alignment = await measureLaneAlignment();
+    assert.ok(Object.values(alignment).flat().every(delta => delta <= 1), `${state} lane rows align within one pixel: ${JSON.stringify(alignment)}`);
+  };
+  await assertLaneAlignment("not-started");
   assert.equal(engineRequestsBeforeStart, 2, "the readiness page does not load the engine before interaction");
   await evaluate(`${baseline}.querySelector('[data-operation="start"]').focus()`);
   await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", unmodifiedText: "\r", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
   await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
-  await until(`${baseStore}.busy && ${baseline}.querySelector('[data-action-reason="start"]').textContent === "Unavailable: Start cluster. Wait for this cluster action to finish."`);
+  await until(`${baseStore}.busy && ${baseline}.querySelector('[data-action-reason="start"]').textContent === "Working. Wait for this cluster to finish."`);
+  assert.equal(await evaluate(`${baseline}.querySelector('[data-lane-status]').textContent`), "Working", "the lane heading describes startup while it is busy");
   try {
     await until(`${baseStore}.lab`);
   } catch (error) {
@@ -590,8 +659,9 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await until(`${probe}.querySelector("[data-probe]").textContent === "HTTP 200" && ${probe}.querySelector("[data-count]").textContent === "1"`);
   assert.equal(await evaluate(`${baseStore}.lab.snapshot()[0].uid !== ${probeStore}.lab.snapshot()[0].uid`), true, "independent clusters receive different Pod UIDs");
   const initialUID = await evaluate(`${probeStore}.lab.snapshot()[0].uid`);
-  assert.equal(await evaluate(`${probe}.querySelector('[data-uid-continuity]').textContent`), "UID unchanged since this cluster started.");
-  assert.equal(await evaluate(`${probe}.querySelector('[data-operation="restore-readiness"]').getAttribute("aria-describedby") === ${probe}.querySelector('[data-action-reason="restore-readiness"]').id && ${probe}.querySelector('[data-action-reason="restore-readiness"]').textContent`), "Unavailable: Restore readiness probe. The probe already returns HTTP 200.");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-uid-continuity]').textContent`), "UID unchanged within this cluster.");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-operation="fail-readiness"]').hidden`), false, "the healthy probe lane shows the Fail action");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-operation="restore-readiness"]').hidden`), true, "the healthy probe lane hides the inapplicable Restore action");
   assert.equal(await evaluate(`${readiness}.querySelector('[data-operation="reset"]').hasAttribute("aria-describedby")`), false, "available reset has no disabled reason");
   assert.deepEqual(await evaluate(`[${baseline},${probe}].map(lane=>[lane.querySelector('[data-phase]').textContent,lane.querySelector('[data-ready]').textContent,lane.querySelector('[data-restarts]').textContent])`), [
     ["Running", "true", "0"], ["Running", "true", "0"],
@@ -599,7 +669,9 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   assert.deepEqual(await evaluate(`[${baseline},${probe}].map(lane=>[lane.querySelector('[data-summary-ready]').textContent,lane.querySelector('[data-summary-count]').textContent,lane.querySelector('[data-summary-result]').textContent,lane.querySelector('[data-summary-restarts]').textContent])`), [
     ["true", "1", "Not sent", "0"], ["true", "1", "Not sent", "0"],
   ], "the compact comparison exposes the current Ready, endpoint, request, and restart facts before details");
+  await assertLaneAlignment("healthy");
   assert.equal(await evaluate(`${readiness}.querySelector('[data-comparison-status]').textContent`), "Probe lane Ready: configured readiness response HTTP 200; 1 ready endpoint.");
+  assert.equal(await evaluate(`${readiness}.querySelector('.k8s-readiness__comparison').dataset.state`), "ready");
   assert.equal(await evaluate(`getComputedStyle(${readiness}.querySelector('[data-comparison-status]')).fontStyle`), "normal", "the current comparison state is upright and readable");
   assert.equal(await evaluate(`[${baseline},${probe}].every(lane=>!lane.querySelector('.k8s-readiness__details').open)`), true, "full Pod details start collapsed so the mobile comparison stays compact");
 
@@ -610,46 +682,42 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await until(`${probeStore}.busy`);
   assert.equal(await evaluate(`${fail}.disabled`), false, "the running probe control remains focusable");
   assert.equal(await evaluate(`document.activeElement === ${fail}`), true, "focus remains on the probe control while it runs");
-  assert.equal(await evaluate(`${probe}.querySelector('[data-action-reason="fail-readiness"]').textContent`), "Unavailable: Fail readiness probe. Wait for this cluster action to finish.");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-action-reason="fail-readiness"]').textContent`), "Working. Wait for this cluster to finish.");
   await until(`${probe}.querySelector("[data-probe]").textContent === "HTTP 503" && ${probe}.querySelector("[data-count]").textContent === "0" && !${probeStore}.busy`);
+  await assertLaneAlignment("probe-failing");
   assert.deepEqual(await evaluate(`[${baseline},${probe}].map(lane=>[lane.querySelector('[data-phase]').textContent,lane.querySelector('[data-ready]').textContent,lane.querySelector('[data-restarts]').textContent])`), [
     ["Running", "true", "0"], ["Running", "false", "0"],
   ]);
   assert.deepEqual(await evaluate(`[${baseline},${probe}].map(lane=>[lane.querySelector('[data-summary-ready]').textContent,lane.querySelector('[data-summary-count]').textContent,lane.querySelector('[data-lane-status]').textContent])`), [["true","1","Ready"],["false","0","Not Ready"]], "the compact state comparison reflects the probe failure");
   assert.equal(await evaluate(`${readiness}.querySelector('[data-comparison-status]').textContent`), "Probe lane not Ready: configured readiness response HTTP 503; 0 ready endpoints.");
+  assert.equal(await evaluate(`${readiness}.querySelector('.k8s-readiness__comparison').dataset.state`), "probe-failing");
   assert.equal(await evaluate(`${probeStore}.lab.snapshot()[0].uid`), initialUID, "probe failure keeps the same Pod UID");
   assert.equal(await evaluate(`${probe}.querySelector("[data-uid]").textContent`), initialUID, "the full Pod UID is visible for within-cluster comparison");
-  assert.equal(await evaluate(`${probe}.querySelector('[data-uid-continuity]').textContent`), "UID unchanged from before the probe change.");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-uid-continuity]').textContent`), "UID unchanged within this cluster.");
   assert.ok(await evaluate(`${probe}.querySelector("h4").textContent.startsWith("Probe lane")`));
   assert.equal(await evaluate(`${probe}.querySelector('[data-lane-status]').textContent`), "Not Ready");
-  assert.match(await evaluate(`${probe}.querySelector("output").textContent`), /Probe response HTTP 503\. Pod Ready false; EndpointSlice ready endpoints 0\./);
+  assert.equal(await evaluate(`${probe}.querySelector("output").textContent`), "Readiness changed.");
   assert.equal(await evaluate(`${fail}.getAttribute("aria-disabled")`), "true");
-  const failReason = `${probe}.querySelector('[data-action-reason="fail-readiness"]')`;
-  assert.equal(await evaluate(`${failReason}.textContent`), "Unavailable: Fail readiness probe. The probe already returns HTTP 503.");
-  assert.equal(await evaluate(`${fail}.getAttribute("aria-describedby") === ${failReason}.id`), true, "the unavailable probe action references its adjacent visible reason");
-  const failReasonGap = await evaluate(`(()=>{
-    const reason=${failReason};
-    const next=${probe}.querySelector('[data-operation="restore-readiness"]');
-    return next.getBoundingClientRect().top-reason.getBoundingClientRect().bottom;
-  })()`);
-  assert.ok(failReasonGap >= 18, `the unavailable-action reason should be visually separated from the next control: ${failReasonGap}px`);
+  assert.equal(await evaluate(`${fail}.hidden`), true, "the no-longer-applicable Fail action is hidden after failure");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-operation="restore-readiness"]').hidden`), false, "Restore becomes the visible probe action");
+  assert.equal(await evaluate(`document.activeElement === ${probe}.querySelector("output")`), true, "focus moves to the lane status when the completed action is hidden");
   await evaluate(`${fail}.click()`);
   assert.equal(await evaluate(`${probeStore}.lab.state().probeResponseStatus`), 503, "activating an unavailable action does not change the probe");
-  assert.equal(await evaluate(`${failReason}.hidden`), false, "the no-op action has a visible explanation beside it");
   assert.equal(await evaluate(`${probe}.querySelector('[data-operation="restore-readiness"]').getAttribute("aria-disabled")`), "false");
 
   await evaluate(`Promise.all([${baseline}.querySelector('[data-operation="request"]').click(), ${probe}.querySelector('[data-operation="request"]').click()])`);
   await until(`${baseStore}.lab.state().lastRequest?.status === 200 && ${probeStore}.lab.state().lastRequest?.code === "ECONNREFUSED" && !${baseStore}.busy && !${probeStore}.busy`);
-  assert.equal(await evaluate(`${baseline}.querySelector("[data-result]").textContent`), "HTTP 200");
-  assert.equal(await evaluate(`${probe}.querySelector("[data-result]").textContent`), "Connection refused (ECONNREFUSED)");
+  assert.equal(await evaluate(`${baseline}.querySelector("[data-summary-result]").textContent`), "HTTP 200");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-summary-result]').textContent`), "Connection refused", "the summary keeps the request outcome short");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-summary-result]').getAttribute('aria-label')`), "Connection refused (ECONNREFUSED)", "assistive technology gets the full refusal code");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-result]').textContent`), "(ECONNREFUSED)", "the error code remains visible beneath the plain-language result");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-result]').hidden`), false, "the observed refusal code is shown only when it applies");
   assert.equal(await evaluate(`${baseline}.querySelector('[data-operation="request"]').getAttribute("aria-disabled")`), "false", "the healthy request remains available after it settles");
   assert.equal(await evaluate(`${readiness}.querySelector('[data-operation="reset"]').getAttribute("aria-disabled")`), "false", "reset remains available after both clusters settle");
-  assert.equal(await evaluate(`${probe}.querySelector('[data-operation="fail-readiness"]').getAttribute("aria-disabled")`), "true", "the already-failed probe action is unavailable");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-operation="fail-readiness"]').hidden`), true, "the already-failed probe action is hidden");
   assert.equal(await evaluate(`${probe}.querySelector('[data-operation="restore-readiness"]').getAttribute("aria-disabled")`), "false", "the recovery action is available");
-  assert.match(await evaluate(`${probe}.querySelector("output").textContent`), /Last simulated request: Connection refused \(ECONNREFUSED\)\./);
+  assert.equal(await evaluate(`${probe}.querySelector("output").textContent`), "Request complete.");
 
-  const screenshotDir = new URL("./article/screenshots/", import.meta.url);
-  await mkdir(screenshotDir, { recursive: true });
   const setCaptureTheme = async mode => {
     await evaluate(`(()=>{
       const root=document.documentElement;
@@ -666,130 +734,54 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
     })()`);
     await until(`document.documentElement.dataset.theme === ${JSON.stringify(mode)}`);
     await evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
-    // Theme changes animate button backgrounds in the site stylesheet. Wait
-    // for that transition so contrast assertions and screenshots inspect the
-    // final rendered colors rather than an intermediate frame.
     await evaluate("new Promise(resolve=>setTimeout(resolve,200))");
     const state = await evaluate(`(()=>{
       const background=getComputedStyle(document.body).backgroundColor;
-      const rgb=value=>{
-        const values=value.match(/-?[\\d.]+/g).map(Number);
-        if(value.startsWith("oklab(")) {
-          const [L,a,b]=values;
-          const l=(L+.3963377774*a+.2158037573*b)**3;
-          const m=(L-.1055613458*a-.0638541728*b)**3;
-          const s=(L-.0894841775*a-1.291485548*b)**3;
-          const linear=[
-            4.0767416621*l-3.3077115913*m+.2309699292*s,
-            -1.2684380046*l+2.6097574011*m-.3413193965*s,
-            -.0041960863*l-.7034186147*m+1.707614701*s,
-          ];
-          return linear.map(channel=>Math.max(0,Math.min(1,channel<=.0031308?12.92*channel:1.055*channel**(1/2.4)-.055)));
-        }
-        if(value.startsWith("color(srgb")) return values.slice(0,3).map(channel=>Math.max(0,Math.min(1,channel)));
-        if(value.startsWith("#")) {
-          const hex=value.slice(1);
-          const expanded=hex.length===3?hex.split("").map(channel=>channel+channel).join(""):hex.slice(0,6);
-          return [0,2,4].map(offset=>parseInt(expanded.slice(offset,offset+2),16)/255);
-        }
-        return values.slice(0,3).map(channel=>channel/255);
-      };
-      const luminance=value=>{
-        const channels=rgb(value).map(channel=>channel<=.04045?channel/12.92:((channel+.055)/1.055)**2.4);
-        return .2126*channels[0]+.7152*channels[1]+.0722*channels[2];
-      };
-      const ratio=(foreground,surface=background)=>{
-        const a=luminance(foreground),b=luminance(surface);
-        return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
-      };
-      const healthy=${baseline};
-      const failing=${probe};
-      const disabled=failing.querySelector('button[data-operation][aria-disabled="true"]:not([hidden])');
-      if(!disabled) throw new Error("Expected a visible unavailable probe action");
-      const disabledStyle=getComputedStyle(disabled);
-      const successColor=getComputedStyle(healthy.querySelector('[data-result]')).color;
-      const errorColor=getComputedStyle(failing.querySelector('[data-result]')).color;
+      const rgb=value=>{const values=value.match(/[\\d.]+/g);if(!values)throw new Error("Unparseable contrast color: "+value);return values.slice(0,3).map(channel=>Number(channel)/255)};
+      const luminance=value=>{const channels=rgb(value).map(channel=>channel<=.04045?channel/12.92:((channel+.055)/1.055)**2.4);return .2126*channels[0]+.7152*channels[1]+.0722*channels[2]};
+      const ratio=(foreground,surface=background)=>{const a=luminance(foreground),b=luminance(surface);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+      const healthy=${baseline},failing=${probe};
+      const successColor=getComputedStyle(healthy.querySelector('[data-summary-result]')).color;
+      const errorColor=getComputedStyle(failing.querySelector('[data-summary-result]')).color;
       const summarySuccessColor=getComputedStyle(healthy.querySelector('[data-summary-result]')).color;
       const summaryErrorColor=getComputedStyle(failing.querySelector('[data-summary-result]')).color;
-      const disabledReason=failing.querySelector('[data-action-reason="'+disabled.dataset.operation+'"]');
-      const disabledReasonColor=getComputedStyle(disabledReason).color;
       const summaryLabelColor=getComputedStyle(failing.querySelector('.k8s-readiness__summary dt')).color;
       const continuityColor=getComputedStyle(failing.querySelector('.k8s-readiness__summary-uid')).color;
-      const eyebrowColor=getComputedStyle(document.querySelector('.k8s-readiness figcaption small')).color;
-      return {
-        palette:document.documentElement.dataset.palette,
-        theme:document.documentElement.dataset.theme,
-        appearance:disabledStyle.appearance,
-        background,
-        successColor,
-        errorColor,
-        summarySuccessColor,
-        summaryErrorColor,
-        disabledReasonColor,
-        summaryLabelColor,
-        continuityColor,
-        eyebrowColor,
-        successContrast:ratio(successColor),
-        errorContrast:ratio(errorColor),
-        summarySuccessContrast:ratio(summarySuccessColor),
-        summaryErrorContrast:ratio(summaryErrorColor),
-        disabledReasonContrast:ratio(disabledReasonColor),
-        summaryLabelContrast:ratio(summaryLabelColor),
-        continuityContrast:ratio(continuityColor),
-        eyebrowContrast:ratio(eyebrowColor),
-        disabledColor:getComputedStyle(disabled).color,
-        disabledBackground:getComputedStyle(disabled).backgroundColor,
-        disabledLabelContrast:ratio(getComputedStyle(disabled).color,getComputedStyle(disabled).backgroundColor)
-      };
+      const eyebrowColor=getComputedStyle(document.querySelector('.k8s-readiness__eyebrow')).color;
+      const readyLaneColor=getComputedStyle(healthy.querySelector('[data-lane-status]')).color;
+      return {palette:document.documentElement.dataset.palette,theme:document.documentElement.dataset.theme,background,successContrast:ratio(successColor),errorContrast:ratio(errorColor),summarySuccessContrast:ratio(summarySuccessColor),summaryErrorContrast:ratio(summaryErrorColor),summaryLabelContrast:ratio(summaryLabelColor),continuityContrast:ratio(continuityColor),eyebrowContrast:ratio(eyebrowColor),readyLaneContrast:ratio(readyLaneColor)};
     })()`);
     assert.match(state.palette, new RegExp(mode), `the ${mode} capture must use an explicitly selected ${mode} palette`);
-    const channels = state.background.match(/[\d.]+/g).slice(0, 3).map(value => Number(value) / 255);
-    const linear = channels.map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
-    const luminance = .2126 * linear[0] + .7152 * linear[1] + .0722 * linear[2];
-    assert.ok(mode === "light" ? luminance > .7 : luminance < .2, `${mode} palette luminance was ${luminance}: ${JSON.stringify(state)}`);
+    const luminance = state.background.match(/[\d.]+/g).slice(0, 3).map(value => Number(value) / 255).map(channel => channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4);
+    const backgroundLuminance = .2126 * luminance[0] + .7152 * luminance[1] + .0722 * luminance[2];
+    assert.ok(mode === "light" ? backgroundLuminance > .7 : backgroundLuminance < .2, `${mode} palette luminance was ${backgroundLuminance}: ${JSON.stringify(state)}`);
     assert.ok(state.successContrast >= 4.5, `${mode} success text contrast was ${state.successContrast}: ${JSON.stringify(state)}`);
     assert.ok(state.errorContrast >= 4.5, `${mode} error text contrast was ${state.errorContrast}: ${JSON.stringify(state)}`);
     assert.ok(state.summarySuccessContrast >= 4.5, `${mode} summary success text contrast was ${state.summarySuccessContrast}: ${JSON.stringify(state)}`);
     assert.ok(state.summaryErrorContrast >= 4.5, `${mode} summary error text contrast was ${state.summaryErrorContrast}: ${JSON.stringify(state)}`);
-    assert.ok(state.disabledReasonContrast >= 4.5, `${mode} disabled reason contrast was ${state.disabledReasonContrast}: ${JSON.stringify(state)}`);
     assert.ok(state.summaryLabelContrast >= 4.5, `${mode} summary label contrast was ${state.summaryLabelContrast}: ${JSON.stringify(state)}`);
     assert.ok(state.continuityContrast >= 4.5, `${mode} UID continuity contrast was ${state.continuityContrast}: ${JSON.stringify(state)}`);
     assert.ok(state.eyebrowContrast >= 4.5, `${mode} eyebrow contrast was ${state.eyebrowContrast}: ${JSON.stringify(state)}`);
-    assert.ok(state.disabledLabelContrast >= 4.5, `${mode} disabled control text contrast was ${state.disabledLabelContrast}: ${JSON.stringify(state)}`);
+    assert.ok(state.readyLaneContrast >= 4.5, `${mode} Ready lane state contrast was ${state.readyLaneContrast}: ${JSON.stringify(state)}`);
     return state;
   };
   const assertDisabledActionStyle = async () => {
-    const styles = await evaluate(`(()=>{
+    const actions = await evaluate(`(()=>{
       const lane=${probe};
-      const unavailable=lane.querySelector('button[data-operation][aria-disabled="true"]:not([hidden])');
-      const available=Array.from(lane.querySelectorAll('button[data-operation="fail-readiness"],button[data-operation="restore-readiness"]')).find(button=>button!==unavailable&&button.getAttribute('aria-disabled')==="false"&&button.offsetParent!==null);
-      if(!unavailable||!available) throw new Error("Expected visible available and unavailable probe actions");
-      const styles=element=>{
-        const style=getComputedStyle(element);
-        return {borderTopStyle:style.borderTopStyle,borderTopColor:style.borderTopColor,color:style.color,backgroundColor:style.backgroundColor};
-      };
-      return {unavailable:styles(unavailable),available:styles(available),operation:unavailable.dataset.operation};
+      const fail=lane.querySelector('button[data-operation="fail-readiness"]');
+      const restore=lane.querySelector('button[data-operation="restore-readiness"]');
+      const unavailable=fail.hidden?fail:restore;
+      const available=fail.hidden?restore:fail;
+      const styles=element=>{const style=getComputedStyle(element);return {borderTopStyle:style.borderTopStyle,borderTopColor:style.borderTopColor,backgroundColor:style.backgroundColor}};
+      return {laneStatus:lane.querySelector('[data-lane-status]').textContent,failHidden:fail.hidden,restoreHidden:restore.hidden,unavailableOperation:unavailable.dataset.operation,unavailable:styles(unavailable),available:styles(available),availableDisabled:available.getAttribute('aria-disabled')};
     })()`);
-    assert.equal(styles.unavailable.borderTopStyle, "solid", "unavailable controls use a solid border");
-    assert.equal(styles.available.borderTopStyle, "solid", "available controls use a solid border");
-    assert.notEqual(styles.unavailable.borderTopColor, styles.available.borderTopColor, "unavailable and available controls remain visually distinct");
-    assert.notEqual(styles.unavailable.backgroundColor, styles.available.backgroundColor, "unavailable and available controls have distinct fills");
-    const guidance = await evaluate(`(()=>{
-      const lane=${probe};
-      const unavailable=lane.querySelector('button[data-operation][aria-disabled="true"]:not([hidden])');
-      const operation=unavailable?.dataset.operation;
-      const reason=lane.querySelector('[data-action-reason="'+operation+'"]');
-      return {operation,text:reason.textContent,visible:!reason.hidden,described:unavailable?.getAttribute("aria-describedby")===reason.id,adjacent:unavailable.parentElement.contains(reason)};
-    })()`);
-    const expectedGuidance = guidance.operation === "fail-readiness"
-      ? "Unavailable: Fail readiness probe. The probe already returns HTTP 503."
-      : "Unavailable: Restore readiness probe. The probe already returns HTTP 200.";
-    assert.match(guidance.operation, /^(fail|restore)-readiness$/);
-    assert.equal(guidance.text, expectedGuidance, "the unavailable probe action explains its current state");
-    assert.equal(guidance.visible, true, "the unavailable action has a visible reason");
-    assert.equal(guidance.described, true, "the unavailable action is linked to its visible reason");
-    assert.equal(guidance.adjacent, true, "the visible reason sits beside its unavailable action");
-    const focusExpression = `${probe}.querySelector('button[data-operation][aria-disabled="true"]:not([hidden])')`;
+    const failing = actions.laneStatus === "Not Ready";
+    assert.equal(actions.failHidden, failing, "Fail appears only while the configured response is healthy");
+    assert.equal(actions.restoreHidden, !failing, "Restore appears only while the configured response is failing");
+    assert.equal(actions.unavailable.borderTopStyle, "dashed", "the hidden inapplicable action retains the unavailable visual rule");
+    assert.equal(actions.available.borderTopStyle, "solid", "the applicable action has a solid border");
+    assert.equal(actions.availableDisabled, "false", "the applicable probe action is enabled");
+    const focusExpression = `${probe}.querySelector('button[data-operation="${failing ? "restore-readiness" : "fail-readiness"}"]')`;
     await evaluate(`${focusExpression}.focus()`);
     const focus = await focusRingContrast(focusExpression);
     assert.ok(focus.opaque && focus.ratio >= 3, `the readiness focus ring must contrast with its surface: ${JSON.stringify(focus)}`);
@@ -814,19 +806,27 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
   await setCaptureTheme("light");
+  const lightFailureBorders = await evaluate(`(()=>({healthy:getComputedStyle(${baseline}).borderTopColor,probe:getComputedStyle(${probe}).borderTopColor}))()`);
+  assert.notEqual(lightFailureBorders.healthy, lightFailureBorders.probe, "light-theme lane borders distinguish ready and failing states");
   await assertDisabledActionStyle();
   await captureReadiness("readiness-failure-desktop-light.png");
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
   await setCaptureTheme("dark");
+  const darkFailureBorders = await evaluate(`(()=>({healthy:getComputedStyle(${baseline}).borderTopColor,probe:getComputedStyle(${probe}).borderTopColor}))()`);
+  assert.notEqual(darkFailureBorders.healthy, darkFailureBorders.probe, "dark-theme lane borders distinguish ready and failing states");
   await assertDisabledActionStyle();
   await captureReadiness("readiness-failure-desktop-dark.png");
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
   await setCaptureTheme("light");
+  const mobileLightBorders = await evaluate(`(()=>({healthy:getComputedStyle(${baseline}).borderTopColor,probe:getComputedStyle(${probe}).borderTopColor}))()`);
+  assert.notEqual(mobileLightBorders.healthy, mobileLightBorders.probe, "mobile light lane borders distinguish ready and failing states");
   assert.ok(await evaluate(`parseFloat(getComputedStyle(${probe}.querySelector('[data-uid]')).fontSize) >= 13.6`), "mobile Pod UIDs use at least 0.85rem text");
   await captureReadiness("readiness-failure-mobile-light.png");
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
   await setCaptureTheme("dark");
+  const mobileDarkBorders = await evaluate(`(()=>({healthy:getComputedStyle(${baseline}).borderTopColor,probe:getComputedStyle(${probe}).borderTopColor}))()`);
+  assert.notEqual(mobileDarkBorders.healthy, mobileDarkBorders.probe, "mobile dark lane borders distinguish ready and failing states");
   await captureReadiness("readiness-failure-mobile-dark.png");
   await command("Emulation.setDeviceMetricsOverride", { width: 320, height: 800, deviceScaleFactor: 1, mobile: true });
   assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "the readiness article has no horizontal overflow at 320px");
@@ -836,6 +836,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await setCaptureTheme("dark");
   await captureReadiness("readiness-failure-mobile-320-dark.png");
   await command("Emulation.clearDeviceMetricsOverride");
+  await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
 
   // The later compact placement is the same cluster store; remounting it does not replay or reset state.
@@ -859,22 +860,24 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
 
   await evaluate(`${probe}.querySelector('[data-operation="restore-readiness"]').click()`);
   await until(`${probe}.querySelector("[data-probe]").textContent === "HTTP 200" && ${probe}.querySelector("[data-count]").textContent === "1" && !${probeStore}.busy`);
+  await assertLaneAlignment("recovered");
   const restore = `${probe}.querySelector('[data-operation="restore-readiness"]')`;
-  const restoreReason = `${probe}.querySelector('[data-action-reason="restore-readiness"]')`;
   assert.equal(await evaluate(`${restore}.getAttribute("aria-disabled")`), "true");
-  assert.equal(await evaluate(`${restoreReason}.textContent`), "Unavailable: Restore readiness probe. The probe already returns HTTP 200.");
+  assert.equal(await evaluate(`${restore}.hidden`), true, "Restore is hidden after recovery");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-operation="fail-readiness"]').hidden`), false, "Fail is the visible probe action after recovery");
   await evaluate(`${restore}.click()`);
   assert.equal(await evaluate(`${probeStore}.lab.state().probeResponseStatus`), 200, "activating an unavailable restore action does not change the probe");
   assert.equal(await evaluate(`${probeStore}.lab.snapshot()[0].uid`), initialUID, "probe recovery keeps the same Pod UID");
-  assert.equal(await evaluate(`${probe}.querySelector('[data-uid-continuity]').textContent`), "UID unchanged from before the probe change.");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-uid-continuity]').textContent`), "UID unchanged within this cluster.");
   assert.ok(await evaluate(`${probe}.querySelector("h4").textContent.startsWith("Probe lane")`), "the lane name remains correct after recovery");
   assert.equal(await evaluate(`${probe}.querySelector('[data-lane-status]').textContent`), "Ready");
   assert.equal(await evaluate(`${readiness}.querySelector('[data-comparison-status]').textContent`), "Probe lane Ready: configured readiness response HTTP 200; 1 ready endpoint.");
   assert.equal(await evaluate(`${probe}.querySelector("[data-restarts]").textContent`), "0");
-  assert.equal(await evaluate(`${probe}.querySelector("[data-result]").textContent`), "Connection refused (ECONNREFUSED)", "recovery does not rewrite the previous request result");
+  assert.equal(await evaluate(`${probe}.querySelector("[data-summary-result]").textContent`), "Connection refused", "recovery does not rewrite the previous request result");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-result]').hidden`), false, "recovery keeps the prior refusal code visible");
   await evaluate(`Promise.all([${baseline}.querySelector('[data-operation="request"]').click(), ${probe}.querySelector('[data-operation="request"]').click()])`);
   await until(`${baseStore}.lab.state().lastRequest?.status === 200 && ${probeStore}.lab.state().lastRequest?.status === 200 && !${baseStore}.busy && !${probeStore}.busy`);
-  assert.deepEqual(await evaluate(`[${baseline},${probe}].map(lane=>[lane.querySelector('[data-result]').textContent,lane.querySelector('[data-count]').textContent,lane.querySelector('[data-restarts]').textContent])`), [
+  assert.deepEqual(await evaluate(`[${baseline},${probe}].map(lane=>[lane.querySelector('[data-summary-result]').textContent,lane.querySelector('[data-count]').textContent,lane.querySelector('[data-restarts]').textContent])`), [
     ["HTTP 200", "1", "0"], ["HTTP 200", "1", "0"],
   ]);
   assert.deepEqual(await evaluate(`[${baseline},${probe}].map(lane=>lane.querySelector('[data-summary-result]').textContent)`), ["HTTP 200", "HTTP 200"], "the top comparison rows show the latest successful attempt");
@@ -910,8 +913,10 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await command("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }, { name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
   const forcedColorButtons = await evaluate(`(()=>{
     const lane=${probe};
-    const unavailable=lane.querySelector('button[data-operation][aria-disabled="true"]');
-    const available=lane.querySelector('button[data-operation="fail-readiness"]');
+    const fail=lane.querySelector('button[data-operation="fail-readiness"]');
+    const restore=lane.querySelector('button[data-operation="restore-readiness"]');
+    const unavailable=fail.hidden?fail:restore;
+    const available=fail.hidden?restore:fail;
     return {active:matchMedia('(forced-colors: active)').matches,unavailable:getComputedStyle(unavailable).borderTopStyle,available:getComputedStyle(available).borderTopStyle};
   })()`);
   assert.equal(forcedColorButtons.active, true, "the browser is emulating forced colors");
@@ -925,9 +930,9 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
     ${probe}.querySelector('[data-operation="request"]').click();
   }`);
   await until(`${probeStore}.lastAttempt?.result === "Request failed: simulated request transport error" && !${probeStore}.busy`);
-  assert.equal(await evaluate(`${probe}.querySelector('[data-result]').textContent`), "Request failed: simulated request transport error");
-  assert.equal(await evaluate(`${probe}.querySelector('[data-result]').dataset.state`), "error");
-  assert.equal(await evaluate(`${probe}.querySelector("output").textContent`), "Request failed: simulated request transport error");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-summary-result]').textContent`), "Request failed: simulated request transport error");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-summary-result]').dataset.state`), "error");
+  assert.equal(await evaluate(`${probe}.querySelector("output").textContent`), "Request failed.");
   assert.equal(await evaluate(`${probe}.querySelector('[data-lane-status]').textContent`), "Ready", "a failed request does not imply that the observed Pod became unready");
   assert.equal(await evaluate(`${probe}.dataset.state`), "ready", "the lane status remains tied to observed readiness");
   assert.equal(await evaluate(`${readiness}.querySelector('[data-comparison-status]').textContent`), "Probe lane Ready: configured readiness response HTTP 200; 1 ready endpoint.");
@@ -956,14 +961,15 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await evaluate(`${probeStore}.lab.close=window.__probeClose; delete window.__probeClose`);
   await evaluate(`${readiness}.querySelector('button[data-operation="reset"]').click()`);
   await until(`${baseStore}.lab === null && ${probeStore}.lab === null && !${baseStore}.busy && !${probeStore}.busy`);
-  assert.deepEqual(await evaluate(`[${baseline},${probe}].map(lane=>[lane.querySelector('[data-pod]').textContent,lane.querySelector('[data-count]').textContent,lane.querySelector('[data-result]').textContent])`), [
+  assert.deepEqual(await evaluate(`[${baseline},${probe}].map(lane=>[lane.querySelector('[data-pod]').textContent,lane.querySelector('[data-count]').textContent,lane.querySelector('[data-summary-result]').textContent])`), [
     ["Not observed", "Not observed", "Not sent"], ["Not observed", "Not observed", "Not sent"],
   ]);
   assert.deepEqual(await evaluate(`[${baseline},${probe}].map(lane=>[lane.querySelector('[data-summary-ready]').textContent,lane.querySelector('[data-summary-count]').textContent,lane.querySelector('[data-summary-result]').textContent])`), [
     ["Not observed", "Not observed", "Not sent"], ["Not observed", "Not observed", "Not sent"],
   ]);
-  assert.equal(await evaluate(`${readiness}.querySelector('[data-reset-reason]').textContent`), "Unavailable: Reset both clusters. Start a cluster first.");
-  assert.equal(await evaluate(`${readiness}.querySelector('[data-operation="reset"]').getAttribute("aria-describedby") === ${readiness}.querySelector('[data-reset-reason]').id`), true, "reset explains why it is unavailable after reset");
+  assert.deepEqual(await evaluate(`(()=>{const tools=${readiness}.querySelector('[data-reset-tools]');return [tools.dataset.available,tools.getAttribute('aria-hidden'),tools.inert]})()`), ["false", "true", true], "Reset experiment is hidden and inert after returning to the unstarted state");
+  assert.equal(await evaluate(`${readiness}.querySelector('[data-reset-reason]').hidden`), true);
+  assert.equal(await evaluate(`${readiness}.querySelector('button[data-operation="reset"]').hasAttribute("aria-describedby")`), false);
   assert.deepEqual(await evaluate(`window.__remountedReadinessView && [window.__remountedReadinessView.querySelector('[data-pod]').textContent,window.__remountedReadinessView.querySelector('[data-count]').textContent]`), ["Not observed", "Not observed"]);
   assert.deepEqual(await evaluate("window.__readinessLabs.map(lab=>lab.state().closed)"), [true, true]);
   assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "the readiness article must not overflow horizontally");

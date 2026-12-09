@@ -448,29 +448,43 @@ func (f labFence) component(fixture string) string {
 func (f labFence) readinessComponent() string {
 	return fmt.Sprintf(`<markata-k8s-readiness data-baseline=%q data-probe=%q>
 <figure class="k8s-readiness">
-  <figcaption><small>Two independent simulated clusters</small><h3>%s</h3><p class="k8s-readiness__summary-status" data-comparison-status>Start both clusters to compare their readiness.</p></figcaption>
-  <div class="k8s-readiness__reset"><span data-control="Reset both clusters" data-operation="reset" aria-disabled="true">Reset both clusters</span><small data-reset-reason hidden></small></div>
+  <figcaption>
+    <small class="k8s-readiness__eyebrow">Two independent simulated clusters</small>
+    <h3>%s</h3>
+    <p class="k8s-readiness__instructions">Start each lane separately. Send the same request once in each. Change readiness only in the Probe lane.</p>
+    <p class="k8s-readiness__comparison" data-state="idle"><strong>Comparison</strong><span data-comparison-status tabindex="-1">Start each cluster to compare readiness.</span></p>
+  </figcaption>
+  <div class="k8s-readiness__shared" role="group" aria-label="Both clusters">
+    <div><strong>Both clusters</strong><p>Reset closes both cluster instances and returns the experiment to its starting state.</p></div>
+    <div class="k8s-readiness__reset" data-reset-tools data-available="false" aria-hidden="true" inert><span data-control="Reset experiment" data-operation="reset" aria-disabled="true">Reset experiment</span><small data-reset-reason hidden></small></div>
+  </div>
   <div class="k8s-readiness__lanes">
     <section class="k8s-readiness__lane" data-lane="baseline" data-cluster=%q aria-label="Healthy reference cluster">
-      <h4>Healthy reference <span class="k8s-readiness__lane-status" data-lane-status>Not started</span></h4>
-      <p>The fixed readiness endpoint stays at HTTP 200.</p>
-      <dl class="k8s-readiness__summary" aria-label="Current cluster state"><div><dt>Pod Ready</dt><dd data-summary-ready>Not observed</dd></div><div><dt>Ready endpoints</dt><dd data-summary-count>Not observed</dd></div><div><dt>Last request</dt><dd data-result data-summary-result data-state="unsent">Not sent</dd></div><div><dt>Restarts</dt><dd data-summary-restarts>Not reported</dd></div></dl>
-      <small class="k8s-readiness__summary-uid" data-summary-continuity hidden></small>
-      <div class="k8s-readiness__controls"><div class="k8s-readiness__control"><span data-control="Start cluster" data-operation="start" aria-disabled="true">Start cluster</span><small data-action-reason="start" hidden></small></div><div class="k8s-readiness__control"><span data-control="Send same request" data-operation="request" aria-disabled="true">Send same request</span><small data-action-reason="request" hidden></small></div></div>
-      <span data-working aria-live="off" hidden></span><output role="status" aria-live="polite" tabindex="-1">Start the cluster to inspect its fixed readiness probe.</output>
-      <details class="k8s-readiness__details"><summary>Pod and probe details</summary>
-      <dl><div><dt>Pod</dt><dd data-pod>Not observed</dd></div><div><dt>Pod phase</dt><dd data-phase>Not observed</dd></div><div><dt>Pod UID (this cluster)</dt><dd><span data-uid>Not observed</span><small data-uid-continuity hidden></small></dd></div><div><dt>Container restartCount</dt><dd data-restarts>Not observed</dd></div><div><dt>Configured probe response</dt><dd data-probe>Not observed</dd></div><div><dt>Pod Ready condition</dt><dd data-ready>Not observed</dd></div><div><dt>EndpointSlice ready endpoints</dt><dd data-count>Not observed</dd></div></dl>
+      <header class="k8s-readiness__lane-head"><div><small>Reference · unchanged</small><h4>Healthy reference</h4></div><span class="k8s-readiness__lane-status" data-lane-status>Not started</span></header>
+      <p class="k8s-readiness__description">The fixed readiness endpoint stays at HTTP 200.</p>
+      <dl class="k8s-readiness__input" aria-label="Configured readiness input"><div><dt>Readiness response</dt><dd><span data-probe>HTTP 200</span><small>Fixed in the reference lane</small></dd></div></dl>
+      <div class="k8s-readiness__observations"><dl class="k8s-readiness__summary" aria-label="Observed cluster state"><div><dt>Pod Ready <small>Pod</small></dt><dd data-summary-ready>Not observed</dd></div><div><dt>Ready endpoints <small>EndpointSlice</small></dt><dd data-summary-count>Not observed</dd></div><div><dt>Latest request</dt><dd><span data-summary-result data-state="unsent" aria-label="Not sent">Not sent</span><small data-result data-state="unsent" hidden>(ECONNREFUSED)</small></dd></div><div><dt>Restarts <small>Pod</small></dt><dd data-summary-restarts>Not observed</dd></div></dl>
+      <small class="k8s-readiness__summary-uid" data-summary-continuity hidden></small></div>
+      <div class="k8s-readiness__control"><span data-control="Start cluster" data-operation="start" aria-disabled="true">Start cluster</span><small data-action-reason="start" hidden></small></div>
+      <div class="k8s-readiness__probe-slot"><span class="k8s-readiness__probe-placeholder">Readiness stays HTTP 200 in this lane.</span></div>
+      <div class="k8s-readiness__control"><span data-control="Send request" data-operation="request" aria-disabled="true">Send request</span><small data-action-reason="request" hidden></small></div>
+      <output class="k8s-readiness__status" role="status" aria-live="polite" tabindex="-1">Cluster has not been started.</output>
+      <details class="k8s-readiness__details"><summary>Pod details</summary>
+      <dl><div><dt>Pod</dt><dd data-pod>Not observed</dd></div><div><dt>Pod phase</dt><dd data-phase>Not observed</dd></div><div><dt>Pod UID (this cluster)</dt><dd><span data-uid>Not observed</span><small data-uid-continuity hidden></small></dd></div><div><dt>Container restartCount</dt><dd data-restarts>Not observed</dd></div><div><dt>Pod Ready condition</dt><dd data-ready>Not observed</dd></div><div><dt>EndpointSlice ready endpoints</dt><dd data-count>Not observed</dd></div></dl>
       </details>
     </section>
-    <section class="k8s-readiness__lane" data-lane="probe" data-cluster=%q aria-label="Probe cluster">
-      <h4>Probe lane <span class="k8s-readiness__lane-status" data-lane-status>Not started</span></h4>
-      <p>The same workload starts healthy. Change only its readiness response.</p>
-      <dl class="k8s-readiness__summary" aria-label="Current cluster state"><div><dt>Pod Ready</dt><dd data-summary-ready>Not observed</dd></div><div><dt>Ready endpoints</dt><dd data-summary-count>Not observed</dd></div><div><dt>Last request</dt><dd data-result data-summary-result data-state="unsent">Not sent</dd></div><div><dt>Restarts</dt><dd data-summary-restarts>Not reported</dd></div></dl>
-      <small class="k8s-readiness__summary-uid" data-summary-continuity hidden></small>
-      <div class="k8s-readiness__controls"><div class="k8s-readiness__control"><span data-control="Start cluster" data-operation="start" aria-disabled="true">Start cluster</span><small data-action-reason="start" hidden></small></div><div class="k8s-readiness__control"><span data-control="Fail readiness probe" data-operation="fail-readiness" aria-disabled="true">Fail readiness probe</span><small data-action-reason="fail-readiness" hidden></small></div><div class="k8s-readiness__control"><span data-control="Restore readiness probe" data-operation="restore-readiness" aria-disabled="true">Restore readiness probe</span><small data-action-reason="restore-readiness" hidden></small></div><div class="k8s-readiness__control"><span data-control="Send same request" data-operation="request" aria-disabled="true">Send same request</span><small data-action-reason="request" hidden></small></div></div>
-      <span data-working aria-live="off" hidden></span><output role="status" aria-live="polite" tabindex="-1">Start the cluster to inspect its fixed readiness probe.</output>
-      <details class="k8s-readiness__details"><summary>Pod and probe details</summary>
-      <dl><div><dt>Pod</dt><dd data-pod>Not observed</dd></div><div><dt>Pod phase</dt><dd data-phase>Not observed</dd></div><div><dt>Pod UID (this cluster)</dt><dd><span data-uid>Not observed</span><small data-uid-continuity hidden></small></dd></div><div><dt>Container restartCount</dt><dd data-restarts>Not observed</dd></div><div><dt>Configured probe response</dt><dd data-probe>Not observed</dd></div><div><dt>Pod Ready condition</dt><dd data-ready>Not observed</dd></div><div><dt>EndpointSlice ready endpoints</dt><dd data-count>Not observed</dd></div></dl>
+    <section class="k8s-readiness__lane" data-lane="probe" data-cluster=%q aria-label="Probe lane cluster">
+      <header class="k8s-readiness__lane-head"><div><small>Probe · change one input</small><h4>Probe lane</h4></div><span class="k8s-readiness__lane-status" data-lane-status>Not started</span></header>
+      <p class="k8s-readiness__description">The same workload starts healthy. Change only its readiness response.</p>
+      <dl class="k8s-readiness__input" aria-label="Configured readiness input"><div><dt>Readiness response</dt><dd><span data-probe>HTTP 200</span><small>Changed by Fail or Restore in this lane</small></dd></div></dl>
+      <div class="k8s-readiness__observations"><dl class="k8s-readiness__summary" aria-label="Observed cluster state"><div><dt>Pod Ready <small>Pod</small></dt><dd data-summary-ready>Not observed</dd></div><div><dt>Ready endpoints <small>EndpointSlice</small></dt><dd data-summary-count>Not observed</dd></div><div><dt>Latest request</dt><dd><span data-summary-result data-state="unsent" aria-label="Not sent">Not sent</span><small data-result data-state="unsent" hidden>(ECONNREFUSED)</small></dd></div><div><dt>Restarts <small>Pod</small></dt><dd data-summary-restarts>Not observed</dd></div></dl>
+      <small class="k8s-readiness__summary-uid" data-summary-continuity hidden></small></div>
+      <div class="k8s-readiness__control"><span data-control="Start cluster" data-operation="start" aria-disabled="true">Start cluster</span><small data-action-reason="start" hidden></small></div>
+      <div class="k8s-readiness__probe-slot"><div class="k8s-readiness__probe-actions"><div class="k8s-readiness__control" data-control-group="probe"><span data-control="Fail readiness probe" data-operation="fail-readiness" aria-disabled="true">Fail readiness probe</span><small data-action-reason="fail-readiness" hidden></small></div><div class="k8s-readiness__control" data-control-group="probe" hidden><span data-control="Restore readiness probe" data-operation="restore-readiness" aria-disabled="true">Restore readiness probe</span><small data-action-reason="restore-readiness" hidden></small></div></div></div>
+      <div class="k8s-readiness__control"><span data-control="Send request" data-operation="request" aria-disabled="true">Send request</span><small data-action-reason="request" hidden></small></div>
+      <output class="k8s-readiness__status" role="status" aria-live="polite" tabindex="-1">Cluster has not been started.</output>
+      <details class="k8s-readiness__details"><summary>Pod details</summary>
+      <dl><div><dt>Pod</dt><dd data-pod>Not observed</dd></div><div><dt>Pod phase</dt><dd data-phase>Not observed</dd></div><div><dt>Pod UID (this cluster)</dt><dd><span data-uid>Not observed</span><small data-uid-continuity hidden></small></dd></div><div><dt>Container restartCount</dt><dd data-restarts>Not observed</dd></div><div><dt>Pod Ready condition</dt><dd data-ready>Not observed</dd></div><div><dt>EndpointSlice ready endpoints</dt><dd data-count>Not observed</dd></div></dl>
       </details>
     </section>
   </div>

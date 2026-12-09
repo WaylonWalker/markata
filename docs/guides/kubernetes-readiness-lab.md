@@ -47,25 +47,28 @@ fixture: readiness-probe
 ```
 ````
 
-Start each cluster. Use **Fail readiness probe** and **Restore readiness
-probe** on the probe lane. **Send same request** uses the same fixed request
-independently in each cluster; the buttons do not dispatch together. Each lane
-shows a compact Ready, endpoint, last-request, and restart summary before its
-expandable Pod and probe details. The comparison and lane headings update to
-say which lane is Ready or Not Ready, including after recovery.
-**Reset both clusters** closes both and
-returns the experiment to its unstarted state.
+Start each cluster from its own lane. The Probe lane shows **Fail readiness
+probe** while its configured response is HTTP 200 and **Restore readiness
+probe** while it is HTTP 503. The matching action stays visible before startup
+with a short explanation of why it is unavailable. **Send request** sends the same fixed request
+independently in either lane; the buttons do not dispatch together. Each lane
+shows its configured probe input, observed Pod Ready and EndpointSlice values,
+latest request, and restart count in aligned rows. The comparison and lane
+headings update when the observed state changes. **Reset experiment** closes
+both clusters and returns the experiment to its unstarted state. This shared
+control becomes visible after at least one cluster starts.
 
-The comparison shows captured Pod name and phase, the full wrapping UID, a
-visible note when that UID stays unchanged, container restart count, configured
-probe response, Pod Ready condition, EndpointSlice ready endpoint count, and
-the latest simulated request. All views of one cluster share the pending
+Expanded Pod details show the captured Pod name and phase, the full wrapping
+UID, a visible note when that UID stays unchanged, container restart count,
+Pod Ready condition, and EndpointSlice ready endpoint count. The configured
+probe response is shown separately as input. All views of one cluster share the pending
 request, latest completed attempt, and last successful request. A thrown
 request appears as the latest failed attempt without replacing the previous
 success or changing the observed Ready status. A failed close keeps cluster
-ownership and observations so Reset can be retried. Unavailable controls explain why they cannot run beside the
-specific action and name it; their accessible description points to the same visible
-reason. Activating an unavailable control has no effect. Each
+ownership and observations so Reset can be retried. Unavailable controls
+explain why they cannot run beside the specific action; their accessible
+description points to the same visible reason. Activating an unavailable
+control has no effect. Each
 compact view labels itself as a read-only mirror. Each view placement that
 references the same cluster name shares its live state. A different placement
 does not start or reset a cluster.

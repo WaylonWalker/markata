@@ -4901,10 +4901,11 @@ logs, latency, or real cluster state.
 
 `k8s-readiness` accepts `baseline`, `probe`, and an optional plain-text
 `title`. Both cluster definitions must use `fixture: readiness-probe`. It
-renders the verified fixed probe comparison with Start, Send same request,
-Fail readiness probe, Restore readiness probe, and Reset both clusters
-controls. A readiness `k8s-view` shows the same per-cluster Pod, probe,
-EndpointSlice, and request state. See the [readiness lab
+renders the verified fixed probe comparison with Start, Send request,
+Fail readiness probe, Restore readiness probe, and Reset experiment controls.
+Each lane shows the configured probe input separately from the observed Pod
+and EndpointSlice fields. A readiness `k8s-view` shows the same per-cluster
+Pod, probe, EndpointSlice, and request state. See the [readiness lab
 guide](/docs/guides/kubernetes-readiness-lab/) for the authoring example and
 limits. Arbitrary probe configuration, manifests, commands, and real cluster
 access are not supported.

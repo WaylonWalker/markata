@@ -13,9 +13,10 @@ simulation, a failed probe removes the Pod from ready endpoints without
 restarting it.
 
 The two lanes below use identical one-Pod workloads in independent clusters.
-Start both. Then fail the probe in the Probe lane and send the same fixed
-simulated request independently in each lane. Restore readiness and send it
-again independently. These controls do not dispatch as a synchronized pair.
+Start each lane separately. Then fail the probe in the Probe lane and send the
+same fixed simulated request independently in each lane. Restore readiness
+and send it again independently. These controls do not dispatch as a
+synchronized pair.
 The Pod UIDs differ between clusters; compare each UID only with itself across
 the probe change.
 
@@ -27,7 +28,7 @@ title: Readiness probe experiment
 
 ## What changed when the probe failed?
 
-The incident Pod should remain in the `Running` phase while its Ready
+The Probe lane Pod should remain in the `Running` phase while its Ready
 condition changes to `False`. Its restart count should stay at zero. The
 EndpointSlice should report zero ready endpoints for that cluster. These are
 separate observations: the probe response is fixture input, Pod state comes
@@ -62,23 +63,23 @@ title: Probe lane · read-only mirror
 
 ## Compare the same request
 
-The **Send same request** control uses the same fixed NodePort URL for each
+The **Send request** control uses the same fixed NodePort URL for each
 cluster. When the probe lane has zero ready endpoints, the actual simulated
 request should report **Connection refused (`ECONNREFUSED`)**. Its endpoint count remains a separate
 reported value; a connection refusal does not by itself prove the cause.
 
 After you restore the probe, send the same request again independently in each
 lane. The
-incident Pod should become Ready, return to one reported ready endpoint, and
+Probe lane Pod should become Ready, return to one reported ready endpoint, and
 serve HTTP 200. Its UID should match the value from before the probe changed;
 the lane labels that UID as unchanged within its cluster. The restart count
 stays at zero. The healthy lane remains independent and unchanged.
 
 ## Reset the experiment
 
-**Reset both clusters** closes the current instances and returns the article
-to its unstarted state. Start them again to create fresh clusters. Reset does
-not replay the same Pod UID or claim a deterministic run.
+**Reset experiment** closes both current instances and returns the article to
+its unstarted state. Start each lane again to create fresh clusters. Reset
+does not replay the same Pod UID or claim a deterministic run.
 
 The probe response and request outcomes here come from the pinned
 Webernetes 0.6.1 fixed fixture. The page does not connect to a real cluster,
