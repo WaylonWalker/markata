@@ -4,6 +4,7 @@ import (
 	"sort"
 
 	"github.com/WaylonWalker/markata/pkg/models"
+	"github.com/WaylonWalker/markata/pkg/templates"
 )
 
 const dailyActivityPageSize = 100
@@ -46,4 +47,49 @@ func groupDailyActivity(posts []*models.Post) []dailyActivityDay {
 		days = append(days, day)
 	}
 	return days
+}
+
+// dailyHourGroup contains consecutive rows on a single daily page. Keeping
+// runs rather than sorting by clock hour preserves chronological instant order
+// even when authored offsets differ (including repeated DST hours).
+type dailyHourGroup struct {
+	Label string
+	Count int
+	Posts []map[string]interface{}
+}
+
+func groupDailyHours(posts []*models.Post) []dailyHourGroup {
+	rows := templates.PostsToMaps(posts)
+	offsets := make(map[int]struct{})
+	for i, post := range posts {
+		precision, ok := rows[i]["feed_time_precision"].(string)
+		if post == nil || post.Date == nil || !ok || precision == "" {
+			continue
+		}
+		_, offset := post.Date.Zone()
+		offsets[offset] = struct{}{}
+	}
+	var groups []dailyHourGroup
+	previousKey := ""
+	for i, post := range posts {
+		if post == nil || post.Date == nil {
+			continue
+		}
+		key, label := "unknown", "Time not specified"
+		if precision, ok := rows[i]["feed_time_precision"].(string); ok && precision != "" {
+			key = post.Date.Format("15:00 -07:00")
+			label = post.Date.Format("15:00")
+			if len(offsets) > 1 {
+				label = key
+			}
+		}
+		if len(groups) == 0 || key != previousKey {
+			groups = append(groups, dailyHourGroup{Label: label})
+			previousKey = key
+		}
+		group := &groups[len(groups)-1]
+		group.Posts = append(group.Posts, rows[i])
+		group.Count++
+	}
+	return groups
 }

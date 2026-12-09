@@ -38,15 +38,20 @@
     <h2><time datetime="{{ daily_date }}">{{ daily_date }}</time></h2>
     <span>{{ daily_count }} posts</span>
   </div>
-  <ol class="daily-posts" aria-label="Posts on {{ daily_date }}">
-    {% for post in page.posts %}
-    <li class="daily-post h-entry">
-      {% if post.feed_time_precision %}<time class="daily-post-clock dt-published" datetime="{{ post.date | atom_date }}" title="{{ post.date | atom_date }}">{{ post.date | date:"15:04" }}</time>{% else %}<span class="daily-post-clock" aria-label="Time not specified">—</span>{% endif %}
-      <a class="daily-post-title u-url p-name" href="{{ post.href }}">{{ post.title | default:post.slug }}</a>
-      {% include "partials/feed-media-inventory.html" %}
-    </li>
-    {% endfor %}
-  </ol>
+  {% for group in daily_hour_groups %}
+  <div class="daily-hour-group">
+    <h3 class="daily-hour-heading"><span>{{ group.Label }}</span><span class="daily-hour-count">{{ group.Count }} on this page</span></h3>
+    <ol class="daily-posts" aria-label="Posts in {{ group.Label }}">
+      {% for post in group.Posts %}
+      <li class="daily-post h-entry">
+        {% if post.feed_time_precision %}<time class="daily-post-clock dt-published" datetime="{{ post.date | atom_date }}" title="{{ post.date | atom_date }}">{{ post.date | date:"15:04" }}</time>{% else %}<span class="daily-post-clock" aria-label="Time not specified">—</span>{% endif %}
+        <a class="daily-post-title u-url p-name" href="{{ post.href }}">{{ post.title | default:post.slug }}</a>
+        {% include "partials/feed-media-inventory.html" %}
+      </li>
+      {% endfor %}
+    </ol>
+  </div>
+  {% endfor %}
   {% if page.total_pages > 1 %}
   <nav class="daily-page-nav" aria-label="Posts within day">
     {% if page.has_prev %}<a href="{{ page.prev_url }}">← Newer posts</a>{% endif %}
