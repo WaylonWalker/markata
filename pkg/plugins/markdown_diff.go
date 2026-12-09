@@ -96,6 +96,7 @@ func countUnifiedChanges(lines []string) (added, removed int, valid bool) {
 
 // renderDiffSummary adds a static, accessible summary above the original
 // highlighted fence; existing copy controls still copy the original patch.
+//
 //nolint:errcheck // Goldmark owns the writer lifecycle.
 func (r *containerHTMLRenderer) renderDiffSummary(w util.BufWriter, source []byte, container *Container) {
 	if !slices.Contains(container.Classes, "md-diff") {
