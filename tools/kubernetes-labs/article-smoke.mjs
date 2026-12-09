@@ -269,6 +269,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", unmodifiedText: "\r", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
   await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
   await until(`${incidentAction}.store.busy && ${incidentAction}.store.lab.state().selectorApp === "web" && ${incidentAction}.__releaseRepair`);
+  await evaluate(`${incidentAction}.render()`);
   assert.equal(await evaluate(`${incidentAction}.querySelector("button").disabled`), false, "a repairing action stays focusable");
   assert.equal(await evaluate(`${incidentAction}.querySelector("button").getAttribute("aria-disabled")`), "true");
   assert.equal(await evaluate(`document.activeElement === ${incidentAction}.querySelector("button")`), true, "focus stays on the repair control while it runs");

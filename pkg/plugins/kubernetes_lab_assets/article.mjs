@@ -150,9 +150,10 @@ class LabComponent extends HTMLElement {
       const waitsForPods = operation === "request" && state?.endpointCount > readyPods;
       const unavailable = !state?.ready || waitsForPods ||
         (operation === "repair-selector" && state.selectorApp !== "missing");
+      const buttonHadFocus = document.activeElement === this.button;
       this.button.disabled = unavailable && !busy;
       this.button.setAttribute("aria-disabled", String(busy || unavailable));
-      focusOutputAfterRender = this.button.disabled && document.activeElement === this.button;
+      focusOutputAfterRender = unavailable && !busy && buttonHadFocus;
     } else {
       if (lab && !this.button.hidden && document.activeElement === this.button) this.startFocusLost = true;
       this.button.disabled = false;
