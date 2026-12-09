@@ -166,6 +166,41 @@ func TestPublishSyncRebasesOnePageCommitAcrossUnrelatedOriginChange(t *testing.T
 	}
 }
 
+func TestPublishSyncRejectsRebaseThatWouldConvertSavedSource(t *testing.T) {
+	root, handler := initPublishRepository(t)
+	gitForReviewTest(t, root, "config", "core.autocrlf", "true")
+	remoteWork, branch := setupPublishSyncRemote(t, root)
+	localText := "---\npublished: true\n---\n\n# Reviewed local post\n"
+	path := filepath.Join(root, "posts", "one.md")
+	if err := os.WriteFile(path, []byte(localText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitForReviewTest(t, root, "add", "posts/one.md")
+	gitForReviewTest(t, root, "commit", "-qm", "publish reviewed post")
+	localHead, err := gitOutputForTest(root, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	localHead = strings.TrimSpace(localHead)
+	if err := os.WriteFile(filepath.Join(remoteWork, "unrelated.md"), []byte("# Remote unrelated change\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitForReviewTest(t, remoteWork, "add", "unrelated.md")
+	gitForReviewTest(t, remoteWork, "commit", "-qm", "remote unrelated change")
+	gitForReviewTest(t, remoteWork, "push", "origin", strings.TrimPrefix(branch, "refs/heads/"))
+
+	rec, result := publishSyncRequestForTest(t, handler, localHead, localText)
+	if rec.Code != http.StatusConflict || result.Status != "review-required" || !strings.Contains(result.Message, "checkout conversion") {
+		t.Fatalf("unsafe checkout not rejected: HTTP %d %+v", rec.Code, result)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != localText {
+		t.Fatalf("saved source changed: %q %v", got, err)
+	}
+	if got, err := gitOutputForTest(root, "rev-parse", "HEAD"); err != nil || strings.TrimSpace(got) != localHead {
+		t.Fatalf("local commit changed: %q %v", got, err)
+	}
+}
+
 func TestPublishSyncRejectsOverlappingDivergedCommit(t *testing.T) {
 	root, handler := initPublishRepository(t)
 	remoteWork, branch := setupPublishSyncRemote(t, root)
