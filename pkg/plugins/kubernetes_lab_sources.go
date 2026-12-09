@@ -416,6 +416,12 @@ func readLabTar(data []byte, subdirectory string) ([]byte, error) {
 		if !selected {
 			continue
 		}
+		if name != selectedRoot && strings.HasPrefix(selectedRoot, name+"/") {
+			if header.Typeflag != tar.TypeDir {
+				return nil, errors.New("archive selected path has a non-directory ancestor")
+			}
+			continue
+		}
 		if header.Typeflag == tar.TypeDir {
 			continue
 		}
@@ -465,7 +471,7 @@ func labTarEntryPath(rawName, root, subdirectory string) (name, selectedRoot, ne
 		return "", "", "", false, errors.New("archive contains multiple roots")
 	}
 	selectedRoot = path.Join(nextRoot, subdirectory)
-	selected = name != nextRoot && (strings.HasPrefix(name, selectedRoot+"/") || name == selectedRoot)
+	selected = name == nextRoot || name == selectedRoot || strings.HasPrefix(selectedRoot, name+"/") || strings.HasPrefix(name, selectedRoot+"/")
 	return name, selectedRoot, nextRoot, selected, nil
 }
 

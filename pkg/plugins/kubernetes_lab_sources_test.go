@@ -313,3 +313,31 @@ func TestKubernetesLabSource_FetchesPinnedCompressedArchiveAndRejectsRedirectPat
 		t.Fatal("accepted redirect to a different archive pin")
 	}
 }
+
+func TestKubernetesLabSource_RejectsSymlinkInSelectedPathAncestors(t *testing.T) {
+	resources := fixtureResources(t, labFixtureSelectorMatch)
+	for _, symlink := range []string{"fixture/selector", "fixture"} {
+		t.Run(symlink, func(t *testing.T) {
+			var archive bytes.Buffer
+			tw := tar.NewWriter(&archive)
+			if err := tw.WriteHeader(&tar.Header{Name: symlink, Typeflag: tar.TypeSymlink, Linkname: "elsewhere"}); err != nil {
+				t.Fatal(err)
+			}
+			for i, data := range resources {
+				name := []string{"fixture/selector/01-deployment.yaml", "fixture/selector/02-service.yaml"}[i]
+				if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(data)), Typeflag: tar.TypeReg}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := tw.Write(data); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := tw.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := readLabTar(archive.Bytes(), "selector"); err == nil {
+				t.Fatal("accepted YAML beneath symlink in selected path")
+			}
+		})
+	}
+}
