@@ -992,8 +992,9 @@
     publishRefreshTimer = setTimeout(refreshChangeGutter,180);
   }
 
-  // Git-style gutter. Compare the visible editor to Git HEAD, not autosave.
-  let gutterPath=null, gutterBase=null, gutterRequest=0, gutterTimer=null, gutterStatus=null;
+  // Compare against the last sent source when available, otherwise local HEAD.
+  // Autosave is never the baseline, so fresh edits remain visible.
+  let gutterPath=null, gutterBase=null, gutterKind='last-committed', gutterRequest=0, gutterTimer=null, gutterStatus=null;
   function reportGutter(message, kind='info') {
     if (!gutterStatus) return;
     gutterStatus.textContent=message;
@@ -1008,7 +1009,7 @@
     const marker=document.createElement('span');
     marker.className='markata-change-marker '+type;
     marker.setAttribute('aria-label',type==='add'?'Added line':type==='del'?'Deleted lines above':'Modified line');
-    marker.title=marker.getAttribute('aria-label')+' since last Git commit';
+    marker.title=marker.getAttribute('aria-label')+(gutterKind==='last-sent'?' since last sent version':' since last Git commit');
     editor.setGutterMarker(line,'markata-change-gutter',marker);
   }
   // Trim unchanged leading/trailing lines before invoking the bounded LCS.
@@ -1062,13 +1063,15 @@
         if(change.deleted&&!change.added){markChange(Math.min(change.line,editor.lineCount()-1),'del');marked++;}
       }
     });
-    reportGutter(changes.length?(changes.length+' Git change region'+(changes.length===1?'':'s')):'No Git changes',changes.length?'changed':'clean');
+    const label=gutterKind==='last-sent'?'unsent change':'Git change';
+    reportGutter(changes.length?(changes.length+' '+label+' region'+(changes.length===1?'':'s')):
+      (gutterKind==='last-sent'?'No unsent changes':'No Git changes'),changes.length?'changed':'clean');
   }
   async function refreshChangeGutter() {
     const path=canOpen(), request=++gutterRequest;
     clearTimeout(publishRefreshTimer);
     publishSnapshot=null;updatePublishButton();
-    gutterPath=path;gutterBase=null;clearChangeGutter();
+    gutterPath=path;gutterBase=null;gutterKind='last-committed';clearChangeGutter();
     if(!path){reportGutter('Git gutter: select a site Markdown file','muted');return;}
     reportGutter('Loading Git change gutter…','loading');
     try {
@@ -1080,7 +1083,8 @@
       const data=await response.json();
       if(request!==gutterRequest||canOpen()!==path)return;
       if(typeof data.baseline!=='string')throw new Error('missing committed baseline');
-      gutterBase=data.baseline_exists?data.baseline:'';
+      gutterKind=typeof data.last_sent_source==='string'?'last-sent':'last-committed';
+      gutterBase=gutterKind==='last-sent'?data.last_sent_source:(data.baseline_exists?data.baseline:'');
       if (typeof data.current==='string' && typeof data.changed==='boolean') {
         publishSnapshot={path,current:data.current,baselineExists:data.baseline_exists===true,changed:data.changed};
       }

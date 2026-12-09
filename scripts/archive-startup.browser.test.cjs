@@ -184,3 +184,56 @@ test('media inventory floats outside covered editorial cards and supports keyboa
     await browser.close();
   }
 });
+
+test('relative feed timestamps preserve source precision and absolute fallback', async () => {
+  const browser = await chromium.launch({headless: true,
+    executablePath: process.env.CHROMIUM_EXECUTABLE || undefined, args: ['--no-sandbox']});
+  try {
+    const page = await browser.newPage({viewport: {width: 412, height: 823}, timezoneId: 'America/Chicago'});
+    const now = Date.parse('2026-12-05T16:22:30Z');
+    await page.clock.install({time: new Date(now)});
+    const rows = [
+      ['seconds', '2026-12-05T16:22:00Z', 'second', '30s ago'],
+      ['minute', '2026-12-05T16:22:00Z', 'minute', '<1min ago'],
+      ['minutes', '2026-12-05T15:52:30Z', 'second', '30min ago'],
+      ['midnight', '2026-12-05T00:00:00-06:00', 'second', '10h ago'],
+      ['days', '2026-12-03T16:22:30Z', 'second', '2d ago'],
+      ['future', '2026-12-05T16:22:35Z', 'second', 'Dec 5, 2026'],
+      ['date-only', '2026-12-05T00:00:00Z', '', 'Dec 5, 2026'],
+      ['old', '2026-11-05T16:22:30Z', 'second', 'Dec 5, 2026']
+    ];
+    await page.setContent('<main class="feed">' + rows.map(([id, stamp, precision]) =>
+      '<article class="card"><footer class="card-meta"><time id="' + id + '" datetime="' + stamp + '"' +
+      (precision ? ' data-feed-time-precision="' + precision + '"' : '') +
+      '>Dec 5, 2026</time></footer></article>').join('') + '</main>');
+    await page.addScriptTag({content: fs.readFileSync(path.join(root, 'js/feed-relative-time.js'), 'utf8')});
+    await page.addScriptTag({content: fs.readFileSync(path.join(root, 'js/tooltips.js'), 'utf8')});
+    for (const [id, stamp, , label] of rows) {
+      const el = page.locator('#' + id);
+      assert.equal(await el.textContent(), label, id);
+      assert.equal(await el.getAttribute('datetime'), stamp, 'semantic datetime stays intact');
+    }
+    await page.keyboard.press('Tab');
+    assert.equal(await page.locator('#seconds').evaluate(el => el === document.activeElement), true);
+    await page.locator('.hover-card').waitFor({state: 'visible'});
+    assert.match(await page.locator('.hover-card').textContent(), /Published/);
+    await page.keyboard.press('Escape');
+    await page.clock.runFor(5000);
+    assert.equal(await page.locator('#future').textContent(), '0s ago');
+    await page.clock.runFor(25000);
+    assert.equal(await page.locator('#seconds').textContent(), '1min ago');
+    assert.equal(await page.locator('#minute').textContent(), '1min ago');
+    await page.evaluate(() => {
+      const el = document.createElement('time');
+      el.id = 'swapped';
+      el.setAttribute('datetime', '2026-12-05T16:22:30Z');
+      el.dataset.feedTimePrecision = 'second';
+      el.textContent = 'Dec 5, 2026';
+      document.body.append(el);
+      window.dispatchEvent(new Event('view-transition-complete'));
+    });
+    assert.equal(await page.locator('#swapped').textContent(), '30s ago');
+  } finally {
+    await browser.close();
+  }
+});
