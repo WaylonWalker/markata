@@ -189,3 +189,14 @@ Use `snapshot()` to read Pod identity and readiness. Use `state()` to read
 is a fixture setting. The request result records the latest completed
 NodePort request. Compare Pod UIDs across transitions within each cluster.
 Use distinct seeds if you explicitly set seeds for independent clusters.
+
+## Workspace example
+
+The local article also contains `workspace/`, which uses `k8s-workspace` with
+the `selector-match` fixture. The renderer currently emits a readable static
+fallback. Live editing and the simulated command panel depend on the adapter's
+`resourceSnapshot(kind)` and `subscribeResourceChanges(listener)` API; do not
+describe Apply acceptance as observed convergence. The intended admitted
+fields are Deployment replicas (1–5) and Service `spec.selector.app`
+(`web` or `missing`). All other YAML fields and command syntax must receive
+explicit unsupported diagnostics.

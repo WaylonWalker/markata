@@ -321,6 +321,13 @@ supported.
 Public author-configurable labs await issue #2279. Use the fixed selector
 article for the exact inline YAML contract. See `docs/guides/kubernetes-selector-lab.md`.
 
+The experimental `k8s-workspace` fence is currently a static fallback scaffold
+for the `selector-match` fixture. Do not promise live YAML Apply or simulated
+kubectl output until the adapter exposes real resource snapshots and change
+events. When active, edits must remain limited to replicas 1–5 and Service
+selector app `web`/`missing`; reject every other YAML field, command, verb,
+resource, and flag explicitly. Show desired and observed values separately.
+
 For the fixed readiness lesson, define two clusters with
 `fixture: readiness-probe`, then reference them once with a `k8s-readiness`
 fence using `baseline` and `probe`. It exposes only the tested HTTP probe

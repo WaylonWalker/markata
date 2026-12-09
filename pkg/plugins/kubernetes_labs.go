@@ -23,6 +23,7 @@ const (
 	labTopologyKind            = "topology"
 	labActionKind              = "action"
 	labReadinessKind           = "readiness"
+	labWorkspaceKind           = "workspace"
 	labReadinessFixture        = "readiness-probe"
 	labSelectorMatchFixture    = "selector-match"
 	labSelectorMismatchFixture = "selector-mismatch"
@@ -31,7 +32,7 @@ const (
 )
 
 var (
-	labBlockPattern = regexp.MustCompile(`(?s)<pre><code class="language-k8s-(cluster|view|topology|action|readiness)">(.*?)</code></pre>`)
+	labBlockPattern = regexp.MustCompile(`(?s)<pre><code class="language-k8s-(cluster|view|topology|action|readiness|workspace)">(.*?)</code></pre>`)
 	labClusterName  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 	//go:embed kubernetes_lab_assets
@@ -124,6 +125,20 @@ func parseLabFence(kind, body string) (labFence, error) {
 		f, err = parseLabAction(decoder)
 	case labReadinessKind:
 		f, err = parseLabReadiness(decoder)
+	case labWorkspaceKind:
+		var workspace struct {
+			Cluster string
+			Fixture string
+			Title   string
+		}
+		err = decoder.Decode(&workspace)
+		f = labFence{kind: kind, cluster: workspace.Cluster, fixture: workspace.Fixture, title: workspace.Title}
+		if err == nil && f.fixture != labSelectorMatchFixture {
+			err = errors.New("workspace supports only the selector-match fixture")
+		}
+		if f.title == "" {
+			f.title = "One cluster, observed together"
+		}
 	default:
 		err = errors.New("unsupported Kubernetes lab fence")
 	}
@@ -302,7 +317,7 @@ func validateLabReferences(defs map[string]string, fences []labFence) error {
 	readinessInteractiveRefs := make(map[string]bool)
 	for i, f := range fences {
 		switch f.kind {
-		case labViewKind, labTopologyKind, labActionKind:
+		case labViewKind, labTopologyKind, labActionKind, labWorkspaceKind:
 			if _, ok := defs[f.cluster]; !ok {
 				return fmt.Errorf("k8s-%s fence %d: unknown cluster %q", f.kind, i+1, f.cluster)
 			}
@@ -328,7 +343,7 @@ func validateLabReferences(defs map[string]string, fences []labFence) error {
 	}
 	for i, f := range fences {
 		if f.kind == labClusterKind && !referenced[f.cluster] {
-			return fmt.Errorf("cluster definition fence %d: cluster %q is not referenced by a k8s-view, k8s-topology, k8s-action, or k8s-readiness fence", i+1, f.cluster)
+			return fmt.Errorf("cluster definition fence %d: cluster %q is not referenced by a k8s-view, k8s-topology, k8s-action, k8s-workspace, or k8s-readiness fence", i+1, f.cluster)
 		}
 	}
 	for i, f := range fences {
@@ -403,6 +418,36 @@ func (f labFence) component(fixture string) string {
 			fallback = "The repair sets the Service selector to app: web."
 		}
 		return fmt.Sprintf(`<markata-k8s-action %s data-operation=%q><span data-control=%q aria-disabled="true">%s</span> <span data-reason>Interactive controls require JavaScript.</span> <output></output></markata-k8s-action>`, attrs, f.operation, label, fallback)
+	}
+	if f.kind == labWorkspaceKind {
+		return fmt.Sprintf(`<markata-k8s-workspace %s>
+<section class="k8s-workspace" aria-labelledby="k8s-workspace-title">
+  <p><strong>Simulated cluster · %s</strong></p><h3 id="k8s-workspace-title">%s</h3>
+  <p>Fixed fixture editor: Deployment replicas 1–5 and Service selector app web/missing only.</p>
+  <h4>Original YAML · fixed fixture</h4><pre data-original>apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web}
+spec: {replicas: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: web}
+spec: {selector: {app: web}}</pre>
+  <label>Edited YAML<textarea data-editor rows="13" spellcheck="false" aria-describedby="k8s-workspace-diagnostic" disabled>apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web}
+spec: {replicas: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: web}
+spec: {selector: {app: web}}</textarea></label>
+  <p><button type="button" data-op="start" disabled>Start cluster</button> <button type="button" data-op="apply" disabled>Apply</button> <button type="button" data-op="delete" disabled>Delete an observed Pod</button> <button type="button" data-op="request" disabled>Send simulated request</button> <button type="button" data-op="reset" disabled>Reset</button></p>
+  <p id="k8s-workspace-diagnostic" data-diagnostic role="status" aria-live="polite">JavaScript is required. This static article does not start a cluster.</p>
+  <h4>Last applied configuration</h4><pre data-applied>None</pre><h4>Desired configuration</h4><pre data-desired>None</pre>
+  <h4>Observed engine state</h4><p data-observed-summary>No cluster is running. No resources are observed.</p><div data-observed-pods></div>
+  <details><summary>Simulated kubectl command subset</summary><label>Command<input type="text" data-command-input value="kubectl get pods" disabled></label><button type="button" data-command-run disabled>Run command</button><pre data-command-output>Unavailable without JavaScript.</pre></details>
+</section></markata-k8s-workspace>`, attrs, html.EscapeString(f.cluster), html.EscapeString(f.title))
 	}
 	selector := labPodLabel
 	routeExpectation := "Fixture expectation: app: web matches the web workload. Pod labels and per-Pod EndpointSlice targets are not exposed."

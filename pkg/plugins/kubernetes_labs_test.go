@@ -35,6 +35,36 @@ func TestKubernetesLab_ArticleFixture(t *testing.T) {
 	}
 }
 
+func TestKubernetesLab_WorkspaceFenceIsStrictAndStatic(t *testing.T) {
+	input := "```k8s-cluster\nname: demo\nfixture: selector-match\n```\n\n```k8s-workspace\ncluster: demo\nfixture: selector-match\n```"
+	renderer := NewRenderMarkdownPlugin()
+	markdown, err := renderer.doRender(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered, live, err := renderLabFences(markdown)
+	if err != nil || !live {
+		t.Fatalf("render workspace: live=%v err=%v", live, err)
+	}
+	for _, expected := range []string{"<markata-k8s-workspace", "Original YAML", "data-editor", "data-op=\"apply\"", "Last applied configuration", "Observed engine state", "Simulated kubectl command subset", "JavaScript is required"} {
+		if !strings.Contains(rendered, expected) {
+			t.Errorf("workspace output missing %q", expected)
+		}
+	}
+	for _, invalid := range []string{
+		strings.Replace(input, "cluster: demo\nfixture: selector-match", "cluster: demo\nfixture: selector-match\nunsupported: true", 1),
+		strings.Replace(input, "k8s-workspace\ncluster: demo\nfixture: selector-match", "k8s-workspace\ncluster: demo\nfixture: readiness-probe", 1),
+	} {
+		invalidHTML, renderErr := renderer.doRender(invalid)
+		if renderErr != nil {
+			t.Fatal(renderErr)
+		}
+		if _, _, err := renderLabFences(invalidHTML); err == nil {
+			t.Errorf("accepted unsupported workspace definition: %s", invalid)
+		}
+	}
+}
+
 func TestKubernetesLab_TopologyArticle(t *testing.T) {
 	input, err := os.ReadFile("../../tools/kubernetes-labs/article/pages/topology.md")
 	if err != nil {

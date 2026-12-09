@@ -5,6 +5,38 @@ markata-k8s-readiness {
   display: block;
   margin-block: 1.25rem;
 }
+markata-k8s-workspace { display: block; margin-block: 1.5rem; }
+.k8s-workspace {
+  --workspace-border: var(--color-border, currentColor);
+  color: var(--color-text, inherit);
+  background: var(--color-surface, transparent);
+  border-block: 1px solid var(--workspace-border);
+  padding: clamp(.85rem, 2.5vw, 1.4rem) 0;
+  line-height: 1.5;
+}
+.k8s-workspace h3 { margin: .25rem 0 .5rem; font-size: clamp(1.2rem, 2.6vw, 1.55rem); }
+.k8s-workspace h4 { margin: 1rem 0 .4rem; font-size: 1rem; }
+.k8s-workspace p { max-width: 70ch; }
+.k8s-workspace pre,
+.k8s-workspace textarea,
+.k8s-workspace input { box-sizing: border-box; max-width: 100%; font: .9rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.k8s-workspace pre { overflow: auto; padding: .7rem; border: 1px solid var(--workspace-border); background: var(--color-background, transparent); white-space: pre; }
+.k8s-workspace label { display: grid; gap: .35rem; font-weight: 650; }
+.k8s-workspace textarea,
+.k8s-workspace input { width: 100%; padding: .65rem; border: 1px solid var(--workspace-border); border-radius: .25rem; color: var(--color-text, inherit); background: var(--color-background, transparent); }
+.k8s-workspace textarea { resize: vertical; }
+.k8s-workspace button { min-width: 44px; min-height: 44px; margin: .2rem .4rem .2rem 0; padding: .45rem .8rem; border: 1px solid var(--color-primary, currentColor); border-radius: .3rem; color: var(--color-text, inherit); background: var(--color-surface, transparent); font: inherit; cursor: pointer; }
+.k8s-workspace button:disabled { opacity: .62; cursor: not-allowed; }
+.k8s-workspace :focus-visible { outline: 3px solid var(--color-primary, currentColor); outline-offset: 3px; }
+.k8s-workspace [data-observed-pods] { overflow-wrap: anywhere; }
+.k8s-workspace [data-diagnostic] { display: block; min-height: 1.5em; margin-block: .5rem; }
+.k8s-workspace [aria-invalid="true"] { border-color: var(--color-error, #b42318); }
+@media (max-width: 680px) {
+  .k8s-workspace button { width: 100%; margin-inline: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .k8s-workspace *, .k8s-workspace *::before, .k8s-workspace *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
 markata-k8s-topology { scroll-margin-block-start: .75rem; }
 
 markata-k8s-view figure {

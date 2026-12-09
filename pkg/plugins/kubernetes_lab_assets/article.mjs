@@ -73,6 +73,7 @@ class ClusterStore {
     this.podSnapshotObserved = false;
     this.initialPodUID = null;
     this.probeChanged = false;
+    this.appliedReplicas = fixture === "selector-match" || fixture === "selector-mismatch" ? 2 : 1;
   }
 
   get cleanupReason() {
@@ -120,7 +121,7 @@ class ClusterStore {
     if (!state.endpointSliceObserved) return { allowed: false, code: "endpoint-snapshot-missing", reason: "Waiting for the EndpointSlice snapshot before sending a request." };
     if (!this.podSnapshotObserved) return { allowed: false, code: "pod-snapshot-missing", reason: "Waiting for the Pod snapshot before sending a request." };
     const expectedPodCount = this.fixture === "readiness-probe" ? 1
-      : this.fixture === "selector-match" || this.fixture === "selector-mismatch" ? 2
+      : this.fixture === "selector-match" || this.fixture === "selector-mismatch" ? this.appliedReplicas
         : null;
     if (expectedPodCount === null) {
       return { allowed: false, code: "fixture-unsupported", reason: "Requests are unavailable for this unsupported workload fixture." };
@@ -709,6 +710,169 @@ class LabComponent extends HTMLElement {
     return section;
   }
 }
+
+function parseWorkspaceYAML(source) {
+  const lines = source.trim().split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const expected = [
+    "apiVersion: apps/v1", "kind: Deployment", "metadata: {name: web}", "spec: {replicas: N}", "---",
+    "apiVersion: v1", "kind: Service", "metadata: {name: web}", "spec: {selector: {app: VALUE}}",
+  ];
+  if (lines.length !== expected.length) throw new Error("Unsupported YAML: only the fixed Deployment and Service documents are admitted.");
+  for (let i = 0; i < lines.length; i++) {
+    if (i === 3 || i === 8) continue;
+    if (lines[i] !== expected[i]) throw new Error(`Unsupported YAML at line ${i + 1}: ${lines[i]}`);
+  }
+  const replicas = Number(lines[3].match(/^spec: \{replicas: (.+)\}$/)?.[1]);
+  const selector = lines[8].match(/^spec: \{selector: \{app: (.+)\}\}$/)?.[1];
+  if (!Number.isInteger(replicas) || replicas < 1 || replicas > 5) throw new Error("Unsupported Deployment replicas: use an integer from 1 through 5.");
+  if (selector !== "web" && selector !== "missing") throw new Error("Unsupported Service selector app: use web or missing.");
+  return Object.freeze({ replicas, selector });
+}
+
+class WorkspaceComponent extends HTMLElement {
+  connectedCallback() {
+    this.store = storeFor(this);
+    this.store.views.add(this);
+    this.editor = this.querySelector("[data-editor]");
+    this.diagnostic = this.querySelector("[data-diagnostic]");
+    this.applied = { replicas: 2, selector: "web" };
+    this.draft = this.applied;
+    this.editor.disabled = false;
+    this.editor.addEventListener("input", this);
+    this.querySelectorAll("button[data-op],button[data-command-run]").forEach(button => button.addEventListener("click", this));
+    this.querySelector("[data-command-input]").disabled = false;
+    this.querySelector("[data-command-run]").disabled = false;
+    this.render();
+  }
+
+  disconnectedCallback() {
+    this.editor?.removeEventListener("input", this);
+    this.querySelectorAll("button[data-op],button[data-command-run]").forEach(button => button.removeEventListener("click", this));
+    this.store?.views.delete(this);
+  }
+
+  handleEvent(event) {
+    if (event.type === "input") {
+      try {
+        this.draft = parseWorkspaceYAML(this.editor.value);
+        this.diagnostic.textContent = "Draft accepted for the fixed fixture. Apply is still required.";
+      } catch (error) {
+        this.draft = null;
+        this.diagnostic.textContent = error.message;
+      }
+      this.render();
+      return;
+    }
+    if (event.currentTarget.matches("[data-command-run]")) {
+      this.runCommand();
+      return;
+    }
+    void this.runOperation(event.currentTarget.dataset.op);
+  }
+
+  async runOperation(operation) {
+    if (this.store.busy) return;
+    const store = this.store;
+    if (operation === "start") return store.perform("start").then(() => this.render());
+    if (operation === "reset") return store.perform("reset").then(() => { this.applied = { replicas: 2, selector: "web" }; this.render(); });
+    if (operation === "request") return store.perform("request").then(() => this.render());
+    if (operation === "apply" && !this.draft) return;
+    store.busy = true;
+    store.activeOperation = operation;
+    this.diagnostic.textContent = operation === "apply" ? "Apply accepted by the editor. Waiting for actual engine observations…" : "Deleting one observed Pod and waiting for its replacement…";
+    store.notify();
+    try {
+      if (operation === "apply") {
+        if (!store.lab) throw new Error("Start the cluster before Apply.");
+        const draft = this.draft;
+        const before = store.lab.snapshot().map(pod => pod.uid);
+        if (draft.replicas !== this.applied.replicas) await store.lab.scale(draft.replicas);
+        if (draft.selector !== this.applied.selector) await store.lab.setBroken(draft.selector === "missing");
+        await this.waitForObserved(draft, before);
+        this.applied = draft;
+        store.appliedReplicas = draft.replicas;
+        store.message = "Applied configuration observed";
+        this.diagnostic.textContent = "Desired values are present in observed engine state.";
+      } else if (operation === "delete") {
+        if (!store.lab) throw new Error("Start the cluster before deleting a Pod.");
+        const prior = store.lab.snapshot().map(pod => pod.uid);
+        if (!prior.length) throw new Error("No observed Pod is available to delete.");
+        await store.lab.replacePod();
+        await this.waitForReplacement(prior);
+        this.diagnostic.textContent = "The engine observed a replacement Pod with a new UID.";
+      }
+    } catch (error) {
+      this.diagnostic.textContent = `Not confirmed: ${error.message}`;
+    } finally {
+      store.busy = false;
+      store.activeOperation = null;
+      store.notify();
+      this.render();
+    }
+  }
+
+  async waitForObserved(desired, previousUIDs) {
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+      const state = this.store.lab?.state();
+      const pods = this.store.lab?.snapshot() || [];
+      const podsSettled = pods.length === desired.replicas && pods.every(pod => pod.phase === "Running");
+      const endpointsSettled = desired.selector === "missing" ? state?.endpointCount === 0 : state?.endpointCount === pods.filter(pod => pod.ready).length;
+      if (podsSettled && endpointsSettled && state?.selectorApp === desired.selector) return;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    throw new Error("Apply was sent, but the expected Pod, Service, and EndpointSlice state did not converge before the deadline.");
+  }
+
+  async waitForReplacement(previousUIDs) {
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+      const pods = this.store.lab?.snapshot() || [];
+      if (pods.length === previousUIDs.length && pods.some(pod => !previousUIDs.includes(pod.uid))) return;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    throw new Error("The engine has not reported a replacement Pod with a new UID.");
+  }
+
+  runCommand() {
+    const input = this.querySelector("[data-command-input]").value.trim();
+    const output = this.querySelector("[data-command-output]");
+    if (input !== "kubectl get pods") {
+      output.textContent = `Unsupported simulated kubectl command: ${input || "(empty)"}. Supported command: kubectl get pods.`;
+      return;
+    }
+    const pods = this.store.lab?.snapshot();
+    if (!pods) { output.textContent = "Cluster is not started; no observed Pods are available."; return; }
+    output.textContent = ["NAME\tPHASE\tREADY\tNODE\tUID", ...pods.map(pod => `${pod.name}\t${pod.phase}\t${pod.ready ? "true" : "false"}\t${pod.node ?? "<none>"}\t${pod.uid}`)].join("\n");
+  }
+
+  render() {
+    if (!this.store) return;
+    const lab = this.store.lab;
+    const state = this.store.observedState;
+    const busy = this.store.busy;
+    const started = Boolean(lab);
+    const canApply = started && !busy && this.draft && (this.draft.replicas !== this.applied.replicas || this.draft.selector !== this.applied.selector);
+    this.querySelector('[data-op="start"]').hidden = started;
+    this.querySelector('[data-op="start"]').disabled = started || busy;
+    this.querySelector('[data-op="apply"]').disabled = !canApply;
+    this.querySelector('[data-op="delete"]').disabled = !started || busy || !this.store.pods.length;
+    this.querySelector('[data-op="request"]').disabled = !this.store.requestAdmission().allowed;
+    this.querySelector('[data-op="reset"]').disabled = !started || busy;
+    this.querySelector("[data-applied]").textContent = this.applied ? `Deployment replicas: ${this.applied.replicas}\nService selector app: ${this.applied.selector}` : "None";
+    this.querySelector("[data-desired]").textContent = this.draft ? `Deployment replicas: ${this.draft.replicas}\nService selector app: ${this.draft.selector}` : "Invalid draft";
+    this.querySelector("[data-observed-summary]").textContent = lab ? `Observed Service selector app: ${state?.selectorApp ?? "waiting"}; EndpointSlice ready endpoints: ${state?.endpointSliceObserved ? state.endpointCount : "not observed"}.` : "No cluster is running. No resources are observed.";
+    const list = this.querySelector("[data-observed-pods]");
+    list.replaceChildren();
+    for (const pod of this.store.pods) {
+      const item = document.createElement("p");
+      item.textContent = `Observed Pod ${pod.name} · ${pod.phase} · Ready ${pod.ready} · UID ${pod.uid}`;
+      list.append(item);
+    }
+    if (this.draft) this.editor.setAttribute("aria-invalid", "false");
+    else this.editor.setAttribute("aria-invalid", "true");
+  }
+}
 class ReadinessComponent extends HTMLElement {
   connectedCallback() {
     this.article = articleStoreFor(this);
@@ -971,6 +1135,7 @@ customElements.define("markata-k8s-view", class extends LabComponent {});
 customElements.define("markata-k8s-topology", class extends LabComponent {});
 customElements.define("markata-k8s-action", class extends LabComponent {});
 customElements.define("markata-k8s-readiness", ReadinessComponent);
+customElements.define("markata-k8s-workspace", WorkspaceComponent);
 
 function closeArticle(article) {
   article.closed = true;
