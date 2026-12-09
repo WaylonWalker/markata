@@ -177,6 +177,59 @@ test("closing a cluster cancels pending scaling and settles teardown", { timeout
   }
 });
 
+test("deletePod bounds a stalled API delete with its informer convergence deadline", { timeout: 30000 }, async () => {
+  const apiDeleteStarted = Promise.withResolvers();
+  const lab = openLab({
+    convergenceTimeout: 100,
+    clusterFactory: options => {
+      const cluster = new Cluster(options);
+      cluster.api.corev1.deleteNamespacedPod = () => {
+        apiDeleteStarted.resolve();
+        return new Promise(() => {});
+      };
+      return cluster;
+    },
+  });
+  try {
+    await lab.ready;
+    await lab.waitForConvergence();
+    const startedAt = Date.now();
+    const deleting = lab.deletePod(lab.snapshot()[0].name);
+    await apiDeleteStarted.promise;
+    await assert.rejects(deleting, error => error.code === "MARKATA_LAB_TIMEOUT"
+      && /Observed deletion of Pod/.test(error.message));
+    assert.ok(Date.now() - startedAt < 1000, "the API request must share the bounded convergence deadline");
+  } finally {
+    await lab.close();
+  }
+});
+
+test("closing during a stalled API delete settles the pending delete caller", { timeout: 30000 }, async () => {
+  const apiDeleteStarted = Promise.withResolvers();
+  const lab = openLab({
+    clusterFactory: options => {
+      const cluster = new Cluster(options);
+      cluster.api.corev1.deleteNamespacedPod = () => {
+        apiDeleteStarted.resolve();
+        return new Promise(() => {});
+      };
+      return cluster;
+    },
+  });
+  try {
+    await lab.ready;
+    await lab.waitForConvergence();
+    const deleting = lab.deletePod(lab.snapshot()[0].name);
+    await apiDeleteStarted.promise;
+    const closeStartedAt = Date.now();
+    await lab.close();
+    await assert.rejects(deleting, /Cluster is closed/);
+    assert.ok(Date.now() - closeStartedAt < 1000, "close must interrupt the delete wait promptly");
+  } finally {
+    await lab.close();
+  }
+});
+
 test("dispose during actual Cluster.init cancels startup before informers attach", { timeout: 30000 }, async () => {
   let cluster;
   let enteredInit;

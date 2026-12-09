@@ -121,6 +121,7 @@ export function openLab({
   onCloseStart = () => {},
   clusterOptions = {},
   clusterFactory = options => new Cluster(options),
+  convergenceTimeout = convergenceTimeoutMs,
   startupTimeout = startupTimeoutMs,
   requestTimeout = requestTimeoutMs,
   cleanupTimeout = cleanupTimeoutMs,
@@ -142,6 +143,8 @@ export function openLab({
   let closed = false;
   let closeTask;
   let startupTask;
+  let resolveClosed;
+  const closedSignal = new Promise(resolve => { resolveClosed = resolve; });
 
   function snapshot() {
     return [...resources.pods.values()].map(pod => Object.freeze({
@@ -218,14 +221,14 @@ export function openLab({
     }
     return state();
   }
-  async function waitForConvergence(timeoutMs = convergenceTimeoutMs) {
+  async function waitForConvergence(timeoutMs = convergenceTimeout) {
     return waitForRoutingUntil(Date.now() + timeoutMs,
       () => new Error("Timed out waiting for the Service and EndpointSlice informers"));
   }
   function updateEndpointSlice(event, value) {
     observe("endpointslices", event, value);
   }
-  async function waitForReadyPods(count, timeoutMs = convergenceTimeoutMs) {
+  async function waitForReadyPods(count, timeoutMs = convergenceTimeout) {
     const deadline = Date.now() + timeoutMs;
     while (snapshot().filter(pod => pod.ready).length !== count) {
       ensureOpen();
@@ -234,7 +237,7 @@ export function openLab({
       await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)));
     }
   }
-  async function waitForEndpointCount(count, timeoutMs = convergenceTimeoutMs) {
+  async function waitForEndpointCount(count, timeoutMs = convergenceTimeout) {
     const deadline = Date.now() + timeoutMs;
     while (endpointCount() < count) {
       ensureOpen();
@@ -242,6 +245,17 @@ export function openLab({
       if (remaining <= 0) throw new Error(`Timed out waiting for ${count} ready Service endpoints`);
       await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)));
     }
+  }
+  function waitUntilClosedOrDeadline(promiseFactory, deadline, operation) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return Promise.reject(timeoutError(operation, convergenceTimeout));
+    let timer;
+    const deadlinePromise = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(timeoutError(operation, convergenceTimeout)), remaining);
+    });
+    const closedPromise = closedSignal.then(() => { throw new Error("Cluster is closed"); });
+    return Promise.race([Promise.resolve().then(promiseFactory), closedPromise, deadlinePromise])
+      .finally(() => clearTimeout(timer));
   }
   async function deleteObservedPod(name) {
     ensureOpen();
@@ -252,13 +266,19 @@ export function openLab({
     const victim = [...resources.pods.values()].find(pod => pod.metadata?.name === name);
     if (!victim) throw new Error("Pod is not part of the currently observed fixed workload");
     const uid = victim.metadata?.uid ?? resourceKey(victim);
-    await cluster.api.corev1.deleteNamespacedPod({ namespace: "default", name });
-    const deadline = Date.now() + convergenceTimeoutMs;
+    const deadline = Date.now() + convergenceTimeout;
+    const operation = `Observed deletion of Pod ${name}`;
+    await waitUntilClosedOrDeadline(
+      () => cluster.api.corev1.deleteNamespacedPod({ namespace: "default", name }), deadline, operation,
+    );
     while ([...resources.pods.values()].some(pod => (pod.metadata?.uid ?? resourceKey(pod)) === uid)) {
       ensureOpen();
       const remaining = deadline - Date.now();
-      if (remaining <= 0) throw timeoutError(`Observed deletion of Pod ${name}`, convergenceTimeoutMs);
-      await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)));
+      if (remaining <= 0) throw timeoutError(operation, convergenceTimeout);
+      await Promise.race([
+        new Promise(resolve => setTimeout(resolve, Math.min(100, remaining))),
+        closedSignal,
+      ]);
     }
     return uid;
   }
@@ -266,6 +286,7 @@ export function openLab({
     const startingClose = !closed;
     if (startingClose) {
       closed = true;
+      resolveClosed();
       subscribers.clear();
       // In 0.6.1 Cluster.close() cancels its context, then closes servers and
       // clears the clock. It does not await init(), so public teardown must wait
@@ -437,7 +458,7 @@ export function openLab({
         await ready;
         ensureOpen();
         probeFailed = failed;
-        const deadline = Date.now() + convergenceTimeoutMs;
+        const deadline = Date.now() + convergenceTimeout;
         const expectedReady = !failed;
         while (true) {
           ensureOpen();
@@ -448,7 +469,7 @@ export function openLab({
             return state();
           }
           const remaining = deadline - Date.now();
-          if (remaining <= 0) throw timeoutError("Readiness probe transition", convergenceTimeoutMs);
+          if (remaining <= 0) throw timeoutError("Readiness probe transition", convergenceTimeout);
           await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)));
         }
       } finally {

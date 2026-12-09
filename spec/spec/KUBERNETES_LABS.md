@@ -53,10 +53,12 @@ observed state.
 
 The typed `deletePod(name)` operation only accepts a Pod name in the current
 observed fixed workload. It waits for the informer delete before resolving;
-replica replacement is reported only when the Pod informer later observes
-the new Pod and UID. Scaling and Service selector changes continue to wait
-for their corresponding observed state. These operations are bounded to the
-fixed fixture and do not accept arbitrary manifests, images, or commands.
+one convergence deadline covers both the API delete request and the observed
+delete wait. Closing the lab rejects a pending delete wait. Replica
+replacement is reported only when the Pod informer later observes the new
+Pod and UID. Scaling and Service selector changes continue to wait for their
+corresponding observed state. These operations are bounded to the fixed
+fixture and do not accept arbitrary manifests, images, or commands.
 
 The runtime fixture starts two clusters with three default nodes each. It confirmed two ready healthy endpoints, zero broken endpoints, HTTP 200 on the healthy NodePort, and `ECONNREFUSED` on the broken selector, including with zero matching Pods. The empty-endpoint slice enables Send once its informer event arrives; absence of a route event remains pending. Updating the selector restored HTTP 200 without replacing the cluster. Scaling, Pod deletion/replacement, frozen snapshots, paired operation settlement, dispose during actual init, delayed real node boot teardown, startup timeout, a single-deadline route-plus-fetch timeout, dispose during a delayed actual fetch, pending-work teardown, and post-close subscriber silence are covered by tests. Chromium network observation starts before the first app navigation; the run also exercised scale, close/reset, restart, and recorded zero external requests from the first navigation onward. These results apply to the fixed fixture only. Seeded randomness alone does not guarantee deterministic replay; test clock controls and scheduling separately.
 
