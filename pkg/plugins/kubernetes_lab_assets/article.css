@@ -126,7 +126,7 @@ markata-k8s-readiness .k8s-readiness {
 .k8s-readiness figcaption { display: grid; gap: .2rem; text-align: start; }
 .k8s-readiness figcaption small,
 .k8s-readiness-view figcaption small {
-  color: var(--color-text-muted, currentColor);
+  color: var(--color-text, currentColor);
   font-size: .8rem;
   letter-spacing: .035em;
 }
@@ -138,12 +138,21 @@ markata-k8s-readiness .k8s-readiness {
   font-style: normal;
   font-weight: 750;
   overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.k8s-readiness__summary-status {
+  max-width: 65ch;
+  margin: 0 0 .55rem;
+  color: var(--color-text, currentColor);
+  font-size: .95rem;
+  font-style: normal;
+  font-weight: 650;
+  text-wrap: pretty;
 }
 .k8s-readiness__reset { display: grid; justify-items: end; gap: .35rem; margin-block: .5rem; }
-.k8s-readiness__reset small,
-.k8s-readiness__reason {
+.k8s-readiness__reset small {
   margin: 0;
-  color: var(--color-text-muted, currentColor);
+  color: var(--color-text, currentColor);
   font-size: .82rem;
 }
 .k8s-readiness__lanes {
@@ -158,8 +167,14 @@ markata-k8s-readiness .k8s-readiness {
 }
 .k8s-readiness__lane[data-state="ready"] { border-color: var(--color-success, currentColor); }
 .k8s-readiness__lane[data-state="probe-failing"] { border-color: var(--color-warning, currentColor); }
-.k8s-readiness__lane h4 { margin: 0 0 .25rem; font-size: 1.15rem; font-weight: 700; }
-.k8s-readiness__lane > p { margin: 0 0 .7rem; color: var(--color-text-muted, currentColor); font-size: .9rem; }
+.k8s-readiness__lane[data-state="error"] { border-color: var(--color-error, currentColor); }
+.k8s-readiness__lane h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .5rem; margin: 0 0 .25rem; font-size: 1.15rem; font-weight: 700; }
+.k8s-readiness__lane-status { color: var(--color-text, currentColor); font-size: .875rem; font-weight: 700; }
+.k8s-readiness__lane-status[data-state="ready"] { color: var(--color-success, currentColor); }
+.k8s-readiness__lane-status[data-state="not-ready"] { color: var(--color-warning, currentColor); }
+.k8s-readiness__lane-status[data-state="error"] { color: var(--color-error, currentColor); }
+.k8s-readiness__lane-status[data-state="waiting"] { color: var(--color-info, currentColor); }
+.k8s-readiness__lane > p { margin: 0 0 .7rem; color: var(--color-text, currentColor); font-size: .9rem; }
 .k8s-readiness__lane dl,
 .k8s-readiness-view dl {
   display: grid;
@@ -167,6 +182,37 @@ markata-k8s-readiness .k8s-readiness {
   gap: 0;
   margin: 0;
 }
+.k8s-readiness__summary {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: .35rem .85rem !important;
+  margin-block: .5rem .65rem !important;
+}
+.k8s-readiness__summary > div {
+  display: block !important;
+  min-width: 0;
+  padding: .25rem 0 !important;
+  border-block-end: 1px solid var(--color-border, currentColor);
+}
+.k8s-readiness__summary dt { font-size: .78rem; }
+.k8s-readiness__summary dd { font-weight: 650; overflow-wrap: anywhere; }
+.k8s-readiness__summary-uid:not([hidden]) {
+  display: block;
+  margin-block: -.25rem .5rem;
+  color: var(--color-text, currentColor);
+  font-size: .82rem;
+  font-weight: 650;
+}
+.k8s-readiness__details { margin-block-start: .65rem; }
+.k8s-readiness__details > summary {
+  min-height: 44px;
+  padding-block: .5rem;
+  border-block-start: 1px solid var(--color-border, currentColor);
+  color: var(--color-text, currentColor);
+  cursor: pointer;
+  font-size: .9rem;
+  font-weight: 650;
+}
+.k8s-readiness__details > dl { margin-block-start: .25rem; }
 .k8s-readiness__lane dl > div,
 .k8s-readiness-view dl > div {
   display: grid;
@@ -176,7 +222,7 @@ markata-k8s-readiness .k8s-readiness {
   border-block-end: 1px solid var(--color-border, currentColor);
 }
 .k8s-readiness__lane dt,
-.k8s-readiness-view dt { color: var(--color-text-muted, currentColor); font-size: .85rem; font-weight: 600; }
+.k8s-readiness-view dt { color: var(--color-text, currentColor); font-size: .85rem; font-weight: 600; }
 .k8s-readiness__lane dd,
 .k8s-readiness-view dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .k8s-readiness__lane [data-uid],
@@ -188,27 +234,55 @@ markata-k8s-readiness .k8s-readiness {
 }
 .k8s-readiness__lane [data-result][data-state="success"] { color: var(--color-success, currentColor); font-weight: 650; }
 .k8s-readiness__lane [data-result][data-state="error"] { color: var(--color-error, currentColor); font-weight: 650; }
+.k8s-readiness__summary [data-summary-result][data-state="success"] { color: var(--color-success, currentColor); }
+.k8s-readiness__summary [data-summary-result][data-state="error"] { color: var(--color-error, currentColor); }
 :root[data-theme="light"] .k8s-readiness__lane [data-result][data-state="success"],
-:root[data-theme="light"] .k8s-readiness__lane output[data-result-state="success"] {
+:root[data-theme="light"] .k8s-readiness__lane output[data-result-state="success"],
+:root[data-theme="light"] .k8s-readiness__summary [data-summary-result][data-state="success"] {
   color: color-mix(in srgb, var(--color-success, currentColor) 70%, var(--color-text, currentColor) 30%);
 }
 :root[data-theme="light"] .k8s-readiness__lane [data-result][data-state="error"],
-:root[data-theme="light"] .k8s-readiness__lane output[data-result-state="error"] {
+:root[data-theme="light"] .k8s-readiness__lane output[data-result-state="error"],
+:root[data-theme="light"] .k8s-readiness__summary [data-summary-result][data-state="error"] {
   color: color-mix(in srgb, var(--color-error, currentColor) 78%, var(--color-text, currentColor) 22%);
 }
-.k8s-readiness__controls { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: .8rem; }
-.k8s-readiness__reason { margin-block-start: .5rem; }
-.k8s-readiness__lane [data-working] { display: block; min-height: 1.4em; margin-block-start: .6rem; color: var(--color-text-muted, currentColor); font-size: .9rem; }
+.k8s-readiness__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: .75rem;
+  row-gap: 1.25rem;
+  margin-block-start: .8rem;
+}
+.k8s-readiness__control {
+  display: grid;
+  flex: 1 1 14rem;
+  justify-items: start;
+  align-content: start;
+  gap: .4rem;
+  min-width: min(100%, 12rem);
+}
+.k8s-readiness__control small {
+  max-width: 34ch;
+  color: var(--color-text, currentColor);
+  font-size: .8rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.k8s-readiness__lane [data-working] { display: block; min-height: 1.4em; margin-block-start: .6rem; color: var(--color-text, currentColor); font-size: .9rem; }
 .k8s-readiness__lane [data-uid-continuity]:not([hidden]) {
   display: block;
   margin-block-start: .15rem;
-  color: var(--color-text-muted, currentColor);
+  color: var(--color-text, currentColor);
   font-family: inherit;
   font-size: .8rem;
 }
-.k8s-readiness__lane output { display: block; min-height: 2.7em; margin-block-start: .35rem; color: var(--color-text, currentColor); }
+.k8s-readiness__lane output { display: block; min-height: 1.4em; margin-block-start: .35rem; color: var(--color-text, currentColor); }
 .k8s-readiness__lane output[data-result-state="error"] { color: var(--color-error, currentColor); }
 .k8s-readiness__lane output[data-result-state="success"] { color: var(--color-success, currentColor); }
+markata-k8s-view [data-result][data-state="success"] { color: var(--color-success, currentColor); font-weight: 650; }
+markata-k8s-view [data-result][data-state="error"] { color: var(--color-error, currentColor); font-weight: 650; }
+markata-k8s-view [data-result][data-state="pending"] { color: var(--color-warning, currentColor); }
 .k8s-readiness [data-fallback] { margin-block-start: 1rem; }
 .k8s-readiness [data-fallback] table { width: 100%; table-layout: fixed; font-size: .8rem; }
 .k8s-readiness [data-fallback] th,
@@ -426,6 +500,10 @@ markata-k8s-topology .k8s-topology {
   .k8s-readiness [data-fallback] table { font-size: .7rem; }
 }
 
+@media (max-width: 22rem) {
+  .k8s-readiness__summary { grid-template-columns: minmax(0, 1fr) !important; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness) button { transition: none; }
 }
@@ -442,5 +520,13 @@ markata-k8s-topology .k8s-topology {
   .k8s-topology__controls [data-control],
   :is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness) button {
     border-color: CanvasText;
+  }
+  markata-k8s-readiness button[aria-disabled="true"] {
+    border: 2px dashed GrayText;
+    color: GrayText;
+  }
+  markata-k8s-readiness button[aria-disabled="false"] {
+    border: 2px solid ButtonText;
+    color: ButtonText;
   }
 }

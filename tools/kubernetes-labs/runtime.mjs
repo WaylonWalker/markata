@@ -110,7 +110,7 @@ export function openLab({
   let serviceInformer;
   let endpointInformer;
   let closed = false;
-  let closePromise;
+  let closeTask;
   let startupTask;
 
   function snapshot() {
@@ -205,15 +205,18 @@ export function openLab({
     catch (error) { errors.push(error); }
   }
   function close() {
-    if (!closePromise) {
+    if (!closed) {
       closed = true;
       // In 0.6.1 Cluster.close() cancels its context, then closes servers and
       // clears the clock. It does not await init(), so public teardown must wait
       // for init to settle; otherwise a delayed server.boot() can add clock work
-      // after close has cleared the clock. The returned close promise is bounded
-      // and rejects on timeout while this cleanup continues in the background.
+      // after close has cleared the clock. Keep the cleanup task separately from
+      // each caller's timeout so a later close can await cleanup that continues
+      // after an earlier bounded call times out.
       const cancelContext = cluster.cancelContext;
       if (typeof cancelContext === "function") cancelContext.call(cluster);
+    }
+    if (!closeTask) {
       const settleStartup = startupTask
         ? startupTask.then(() => undefined, () => undefined)
         : Promise.resolve();
@@ -236,9 +239,13 @@ export function openLab({
         if (errors.length === 1) throw errors[0];
         if (errors.length > 1) throw new AggregateError(errors, "Cluster teardown failed");
       })();
-      closePromise = withTimeout(cleanupTask, cleanupTimeout, "Cluster teardown");
+      const trackedCleanup = cleanupTask.catch(error => {
+        if (closeTask === trackedCleanup) closeTask = undefined;
+        throw error;
+      });
+      closeTask = trackedCleanup;
     }
-    return closePromise;
+    return withTimeout(closeTask, cleanupTimeout, "Cluster teardown");
   }
   async function closeAfterRequestTimeout(error) {
     try { await close(); }

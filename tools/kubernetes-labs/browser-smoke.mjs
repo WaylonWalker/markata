@@ -62,7 +62,8 @@ try {
     } else if (message.method === "Network.requestWillBeSent") {
       requests.push(message.params.request.url);
     } else if (message.method === "Runtime.exceptionThrown") {
-      exceptions.push(message.params.exceptionDetails.text);
+      const details = message.params.exceptionDetails;
+      exceptions.push({ text: details.text, exception: details.exception?.description, stack: details.stackTrace?.callFrames?.slice(0, 3) });
     }
   };
   function command(method, params = {}) {

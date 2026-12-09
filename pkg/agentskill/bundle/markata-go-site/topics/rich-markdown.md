@@ -307,6 +307,11 @@ with `cluster` in separate `k8s-view` and `k8s-action` fences. Put the view near
 the evidence it explains. Use `operation: request` or `operation: repair-selector`
 beside the relevant prose. Views of one name share state for that page.
 Use another name for an isolated comparison. Keep the expected outcome in prose.
+`repair-selector` is valid only for `selector-mismatch`. `k8s-topology` is
+limited to the two selector fixtures; the readiness fixture uses
+`k8s-readiness` and `k8s-view` instead. The latest completed request attempt
+and last successful request are shared historical values across views; they
+do not replace the current Pod or EndpointSlice observations.
 Every cluster used by an action needs a start control in a `k8s-view`,
 `k8s-topology`, or `k8s-readiness` fence. Unused cluster definitions fail the
 build. Reload the article to reset its clusters. This integration uses

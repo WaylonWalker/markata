@@ -100,18 +100,23 @@ func TestKubernetesLab_ReadinessArticle(t *testing.T) {
 		"data-lane=\"baseline\"",
 		"data-lane=\"probe\"",
 		"data-uid-continuity",
-		"data-reason",
+		`data-action-reason="fail-readiness"`,
 		"data-reset-reason",
 		"<dt>Pod phase</dt>",
 		"<dt>Pod UID (this cluster)</dt>",
 		"<dt>Container restartCount</dt>",
-		"<dt>Probe response</dt>",
+		"<dt>Configured probe response</dt>",
+		"<dt>Latest request</dt><dd data-result data-state=\"unsent\">Not sent</dd>",
 		"<dt>Pod Ready condition</dt>",
 		"<dt>EndpointSlice ready endpoints</dt>",
 		"role=\"status\" aria-live=\"polite\"",
 		"data-fallback",
 		"Interactive controls require JavaScript.",
 		"Stable within each cluster",
+		"Healthy reference · read-only mirror",
+		"Probe lane · read-only mirror",
+		"data-readonly",
+		"Read-only mirror. Start or change this cluster in the readiness comparison above.",
 	} {
 		if !strings.Contains(html, expected) {
 			t.Errorf("readiness article is missing %q", expected)
@@ -119,6 +124,15 @@ func TestKubernetesLab_ReadinessArticle(t *testing.T) {
 	}
 	if got := strings.Count(html, "<markata-k8s-view"); got != 2 {
 		t.Fatalf("got %d compact readiness views, want 2", got)
+	}
+	for _, view := range strings.Split(html, "<markata-k8s-view") {
+		if !strings.Contains(view, "data-readonly") {
+			continue
+		}
+		viewHTML := strings.SplitN(view, "</markata-k8s-view>", 2)[0]
+		if strings.Contains(viewHTML, `data-control="Start cluster"`) || strings.Contains(viewHTML, `<button`) {
+			t.Errorf("read-only readiness mirror exposes a start control: %s", viewHTML)
+		}
 	}
 	for _, forbidden := range []string{"language-k8s-", "apiVersion", "markata/http", "<button", "<script"} {
 		if strings.Contains(html, forbidden) {
@@ -136,6 +150,10 @@ func TestKubernetesLab_FenceDiagnostics(t *testing.T) {
 		{"unknown topology cluster", "```k8s-topology\ncluster: other\n```", "fence 1: unknown cluster"},
 		{"unresolved action", "```k8s-action\ncluster: other\noperation: request\n```", "fence 1: unknown cluster"},
 		{"unknown operation", cluster + "```k8s-action\ncluster: demo\noperation: exec\n```", "expected request or repair-selector"},
+		{"readiness view requires interactive comparison", "```k8s-cluster\nname: demo\nfixture: readiness-probe\n```\n```k8s-view\ncluster: demo\n```", "requires a k8s-readiness fence"},
+		{"readiness action cannot start through read-only mirror", "```k8s-cluster\nname: demo\nfixture: readiness-probe\n```\n```k8s-view\ncluster: demo\n```\n```k8s-action\ncluster: demo\noperation: request\n```", "requires a k8s-readiness fence"},
+		{"repair selector with matching fixture", cluster + "```k8s-view\ncluster: demo\n```\n```k8s-action\ncluster: demo\noperation: repair-selector\n```", "repair-selector requires the selector-mismatch fixture"},
+		{"topology with readiness fixture", "```k8s-cluster\nname: demo\nfixture: readiness-probe\n```\n```k8s-topology\ncluster: demo\n```", "fixture \"readiness-probe\" is unsupported"},
 		{"action-only cluster", cluster + "```k8s-action\ncluster: demo\noperation: request\n```", "has no start-capable"},
 		{"definition-only cluster", cluster, "is not referenced by a k8s-view"},
 		{"unknown field", cluster + "```k8s-view\ncluster: demo\nimage: test\n```", "field image not found"},

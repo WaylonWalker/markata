@@ -202,6 +202,7 @@ test("bounded close stops a delayed real node boot before it schedules kubelet t
     "closed initialization must stop before starting later nodes");
   await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal(cluster.clock.pendingTaskCount(), 0, "late init work must be cleared by final teardown");
+  await lab.close();
 });
 
 test("startup timeout closes an initializer that ignores cancellation and blocks late continuation", { timeout: 30000 }, async () => {
@@ -247,6 +248,32 @@ test("startup failure stays primary when cluster teardown also fails", async () 
     && error.errors[0] === startupError
     && error.errors[1] === cleanupError
     && error.cause === startupError);
+});
+
+test("cluster close can be retried after cleanup rejects", { timeout: 30000 }, async () => {
+  let cluster;
+  let closeAttempts = 0;
+  const lab = openLab({
+    clusterFactory: options => {
+      cluster = new Cluster(options);
+      const close = cluster.close.bind(cluster);
+      cluster.close = async () => {
+        closeAttempts++;
+        if (closeAttempts === 1) throw new Error("temporary cluster close failure");
+        return close();
+      };
+      return cluster;
+    },
+  });
+
+  await lab.ready;
+  await assert.rejects(lab.close(), /temporary cluster close failure/);
+  assert.equal(closeAttempts, 1);
+
+  await lab.close();
+  assert.equal(closeAttempts, 2);
+  assert.equal(lab.state().closed, true);
+  assert.equal(cluster.clock.pendingTaskCount(), 0);
 });
 
 test("dispose during a real in-flight fetch cancels it and leaves no post-close updates", { timeout: 30000 }, async () => {

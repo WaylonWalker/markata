@@ -50,9 +50,9 @@ partial live lab.
 | --- | --- |
 | `k8s-cluster` | `name` and `fixture` (`selector-match`, `selector-mismatch`, or `readiness-probe`). Alternatively, use `name` followed by YAML documents for the exact fixture Deployment and Service, in that order. |
 | `k8s-view` | `cluster` and optional plain-text `title`. Shows the Service's ready endpoint count and last request result. For `readiness-probe`, it also shows the captured Pod name, phase, UID, restart count, probe response, and Ready condition. |
-| `k8s-topology` | `cluster` and optional plain-text `title`. Shows the observed Service, Pod snapshots, scheduling names, selector expectation, and endpoint count. Includes Start and Send simulated request controls. |
+| `k8s-topology` | `cluster` and optional plain-text `title`. Supports the `selector-match` and `selector-mismatch` fixtures. Shows the observed Service, Pod snapshots, scheduling names, selector expectation, and endpoint count. Includes Start and Send simulated request controls. |
 | `k8s-readiness` | `baseline` and `probe` cluster names plus optional plain-text `title`. Compares the two fixed readiness-probe clusters and provides Start, Send, fail/restore, and reset controls. Both referenced clusters must use `readiness-probe`. |
-| `k8s-action` | `cluster` and `operation` (`request` or `repair-selector`). |
+| `k8s-action` | `cluster` and `operation` (`request` or `repair-selector`). `repair-selector` requires `selector-mismatch`; request works with all supported fixtures. |
 
 Cluster names start with a lowercase ASCII letter and contain at most 32
 lowercase letters, digits and hyphens. A post supports up to two clusters.
@@ -66,7 +66,9 @@ Views offer an explicit start button. Before activation, the article shows a
 static description and requests no engine. A page owns one adapter per started
 cluster. A mounted view reads the current store and subscribes until removed.
 A request records the real adapter result. Repair updates the existing
-Service, waits for convergence and clears the previous request result.
+Service and waits for convergence. The last completed request attempt and last
+successful request remain visible as historical results until Reset; current
+selector, Pod and EndpointSlice observations remain separate.
 Each action requires a click. Scrolling and remounting never apply actions.
 Page teardown closes the adapters. Other pages and feeds require no lab module.
 
@@ -96,8 +98,11 @@ observed but not Ready and zero endpoints because its selector still matches
 unsupported state are blocked with an explicit reason.
 
 The current admission reason is visible next to each request control and
-connected through `aria-describedby`. Historical request results remain
-separate from the current selector, Pod snapshot, and EndpointSlice evidence.
+connected through `aria-describedby`. Every cluster-scoped view shares the
+request lifecycle: pending state, the latest completed attempt, and the last
+successful request. These remain separate from the current selector, Pod
+snapshot, and EndpointSlice evidence. Reset clears request history only after
+the cluster closes successfully.
 Browser regression coverage exercises missing and partial Pod evidence, stale
 endpoint counts, settled matching and mismatching fixtures, a modeled unready
 Pod with zero endpoints, in-progress requests, dispatch rejection, and failure,
@@ -207,7 +212,13 @@ plain-text `title`. It resolves both names to separate `readiness-probe`
 fixture definitions. The component presents one healthy reference lane and
 one probe-control lane. Each lane starts only after an explicit click. The
 probe lane can fail or restore its HTTP readiness response; both lanes can
-send the same fixed simulated GET request. A reset closes both clusters and
+send the same fixed simulated GET request independently. The buttons do not
+dispatch a synchronized pair. Each lane keeps a compact Ready, endpoint,
+latest-request, and restart summary above collapsed Pod and probe details.
+The comparison status and each lane heading name the current Ready or Not Ready
+state; the comparison summary includes the observed configured probe response
+and endpoint count so it remains accurate after recovery.
+A reset closes both clusters and
 returns the article stores to their unstarted state. Starting again opens new
 instances. Repeated readiness fences may reuse the same two clusters only in
 the same baseline/probe roles; the renderer rejects swapped roles because
@@ -228,9 +239,21 @@ result. Restart count is reported from the Pod informer; it is not inferred
 from probe status. Temporarily unavailable controls remain keyboard-focusable
 with `aria-disabled`, keep at least 4.5:1 label contrast, and must have a
 visible solid-border disabled treatment distinct from available controls in
-light and dark themes. Each unavailable action has a visible reason and an
-`aria-describedby` reference to that reason. The request result spells out
+light and dark themes. Each unavailable action has its own visible reason that
+names the action beside the control and an `aria-describedby` reference to that
+reason. An
+attempt to activate an unavailable action has no effect while its explanation
+remains visible. In forced-colors mode, disabled and available actions use
+distinct dashed and solid borders. The request result spells out
 `ECONNREFUSED` as "Connection refused" while retaining the engine error code.
+All views of a cluster share separate pending, latest-completed-attempt, and
+last-success values. A thrown request is shown as the latest failed attempt
+without replacing the engine's previous request snapshot or last success.
+Request failures remain separate from observed workload readiness: a transport
+error must not relabel a Pod Ready when the Pod and EndpointSlice snapshots
+still report a settled Ready state.
+Reset clears this history only after close succeeds; a failed close retains
+the cluster handle and its observations for retry.
 When a lane's observed Pod UID remains the same as its initial UID, the view
 states this visibly; it must not rely on a tooltip to explain continuity.
 

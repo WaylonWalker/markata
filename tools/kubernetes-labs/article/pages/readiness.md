@@ -13,14 +13,16 @@ simulation, a failed probe removes the Pod from ready endpoints without
 restarting it.
 
 The two lanes below use identical one-Pod workloads in independent clusters.
-Start both. Then fail the probe in the Probe lane, send the same
-simulated request to each, and restore readiness. The Pod UIDs are different
-between clusters; compare each UID only with itself across the probe change.
+Start both. Then fail the probe in the Probe lane and send the same fixed
+simulated request independently in each lane. Restore readiness and send it
+again independently. These controls do not dispatch as a synchronized pair.
+The Pod UIDs differ between clusters; compare each UID only with itself across
+the probe change.
 
 ```k8s-readiness
 baseline: healthy
 probe: incident
-title: Running is not Ready
+title: Readiness probe experiment
 ```
 
 ## What changed when the probe failed?
@@ -32,8 +34,8 @@ separate observations: the probe response is fixture input, Pod state comes
 from the Pod informer, and endpoint count comes from the EndpointSlice
 informer.
 
-The compact rows here are another placement of the same two cluster stores.
-They do not start a new cluster or repeat the action. The controls stay with
+The compact rows here are read-only mirrors of the same two cluster stores.
+They do not start a new cluster or repeat an action. The controls stay with
 their cluster lane. Return to the Probe lane to change its response.
 
 ::: md-columns {data-gap="lg"}
@@ -42,7 +44,7 @@ their cluster lane. Return to the Probe lane to change its response.
 
 ```k8s-view
 cluster: healthy
-title: Healthy reference · same state
+title: Healthy reference · read-only mirror
 ```
 
 ::::
@@ -51,7 +53,7 @@ title: Healthy reference · same state
 
 ```k8s-view
 cluster: incident
-title: Probe lane · same state
+title: Probe lane · read-only mirror
 ```
 
 ::::
@@ -65,7 +67,8 @@ cluster. When the probe lane has zero ready endpoints, the actual simulated
 request should report **Connection refused (`ECONNREFUSED`)**. Its endpoint count remains a separate
 reported value; a connection refusal does not by itself prove the cause.
 
-After you restore the probe, send the same request again in both lanes. The
+After you restore the probe, send the same request again independently in each
+lane. The
 incident Pod should become Ready, return to one reported ready endpoint, and
 serve HTTP 200. Its UID should match the value from before the probe changed;
 the lane labels that UID as unchanged within its cluster. The restart count

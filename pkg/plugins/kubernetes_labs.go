@@ -17,14 +17,17 @@ import (
 )
 
 const (
-	kubernetesLabHook   = "experimental_kubernetes_labs"
-	labClusterKind      = "cluster"
-	labViewKind         = "view"
-	labTopologyKind     = "topology"
-	labActionKind       = "action"
-	labReadinessKind    = "readiness"
-	labReadinessFixture = "readiness-probe"
-	labPodLabel         = "web"
+	kubernetesLabHook          = "experimental_kubernetes_labs"
+	labClusterKind             = "cluster"
+	labViewKind                = "view"
+	labTopologyKind            = "topology"
+	labActionKind              = "action"
+	labReadinessKind           = "readiness"
+	labReadinessFixture        = "readiness-probe"
+	labSelectorMatchFixture    = "selector-match"
+	labSelectorMismatchFixture = "selector-mismatch"
+	labRepairSelectorOperation = "repair-selector"
+	labPodLabel                = "web"
 )
 
 var (
@@ -152,7 +155,7 @@ func parseLabCluster(decoder *yaml.Decoder) (labFence, error) {
 		f.fixture = fixture
 	}
 	switch f.fixture {
-	case "selector-match", "selector-mismatch", labReadinessFixture:
+	case labSelectorMatchFixture, labSelectorMismatchFixture, labReadinessFixture:
 		return f, nil
 	default:
 		return labFence{}, errors.New("expected selector-match, selector-mismatch, or readiness-probe fixture")
@@ -181,7 +184,7 @@ func parseLabAction(decoder *yaml.Decoder) (labFence, error) {
 		return labFence{}, err
 	}
 	f := labFence{kind: labActionKind, cluster: action.Cluster, operation: action.Operation}
-	if f.operation != "request" && f.operation != "repair-selector" {
+	if f.operation != "request" && f.operation != labRepairSelectorOperation {
 		return labFence{}, errors.New("expected request or repair-selector operation")
 	}
 	return f, nil
@@ -244,6 +247,9 @@ func renderLabFences(body string) (rendered string, live bool, err error) {
 	if err := validateLabReferences(defs, fences); err != nil {
 		return "", false, err
 	}
+	if err := validateLabOperations(defs, fences); err != nil {
+		return "", false, err
+	}
 	if err := validateReadinessRoles(fences); err != nil {
 		return "", false, err
 	}
@@ -292,6 +298,8 @@ func validateReadinessFixtures(defs map[string]string, fences []labFence) error 
 func validateLabReferences(defs map[string]string, fences []labFence) error {
 	referenced := make(map[string]bool)
 	startable := make(map[string]bool)
+	readinessManaged := make(map[string]bool)
+	readinessInteractiveRefs := make(map[string]bool)
 	for i, f := range fences {
 		switch f.kind {
 		case labViewKind, labTopologyKind, labActionKind:
@@ -299,6 +307,9 @@ func validateLabReferences(defs map[string]string, fences []labFence) error {
 				return fmt.Errorf("k8s-%s fence %d: unknown cluster %q", f.kind, i+1, f.cluster)
 			}
 			referenced[f.cluster] = true
+			if f.kind == labViewKind || f.kind == labActionKind {
+				readinessInteractiveRefs[f.cluster] = true
+			}
 			if f.kind != labActionKind {
 				startable[f.cluster] = true
 			}
@@ -306,7 +317,13 @@ func validateLabReferences(defs map[string]string, fences []labFence) error {
 			for _, name := range []string{f.baseline, f.probe} {
 				referenced[name] = true
 				startable[name] = true
+				readinessManaged[name] = true
 			}
+		}
+	}
+	for name, fixture := range defs {
+		if fixture == labReadinessFixture && readinessInteractiveRefs[name] && !readinessManaged[name] {
+			return fmt.Errorf("readiness-probe cluster %q requires a k8s-readiness fence; k8s-view is a read-only mirror", name)
 		}
 	}
 	for i, f := range fences {
@@ -317,6 +334,18 @@ func validateLabReferences(defs map[string]string, fences []labFence) error {
 	for i, f := range fences {
 		if f.kind == labActionKind && !startable[f.cluster] {
 			return fmt.Errorf("k8s-action fence %d: cluster %q has no start-capable k8s-view, k8s-topology, or k8s-readiness fence", i+1, f.cluster)
+		}
+	}
+	return nil
+}
+
+func validateLabOperations(defs map[string]string, fences []labFence) error {
+	for i, f := range fences {
+		if f.kind == labTopologyKind && defs[f.cluster] != labSelectorMatchFixture && defs[f.cluster] != labSelectorMismatchFixture {
+			return fmt.Errorf("k8s-topology fence %d: fixture %q is unsupported; expected selector-match or selector-mismatch", i+1, defs[f.cluster])
+		}
+		if f.kind == labActionKind && f.operation == labRepairSelectorOperation && defs[f.cluster] != labSelectorMismatchFixture {
+			return fmt.Errorf("k8s-action fence %d: repair-selector requires the selector-mismatch fixture", i+1)
 		}
 	}
 	return nil
@@ -369,7 +398,7 @@ func (f labFence) component(fixture string) string {
 	if f.kind == "action" {
 		label := "Send simulated request"
 		fallback := "The simulated request uses the web Service’s NodePort."
-		if f.operation == "repair-selector" {
+		if f.operation == labRepairSelectorOperation {
 			label = "Repair Service selector"
 			fallback = "The repair sets the Service selector to app: web."
 		}
@@ -377,7 +406,7 @@ func (f labFence) component(fixture string) string {
 	}
 	selector := labPodLabel
 	routeExpectation := "Fixture expectation: app: web matches the web workload. Pod labels and per-Pod EndpointSlice targets are not exposed."
-	if fixture == "selector-mismatch" {
+	if fixture == labSelectorMismatchFixture {
 		selector = "missing"
 		routeExpectation = "Fixture expectation: app: missing matches no web Pods. Pod labels and per-Pod EndpointSlice targets are not exposed."
 	}
@@ -411,7 +440,7 @@ func (f labFence) component(fixture string) string {
 </markata-k8s-topology>`, attrs, f.cluster, html.EscapeString(f.title), selector, html.EscapeString(routeExpectation))
 	}
 	if fixture == labReadinessFixture {
-		return fmt.Sprintf(`<markata-k8s-view %s><figure class="k8s-readiness-view"><figcaption><small>Simulated cluster · %s</small><strong>%s</strong></figcaption><dl><div><dt>Pod</dt><dd data-pod>Not observed</dd></div><div><dt>Pod phase</dt><dd data-phase>Not observed</dd></div><div><dt>Pod UID (this cluster)</dt><dd data-uid>Not observed</dd></div><div><dt>Container restartCount</dt><dd data-restarts>Not observed</dd></div><div><dt>Probe response</dt><dd data-probe>Not observed</dd></div><div><dt>Pod Ready condition</dt><dd data-ready>Not observed</dd></div><div><dt>EndpointSlice ready endpoints</dt><dd data-count>Not observed</dd></div><div><dt>Last simulated request</dt><dd data-result>Not sent</dd></div><div><dt>Last successful request</dt><dd data-last-success>Not sent</dd></div></dl><span data-control="Start cluster"></span> <output>Start the cluster to inspect the same live state.</output></figure></markata-k8s-view>`, attrs, f.cluster, html.EscapeString(f.title))
+		return fmt.Sprintf(`<markata-k8s-view %s data-readonly><figure class="k8s-readiness-view"><figcaption><small>Simulated cluster · %s</small><strong>%s</strong></figcaption><dl><div><dt>Pod</dt><dd data-pod>Not observed</dd></div><div><dt>Pod phase</dt><dd data-phase>Not observed</dd></div><div><dt>Pod UID (this cluster)</dt><dd data-uid>Not observed</dd></div><div><dt>Container restartCount</dt><dd data-restarts>Not observed</dd></div><div><dt>Configured probe response</dt><dd data-probe>Not observed</dd></div><div><dt>Pod Ready condition</dt><dd data-ready>Not observed</dd></div><div><dt>EndpointSlice ready endpoints</dt><dd data-count>Not observed</dd></div><div><dt>Latest request</dt><dd data-result data-state="unsent">Not sent</dd></div><div><dt>Last successful request</dt><dd data-last-success>Not sent</dd></div></dl><output>Read-only mirror. Start or change this cluster in the readiness comparison above.</output></figure></markata-k8s-view>`, attrs, f.cluster, html.EscapeString(f.title))
 	}
 	return fmt.Sprintf(`<markata-k8s-view %s><figure><figcaption><small>Simulated cluster · %s</small><strong>%s</strong></figcaption><dl><div><dt>Service selector</dt><dd data-selector>app: %s</dd></div><div><dt>Ready endpoints</dt><dd data-count>—</dd></div><div><dt>Latest request</dt><dd data-result data-state="unsent">Unsent</dd></div><div><dt>Last successful request</dt><dd data-last-success>Unsent</dd></div></dl><span data-control="Start cluster"></span> <output>Initial configuration</output></figure></markata-k8s-view>`, attrs, f.cluster, html.EscapeString(f.title), selector)
 }
@@ -419,24 +448,30 @@ func (f labFence) component(fixture string) string {
 func (f labFence) readinessComponent() string {
 	return fmt.Sprintf(`<markata-k8s-readiness data-baseline=%q data-probe=%q>
 <figure class="k8s-readiness">
-  <figcaption><small>Two independent simulated clusters</small><h3>%s</h3></figcaption>
+  <figcaption><small>Two independent simulated clusters</small><h3>%s</h3><p class="k8s-readiness__summary-status" data-comparison-status>Start both clusters to compare their readiness.</p></figcaption>
   <div class="k8s-readiness__reset"><span data-control="Reset both clusters" data-operation="reset" aria-disabled="true">Reset both clusters</span><small data-reset-reason hidden></small></div>
   <div class="k8s-readiness__lanes">
     <section class="k8s-readiness__lane" data-lane="baseline" data-cluster=%q aria-label="Healthy reference cluster">
-      <h4>Healthy reference</h4>
+      <h4>Healthy reference <span class="k8s-readiness__lane-status" data-lane-status>Not started</span></h4>
       <p>The fixed readiness endpoint stays at HTTP 200.</p>
-      <dl><div><dt>Pod</dt><dd data-pod>Not observed</dd></div><div><dt>Pod phase</dt><dd data-phase>Not observed</dd></div><div><dt>Pod UID (this cluster)</dt><dd><span data-uid>Not observed</span><small data-uid-continuity hidden></small></dd></div><div><dt>Container restartCount</dt><dd data-restarts>Not observed</dd></div><div><dt>Probe response</dt><dd data-probe>Not observed</dd></div><div><dt>Pod Ready condition</dt><dd data-ready>Not observed</dd></div><div><dt>EndpointSlice ready endpoints</dt><dd data-count>Not observed</dd></div><div><dt>Last simulated request</dt><dd data-result>Not sent</dd></div></dl>
-      <div class="k8s-readiness__controls"><span data-control="Start cluster" data-operation="start" aria-disabled="true">Start cluster</span><span data-control="Send same request" data-operation="request" aria-disabled="true">Send same request</span></div>
-      <p class="k8s-readiness__reason" data-reason hidden></p>
+      <dl class="k8s-readiness__summary" aria-label="Current cluster state"><div><dt>Pod Ready</dt><dd data-summary-ready>Not observed</dd></div><div><dt>Ready endpoints</dt><dd data-summary-count>Not observed</dd></div><div><dt>Last request</dt><dd data-result data-summary-result data-state="unsent">Not sent</dd></div><div><dt>Restarts</dt><dd data-summary-restarts>Not reported</dd></div></dl>
+      <small class="k8s-readiness__summary-uid" data-summary-continuity hidden></small>
+      <div class="k8s-readiness__controls"><div class="k8s-readiness__control"><span data-control="Start cluster" data-operation="start" aria-disabled="true">Start cluster</span><small data-action-reason="start" hidden></small></div><div class="k8s-readiness__control"><span data-control="Send same request" data-operation="request" aria-disabled="true">Send same request</span><small data-action-reason="request" hidden></small></div></div>
       <span data-working aria-live="off" hidden></span><output role="status" aria-live="polite" tabindex="-1">Start the cluster to inspect its fixed readiness probe.</output>
+      <details class="k8s-readiness__details"><summary>Pod and probe details</summary>
+      <dl><div><dt>Pod</dt><dd data-pod>Not observed</dd></div><div><dt>Pod phase</dt><dd data-phase>Not observed</dd></div><div><dt>Pod UID (this cluster)</dt><dd><span data-uid>Not observed</span><small data-uid-continuity hidden></small></dd></div><div><dt>Container restartCount</dt><dd data-restarts>Not observed</dd></div><div><dt>Configured probe response</dt><dd data-probe>Not observed</dd></div><div><dt>Pod Ready condition</dt><dd data-ready>Not observed</dd></div><div><dt>EndpointSlice ready endpoints</dt><dd data-count>Not observed</dd></div></dl>
+      </details>
     </section>
     <section class="k8s-readiness__lane" data-lane="probe" data-cluster=%q aria-label="Probe cluster">
-      <h4>Probe lane</h4>
+      <h4>Probe lane <span class="k8s-readiness__lane-status" data-lane-status>Not started</span></h4>
       <p>The same workload starts healthy. Change only its readiness response.</p>
-      <dl><div><dt>Pod</dt><dd data-pod>Not observed</dd></div><div><dt>Pod phase</dt><dd data-phase>Not observed</dd></div><div><dt>Pod UID (this cluster)</dt><dd><span data-uid>Not observed</span><small data-uid-continuity hidden></small></dd></div><div><dt>Container restartCount</dt><dd data-restarts>Not observed</dd></div><div><dt>Probe response</dt><dd data-probe>Not observed</dd></div><div><dt>Pod Ready condition</dt><dd data-ready>Not observed</dd></div><div><dt>EndpointSlice ready endpoints</dt><dd data-count>Not observed</dd></div><div><dt>Last simulated request</dt><dd data-result>Not sent</dd></div></dl>
-      <div class="k8s-readiness__controls"><span data-control="Start cluster" data-operation="start" aria-disabled="true">Start cluster</span><span data-control="Fail readiness probe" data-operation="fail-readiness" aria-disabled="true">Fail readiness probe</span><span data-control="Restore readiness probe" data-operation="restore-readiness" aria-disabled="true">Restore readiness probe</span><span data-control="Send same request" data-operation="request" aria-disabled="true">Send same request</span></div>
-      <p class="k8s-readiness__reason" data-reason hidden></p>
+      <dl class="k8s-readiness__summary" aria-label="Current cluster state"><div><dt>Pod Ready</dt><dd data-summary-ready>Not observed</dd></div><div><dt>Ready endpoints</dt><dd data-summary-count>Not observed</dd></div><div><dt>Last request</dt><dd data-result data-summary-result data-state="unsent">Not sent</dd></div><div><dt>Restarts</dt><dd data-summary-restarts>Not reported</dd></div></dl>
+      <small class="k8s-readiness__summary-uid" data-summary-continuity hidden></small>
+      <div class="k8s-readiness__controls"><div class="k8s-readiness__control"><span data-control="Start cluster" data-operation="start" aria-disabled="true">Start cluster</span><small data-action-reason="start" hidden></small></div><div class="k8s-readiness__control"><span data-control="Fail readiness probe" data-operation="fail-readiness" aria-disabled="true">Fail readiness probe</span><small data-action-reason="fail-readiness" hidden></small></div><div class="k8s-readiness__control"><span data-control="Restore readiness probe" data-operation="restore-readiness" aria-disabled="true">Restore readiness probe</span><small data-action-reason="restore-readiness" hidden></small></div><div class="k8s-readiness__control"><span data-control="Send same request" data-operation="request" aria-disabled="true">Send same request</span><small data-action-reason="request" hidden></small></div></div>
       <span data-working aria-live="off" hidden></span><output role="status" aria-live="polite" tabindex="-1">Start the cluster to inspect its fixed readiness probe.</output>
+      <details class="k8s-readiness__details"><summary>Pod and probe details</summary>
+      <dl><div><dt>Pod</dt><dd data-pod>Not observed</dd></div><div><dt>Pod phase</dt><dd data-phase>Not observed</dd></div><div><dt>Pod UID (this cluster)</dt><dd><span data-uid>Not observed</span><small data-uid-continuity hidden></small></dd></div><div><dt>Container restartCount</dt><dd data-restarts>Not observed</dd></div><div><dt>Configured probe response</dt><dd data-probe>Not observed</dd></div><div><dt>Pod Ready condition</dt><dd data-ready>Not observed</dd></div><div><dt>EndpointSlice ready endpoints</dt><dd data-count>Not observed</dd></div></dl>
+      </details>
     </section>
   </div>
   <div data-fallback>

@@ -33,7 +33,7 @@ from one `k8s-readiness` fence:
 ```k8s-readiness
 baseline: healthy
 probe: incident
-title: Running is not Ready
+title: Readiness probe experiment
 ```
 
 ```k8s-cluster
@@ -49,23 +49,33 @@ fixture: readiness-probe
 
 Start each cluster. Use **Fail readiness probe** and **Restore readiness
 probe** on the probe lane. **Send same request** uses the same fixed request
-inside each independent cluster. **Reset both clusters** closes both and
+independently in each cluster; the buttons do not dispatch together. Each lane
+shows a compact Ready, endpoint, last-request, and restart summary before its
+expandable Pod and probe details. The comparison and lane headings update to
+say which lane is Ready or Not Ready, including after recovery.
+**Reset both clusters** closes both and
 returns the experiment to its unstarted state.
 
 The comparison shows captured Pod name and phase, the full wrapping UID, a
-visible note when that UID stays unchanged, container restart count, fixture
+visible note when that UID stays unchanged, container restart count, configured
 probe response, Pod Ready condition, EndpointSlice ready endpoint count, and
-the latest simulated request. Unavailable controls explain why they cannot
-run; their accessible description points to the same visible reason. Each view
-placement that references the same cluster name shares its live state. A
-different placement does not start or reset a cluster.
+the latest simulated request. All views of one cluster share the pending
+request, latest completed attempt, and last successful request. A thrown
+request appears as the latest failed attempt without replacing the previous
+success or changing the observed Ready status. A failed close keeps cluster
+ownership and observations so Reset can be retried. Unavailable controls explain why they cannot run beside the
+specific action and name it; their accessible description points to the same visible
+reason. Activating an unavailable control has no effect. Each
+compact view labels itself as a read-only mirror. Each view placement that
+references the same cluster name shares its live state. A different placement
+does not start or reset a cluster.
 Repeated readiness comparisons must keep each cluster in the same lane. The
 renderer rejects a later comparison that swaps the baseline and probe names.
 If startup fails, retrying discards any Pod snapshot from the failed instance.
 
 ## Scope and limits
 
-The probe response is fixture input. Pod and EndpointSlice fields come from
+The configured probe response is fixture input. Pod and EndpointSlice fields come from
 the adapter's snapshots. The two Pods have separate UIDs; compare a UID only
 within its own cluster. A connection refusal and endpoint count are shown as
 separate evidence.
