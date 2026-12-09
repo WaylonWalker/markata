@@ -91,3 +91,30 @@ A fence error includes the article path and fence number. Correct the reference
 or definition there and rebuild. The browser loads the local engine on the
 first start. Scrolling between views preserves the cluster and the last request.
 The article's prose and initial configuration remain readable with JavaScript off.
+
+## Readiness probe fixture for adapter development
+
+The readiness fixture is available in the repository adapter. The article
+fences listed in this guide still select the two selector fixtures.
+
+```js
+import { openLab } from "./tools/kubernetes-labs/runtime.mjs";
+
+const lab = openLab({ readinessProbe: true });
+try {
+  await lab.setProbeFailed(false);
+  console.log((await lab.request()).status); // 200
+  await lab.setProbeFailed(true);
+  console.log((await lab.request()).code); // ECONNREFUSED
+  await lab.setProbeFailed(false);
+  console.log((await lab.request()).status); // 200
+} finally {
+  await lab.close();
+}
+```
+
+The built-in HTTP server returns 503 on the probe path during failure.
+Webernetes marks the Pod and its Service endpoint unready. The Pod stays
+Running with the same UID and restart count. Open a new lab after teardown
+to reset the fixture to its healthy state. This fixture covers readiness
+in the simulation. It uses a fixed simulated image and workload.

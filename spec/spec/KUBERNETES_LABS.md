@@ -66,3 +66,19 @@ Page teardown closes the adapters. Other pages and feeds require no lab module.
 
 This is a local, fixed-fixture experiment. Public author-configurable labs
 remain blocked on the network boundary and validation gates in #2279.
+
+## Readiness probe adapter fixture
+
+Issue #2269 adds the adapter option `readinessProbe: true`. This fixture
+starts one simulated HTTP Pod behind the existing NodePort Service.
+The Pod probes `/readyz` on port 8080 once per second.
+The simulated application returns HTTP 200 on the Service request path.
+
+The adapter operation `setProbeFailed(boolean)` sets the probe response
+to HTTP 503 for true or HTTP 200 for false. It waits up to 15 seconds
+for the Pod and its EndpointSlice endpoint to report the requested readiness.
+The kubelet and Service controllers determine the effect on routing.
+The Pod UID and container restart count stay the same across probe transitions.
+The fixture rejects selector changes, scaling, and Pod replacement.
+To reset, close the lab and open a new instance of the fixture.
+The article renderer does not expose this fixture or operation.

@@ -403,3 +403,47 @@ test("request uses one deadline for delayed route convergence and slow engine fe
     await lab.close();
   }
 });
+
+test("the readiness probe changes real routing without restarting the Pod", { timeout: 90000 }, async () => {
+  const lab = openLab({ readinessProbe: true });
+  try {
+    assert.equal((await lab.setProbeFailed(false)).endpointCount, 1);
+    assert.equal((await lab.request()).status, 200);
+    const [healthyPod] = lab.snapshot();
+    assert.ok(healthyPod.uid);
+    assert.equal(healthyPod.restartCount, 0);
+    assert.equal(healthyPod.ready, true);
+
+    await assert.rejects(lab.setProbeFailed("503"), /boolean/);
+    await assert.rejects(lab.scale(2), /fixed workload/);
+    await assert.rejects(lab.replacePod(), /fixed workload/);
+    await assert.rejects(lab.setBroken(true), /fixed workload/);
+
+    assert.equal((await lab.setProbeFailed(true)).endpointCount, 0);
+    assert.deepEqual(lab.snapshot(), [{ ...healthyPod, ready: false }]);
+    const failed = await lab.request();
+    assert.equal(failed.status, null);
+    assert.equal(failed.code, "ECONNREFUSED");
+
+    assert.equal((await lab.setProbeFailed(false)).endpointCount, 1);
+    assert.deepEqual(lab.snapshot(), [healthyPod]);
+    assert.equal((await lab.request()).status, 200);
+    await lab.setProbeFailed(true);
+  } finally {
+    await lab.close();
+  }
+
+  assert.equal(lab.state().closed, true);
+  await assert.rejects(lab.setProbeFailed(false), /closed/);
+  await assert.rejects(lab.request(), /closed/);
+
+  const reset = openLab({ readinessProbe: true });
+  try {
+    await reset.ready;
+    await until(() => reset.state().endpointCount === 1 && reset.snapshot()[0]?.ready);
+    assert.equal(reset.snapshot()[0].restartCount, 0);
+    assert.equal((await reset.request()).status, 200);
+  } finally {
+    await reset.close();
+  }
+});

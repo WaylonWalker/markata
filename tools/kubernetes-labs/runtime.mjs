@@ -12,27 +12,35 @@ class HttpImage extends BaseImage {
 
   async exec(ctx, argv) {
     if (argv[0] !== "server") return super.exec(ctx, argv);
-    ctx.listenHttp(8080, async () => ({
-      status: 200,
+    ctx.listenHttp(8080, async (_ctx, request) => ({
+      status: this.status(request),
       body: "hello from Markata's simulated HTTP server\n",
     }));
     return ctx.waitUntilKilled();
   }
+
+  status() { return 200; }
 }
 
-export function fixture({ broken = false, replicas = 2 } = {}) {
+export function fixture({ broken = false, replicas = 2, readinessProbe = false } = {}) {
+  const container = { name: "web", image: "markata/http:1.0" };
+  if (readinessProbe) {
+    container.readinessProbe = {
+      httpGet: { path: "/readyz", port: 8080 }, periodSeconds: 1, failureThreshold: 1,
+    };
+  }
   return [
     {
       apiVersion: "apps/v1", kind: "Deployment", metadata: { name: "web" },
       spec: {
-        replicas, selector: { matchLabels: { app: "web" } },
+        replicas: readinessProbe ? 1 : replicas, selector: { matchLabels: { app: "web" } },
         template: { metadata: { labels: { app: "web" } },
-          spec: { containers: [{ name: "web", image: "markata/http:1.0" }] } },
+          spec: { containers: [container] } },
       },
     },
     {
       apiVersion: "v1", kind: "Service", metadata: { name: "web" },
-      spec: { type: "NodePort", selector: { app: broken ? "missing" : "web" },
+      spec: { type: "NodePort", selector: { app: broken && !readinessProbe ? "missing" : "web" },
         ports: [{ port: 80, targetPort: 8080, nodePort: 31003 }] },
     },
   ];
@@ -75,6 +83,7 @@ export function openLab({
   seed = 42,
   broken = false,
   replicas = 2,
+  readinessProbe = false,
   onChange = () => {},
   onEvent = () => {},
   onError = () => {},
@@ -93,6 +102,8 @@ export function openLab({
   let service;
   let routingInitialized = false;
   let isBroken = broken;
+  let probeFailed = false;
+  let probeChanging = false;
   let podInformer;
   let serviceInformer;
   let endpointInformer;
@@ -244,7 +255,15 @@ export function openLab({
     }
   }
   async function start() {
-    cluster.registerImage(HttpImage);
+    if (readinessProbe) {
+      cluster.registerImage(class extends HttpImage {
+        status(request) {
+          return request.url.pathname === "/readyz" && probeFailed ? 503 : 200;
+        }
+      });
+    } else {
+      cluster.registerImage(HttpImage);
+    }
     cluster.on("request", event => {
       if (!closed) onEvent(Object.freeze({ type: "request", code: networkCode(event.error), latencyMs: event.latencyMs }));
     });
@@ -261,6 +280,7 @@ export function openLab({
       if (event === "delete") pods.delete(key);
       else pods.set(key, {
         uid: key, name, node: pod.spec?.nodeName ?? null, phase: pod.status?.phase ?? "Unknown",
+        restartCount: pod.status?.containerStatuses?.find(container => container.name === "web")?.restartCount ?? null,
         ready: pod.status?.conditions?.some(c => c.type === "Ready" && c.status === "True") ?? false,
       });
       notify();
@@ -275,7 +295,7 @@ export function openLab({
       updateEndpointSlice(event, value);
     }, { namespace: "default", onError: error => { if (!closed) onError(error); } });
     ensureOpen();
-    await cluster.apply(fixture({ broken, replicas }));
+    await cluster.apply(fixture({ broken, replicas, readinessProbe }));
     ensureOpen();
     const serviceList = await cluster.api.corev1.listNamespacedService({ namespace: "default" });
     ensureOpen();
@@ -300,8 +320,38 @@ export function openLab({
     state,
     close,
     waitForConvergence,
+    async setProbeFailed(failed) {
+      ensureOpen();
+      if (!readinessProbe || typeof failed !== "boolean") {
+        throw new Error("Expected a boolean probe state in the readiness fixture");
+      }
+      if (probeChanging) throw new Error("A readiness probe transition is in progress");
+      probeChanging = true;
+      try {
+        await ready;
+        ensureOpen();
+        probeFailed = failed;
+        const deadline = Date.now() + convergenceTimeoutMs;
+        const expectedReady = !failed;
+        while (true) {
+          ensureOpen();
+          const [pod] = snapshot();
+          if (pod?.phase === "Running" && pod.ready === expectedReady
+              && [...endpointSlices.values()].some(slice => slice.endpoints?.some(endpoint =>
+                endpoint.targetRef?.uid === pod.uid && endpoint.conditions?.ready === expectedReady))) {
+            return state();
+          }
+          const remaining = deadline - Date.now();
+          if (remaining <= 0) throw timeoutError("Readiness probe transition", convergenceTimeoutMs);
+          await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)));
+        }
+      } finally {
+        probeChanging = false;
+      }
+    },
     async scale(replicas) {
       ensureOpen();
+      if (readinessProbe) throw new Error("The readiness fixture has a fixed workload and Service");
       await ready;
       ensureOpen();
       if (!Number.isInteger(replicas) || replicas < 1 || replicas > 5) throw new RangeError("Expected 1–5 replicas");
@@ -310,6 +360,7 @@ export function openLab({
     },
     async replacePod() {
       ensureOpen();
+      if (readinessProbe) throw new Error("The readiness fixture has a fixed workload and Service");
       await ready;
       ensureOpen();
       const victim = snapshot().find(pod => pod.ready);
@@ -319,6 +370,7 @@ export function openLab({
     },
     async setBroken(nextBroken) {
       ensureOpen();
+      if (readinessProbe) throw new Error("The readiness fixture has a fixed workload and Service");
       await ready;
       ensureOpen();
       isBroken = Boolean(nextBroken);
