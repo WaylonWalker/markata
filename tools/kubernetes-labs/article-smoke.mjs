@@ -2,6 +2,23 @@ import assert from "node:assert/strict";
 
 // Run against the site produced by 'markata-go build', including its actual theme.
 export async function checkArticle({ command, evaluate, until, requests, exceptions, origin }) {
+  const focusRingContrast = async elementExpression => evaluate(`(()=>{
+    const rgb=value=>value.match(/[\\d.]+/g).map(Number).slice(0,3).map(channel=>{
+      channel/=255;
+      return channel<=.04045?channel/12.92:((channel+.055)/1.055)**2.4;
+    });
+    const luminance=value=>{const [r,g,b]=rgb(value);return .2126*r+.7152*g+.0722*b};
+    const ratio=(foreground,background)=>{const a=luminance(foreground),b=luminance(background);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+    const background=element=>{
+      for(let current=element;current;current=current.parentElement){
+        const color=getComputedStyle(current).backgroundColor;
+        if(!color.includes("rgba")||Number(color.match(/,\\s*([\\d.]+)\\s*\\)$/)?.[1]??1)>0)return color;
+      }
+      return getComputedStyle(document.documentElement).backgroundColor;
+    };
+    const element=${elementExpression};
+    return ratio(getComputedStyle(element).outlineColor,background(element));
+  })()`);
   await command("Page.navigate", { url: origin + "/notes/" });
   await until("location.pathname === '/notes/' && document.readyState === 'complete'");
   assert.ok(!requests.some(url => url.includes("/assets/kubernetes-lab/")));
@@ -123,6 +140,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await until(`${topologyViews}[0].store.busy && document.activeElement === ${topologyViews}[0].querySelector("[data-topology-status]")`);
   assert.equal(await evaluate(`document.activeElement === ${topologyViews}[0].querySelector("[data-topology-status]")`), true, "startup moves focus to the live status as soon as Start is hidden");
   assert.notEqual(await evaluate(`getComputedStyle(${topologyViews}[0].querySelector("[data-topology-status]")).outlineStyle`), "none", "the focused live status has a visible focus ring");
+  assert.ok(await focusRingContrast(`${topologyViews}[0].querySelector("[data-topology-status]")`) >= 3, "the startup focus ring has at least 3:1 contrast against its background");
   await until(`${topologyCounts}[0].startsWith("2 ready endpoints") && !${topologyViews}[0].store.busy`);
   assert.equal(await evaluate(`document.activeElement === ${topologyViews}[0].querySelector("[data-topology-status]")`), true, "starting a cluster moves keyboard focus to its live status");
   assert.equal(await evaluate(`${topologyViews}[0].querySelector("[data-topology-status]").getAttribute("aria-live")`), "polite");
@@ -277,6 +295,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await until(`!${incidentAction}.store.busy && ${incidentAction}.querySelector("button").disabled && document.activeElement === ${incidentAction}.querySelector("output")`);
   assert.equal(await evaluate(`${incidentAction}.querySelector("output").textContent`), "Selector matches");
   assert.notEqual(await evaluate(`getComputedStyle(${incidentAction}.querySelector("output")).outlineStyle`), "none", "focus remains visible after repair disables its control");
+  assert.ok(await focusRingContrast(`${incidentAction}.querySelector("output")`) >= 3, "the repair focus ring has at least 3:1 contrast against its background");
   await evaluate(`{
     const action=${incidentAction};
     action.store.lab.setBroken=action.__realSetBroken;
