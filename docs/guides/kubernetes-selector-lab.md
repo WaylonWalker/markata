@@ -27,6 +27,42 @@ The experiment uses two fixed Webernetes fixtures. Public author-configurable
 labs remain blocked on network isolation and manifest and resource validation.
 [Release gate #2279](https://github.com/WaylonWalker/markata/issues/2279)
 
+## Explore Pod placement and Service selection
+
+The local article site also includes a two-cluster topology walkthrough at
+`/topology/`. The `k8s-topology` fence shows the Pods listed by the adapter,
+their observed node names and readiness, the Service selector, and the ready
+EndpointSlice count. The healthy and incident views each include a Start
+button and a Send simulated request button. When the endpoint count is positive,
+Send waits until the matching Service's endpoint count catches up with the
+Ready Pod snapshots. The selector-mismatch fixture keeps zero endpoints after
+its Pod snapshot arrives, so Send stays available and readers can observe the
+failure.
+
+Use this fence to place the live topology at the point where the prose explains
+it:
+
+````markdown
+```k8s-topology
+cluster: incident
+title: Service selector and Pod placement
+```
+````
+
+The optional `title` is plain text and is HTML-escaped. A cluster definition
+with `fixture: selector-match` or `fixture: selector-mismatch` is still
+required. Topology views that reference the same cluster name share state with
+each other and with `k8s-view` and `k8s-action` fences in that article.
+
+The topology is intentionally evidence-limited. It shows an endpoint count but
+does not connect the Service to an individual Pod because the adapter does not
+expose endpoint targets. Selector relationship text is derived from the
+fixed-fixture rule and marked expected; Pod snapshots show only reported Pod
+names, phases, and readiness. Node names appear only when a Pod snapshot
+reports them; the component summarizes how many node names appear in snapshots.
+It does not report Deployment ownership, probes, events, logs, latency, production
+metrics, or real cluster state.
+
 ## Place controls in Markdown
 
 Enable the experimental hook in the local site's configuration.
@@ -77,6 +113,7 @@ fixture: selector-mismatch
 | --- | --- |
 | `k8s-cluster` | `name` and `fixture`. Use `selector-match` or `selector-mismatch`. |
 | `k8s-view` | `cluster` and optional plain-text `title`. Shows the latest request state and last successful request. |
+| `k8s-topology` | `cluster` and optional plain-text `title`. Includes Start and Send controls. |
 | `k8s-action` | `cluster` and `operation`. Use `request` or `repair-selector`. |
 
 Define up to two clusters per article. Start each name with a lowercase letter.

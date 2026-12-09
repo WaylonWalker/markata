@@ -314,3 +314,14 @@ template at the site origin root; custom templates and URL subpaths are not
 supported.
 Public author-configurable labs await issue #2279. Use the fixed selector
 article for the exact inline YAML contract. See `docs/guides/kubernetes-selector-lab.md`.
+
+The optional `k8s-topology` fence accepts `cluster` and optional plain-text
+`title`. It shows only the adapter's Pod snapshots, reported node names,
+Service selector, endpoint count, and simulated request result. Its controls
+appear below the title and share state with other views and actions that name
+the same cluster. The phase describes routing observation, not whole-cluster
+health. Node count is a summary; do not draw unnamed or apparently empty nodes.
+Selector relationship text is derived from the fixed fixture, not observed Pod
+labels. Endpoint counts do not identify target Pods. Do not describe probes,
+Deployment ownership, events, logs, latency, production metrics, or real
+cluster state unless a future adapter exposes and verifies those fields.
