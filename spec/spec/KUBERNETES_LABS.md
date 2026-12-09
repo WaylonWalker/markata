@@ -40,7 +40,11 @@ post during render. The default hook set leaves the fences as code. Definitions
 are invisible and can follow references. Each fence starts with one YAML
 mapping. Unknown fields, duplicate definitions, invalid names, unsupported
 operations and unresolved references produce build diagnostics with the post
-path and fence number. A failed article must not produce a partial live lab.
+path and fence number. Every definition must be referenced by a view, topology,
+action, or readiness comparison. A standalone action cannot start a cluster;
+each action's cluster must also have a start-capable `k8s-view`,
+`k8s-topology`, or `k8s-readiness` fence. A failed article must not produce a
+partial live lab.
 
 | Fence | Fields |
 | --- | --- |

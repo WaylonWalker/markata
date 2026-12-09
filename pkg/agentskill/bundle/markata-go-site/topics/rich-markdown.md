@@ -307,9 +307,10 @@ with `cluster` in separate `k8s-view` and `k8s-action` fences. Put the view near
 the evidence it explains. Use `operation: request` or `operation: repair-selector`
 beside the relevant prose. Views of one name share state for that page.
 Use another name for an isolated comparison. Keep the expected outcome in prose.
-Every cluster used by an action needs at least one view with its start control;
-unused cluster definitions fail the build. Reload the article to reset its
-clusters. This integration uses root-relative assets with the default post
+Every cluster used by an action needs a start control in a `k8s-view`,
+`k8s-topology`, or `k8s-readiness` fence. Unused cluster definitions fail the
+build. Reload the article to reset its clusters. This integration uses
+root-relative assets with the default post
 template at the site origin root; custom templates and URL subpaths are not
 supported.
 Public author-configurable labs await issue #2279. Use the fixed selector

@@ -136,8 +136,8 @@ func TestKubernetesLab_FenceDiagnostics(t *testing.T) {
 		{"unknown topology cluster", "```k8s-topology\ncluster: other\n```", "fence 1: unknown cluster"},
 		{"unresolved action", "```k8s-action\ncluster: other\noperation: request\n```", "fence 1: unknown cluster"},
 		{"unknown operation", cluster + "```k8s-action\ncluster: demo\noperation: exec\n```", "expected request or repair-selector"},
-		{"action-only cluster", cluster + "```k8s-action\ncluster: demo\noperation: request\n```", "needs a k8s-view fence to start it"},
-		{"definition-only cluster", cluster, "is not referenced by a view or action"},
+		{"action-only cluster", cluster + "```k8s-action\ncluster: demo\noperation: request\n```", "has no start-capable"},
+		{"definition-only cluster", cluster, "is not referenced by a k8s-view"},
 		{"unknown field", cluster + "```k8s-view\ncluster: demo\nimage: test\n```", "field image not found"},
 		{"unknown topology field", cluster + "```k8s-topology\ncluster: demo\nimage: test\n```", "field image not found"},
 		{"unknown readiness cluster", "```k8s-readiness\nbaseline: a\nprobe: b\n```", "baseline and probe must reference readiness-probe clusters"},
@@ -157,6 +157,30 @@ func TestKubernetesLab_FenceDiagnostics(t *testing.T) {
 			body, live, err := renderLabFences(html)
 			if err == nil || !strings.Contains(err.Error(), tc.want) || body != "" || live {
 				t.Errorf("got body %q, live=%v, err=%v, want %s", body, live, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestKubernetesLab_ActionCanUseTopologyOrReadinessStart(t *testing.T) {
+	inputs := map[string]string{
+		"topology": "```k8s-topology\ncluster: demo\n```\n```k8s-action\ncluster: demo\noperation: request\n```\n" +
+			"```k8s-cluster\nname: demo\nfixture: selector-match\n```",
+		"readiness": "```k8s-cluster\nname: healthy\nfixture: readiness-probe\n```\n" +
+			"```k8s-cluster\nname: incident\nfixture: readiness-probe\n```\n" +
+			"```k8s-readiness\nbaseline: healthy\nprobe: incident\n```\n" +
+			"```k8s-action\ncluster: incident\noperation: request\n```",
+	}
+	for name, input := range inputs {
+		t.Run(name, func(t *testing.T) {
+			renderer := NewRenderMarkdownPlugin()
+			markdown, err := renderer.doRender(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, live, err := renderLabFences(markdown)
+			if err != nil || !live {
+				t.Fatalf("render action with %s start-capable fence: live=%v err=%v body=%q", name, live, err, body)
 			}
 		})
 	}

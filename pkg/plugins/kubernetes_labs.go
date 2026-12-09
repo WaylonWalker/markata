@@ -234,33 +234,95 @@ func renderLabFences(body string) (rendered string, live bool, err error) {
 	if len(matches) == 0 {
 		return body, false, nil
 	}
+	defs, fences, err := parseLabFences(body, matches)
+	if err != nil {
+		return "", false, err
+	}
+	if err := validateReadinessFixtures(defs, fences); err != nil {
+		return "", false, err
+	}
+	if err := validateLabReferences(defs, fences); err != nil {
+		return "", false, err
+	}
+	if err := validateReadinessRoles(fences); err != nil {
+		return "", false, err
+	}
+	rendered, err = renderLabComponents(body, matches, defs, fences)
+	if err != nil {
+		return "", false, err
+	}
+	return rendered, len(fences) > len(defs), nil
+}
+
+func parseLabFences(body string, matches [][]int) (map[string]string, []labFence, error) {
 	defs := make(map[string]string)
 	fences := make([]labFence, 0, len(matches))
 	for i, match := range matches {
 		kind := body[match[2]:match[3]]
 		f, err := parseLabFence(kind, html.UnescapeString(body[match[4]:match[5]]))
 		if err != nil {
-			return "", false, fmt.Errorf("k8s-%s fence %d: %w", kind, i+1, err)
+			return nil, nil, fmt.Errorf("k8s-%s fence %d: %w", kind, i+1, err)
 		}
 		if kind == labClusterKind {
 			if _, exists := defs[f.cluster]; exists {
-				return "", false, fmt.Errorf("fence %d: duplicate cluster %q", i+1, f.cluster)
+				return nil, nil, fmt.Errorf("fence %d: duplicate cluster %q", i+1, f.cluster)
 			}
 			if len(defs) == 2 {
-				return "", false, fmt.Errorf("fence %d: maximum two clusters per page", i+1)
+				return nil, nil, fmt.Errorf("fence %d: maximum two clusters per page", i+1)
 			}
 			defs[f.cluster] = f.fixture
 		}
 		fences = append(fences, f)
 	}
+	return defs, fences, nil
+}
+
+func validateReadinessFixtures(defs map[string]string, fences []labFence) error {
 	for i, f := range fences {
 		if f.kind != labReadinessKind {
 			continue
 		}
 		if defs[f.baseline] != labReadinessFixture || defs[f.probe] != labReadinessFixture {
-			return "", false, fmt.Errorf("k8s-readiness fence %d: baseline and probe must reference readiness-probe clusters", i+1)
+			return fmt.Errorf("k8s-readiness fence %d: baseline and probe must reference readiness-probe clusters", i+1)
 		}
 	}
+	return nil
+}
+
+func validateLabReferences(defs map[string]string, fences []labFence) error {
+	referenced := make(map[string]bool)
+	startable := make(map[string]bool)
+	for i, f := range fences {
+		switch f.kind {
+		case labViewKind, labTopologyKind, labActionKind:
+			if _, ok := defs[f.cluster]; !ok {
+				return fmt.Errorf("k8s-%s fence %d: unknown cluster %q", f.kind, i+1, f.cluster)
+			}
+			referenced[f.cluster] = true
+			if f.kind != labActionKind {
+				startable[f.cluster] = true
+			}
+		case labReadinessKind:
+			for _, name := range []string{f.baseline, f.probe} {
+				referenced[name] = true
+				startable[name] = true
+			}
+		}
+	}
+	for i, f := range fences {
+		if f.kind == labClusterKind && !referenced[f.cluster] {
+			return fmt.Errorf("cluster definition fence %d: cluster %q is not referenced by a k8s-view, k8s-topology, k8s-action, or k8s-readiness fence", i+1, f.cluster)
+		}
+	}
+	for i, f := range fences {
+		if f.kind == labActionKind && !startable[f.cluster] {
+			return fmt.Errorf("k8s-action fence %d: cluster %q has no start-capable k8s-view, k8s-topology, or k8s-readiness fence", i+1, f.cluster)
+		}
+	}
+	return nil
+}
+
+func validateReadinessRoles(fences []labFence) error {
 	readinessRoles := make(map[string]string)
 	for i, f := range fences {
 		if f.kind != labReadinessKind {
@@ -271,12 +333,15 @@ func renderLabFences(body string) (rendered string, live bool, err error) {
 			{f.probe, "probe"},
 		} {
 			if previous, exists := readinessRoles[assignment.cluster]; exists && previous != assignment.role {
-				return "", false, fmt.Errorf("k8s-readiness fence %d: cluster %q is assigned to both %s and %s readiness lanes", i+1, assignment.cluster, previous, assignment.role)
+				return fmt.Errorf("k8s-readiness fence %d: cluster %q is assigned to both %s and %s readiness lanes", i+1, assignment.cluster, previous, assignment.role)
 			}
 			readinessRoles[assignment.cluster] = assignment.role
 		}
 	}
+	return nil
+}
 
+func renderLabComponents(body string, matches [][]int, defs map[string]string, fences []labFence) (string, error) {
 	var out strings.Builder
 	last := 0
 	for i, f := range fences {
@@ -291,12 +356,12 @@ func renderLabFences(body string) (rendered string, live bool, err error) {
 			continue
 		}
 		if !ok {
-			return "", false, fmt.Errorf("k8s-%s fence %d: unknown cluster %q", f.kind, i+1, f.cluster)
+			return "", fmt.Errorf("k8s-%s fence %d: unknown cluster %q", f.kind, i+1, f.cluster)
 		}
 		out.WriteString(f.component(fixture))
 	}
 	out.WriteString(body[last:])
-	return out.String(), len(fences) > len(defs), nil
+	return out.String(), nil
 }
 
 func (f labFence) component(fixture string) string {
