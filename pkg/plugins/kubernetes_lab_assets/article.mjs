@@ -11,6 +11,7 @@ class ClusterStore {
     this.resultState = "unsent";
     this.lastSuccess = "Unsent";
     this.message = "Initial configuration";
+    this.operationError = null;
     this.pods = [];
   }
 
@@ -21,6 +22,7 @@ class ClusterStore {
   async perform(operation) {
     if (this.busy || this.closed) return;
     this.busy = true;
+    this.operationError = null;
     try {
       if (operation === "start") {
         if (this.lab) return;
@@ -61,6 +63,7 @@ class ClusterStore {
     } catch (error) {
       const failure = error instanceof Error ? error.message : String(error);
       this.message = operation === "request" ? `Request failed: ${failure}` : failure;
+      this.operationError = { operation, message: failure };
       if (operation === "request") {
         this.result = "Request failed";
         this.resultState = "error";
@@ -186,6 +189,9 @@ class LabComponent extends HTMLElement {
       ? "zero-endpoints"
       : phaseText.toLowerCase().replaceAll(" ", "-");
     this.querySelector("[data-selector]").textContent = `app: ${selectorApp}`;
+    this.querySelector("[data-route]").textContent = selectorApp === "web"
+      ? "Fixture expectation: app: web matches the web workload. Pod labels and per-Pod EndpointSlice targets are not exposed."
+      : "Fixture expectation: app: missing matches no web Pods. Pod labels and per-Pod EndpointSlice targets are not exposed.";
     const count = this.querySelector("[data-count]");
     const endpointText = state?.endpointSliceObserved
       ? `${state.endpointCount} ready endpoints reported (count only)`
@@ -233,7 +239,7 @@ class LabComponent extends HTMLElement {
     start.hidden = Boolean(this.store.lab);
     start.disabled = busy;
     start.setAttribute("aria-disabled", String(busy));
-    request.disabled = busy;
+    request.disabled = !state?.ready || waitingForPodSnapshot || waitingForPods || waitingForEndpointConvergence;
     request.setAttribute("aria-disabled", String(!canRequest || busy));
     const reasonText = busy
       ? message
@@ -254,7 +260,16 @@ class LabComponent extends HTMLElement {
     reason.hidden = !reasonText;
 
     let status;
-    if (busy && !this.store.lab) status = "Starting cluster.";
+    if (this.store.operationError) {
+      const labels = {
+        start: "Cluster start failed",
+        request: "Request failed",
+        "repair-selector": "Selector repair failed",
+      };
+      status = `${labels[this.store.operationError.operation] || "Lab operation failed"}: ${this.store.operationError.message}`;
+    } else if (busy && !this.store.lab) status = "Starting cluster.";
+    else if (busy && this.store.message.startsWith("Sending request")) status = "Sending simulated request.";
+    else if (busy && this.store.message.startsWith("Updating Service")) status = "Updating the Service selector.";
     else if (!this.store.lab && message !== "Initial configuration") status = `Cluster error: ${message}`;
     else if (!this.store.lab) status = "Initial configuration. No cluster has been started.";
     else if (!state?.ready) status = "Waiting for Service routing state.";
@@ -266,9 +281,11 @@ class LabComponent extends HTMLElement {
       : "Routing reported. No simulated request sent yet.";
     else if (this.store.result === "ECONNREFUSED") status = "Last simulated request: Connection refused; the Service has 0 ready endpoints (ECONNREFUSED).";
     else status = `Last simulated request: ${this.store.result}.`;
-    this.output.dataset.resultState = this.store.result === "Unsent"
-      ? "unsent"
-      : this.store.result.startsWith("HTTP 2") ? "success" : "error";
+    this.output.dataset.resultState = this.store.operationError
+      ? "error"
+      : this.store.result === "Unsent"
+        ? "unsent"
+        : this.store.result.startsWith("HTTP 2") ? "success" : "error";
     if (this.output.textContent !== status) this.output.textContent = status;
   }
 
