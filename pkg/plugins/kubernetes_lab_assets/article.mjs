@@ -74,6 +74,8 @@ class ClusterStore {
     this.initialPodUID = null;
     this.probeChanged = false;
     this.appliedReplicas = fixture === "selector-match" || fixture === "selector-mismatch" ? 2 : 1;
+    this.resourceSnapshots = Object.create(null);
+    this.unsubscribeResources = null;
   }
 
   get cleanupReason() {
@@ -217,6 +219,13 @@ class ClusterStore {
         });
         this.lab = lab;
         ownedLabs.add(this);
+        const resourceKinds = ["deployments", "replicasets", "pods", "services", "endpointslices"];
+        for (const kind of resourceKinds) this.resourceSnapshots[kind] = lab.resourceSnapshot(kind);
+        this.unsubscribeResources = lab.subscribeResourceChanges(change => {
+          if (this.closed || !this.article.connected || this.cleanup || this.cleanupError !== null) return;
+          this.resourceSnapshots[change.kind] = lab.resourceSnapshot(change.kind);
+          this.notify();
+        });
         notifyArticles();
         await lab.ready;
         if (this.closed) return;
@@ -312,6 +321,7 @@ class ClusterStore {
 
   clearObservations() {
     this.clearWorkloadObservations();
+    this.resourceSnapshots = Object.create(null);
     this.result = "Unsent";
     this.resultState = "unsent";
     this.lastSuccess = "Unsent";
@@ -355,6 +365,8 @@ class ClusterStore {
     this.clearObservations();
     if (!this.lab) return Promise.resolve();
     const lab = this.lab;
+    this.unsubscribeResources?.();
+    this.unsubscribeResources = null;
     this.cleanupError = null;
     this.cleanup = Promise.resolve().then(() => lab.close()).then(() => this.releaseLab(lab), error => {
       if (!this.observeLateCleanup(lab, error, () => this.releaseLab(lab))) {
@@ -733,10 +745,19 @@ class WorkspaceComponent extends HTMLElement {
   connectedCallback() {
     this.store = storeFor(this);
     this.store.views.add(this);
+    for (const placeholder of this.querySelectorAll("span[data-control],span[data-command-run]")) {
+      const button = document.createElement("button");
+      button.type = "button";
+      if (placeholder.dataset.op) button.dataset.op = placeholder.dataset.op;
+      if (placeholder.hasAttribute("data-command-run")) button.dataset.commandRun = "";
+      button.textContent = placeholder.textContent;
+      placeholder.replaceWith(button);
+    }
     this.editor = this.querySelector("[data-editor]");
     this.diagnostic = this.querySelector("[data-diagnostic]");
-    this.applied = { replicas: 2, selector: "web" };
-    this.draft = this.applied;
+    this.store.workspaceApplied ||= Object.freeze({ replicas: 2, selector: "web" });
+    this.store.workspaceDraft ||= this.store.workspaceApplied;
+    this.store.workspaceSubmitted ||= null;
     this.editor.disabled = false;
     this.editor.addEventListener("input", this);
     this.querySelectorAll("button[data-op],button[data-command-run]").forEach(button => button.addEventListener("click", this));
@@ -760,6 +781,8 @@ class WorkspaceComponent extends HTMLElement {
         this.draft = null;
         this.diagnostic.textContent = error.message;
       }
+      this.store.workspaceDraft = this.draft;
+      this.store.notify();
       this.render();
       return;
     }
@@ -774,9 +797,20 @@ class WorkspaceComponent extends HTMLElement {
     if (this.store.busy) return;
     const store = this.store;
     if (operation === "start") return store.perform("start").then(() => this.render());
-    if (operation === "reset") return store.perform("reset").then(() => { this.applied = { replicas: 2, selector: "web" }; this.render(); });
+    if (operation === "reset") return store.perform("reset").then(() => {
+      store.workspaceApplied = Object.freeze({ replicas: 2, selector: "web" });
+      store.workspaceDraft = store.workspaceApplied;
+      store.workspaceSubmitted = null;
+      this.editor.value = this.workspaceYAML(store.workspaceDraft);
+      this.draft = store.workspaceDraft;
+      this.render();
+    });
     if (operation === "request") return store.perform("request").then(() => this.render());
     if (operation === "apply" && !this.draft) return;
+    if (operation === "apply" && this.changedFieldCount() !== 1) {
+      this.diagnostic.textContent = "Apply one admitted field at a time.";
+      return;
+    }
     store.busy = true;
     store.activeOperation = operation;
     this.diagnostic.textContent = operation === "apply" ? "Apply accepted by the editor. Waiting for actual engine observations…" : "Deleting one observed Pod and waiting for its replacement…";
@@ -785,20 +819,26 @@ class WorkspaceComponent extends HTMLElement {
       if (operation === "apply") {
         if (!store.lab) throw new Error("Start the cluster before Apply.");
         const draft = this.draft;
-        const before = store.lab.snapshot().map(pod => pod.uid);
+        const before = store.lab.resourceSnapshot("pods").map(pod => pod.metadata?.uid);
         if (draft.replicas !== this.applied.replicas) await store.lab.scale(draft.replicas);
         if (draft.selector !== this.applied.selector) await store.lab.setBroken(draft.selector === "missing");
+        store.workspaceSubmitted = draft;
+        this.diagnostic.textContent = "Mutation submitted to the fixed-fixture adapter. Waiting for observed engine convergence…";
+        store.notify();
         await this.waitForObserved(draft, before);
-        this.applied = draft;
+        store.workspaceApplied = draft;
+        store.workspaceDraft = draft;
         store.appliedReplicas = draft.replicas;
         store.message = "Applied configuration observed";
         this.diagnostic.textContent = "Desired values are present in observed engine state.";
       } else if (operation === "delete") {
         if (!store.lab) throw new Error("Start the cluster before deleting a Pod.");
-        const prior = store.lab.snapshot().map(pod => pod.uid);
-        if (!prior.length) throw new Error("No observed Pod is available to delete.");
-        await store.lab.replacePod();
-        await this.waitForReplacement(prior);
+        const observed = store.lab.resourceSnapshot("pods");
+        const victim = observed.find(pod => pod.metadata?.name && pod.metadata?.uid);
+        if (!victim) throw new Error("No observed Pod is available to delete.");
+        const prior = observed.map(pod => pod.metadata.uid);
+        await store.lab.deletePod(victim.metadata.name);
+        await this.waitForReplacement(prior, victim.metadata.uid);
         this.diagnostic.textContent = "The engine observed a replacement Pod with a new UID.";
       }
     } catch (error) {
@@ -814,21 +854,26 @@ class WorkspaceComponent extends HTMLElement {
   async waitForObserved(desired, previousUIDs) {
     const deadline = Date.now() + 15000;
     while (Date.now() < deadline) {
-      const state = this.store.lab?.state();
-      const pods = this.store.lab?.snapshot() || [];
-      const podsSettled = pods.length === desired.replicas && pods.every(pod => pod.phase === "Running");
-      const endpointsSettled = desired.selector === "missing" ? state?.endpointCount === 0 : state?.endpointCount === pods.filter(pod => pod.ready).length;
-      if (podsSettled && endpointsSettled && state?.selectorApp === desired.selector) return;
+      const lab = this.store.lab;
+      const state = lab?.state();
+      const pods = lab?.resourceSnapshot("pods") || [];
+      const readyCount = pods.filter(pod => pod.status?.conditions?.some(condition => condition.type === "Ready" && condition.status === "True")).length;
+      const service = (lab?.resourceSnapshot("services") || []).find(resource => resource.metadata?.name === "web");
+      const endpointCount = (lab?.resourceSnapshot("endpointslices") || []).flatMap(slice => slice.endpoints || []).filter(endpoint => endpoint.conditions?.ready !== false).length;
+      const podsSettled = pods.length === desired.replicas && pods.every(pod => pod.status?.phase === "Running");
+      const endpointsSettled = desired.selector === "missing" ? endpointCount === 0 : endpointCount === readyCount;
+      if (podsSettled && endpointsSettled && service?.spec?.selector?.app === desired.selector && state?.selectorApp === desired.selector) return;
       await new Promise(resolve => setTimeout(resolve, 100));
     }
     throw new Error("Apply was sent, but the expected Pod, Service, and EndpointSlice state did not converge before the deadline.");
   }
 
-  async waitForReplacement(previousUIDs) {
+  async waitForReplacement(previousUIDs, deletedUID) {
     const deadline = Date.now() + 15000;
     while (Date.now() < deadline) {
-      const pods = this.store.lab?.snapshot() || [];
-      if (pods.length === previousUIDs.length && pods.some(pod => !previousUIDs.includes(pod.uid))) return;
+      const pods = this.store.lab?.resourceSnapshot("pods") || [];
+      const uids = pods.map(pod => pod.metadata?.uid);
+      if (uids.length === previousUIDs.length && !uids.includes(deletedUID) && uids.some(uid => !previousUIDs.includes(uid))) return;
       await new Promise(resolve => setTimeout(resolve, 100));
     }
     throw new Error("The engine has not reported a replacement Pod with a new UID.");
@@ -841,9 +886,26 @@ class WorkspaceComponent extends HTMLElement {
       output.textContent = `Unsupported simulated kubectl command: ${input || "(empty)"}. Supported command: kubectl get pods.`;
       return;
     }
-    const pods = this.store.lab?.snapshot();
+    const pods = this.store.lab?.resourceSnapshot("pods");
     if (!pods) { output.textContent = "Cluster is not started; no observed Pods are available."; return; }
-    output.textContent = ["NAME\tPHASE\tREADY\tNODE\tUID", ...pods.map(pod => `${pod.name}\t${pod.phase}\t${pod.ready ? "true" : "false"}\t${pod.node ?? "<none>"}\t${pod.uid}`)].join("\n");
+    output.textContent = ["NAME\tPHASE\tREADY\tNODE\tUID", ...pods.map(pod => {
+      const ready = pod.status?.conditions?.some(condition => condition.type === "Ready" && condition.status === "True") ?? false;
+      return `${pod.metadata?.name ?? "<unnamed>"}\t${pod.status?.phase ?? "Unknown"}\t${ready}\t${pod.spec?.nodeName ?? "<none>"}\t${pod.metadata?.uid ?? "<unknown>"}`;
+    })].join("\n");
+  }
+
+  get applied() { return this.store?.workspaceApplied; }
+  set applied(value) { if (this.store) this.store.workspaceApplied = value; }
+  get draft() { return this.store?.workspaceDraft; }
+  set draft(value) { if (this.store) this.store.workspaceDraft = value; }
+
+  workspaceYAML(config) {
+    return `apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\nspec: {replicas: ${config.replicas}}\n---\napiVersion: v1\nkind: Service\nmetadata: {name: web}\nspec: {selector: {app: ${config.selector}}}`;
+  }
+
+  changedFieldCount() {
+    if (!this.draft || !this.applied) return 0;
+    return Number(this.draft.replicas !== this.applied.replicas) + Number(this.draft.selector !== this.applied.selector);
   }
 
   render() {
@@ -852,7 +914,11 @@ class WorkspaceComponent extends HTMLElement {
     const state = this.store.observedState;
     const busy = this.store.busy;
     const started = Boolean(lab);
-    const canApply = started && !busy && this.draft && (this.draft.replicas !== this.applied.replicas || this.draft.selector !== this.applied.selector);
+    const canApply = started && !busy && this.draft && this.changedFieldCount() === 1;
+    if (this.editor && document.activeElement !== this.editor && this.draft) {
+      const expected = this.workspaceYAML(this.draft);
+      if (this.editor.value !== expected) this.editor.value = expected;
+    }
     this.querySelector('[data-op="start"]').hidden = started;
     this.querySelector('[data-op="start"]').disabled = started || busy;
     this.querySelector('[data-op="apply"]').disabled = !canApply;
@@ -860,15 +926,23 @@ class WorkspaceComponent extends HTMLElement {
     this.querySelector('[data-op="request"]').disabled = !this.store.requestAdmission().allowed;
     this.querySelector('[data-op="reset"]').disabled = !started || busy;
     this.querySelector("[data-applied]").textContent = this.applied ? `Deployment replicas: ${this.applied.replicas}\nService selector app: ${this.applied.selector}` : "None";
+    this.querySelector("[data-submitted]").textContent = this.store.workspaceSubmitted ? `Deployment replicas: ${this.store.workspaceSubmitted.replicas}\nService selector app: ${this.store.workspaceSubmitted.selector}` : "None";
     this.querySelector("[data-desired]").textContent = this.draft ? `Deployment replicas: ${this.draft.replicas}\nService selector app: ${this.draft.selector}` : "Invalid draft";
-    this.querySelector("[data-observed-summary]").textContent = lab ? `Observed Service selector app: ${state?.selectorApp ?? "waiting"}; EndpointSlice ready endpoints: ${state?.endpointSliceObserved ? state.endpointCount : "not observed"}.` : "No cluster is running. No resources are observed.";
+    const service = (lab?.resourceSnapshot("services") || []).find(resource => resource.metadata?.name === "web");
+    const slices = lab?.resourceSnapshot("endpointslices") || [];
+    const endpoints = slices.flatMap(slice => slice.endpoints || []).filter(endpoint => endpoint.conditions?.ready !== false).length;
+    const deployment = (lab?.resourceSnapshot("deployments") || []).find(resource => resource.metadata?.name === "web");
+    this.querySelector("[data-observed-summary]").textContent = lab ? `Observed Deployment ready replicas: ${deployment?.status?.readyReplicas ?? 0}/${deployment?.spec?.replicas ?? "not observed"}; Service selector app: ${service?.spec?.selector?.app ?? "not observed"}; EndpointSlice ready endpoints: ${slices.length ? endpoints : "not observed"}.` : "No cluster is running. No resources are observed.";
     const list = this.querySelector("[data-observed-pods]");
     list.replaceChildren();
-    for (const pod of this.store.pods) {
+    for (const pod of lab?.resourceSnapshot("pods") || []) {
       const item = document.createElement("p");
-      item.textContent = `Observed Pod ${pod.name} · ${pod.phase} · Ready ${pod.ready} · UID ${pod.uid}`;
+      const ready = pod.status?.conditions?.some(condition => condition.type === "Ready" && condition.status === "True") ?? false;
+      item.textContent = `Observed Pod ${pod.metadata?.name} · ${pod.status?.phase ?? "Unknown"} · Ready ${ready} · UID ${pod.metadata?.uid ?? "not reported"}`;
       list.append(item);
     }
+    const inspector = this.querySelector("[data-resource-inspector]");
+    if (inspector) inspector.textContent = lab ? JSON.stringify(Object.fromEntries(["deployments", "replicasets", "services", "endpointslices"].map(kind => [kind, lab.resourceSnapshot(kind)])), null, 2) : "No observed resources.";
     if (this.draft) this.editor.setAttribute("aria-invalid", "false");
     else this.editor.setAttribute("aria-invalid", "true");
   }

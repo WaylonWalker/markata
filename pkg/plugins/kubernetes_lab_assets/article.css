@@ -27,6 +27,7 @@ markata-k8s-workspace { display: block; margin-block: 1.5rem; }
 .k8s-workspace textarea { resize: vertical; }
 .k8s-workspace button { min-width: 44px; min-height: 44px; margin: .2rem .4rem .2rem 0; padding: .45rem .8rem; border: 1px solid var(--color-primary, currentColor); border-radius: .3rem; color: var(--color-text, inherit); background: var(--color-surface, transparent); font: inherit; cursor: pointer; }
 .k8s-workspace button:disabled { opacity: .62; cursor: not-allowed; }
+.k8s-workspace span[data-control], .k8s-workspace span[data-command-run] { color: var(--color-text-muted, currentColor); font-weight: 650; }
 .k8s-workspace :focus-visible { outline: 3px solid var(--color-primary, currentColor); outline-offset: 3px; }
 .k8s-workspace [data-observed-pods] { overflow-wrap: anywhere; }
 .k8s-workspace [data-diagnostic] { display: block; min-height: 1.5em; margin-block: .5rem; }

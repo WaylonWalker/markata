@@ -92,6 +92,15 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   assert.equal(fallback.readinessStaticTableRows, 3);
   assert.equal(fallback.readinessLoadsEngineDirectly, false, "the readiness fallback must not load the engine directly");
   assert.doesNotMatch(fallback.readinessAtom, /<button/);
+  const workspaceFallback = await evaluate(`(async()=>{
+    const response=await fetch("/workspace/");
+    const page=new DOMParser().parseFromString(await response.text(),"text/html");
+    const workspace=page.querySelector("markata-k8s-workspace");
+    return {workspace:Boolean(workspace),controls:workspace?.querySelectorAll("button").length,prose:workspace?.textContent};
+  })()`);
+  assert.equal(workspaceFallback.workspace, true);
+  assert.equal(workspaceFallback.controls, 0, "workspace static fallback must not show inactive controls");
+  assert.match(workspaceFallback.prose, /JavaScript is required/);
   await command("Page.navigate", { url: origin + "/selector/" });
   await until("document.querySelector('markata-k8s-view button')?.disabled === false");
   const views = 'document.querySelectorAll("markata-k8s-view")';
@@ -1188,6 +1197,39 @@ async function checkPreviewCleanup({ command, evaluate, until }) {
   await evaluate(`document.querySelector('markata-k8s-readiness button[data-operation="reset"]').click()`);
   await until(`document.querySelector("markata-k8s-readiness").article.resetPhase === null`);
   await checkResetAfterFailedStart({ evaluate, until });
+
+  await command("Page.navigate", { url: origin + "/workspace/" });
+  await until('document.querySelector("markata-k8s-workspace button[data-op=start]")?.disabled === false');
+  const workspace = 'document.querySelector("markata-k8s-workspace")';
+  const setWorkspace = async (replicas, selector) => {
+    const yaml = `apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\nspec: {replicas: ${replicas}}\n---\napiVersion: v1\nkind: Service\nmetadata: {name: web}\nspec: {selector: {app: ${selector}}}`;
+    await evaluate(`${workspace}.editor.value=${JSON.stringify(yaml)}; ${workspace}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
+  };
+  await evaluate(`${workspace}.querySelector('[data-op="start"]').click()`);
+  await until(`${workspace}.store.requestAdmission().allowed`);
+  await setWorkspace(3, "web");
+  await evaluate(`${workspace}.querySelector('[data-op="apply"]').click()`);
+  await until(`${workspace}.store.workspaceApplied?.replicas === 3 && !${workspace}.store.busy`);
+  await evaluate(`${workspace}.querySelector('[data-command-run]').click()`);
+  const listed = await evaluate(`${workspace}.querySelector('[data-command-output]').textContent`);
+  assert.equal(listed.split("\n").length, 4, "get pods must list the three observed Pods");
+  const beforeDelete = await evaluate(`${workspace}.store.lab.resourceSnapshot("pods").map(p=>p.metadata.uid)`);
+  await evaluate(`${workspace}.querySelector('[data-op="delete"]').click()`);
+  await until(`${workspace}.store.lab.resourceSnapshot("pods").length === 3 && ${workspace}.store.lab.resourceSnapshot("pods").some(p=>!${JSON.stringify(beforeDelete)}.includes(p.metadata.uid)) && !${workspace}.store.busy`);
+  await setWorkspace(3, "missing");
+  await evaluate(`${workspace}.querySelector('[data-op="apply"]').click()`);
+  await until(`${workspace}.store.workspaceApplied?.selector === "missing" && !${workspace}.store.busy`);
+  assert.equal(await evaluate(`${workspace}.store.lab.resourceSnapshot("endpointslices").flatMap(s=>s.endpoints||[]).filter(e=>e.conditions?.ready!==false).length`), 0);
+  await evaluate(`${workspace}.querySelector('[data-op="request"]').click()`);
+  await until(`${workspace}.store.lastAttempt?.result.includes("ECONNREFUSED")`);
+  await setWorkspace(3, "web");
+  await evaluate(`${workspace}.querySelector('[data-op="apply"]').click()`);
+  await until(`${workspace}.store.workspaceApplied?.selector === "web" && !${workspace}.store.busy`);
+  await evaluate(`${workspace}.querySelector('[data-op="request"]').click()`);
+  await until(`${workspace}.store.lastAttempt?.result === "HTTP 200"`);
+  await evaluate(`${workspace}.querySelector('[data-op="reset"]').click()`);
+  await until(`!${workspace}.store.lab && !${workspace}.store.busy`);
+  assert.equal(await evaluate(`${workspace}.store.resourceSnapshots.pods`), undefined, "reset clears current resource observations");
 }
 
 async function expireRequest(evaluate, storeExpression, cleanupChecks) {

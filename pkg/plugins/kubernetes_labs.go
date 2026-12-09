@@ -442,11 +442,11 @@ apiVersion: v1
 kind: Service
 metadata: {name: web}
 spec: {selector: {app: web}}</textarea></label>
-  <p><button type="button" data-op="start" disabled>Start cluster</button> <button type="button" data-op="apply" disabled>Apply</button> <button type="button" data-op="delete" disabled>Delete an observed Pod</button> <button type="button" data-op="request" disabled>Send simulated request</button> <button type="button" data-op="reset" disabled>Reset</button></p>
+  <p><span data-control data-op="start">Start cluster</span> · <span data-control data-op="apply">Apply</span> · <span data-control data-op="delete">Delete an observed Pod</span> · <span data-control data-op="request">Send simulated request</span> · <span data-control data-op="reset">Reset</span></p>
   <p id="k8s-workspace-diagnostic" data-diagnostic role="status" aria-live="polite">JavaScript is required. This static article does not start a cluster.</p>
-  <h4>Last applied configuration</h4><pre data-applied>None</pre><h4>Desired configuration</h4><pre data-desired>None</pre>
-  <h4>Observed engine state</h4><p data-observed-summary>No cluster is running. No resources are observed.</p><div data-observed-pods></div>
-  <details><summary>Simulated kubectl command subset</summary><label>Command<input type="text" data-command-input value="kubectl get pods" disabled></label><button type="button" data-command-run disabled>Run command</button><pre data-command-output>Unavailable without JavaScript.</pre></details>
+  <h4>Desired configuration</h4><pre data-desired>None</pre><h4>Submitted configuration</h4><pre data-submitted>None</pre><h4>Last applied configuration</h4><pre data-applied>None</pre>
+  <h4>Observed engine state</h4><p data-observed-summary>No cluster is running. No resources are observed.</p><div data-observed-pods></div><details><summary>Observed resource inspector</summary><pre data-resource-inspector>No observed resources.</pre></details>
+  <details><summary>Simulated kubectl command subset</summary><label>Command<input type="text" data-command-input value="kubectl get pods" disabled></label><span data-command-run>Run command</span><pre data-command-output>Unavailable without JavaScript.</pre></details>
 </section></markata-k8s-workspace>`, attrs, html.EscapeString(f.cluster), html.EscapeString(f.title))
 	}
 	selector := labPodLabel
