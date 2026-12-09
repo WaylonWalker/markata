@@ -349,12 +349,10 @@ production telemetry, real traffic, or real-cluster access. Editor preview,
 mobile, keyboard, accessibility, and security acceptance remain part of the
 experimental release gate in #2274.
 
-## Workspace fence scaffold (#2270/#2301)
+## Workspace component (#2270/#2301)
 
 The `k8s-workspace` fence references an article-scoped `selector-match`
-cluster. Its renderer currently provides a static fallback scaffold only;
-live editor and command behavior is pending adapter resource snapshots and
-real informer change events. The required adapter contract is
+cluster. The adapter exposes frozen real informer snapshots through
 `resourceSnapshot(kind)` and `subscribeResourceChanges(listener)`. Workspace
 integration must use this contract and typed adapter operations, never a
 second simulated resource store.
@@ -370,7 +368,10 @@ observed state, not the last command or Apply result.
 The command view is a fixed simulated subset and reads the same observed
 resource snapshots. Unsupported verbs, resources, flags, and malformed
 commands require explicit diagnostics. It is not the kubectl binary. The
-article's planned sequence includes scale 2→3, `get pods`, deleting an
-observed Pod and seeing its replacement UID, selector mismatch and repair,
-request failure and recovery, and reset. This sequence is not yet implemented
-or verified by the static scaffold.
+article sequence applies replicas 2→3, runs `kubectl get pods`, deletes an
+observed Pod and waits for a replacement UID, applies a selector mismatch and
+observes zero endpoints and request refusal, repairs the selector, verifies
+HTTP 200, then resets the same store. Multiple workspace placements share
+the same article store. Request dispatch is unavailable while another store
+operation is reconciling. The static fallback contains prose and YAML
+descriptions but no inactive controls.

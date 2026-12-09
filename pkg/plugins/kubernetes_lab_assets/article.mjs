@@ -776,7 +776,9 @@ class WorkspaceComponent extends HTMLElement {
     if (event.type === "input") {
       try {
         this.draft = parseWorkspaceYAML(this.editor.value);
-        this.diagnostic.textContent = "Draft accepted for the fixed fixture. Apply is still required.";
+        this.diagnostic.textContent = this.changedFieldCount() > 1
+          ? "Apply one admitted field at a time. Restore one value before Apply."
+          : "Draft accepted for the fixed fixture. Apply is still required.";
       } catch (error) {
         this.draft = null;
         this.diagnostic.textContent = error.message;
@@ -820,11 +822,13 @@ class WorkspaceComponent extends HTMLElement {
         if (!store.lab) throw new Error("Start the cluster before Apply.");
         const draft = this.draft;
         const before = store.lab.resourceSnapshot("pods").map(pod => pod.metadata?.uid);
-        if (draft.replicas !== this.applied.replicas) await store.lab.scale(draft.replicas);
-        if (draft.selector !== this.applied.selector) await store.lab.setBroken(draft.selector === "missing");
+        const operationPromise = draft.replicas !== this.applied.replicas
+          ? store.lab.scale(draft.replicas)
+          : store.lab.setBroken(draft.selector === "missing");
         store.workspaceSubmitted = draft;
         this.diagnostic.textContent = "Mutation submitted to the fixed-fixture adapter. Waiting for observed engine convergence…";
         store.notify();
+        await operationPromise;
         await this.waitForObserved(draft, before);
         store.workspaceApplied = draft;
         store.workspaceDraft = draft;
@@ -914,7 +918,8 @@ class WorkspaceComponent extends HTMLElement {
     const state = this.store.observedState;
     const busy = this.store.busy;
     const started = Boolean(lab);
-    const canApply = started && !busy && this.draft && this.changedFieldCount() === 1;
+    const cleanupBlocked = Boolean(this.store.cleanupReason || this.store.article.resetReason);
+    const canApply = started && !busy && !cleanupBlocked && this.draft && this.changedFieldCount() === 1;
     if (this.editor && document.activeElement !== this.editor && this.draft) {
       const expected = this.workspaceYAML(this.draft);
       if (this.editor.value !== expected) this.editor.value = expected;
@@ -922,9 +927,9 @@ class WorkspaceComponent extends HTMLElement {
     this.querySelector('[data-op="start"]').hidden = started;
     this.querySelector('[data-op="start"]').disabled = started || busy;
     this.querySelector('[data-op="apply"]').disabled = !canApply;
-    this.querySelector('[data-op="delete"]').disabled = !started || busy || !this.store.pods.length;
+    this.querySelector('[data-op="delete"]').disabled = !started || busy || cleanupBlocked || !this.store.pods.length;
     this.querySelector('[data-op="request"]').disabled = !this.store.requestAdmission().allowed;
-    this.querySelector('[data-op="reset"]').disabled = !started || busy;
+    this.querySelector('[data-op="reset"]').disabled = !started || busy || Boolean(this.store.article.resetReason);
     this.querySelector("[data-applied]").textContent = this.applied ? `Deployment replicas: ${this.applied.replicas}\nService selector app: ${this.applied.selector}` : "None";
     this.querySelector("[data-submitted]").textContent = this.store.workspaceSubmitted ? `Deployment replicas: ${this.store.workspaceSubmitted.replicas}\nService selector app: ${this.store.workspaceSubmitted.selector}` : "None";
     this.querySelector("[data-desired]").textContent = this.draft ? `Deployment replicas: ${this.draft.replicas}\nService selector app: ${this.draft.selector}` : "Invalid draft";

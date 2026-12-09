@@ -421,8 +421,8 @@ func (f labFence) component(fixture string) string {
 	}
 	if f.kind == labWorkspaceKind {
 		return fmt.Sprintf(`<markata-k8s-workspace %s>
-<section class="k8s-workspace" aria-labelledby="k8s-workspace-title">
-  <p><strong>Simulated cluster · %s</strong></p><h3 id="k8s-workspace-title">%s</h3>
+<section class="k8s-workspace" aria-label="Kubernetes workspace">
+  <p><strong>Simulated cluster · %s</strong></p><h3>%s</h3>
   <p>Fixed fixture editor: Deployment replicas 1–5 and Service selector app web/missing only.</p>
   <h4>Original YAML · fixed fixture</h4><pre data-original>apiVersion: apps/v1
 kind: Deployment

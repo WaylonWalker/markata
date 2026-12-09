@@ -192,11 +192,12 @@ Use distinct seeds if you explicitly set seeds for independent clusters.
 
 ## Workspace example
 
-The local article also contains `workspace/`, which uses `k8s-workspace` with
-the `selector-match` fixture. The renderer currently emits a readable static
-fallback. Live editing and the simulated command panel depend on the adapter's
-`resourceSnapshot(kind)` and `subscribeResourceChanges(listener)` API; do not
-describe Apply acceptance as observed convergence. The intended admitted
-fields are Deployment replicas (1–5) and Service `spec.selector.app`
-(`web` or `missing`). All other YAML fields and command syntax must receive
-explicit unsupported diagnostics.
+The local article also contains `workspace/`, which places `k8s-workspace`
+twice against one `selector-match` cluster. Edit only one admitted field per
+Apply: Deployment replicas (1–5) or Service `spec.selector.app` (`web` or
+`missing`). The page shows draft, submitted, last-applied, and observed values
+separately. Apply is complete only after resource snapshots report the desired
+Pods, Service selector, and EndpointSlice state. Simulated `kubectl get pods`
+reads those same observed Pod resources. Unsupported YAML and command syntax
+receive explicit diagnostics. The static fallback remains readable without
+JavaScript and does not show inactive controls.

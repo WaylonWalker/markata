@@ -26,6 +26,15 @@ cluster: workspace
 fixture: selector-match
 ```
 
+The same cluster can be placed again beside a later explanation. Both workspaces
+read and update one article-scoped store.
+
+```k8s-workspace
+cluster: workspace
+fixture: selector-match
+title: Inspect the same cluster here
+```
+
 The static version above is intentional. JavaScript is required for the
 simulation. The live editor will admit Deployment replicas from 1 through 5
 and the Service selector `app` value `web` or `missing`. Other YAML fields,

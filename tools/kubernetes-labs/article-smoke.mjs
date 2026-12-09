@@ -95,10 +95,10 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   const workspaceFallback = await evaluate(`(async()=>{
     const response=await fetch("/workspace/");
     const page=new DOMParser().parseFromString(await response.text(),"text/html");
-    const workspace=page.querySelector("markata-k8s-workspace");
-    return {workspace:Boolean(workspace),controls:workspace?.querySelectorAll("button").length,prose:workspace?.textContent};
+    const workspaces=Array.from(page.querySelectorAll("markata-k8s-workspace"));
+    return {count:workspaces.length,controls:workspaces.reduce((sum,workspace)=>sum+workspace.querySelectorAll("button").length,0),prose:workspaces.map(workspace=>workspace.textContent).join(" ")};
   })()`);
-  assert.equal(workspaceFallback.workspace, true);
+  assert.equal(workspaceFallback.count, 2);
   assert.equal(workspaceFallback.controls, 0, "workspace static fallback must not show inactive controls");
   assert.match(workspaceFallback.prose, /JavaScript is required/);
   await command("Page.navigate", { url: origin + "/selector/" });
@@ -1023,14 +1023,14 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "the readiness article must not overflow horizontally");
 
   assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, 3);
-  await checkPreviewCleanup({ command, evaluate, until });
+  await checkPreviewCleanup({ command, evaluate, until, origin });
   const externalRequests = requests.filter(url => /^https?:/.test(url) && !url.startsWith(origin + "/"));
   assert.deepEqual(externalRequests, []);
   assert.deepEqual(exceptions, []);
-  console.log("Article passed: selector/topology, readiness failure and recovery, paired reset, preview teardown, offline fallback, mobile layout, and zero off-site requests.");
+  console.log("Article passed: selector/topology, shared workspace Apply/get/delete/repair/reset, readiness recovery, preview teardown, offline fallback, mobile layout, and zero off-site requests.");
 }
 
-async function checkPreviewCleanup({ command, evaluate, until }) {
+async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   await evaluate(`(async()=>{
     const {openLab} = await import("/assets/kubernetes-lab/engine.mjs");
     const original = document.querySelector("markata-k8s-readiness").closest("article");
@@ -1201,18 +1201,33 @@ async function checkPreviewCleanup({ command, evaluate, until }) {
   await command("Page.navigate", { url: origin + "/workspace/" });
   await until('document.querySelector("markata-k8s-workspace button[data-op=start]")?.disabled === false');
   const workspace = 'document.querySelector("markata-k8s-workspace")';
+  const workspacePeer = 'document.querySelectorAll("markata-k8s-workspace")[1]';
   const setWorkspace = async (replicas, selector) => {
     const yaml = `apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\nspec: {replicas: ${replicas}}\n---\napiVersion: v1\nkind: Service\nmetadata: {name: web}\nspec: {selector: {app: ${selector}}}`;
     await evaluate(`${workspace}.editor.value=${JSON.stringify(yaml)}; ${workspace}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
   };
   await evaluate(`${workspace}.querySelector('[data-op="start"]').click()`);
   await until(`${workspace}.store.requestAdmission().allowed`);
+  await setWorkspace(6, "web");
+  assert.match(await evaluate(`${workspace}.querySelector('[data-diagnostic]').textContent`), /Unsupported Deployment replicas/);
+  assert.equal(await evaluate(`${workspace}.querySelector('[data-op="apply"]').disabled`), true, "unsupported YAML cannot be applied");
+  await setWorkspace(3, "missing");
+  assert.equal(await evaluate(`${workspace}.querySelector('[data-op="apply"]').disabled`), true, "Apply admits one field per operation");
+  assert.match(await evaluate(`${workspace}.querySelector('[data-diagnostic]').textContent`), /one admitted field at a time/);
+  assert.equal(await evaluate(`${workspacePeer}.store === ${workspace}.store`), true, "placements share one article-scoped store");
   await setWorkspace(3, "web");
   await evaluate(`${workspace}.querySelector('[data-op="apply"]').click()`);
   await until(`${workspace}.store.workspaceApplied?.replicas === 3 && !${workspace}.store.busy`);
+  assert.equal(await evaluate(`${workspacePeer}.querySelector('[data-applied]').textContent`), "Deployment replicas: 3\nService selector app: web");
   await evaluate(`${workspace}.querySelector('[data-command-run]').click()`);
   const listed = await evaluate(`${workspace}.querySelector('[data-command-output]').textContent`);
   assert.equal(listed.split("\n").length, 4, "get pods must list the three observed Pods");
+  await evaluate(`${workspace}.querySelector('[data-command-input]').value="kubectl get pods -A"; ${workspace}.querySelector('[data-command-run]').click()`);
+  assert.match(await evaluate(`${workspace}.querySelector('[data-command-output]').textContent`), /Unsupported simulated kubectl command/);
+  await evaluate(`${workspace}.querySelector('[data-command-input]').value="kubectl get pods"; ${workspace}.querySelector('[data-command-run]').click()`);
+  await evaluate(`${workspacePeer}.querySelector('[data-command-run]').click()`);
+  assert.equal(await evaluate(`${workspacePeer}.querySelector('[data-command-output]').textContent`), listed, "get pods serializes the same observed resources at each placement");
+  assert.match(await evaluate(`${workspace}.querySelector('[data-resource-inspector]').textContent`), /\"kind\": \"Deployment\"/);
   const beforeDelete = await evaluate(`${workspace}.store.lab.resourceSnapshot("pods").map(p=>p.metadata.uid)`);
   await evaluate(`${workspace}.querySelector('[data-op="delete"]').click()`);
   await until(`${workspace}.store.lab.resourceSnapshot("pods").length === 3 && ${workspace}.store.lab.resourceSnapshot("pods").some(p=>!${JSON.stringify(beforeDelete)}.includes(p.metadata.uid)) && !${workspace}.store.busy`);
