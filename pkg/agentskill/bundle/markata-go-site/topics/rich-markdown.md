@@ -325,3 +325,7 @@ Selector relationship text is derived from the fixed fixture, not observed Pod
 labels. Endpoint counts do not identify target Pods. Do not describe probes,
 Deployment ownership, events, logs, latency, production metrics, or real
 cluster state unless a future adapter exposes and verifies those fields.
+When the current selector matches `app=web`, Send waits until the endpoint count
+equals the Ready Pod snapshot, including after repair. Keep repair failures
+visible in the action's live status if endpoint convergence fails after the
+selector changes.

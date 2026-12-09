@@ -112,11 +112,13 @@ UID across transitions only inside its own cluster.
 article-scoped cluster store as `k8s-view` and `k8s-action`; mounting or
 scrolling a view never creates or changes a cluster. Start and Send require
 explicit reader activation. Send becomes available after the Service,
-EndpointSlice, and Pod snapshots have settled. For the selector-match fixture,
-the endpoint count must catch up with the Ready Pod count in the snapshot. This
-avoids a transient failed request while those observations arrive at different
-times. In the selector-mismatch fixture, zero endpoints are the intended
-observed state, so Send remains available after the Pod snapshot arrives.
+EndpointSlice, and Pod snapshots have settled. Whenever the current Service
+selector matches the fixture's `app=web` workload, the endpoint count must
+equal the Ready Pod count in the snapshot. This includes the incident cluster
+after selector repair and prevents a transient request during endpoint
+convergence. A selector that does not match the workload may report zero
+endpoints; Send remains available after the Pod snapshot arrives so readers can
+observe the resulting request failure.
 
 The view renders only values exposed by the adapter:
 
@@ -159,8 +161,10 @@ color; dynamic values are inserted as text, never as HTML. Start and operation
 controls stay focusable while work is in progress and use
 `aria-disabled="true"` to block repeat activation. When a focused Start control
 is hidden after startup, focus moves to that view's live status. Request and
-selector-repair failures are announced in the polite live region. A connection
-refusal is reported separately from the observed EndpointSlice count.
+selector-repair failures take precedence over success summaries and are
+announced in the operation's polite live region, including when the Service
+selector changed before endpoint convergence failed. A connection refusal is
+reported separately from the observed EndpointSlice count.
 
 This is a partial issue #2267 implementation. Deployment ownership, resource
 filters, workload lifecycle controls, request-flow animation, rollout status,

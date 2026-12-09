@@ -172,7 +172,16 @@ class LabComponent extends HTMLElement {
       status = "Waiting for the listed Pods to report Ready before sending to observed endpoints";
     }
     if (operation === "request" && message === "Request complete") status = this.store.result;
-    if (operation === "repair-selector" && state?.selectorApp === "web" && !busy) status = "Selector matches";
+    if (this.store.operationError && this.store.operationError.operation === operation) {
+      const labels = {
+        start: "Cluster start failed",
+        request: "Request failed",
+        "repair-selector": "Selector repair failed",
+      };
+      status = `${labels[operation] || "Lab operation failed"}: ${this.store.operationError.message}`;
+    } else if (operation === "repair-selector" && state?.selectorApp === "web" && !busy) {
+      status = "Selector matches";
+    }
     if (!operation && message === "Request complete") status = "";
     if (this.output.textContent !== status) this.output.textContent = status;
     if (this.startFocusLost && this.button.hidden) {
@@ -192,9 +201,9 @@ class LabComponent extends HTMLElement {
     const readyPods = this.store.pods.filter(pod => pod.ready).length;
     const waitingForPodSnapshot = Boolean(this.store.lab) && this.store.pods.length === 0;
     const waitingForPods = Boolean(state?.endpointCount) && readyPods < state.endpointCount;
-    const waitingForEndpointConvergence = this.store.fixture === "selector-match"
+    const waitingForEndpointConvergence = selectorApp === "web"
       && Boolean(state?.endpointSliceObserved)
-      && readyPods > state.endpointCount;
+      && readyPods !== state.endpointCount;
     const phaseText = state?.closed ? "Closed"
       : !this.store.lab && busy ? "Starting"
         : !this.store.lab && message !== "Initial configuration" ? "Error"
