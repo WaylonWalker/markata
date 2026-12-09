@@ -315,6 +315,16 @@ supported.
 Public author-configurable labs await issue #2279. Use the fixed selector
 article for the exact inline YAML contract. See `docs/guides/kubernetes-selector-lab.md`.
 
+For the fixed readiness lesson, define two clusters with
+`fixture: readiness-probe`, then reference them once with a `k8s-readiness`
+fence using `baseline` and `probe`. It exposes only the tested HTTP probe
+transition, observed Pod phase/Ready/UID/restart count, EndpointSlice count,
+and actual fixed-request result. The probe and restore controls change only
+the probe cluster; reset closes both clusters. A `k8s-view` placement that
+references either readiness cluster reads the same article-scoped state.
+Without JavaScript, the article keeps a recorded sequence table; it does not
+show functional-looking controls. See `docs/guides/kubernetes-readiness-lab.md`.
+
 The optional `k8s-topology` fence accepts `cluster` and optional plain-text
 `title`. It shows only the adapter's Pod snapshots, reported node names,
 Service selector, endpoint count, and simulated request result. Its controls

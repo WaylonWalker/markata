@@ -1,9 +1,11 @@
 // Each article owns its clusters. Removing a view only removes its subscription.
 const articles = new Map();
 let nextReasonId = 0;
+let nextReadinessDescriptionID = 0;
 class ClusterStore {
   constructor(fixture) {
     this.fixture = fixture;
+    this.readinessProbe = fixture === "readiness-probe";
     this.views = new Set();
     this.lab = null;
     this.busy = false;
@@ -15,6 +17,8 @@ class ClusterStore {
     this.operationError = null;
     this.pods = [];
     this.podSnapshotObserved = false;
+    this.initialPodUID = null;
+    this.probeChanged = false;
   }
 
   requestAdmission() {
@@ -86,6 +90,7 @@ class ClusterStore {
     }
     this.busy = true;
     this.operationError = null;
+    this.notify();
     try {
       if (operation === "start") {
         if (this.lab) return;
@@ -95,24 +100,39 @@ class ClusterStore {
         if (this.closed) return;
         const lab = openLab({
           broken: this.fixture === "selector-mismatch",
-          onChange: pods => { this.pods = pods; this.podSnapshotObserved = true; this.notify(); },
+          readinessProbe: this.readinessProbe,
+          onChange: pods => {
+            this.pods = pods;
+            this.podSnapshotObserved = true;
+            if (this.readinessProbe && !this.initialPodUID && pods.length) this.initialPodUID = pods[0].uid;
+            this.notify();
+          },
           onError: error => { this.message = String(error); this.notify(); },
         });
         this.lab = lab;
+        this.notify();
         await lab.ready;
         if (this.closed) return;
         await lab.waitForConvergence();
         this.message = "Cluster started";
       } else if (operation === "request" && this.lab) {
         this.message = "Sending request…";
-        this.result = "Pending";
-        this.resultState = "pending";
         this.notify();
         const response = await this.lab.request();
         this.result = response.status ? `HTTP ${response.status}` : response.code || response.error;
         this.resultState = response.status >= 200 && response.status < 300 ? "success" : "error";
         if (this.resultState === "success") this.lastSuccess = this.result;
         this.message = "Request complete";
+      } else if (operation === "fail-readiness" && this.lab && this.readinessProbe) {
+        this.message = "Failing readiness probe…";
+        await this.lab.setProbeFailed(true);
+        this.probeChanged = true;
+        this.message = "Readiness probe failed";
+      } else if (operation === "restore-readiness" && this.lab && this.readinessProbe) {
+        this.message = "Restoring readiness probe…";
+        await this.lab.setProbeFailed(false);
+        this.probeChanged = true;
+        this.message = "Readiness probe restored";
       } else if (operation === "repair-selector" && this.lab) {
         if (this.lab.state().selectorApp !== "missing") return;
         this.result = "Unsent";
@@ -122,6 +142,18 @@ class ClusterStore {
         this.notify();
         await this.lab.setBroken(false);
         this.message = "Selector repaired";
+      } else if (operation === "reset") {
+        const lab = this.lab;
+        this.lab = null;
+        await lab?.close();
+        this.pods = [];
+        this.podSnapshotObserved = false;
+        this.initialPodUID = null;
+        this.probeChanged = false;
+        this.result = "Unsent";
+        this.resultState = "unsent";
+        this.lastSuccess = "Unsent";
+        this.message = "Cluster reset";
       }
     } catch (error) {
       const failure = error instanceof Error ? error.message : String(error);
@@ -134,11 +166,13 @@ class ClusterStore {
       if (operation === "start" || this.lab?.state().closed) {
         const lab = this.lab;
         this.lab = null;
+        this.pods = [];
+        this.podSnapshotObserved = false;
+        this.initialPodUID = null;
+        this.probeChanged = false;
         this.result = "Unsent";
         this.resultState = "unsent";
         this.lastSuccess = "Unsent";
-        this.pods = [];
-        this.podSnapshotObserved = false;
         await lab?.close();
       }
     } finally {
@@ -160,6 +194,18 @@ function storeFor(element) {
   const stores = articles.get(article);
   const { cluster, fixture } = element.dataset;
   if (!stores.has(cluster)) stores.set(cluster, new ClusterStore(fixture));
+  return stores.get(cluster);
+}
+
+function articleStoresFor(element) {
+  const article = element.closest("article") || document;
+  if (!articles.has(article)) articles.set(article, new Map());
+  return articles.get(article);
+}
+
+function storeForCluster(element, cluster) {
+  const stores = articleStoresFor(element);
+  if (!stores.has(cluster)) stores.set(cluster, new ClusterStore("readiness-probe"));
   return stores.get(cluster);
 }
 
@@ -240,12 +286,30 @@ class LabComponent extends HTMLElement {
       this.button.disabled = false;
       this.button.hidden = Boolean(lab);
       this.button.setAttribute("aria-disabled", String(busy || Boolean(lab)));
-      const initial = this.store.fixture === "selector-match" ? "web" : "missing";
-      this.querySelector("[data-selector]").textContent = "app: " + (state?.selectorApp ?? initial);
-      this.querySelector("[data-count]").textContent = state?.endpointSliceObserved ? state.endpointCount : "—";
-      this.querySelector("[data-result]").textContent = this.store.result;
-      this.querySelector("[data-result]").dataset.state = this.store.resultState;
-      this.querySelector("[data-last-success]").textContent = this.store.lastSuccess;
+      if (this.store.readinessProbe) {
+        const pod = this.store.pods[0];
+        this.querySelector("[data-pod]").textContent = pod?.name ?? "Not observed";
+        this.querySelector("[data-phase]").textContent = pod?.phase ?? "Not observed";
+        const uid = this.querySelector("[data-uid]");
+        uid.textContent = pod?.uid ?? "Not observed";
+        if (pod?.uid) uid.title = `Pod UID within this cluster: ${pod.uid}`;
+        this.querySelector("[data-restarts]").textContent = pod?.restartCount ?? "Not reported";
+        this.querySelector("[data-probe]").textContent = state?.probeResponseStatus ? `HTTP ${state.probeResponseStatus}` : "Not observed";
+        this.querySelector("[data-ready]").textContent = pod ? String(pod.ready) : "Not observed";
+        this.querySelector("[data-count]").textContent = state?.endpointSliceObserved ? state.endpointCount : "Not observed";
+        this.querySelector("[data-result]").textContent = state?.lastRequest
+          ? state.lastRequest.status ? `HTTP ${state.lastRequest.status}` : state.lastRequest.code === "ECONNREFUSED" ? `Connection refused (${state.lastRequest.code})` : state.lastRequest.code || state.lastRequest.error || "Request failed"
+          : "Not sent";
+        this.querySelector("[data-last-success]").textContent = this.store.lastSuccess;
+      } else {
+        const initial = this.store.fixture === "selector-match" ? "web" : "missing";
+        this.querySelector("[data-selector]").textContent = "app: " + (state?.selectorApp ?? initial);
+        this.querySelector("[data-count]").textContent = state?.endpointSliceObserved ? state.endpointCount : "—";
+        const result = this.querySelector("[data-result]");
+        result.textContent = this.store.result;
+        result.dataset.state = this.store.resultState;
+        this.querySelector("[data-last-success]").textContent = this.store.lastSuccess;
+      }
     }
     let status = message;
     if (operation && !lab && message === "Initial configuration") status = "Start the cluster to use this action";
@@ -438,9 +502,180 @@ class LabComponent extends HTMLElement {
     return section;
   }
 }
+class ReadinessComponent extends HTMLElement {
+  connectedCallback() {
+    this.stores = new Map([
+      [this.dataset.baseline, storeForCluster(this, this.dataset.baseline)],
+      [this.dataset.probe, storeForCluster(this, this.dataset.probe)],
+    ]);
+    this.resetting = false;
+    this.lanes = new Map([...this.querySelectorAll("[data-lane]")].map(lane => [lane.dataset.lane, lane]));
+    this.descriptionPrefix = `k8s-readiness-${++nextReadinessDescriptionID}`;
+    for (const placeholder of this.querySelectorAll("span[data-control]")) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.operation = placeholder.dataset.operation;
+      const lane = placeholder.closest("[data-lane]");
+      if (lane) button.dataset.cluster = lane.dataset.cluster;
+      for (const attribute of placeholder.attributes) {
+        if (attribute.name.startsWith("aria-")) button.setAttribute(attribute.name, attribute.value);
+      }
+      button.textContent = placeholder.dataset.control;
+      placeholder.replaceWith(button);
+    }
+    this.buttons = [...this.querySelectorAll("button[data-operation]")];
+    for (const lane of this.lanes.values()) {
+      lane.querySelector("[data-reason]").id = `${this.descriptionPrefix}-${lane.dataset.lane}-reason`;
+      const output = lane.querySelector("output");
+      output.setAttribute("role", "status");
+      output.setAttribute("aria-live", "polite");
+      output.tabIndex = -1;
+    }
+    this.querySelector("[data-reset-reason]").id = `${this.descriptionPrefix}-reset-reason`;
+    this.querySelector("[data-fallback]").hidden = true;
+    for (const button of this.buttons) button.addEventListener("click", this);
+    for (const store of this.stores.values()) store.views.add(this);
+    this.render();
+  }
+
+  disconnectedCallback() {
+    for (const button of this.buttons || []) button.removeEventListener("click", this);
+    for (const store of this.stores?.values() || []) store.views.delete(this);
+  }
+
+  handleEvent(event) {
+    const button = event.currentTarget;
+    if (button.getAttribute("aria-disabled") === "true") return;
+    const operation = button.dataset.operation;
+    if (operation === "reset") {
+      void this.resetBoth();
+      return;
+    }
+    const store = this.stores.get(button.dataset.cluster);
+    if (store) void store.perform(operation);
+  }
+
+  async resetBoth() {
+    if (this.resetting || [...this.stores.values()].some(store => store.busy || store.closed)) return;
+    this.resetting = true;
+    this.render();
+    try {
+      await Promise.all([...this.stores.values()].map(store => store.perform("reset")));
+    } finally {
+      this.resetting = false;
+      this.render();
+    }
+  }
+
+  render() {
+    let anyStarted = false;
+    for (const lane of this.lanes.values()) {
+      const store = this.stores.get(lane.dataset.cluster);
+      const state = store.lab?.state();
+      const pod = store.pods[0];
+      const started = Boolean(store.lab);
+      anyStarted ||= started;
+      const settled = Boolean(state?.ready && state.endpointSliceObserved && pod &&
+        state.endpointCount === (pod.ready ? 1 : 0));
+      const requestAdmission = store.requestAdmission();
+      lane.dataset.state = store.operationError ? "error"
+        : store.busy ? "working"
+          : !started ? "idle"
+            : state?.probeResponseStatus === 503 ? "probe-failing" : "ready";
+      lane.querySelector("[data-pod]").textContent = pod?.name ?? "Not observed";
+      lane.querySelector("[data-phase]").textContent = pod?.phase ?? "Not observed";
+      const uid = lane.querySelector("[data-uid]");
+      uid.textContent = pod?.uid ?? "Not observed";
+      const uidContinuity = lane.querySelector("[data-uid-continuity]");
+      if (pod?.uid) {
+        const unchanged = store.initialPodUID === pod.uid;
+        uid.dataset.unchanged = String(unchanged);
+        uidContinuity.hidden = !unchanged;
+        uidContinuity.textContent = unchanged
+          ? store.probeChanged ? "UID unchanged from before the probe change." : "UID unchanged since this cluster started."
+          : "";
+      } else {
+        delete uid.dataset.unchanged;
+        uidContinuity.hidden = true;
+        uidContinuity.textContent = "";
+      }
+      lane.querySelector("[data-restarts]").textContent = pod?.restartCount ?? "Not reported";
+      lane.querySelector("[data-probe]").textContent = state?.probeResponseStatus ? `HTTP ${state.probeResponseStatus}` : "Not observed";
+      lane.querySelector("[data-ready]").textContent = pod ? String(pod.ready) : "Not observed";
+      lane.querySelector("[data-count]").textContent = state?.endpointSliceObserved ? String(state.endpointCount) : "Not observed";
+      const request = state?.lastRequest;
+      const result = request ? request.status ? `HTTP ${request.status}` : request.code === "ECONNREFUSED" ? `Connection refused (${request.code})` : request.code || request.error || "Request failed" : "Not sent";
+      const resultCell = lane.querySelector("[data-result]");
+      resultCell.textContent = result;
+      resultCell.dataset.state = request?.status
+        ? request.status >= 200 && request.status < 300 ? "success" : "error"
+        : request?.code ? "error" : "unsent";
+
+      const start = lane.querySelector('button[data-operation="start"]');
+      const startHadFocus = document.activeElement === start;
+      start.hidden = started;
+      start.disabled = false;
+      start.setAttribute("aria-disabled", String(store.busy || store.closed || started));
+      const requestButton = lane.querySelector('button[data-operation="request"]');
+      requestButton.disabled = false;
+      requestButton.setAttribute("aria-disabled", String(!requestAdmission.allowed));
+      const fail = lane.querySelector('button[data-operation="fail-readiness"]');
+      if (fail) fail.setAttribute("aria-disabled", String(store.busy || store.closed || !started || !settled || state?.probeResponseStatus === 503));
+      const restore = lane.querySelector('button[data-operation="restore-readiness"]');
+      if (restore) restore.setAttribute("aria-disabled", String(store.busy || store.closed || !started || !settled || state?.probeResponseStatus === 200));
+      const disabledButtons = [...lane.querySelectorAll('button[data-operation][aria-disabled="true"]')].filter(button => !button.hidden);
+      const reason = lane.querySelector("[data-reason]");
+      const reasonText = store.closed ? "Reset this experiment to start a new cluster."
+        : store.busy ? "Unavailable actions: wait for this cluster action to finish."
+          : !started ? "Unavailable actions: start this cluster first."
+            : !settled ? "Unavailable actions: wait for Pod and EndpointSlice state to settle."
+              : !requestAdmission.allowed ? `Unavailable actions: ${requestAdmission.reason}`
+              : state?.probeResponseStatus === 503 ? "Fail readiness probe is unavailable because the probe already returns HTTP 503."
+                : state?.probeResponseStatus === 200 && lane.dataset.lane === "probe" ? "Restore readiness probe is unavailable because the probe already returns HTTP 200." : "";
+      reason.textContent = disabledButtons.length ? reasonText : "";
+      reason.hidden = disabledButtons.length === 0;
+      for (const button of lane.querySelectorAll("button[data-operation]")) {
+        if (!button.hidden && button.getAttribute("aria-disabled") === "true") button.setAttribute("aria-describedby", reason.id);
+        else button.removeAttribute("aria-describedby");
+      }
+      const working = lane.querySelector("[data-working]");
+      working.textContent = store.busy ? "Working…" : "";
+      working.hidden = !store.busy;
+      if (startHadFocus && started) lane.querySelector("output").focus();
+
+      // Keep the polite status stable during convergence. Announce the captured
+      // state only after the action settles, so intermediate informer updates
+      // do not sound like extra events.
+      if (!store.busy) {
+        const output = lane.querySelector("output");
+        let status;
+        if (store.operationError) status = `${store.message.startsWith("Starting") ? "Cluster start failed" : "Lab action failed"}: ${store.operationError.message}`;
+        else if (!started) status = store.message === "Cluster reset" ? "Cluster reset. Start this cluster again to begin." : "Cluster has not been started.";
+        else if (!settled) status = "Waiting for Pod and EndpointSlice state to settle.";
+        else if (store.message === "Request complete") status = `Last simulated request: ${result}. EndpointSlice reports ${state.endpointCount} ready endpoint${state.endpointCount === 1 ? "" : "s"}. Pod Ready ${pod.ready}. restartCount ${pod.restartCount}.`;
+        else status = `Readiness probe HTTP ${state.probeResponseStatus}. Pod Ready ${pod.ready}. EndpointSlice reports ${state.endpointCount} ready endpoint${state.endpointCount === 1 ? "" : "s"}. restartCount ${pod.restartCount}.`;
+        if (output.textContent !== status) output.textContent = status;
+        output.dataset.resultState = store.operationError ? "error" : result === "Not sent" ? "unsent" : result.startsWith("HTTP 2") ? "success" : "error";
+      }
+    }
+    const reset = this.querySelector('button[data-operation="reset"]');
+    reset.disabled = false;
+    const resetUnavailable = this.resetting || [...this.stores.values()].some(store => store.busy || store.closed) || !anyStarted;
+    reset.setAttribute("aria-disabled", String(resetUnavailable));
+    const resetReason = this.querySelector("[data-reset-reason]");
+    const resetBusy = this.resetting || [...this.stores.values()].some(store => store.busy || store.closed);
+    resetReason.textContent = resetBusy ? "Wait for both clusters to finish before resetting."
+      : resetUnavailable ? "Start a cluster to enable reset." : "";
+    resetReason.hidden = !resetUnavailable;
+    if (resetUnavailable) reset.setAttribute("aria-describedby", resetReason.id);
+    else reset.removeAttribute("aria-describedby");
+  }
+}
+
 customElements.define("markata-k8s-view", class extends LabComponent {});
 customElements.define("markata-k8s-topology", class extends LabComponent {});
 customElements.define("markata-k8s-action", class extends LabComponent {});
+customElements.define("markata-k8s-readiness", ReadinessComponent);
 
 function closeArticle(article, stores) {
   for (const store of stores.values()) store.close();

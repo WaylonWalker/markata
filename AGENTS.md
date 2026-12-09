@@ -209,6 +209,15 @@ Before completing any feature, verify:
 
 ## Agent Gotchas
 
+### Experimental Kubernetes articles
+
+- Read `spec/spec/KUBERNETES_LABS.md` before changing the experimental lab fences or runtime.
+- Keep cluster definitions and accepted operations on the fixed-fixture allowlist. The `readiness-probe` fixture is a tested HTTP probe transition; it does not authorize arbitrary probes, manifests, commands, or images.
+- Views with the same cluster name share article-scoped state. Mounting, scrolling, or replacing a view must not start a cluster or replay an action.
+- Keep static/no-JavaScript and feed output readable, load runtime assets only on articles with live labs, and keep site authors/readers free of a Node.js requirement.
+- Run `npm test` and `npm run test:article` from `tools/kubernetes-labs` for engine or article changes. Build the article site and inspect mobile/light/dark Chromium screenshots before completing a reader-facing visual.
+- See `docs/guides/kubernetes-readiness-lab.md` and `docs/guides/kubernetes-selector-lab.md` for author examples and their limits.
+
 ### Template trees
 
 - This repo has two active template trees:

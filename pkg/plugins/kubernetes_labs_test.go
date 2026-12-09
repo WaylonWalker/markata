@@ -77,6 +77,56 @@ func TestKubernetesLab_TopologyArticle(t *testing.T) {
 	}
 }
 
+func TestKubernetesLab_ReadinessArticle(t *testing.T) {
+	input, err := os.ReadFile("../../tools/kubernetes-labs/article/pages/readiness.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	renderer := NewRenderMarkdownPlugin()
+	markdown, err := renderer.doRender(string(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	html, live, err := renderLabFences(markdown)
+	if err != nil || !live {
+		t.Fatalf("render live readiness fixture: live=%v err=%v", live, err)
+	}
+	for _, expected := range []string{
+		`<markata-k8s-readiness data-baseline="healthy" data-probe="incident">`,
+		"Two independent simulated clusters",
+		"data-operation=\"fail-readiness\"",
+		"data-operation=\"restore-readiness\"",
+		"Reset both clusters",
+		"data-lane=\"baseline\"",
+		"data-lane=\"probe\"",
+		"data-uid-continuity",
+		"data-reason",
+		"data-reset-reason",
+		"<dt>Pod phase</dt>",
+		"<dt>Pod UID (this cluster)</dt>",
+		"<dt>Container restartCount</dt>",
+		"<dt>Probe response</dt>",
+		"<dt>Pod Ready condition</dt>",
+		"<dt>EndpointSlice ready endpoints</dt>",
+		"role=\"status\" aria-live=\"polite\"",
+		"data-fallback",
+		"Interactive controls require JavaScript.",
+		"Stable within each cluster",
+	} {
+		if !strings.Contains(html, expected) {
+			t.Errorf("readiness article is missing %q", expected)
+		}
+	}
+	if got := strings.Count(html, "<markata-k8s-view"); got != 2 {
+		t.Fatalf("got %d compact readiness views, want 2", got)
+	}
+	for _, forbidden := range []string{"language-k8s-", "apiVersion", "markata/http", "<button", "<script"} {
+		if strings.Contains(html, forbidden) {
+			t.Errorf("unexpected %s in static readiness article", forbidden)
+		}
+	}
+}
+
 func TestKubernetesLab_FenceDiagnostics(t *testing.T) {
 	const cluster = "```k8s-cluster\nname: demo\nfixture: selector-match\n```\n"
 	renderer := NewRenderMarkdownPlugin()
@@ -90,6 +140,11 @@ func TestKubernetesLab_FenceDiagnostics(t *testing.T) {
 		{"definition-only cluster", cluster, "is not referenced by a view or action"},
 		{"unknown field", cluster + "```k8s-view\ncluster: demo\nimage: test\n```", "field image not found"},
 		{"unknown topology field", cluster + "```k8s-topology\ncluster: demo\nimage: test\n```", "field image not found"},
+		{"unknown readiness cluster", "```k8s-readiness\nbaseline: a\nprobe: b\n```", "baseline and probe must reference readiness-probe clusters"},
+		{"same readiness cluster", "```k8s-cluster\nname: demo\nfixture: readiness-probe\n```\n```k8s-readiness\nbaseline: demo\nprobe: demo\n```", "baseline and probe clusters must be independent"},
+		{"conflicting readiness lanes", "```k8s-cluster\nname: healthy\nfixture: readiness-probe\n```\n```k8s-cluster\nname: incident\nfixture: readiness-probe\n```\n```k8s-readiness\nbaseline: healthy\nprobe: incident\n```\n```k8s-readiness\nbaseline: incident\nprobe: healthy\n```", `cluster "incident" is assigned to both probe and baseline readiness lanes`},
+		{"wrong readiness fixture", cluster + strings.ReplaceAll(cluster, "demo", "other") + "```k8s-readiness\nbaseline: demo\nprobe: other\n```", "baseline and probe must reference readiness-probe clusters"},
+		{"unknown readiness field", "```k8s-readiness\nbaseline: a\nprobe: b\nimage: test\n```", "field image not found"},
 		{"injected name", strings.Replace(cluster, "name: demo", "name: '<button>'", 1), "invalid cluster name"},
 		{"third cluster", cluster + strings.ReplaceAll(cluster, "demo", "two") + strings.ReplaceAll(cluster, "demo", "three"), "maximum two"},
 		{"extra document", strings.Replace(cluster, "selector-match\n", "selector-match\n---\nfoo: bar\n", 1), "trailing YAML"},

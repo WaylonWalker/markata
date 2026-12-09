@@ -4888,7 +4888,8 @@ See [[plugin-development|Plugin Development Guide]] for complete instructions.
 
 The optional `experimental_kubernetes_labs` hook resolves named clusters in a
 single Markdown article and publishes the fixed selector simulation assets.
-Enable it for local fixture work. See the [selector lab guide](/docs/guides/kubernetes-selector-lab/).
+Enable it for local fixture work. See the [selector lab guide](/docs/guides/kubernetes-selector-lab/)
+and [readiness lab guide](/docs/guides/kubernetes-readiness-lab/).
 
 `k8s-topology` accepts `cluster` and optional plain-text `title`. It renders
 the adapter's observed Pod snapshots, reported node names, Service selector,
@@ -4897,3 +4898,13 @@ views and actions that use the same cluster name. Endpoint counts do not
 identify target Pods, and selector matching is labelled as expected. This
 fixed-fixture component does not display Deployment ownership, probes, Events,
 logs, latency, or real cluster state.
+
+`k8s-readiness` accepts `baseline`, `probe`, and an optional plain-text
+`title`. Both cluster definitions must use `fixture: readiness-probe`. It
+renders the verified fixed probe comparison with Start, Send same request,
+Fail readiness probe, Restore readiness probe, and Reset both clusters
+controls. A readiness `k8s-view` shows the same per-cluster Pod, probe,
+EndpointSlice, and request state. See the [readiness lab
+guide](/docs/guides/kubernetes-readiness-lab/) for the authoring example and
+limits. Arbitrary probe configuration, manifests, commands, and real cluster
+access are not supported.

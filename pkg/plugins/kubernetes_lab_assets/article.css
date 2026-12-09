@@ -1,6 +1,7 @@
 markata-k8s-view,
 markata-k8s-topology,
-markata-k8s-action {
+markata-k8s-action,
+markata-k8s-readiness {
   display: block;
   margin-block: 1.25rem;
 }
@@ -21,10 +22,8 @@ markata-k8s-view strong { font-size: 1.3rem; overflow-wrap: anywhere; }
 markata-k8s-view dl { display: flex; flex-wrap: wrap; gap: .75rem 2rem; margin: 1rem 0; }
 markata-k8s-view dt { font-size: .85rem; }
 markata-k8s-view dd { margin: 0; font-family: monospace; }
-markata-k8s-view [data-result][data-state="success"] { color: var(--color-success, currentColor); }
-markata-k8s-view [data-result][data-state="error"] { color: var(--color-error, currentColor); }
-markata-k8s-view [data-result][data-state="pending"] { color: var(--color-warning, currentColor); }
-:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action) button {
+
+:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness) button {
   min-width: 44px;
   min-height: 44px;
   padding: .45rem .9rem;
@@ -39,33 +38,39 @@ markata-k8s-view [data-result][data-state="pending"] { color: var(--color-warnin
   cursor: pointer;
 }
 
-:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action) button:hover:not(:disabled):not([aria-disabled="true"]) {
+:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness) button:hover:not(:disabled):not([aria-disabled="true"]) {
   background: color-mix(in srgb, var(--color-primary, currentColor) 12%, var(--color-surface, transparent));
 }
 
-:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action) button[aria-disabled="true"] {
-  border-color: var(--color-border, currentColor);
-  background: var(--color-surface, transparent);
+:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness) button[aria-disabled="true"] {
+  border: 1px dashed var(--color-border-strong, var(--color-border, currentColor));
+  background: color-mix(in srgb, var(--color-border-strong, var(--color-border, currentColor)) 24%, var(--color-surface, transparent));
   color: var(--color-text-muted, currentColor);
   cursor: not-allowed;
 }
+markata-k8s-readiness button:not([aria-disabled="true"]) {
+  background: var(--color-background, transparent);
+}
+:root[data-theme="light"] markata-k8s-readiness button[aria-disabled="true"] {
+  color: var(--color-text, currentColor);
+}
 
-:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action) button:focus-visible {
+:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness) button:focus-visible {
   outline: 3px solid var(--color-primary, currentColor);
   outline-offset: 3px;
 }
 
-:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action) output:focus-visible {
+:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness) output:focus-visible {
   outline: 3px solid var(--color-primary, currentColor);
   outline-offset: 3px;
 }
 
-:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action) button:disabled {
+:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness) button:disabled {
   opacity: .65;
   cursor: default;
 }
 
-:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action) output {
+:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness) output {
   font-size: .9rem;
 }
 
@@ -76,6 +81,138 @@ markata-k8s-action {
   gap: .4rem .75rem;
 }
 markata-k8s-action [data-reason] { color: var(--color-text-muted, currentColor); font-size: .85rem; }
+
+markata-k8s-readiness button {
+  appearance: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: .45rem .8rem;
+  border: 1px solid var(--color-primary, currentColor);
+  border-radius: .3rem;
+  background: var(--color-surface, transparent);
+  color: var(--color-text, currentColor);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+}
+markata-k8s-readiness button:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--color-primary, currentColor) 12%, var(--color-surface, transparent));
+}
+markata-k8s-readiness button[aria-disabled="true"] {
+  border-style: solid;
+  border-color: var(--color-border-strong, var(--color-text, currentColor));
+  background: color-mix(in srgb, var(--color-text-muted, currentColor) 14%, var(--color-surface, var(--color-background, transparent)));
+  color: var(--color-text, currentColor);
+  cursor: not-allowed;
+}
+markata-k8s-readiness button:focus-visible,
+markata-k8s-readiness output:focus-visible {
+  outline: 3px solid var(--color-primary, currentColor);
+  outline-offset: 3px;
+}
+markata-k8s-readiness output { font-size: .9rem; }
+
+markata-k8s-readiness .k8s-readiness {
+  margin: 0;
+  padding-block: clamp(1rem, 3vw, 1.5rem);
+  border-block: 1px solid var(--color-border, currentColor);
+  color: var(--color-text, inherit);
+  font-family: inherit;
+  font-size: 1rem;
+  font-style: normal;
+  line-height: 1.5;
+}
+.k8s-readiness figcaption { display: grid; gap: .2rem; text-align: start; }
+.k8s-readiness figcaption small,
+.k8s-readiness-view figcaption small {
+  color: var(--color-text-muted, currentColor);
+  font-size: .8rem;
+  letter-spacing: .035em;
+}
+.k8s-readiness figcaption h3 {
+  margin: .2rem 0 .35rem;
+  font-size: clamp(1.1rem, 2vw, 1.35rem);
+  line-height: 1.25;
+  color: var(--color-text, currentColor);
+  font-style: normal;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+.k8s-readiness__reset { display: grid; justify-items: end; gap: .35rem; margin-block: .5rem; }
+.k8s-readiness__reset small,
+.k8s-readiness__reason {
+  margin: 0;
+  color: var(--color-text-muted, currentColor);
+  font-size: .82rem;
+}
+.k8s-readiness__lanes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(1rem, 3vw, 2rem);
+}
+.k8s-readiness__lane {
+  min-width: 0;
+  padding-block: .7rem .5rem;
+  border-block-start: 2px solid var(--color-border, currentColor);
+}
+.k8s-readiness__lane[data-state="ready"] { border-color: var(--color-success, currentColor); }
+.k8s-readiness__lane[data-state="probe-failing"] { border-color: var(--color-warning, currentColor); }
+.k8s-readiness__lane h4 { margin: 0 0 .25rem; font-size: 1.15rem; font-weight: 700; }
+.k8s-readiness__lane > p { margin: 0 0 .7rem; color: var(--color-text-muted, currentColor); font-size: .9rem; }
+.k8s-readiness__lane dl,
+.k8s-readiness-view dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  margin: 0;
+}
+.k8s-readiness__lane dl > div,
+.k8s-readiness-view dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: .5rem;
+  padding-block: .35rem;
+  border-block-end: 1px solid var(--color-border, currentColor);
+}
+.k8s-readiness__lane dt,
+.k8s-readiness-view dt { color: var(--color-text-muted, currentColor); font-size: .85rem; font-weight: 600; }
+.k8s-readiness__lane dd,
+.k8s-readiness-view dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.k8s-readiness__lane [data-uid],
+.k8s-readiness-view [data-uid] {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: .78rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.k8s-readiness__lane [data-result][data-state="success"] { color: var(--color-success, currentColor); font-weight: 650; }
+.k8s-readiness__lane [data-result][data-state="error"] { color: var(--color-error, currentColor); font-weight: 650; }
+:root[data-theme="light"] .k8s-readiness__lane [data-result][data-state="success"],
+:root[data-theme="light"] .k8s-readiness__lane output[data-result-state="success"] {
+  color: color-mix(in srgb, var(--color-success, currentColor) 70%, var(--color-text, currentColor) 30%);
+}
+:root[data-theme="light"] .k8s-readiness__lane [data-result][data-state="error"],
+:root[data-theme="light"] .k8s-readiness__lane output[data-result-state="error"] {
+  color: color-mix(in srgb, var(--color-error, currentColor) 78%, var(--color-text, currentColor) 22%);
+}
+.k8s-readiness__controls { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: .8rem; }
+.k8s-readiness__reason { margin-block-start: .5rem; }
+.k8s-readiness__lane [data-working] { display: block; min-height: 1.4em; margin-block-start: .6rem; color: var(--color-text-muted, currentColor); font-size: .9rem; }
+.k8s-readiness__lane [data-uid-continuity]:not([hidden]) {
+  display: block;
+  margin-block-start: .15rem;
+  color: var(--color-text-muted, currentColor);
+  font-family: inherit;
+  font-size: .8rem;
+}
+.k8s-readiness__lane output { display: block; min-height: 2.7em; margin-block-start: .35rem; color: var(--color-text, currentColor); }
+.k8s-readiness__lane output[data-result-state="error"] { color: var(--color-error, currentColor); }
+.k8s-readiness__lane output[data-result-state="success"] { color: var(--color-success, currentColor); }
+.k8s-readiness [data-fallback] { margin-block-start: 1rem; }
+.k8s-readiness [data-fallback] table { width: 100%; table-layout: fixed; font-size: .8rem; }
+.k8s-readiness [data-fallback] th,
+.k8s-readiness [data-fallback] td { padding: .35rem; overflow-wrap: anywhere; vertical-align: top; }
 
 markata-k8s-topology .k8s-topology {
   --topology-gap: clamp(.75rem, 2vw, 1.25rem);
@@ -274,13 +411,23 @@ markata-k8s-topology .k8s-topology {
   .k8s-topology__service dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+@media (max-width: 54.99rem) {
+  .k8s-readiness__lanes { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media (max-width: 30rem) {
   .k8s-topology__service dl { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
   .k8s-topology__service dd { margin-block-end: .4rem; }
+  .k8s-readiness__lane dl > div,
+  .k8s-readiness-view dl > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .k8s-readiness__lane dd,
+  .k8s-readiness-view dd { margin-block-end: .25rem; }
+  .k8s-readiness__lane [data-uid] { font-size: .85rem; }
+  .k8s-readiness [data-fallback] table { font-size: .7rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :is(markata-k8s-view, markata-k8s-topology, markata-k8s-action) button { transition: none; }
+  :is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness) button { transition: none; }
 }
 
 @media (forced-colors: active) {
@@ -293,7 +440,7 @@ markata-k8s-topology .k8s-topology {
   .k8s-topology__service,
   .k8s-topology__node,
   .k8s-topology__controls [data-control],
-  :is(markata-k8s-view, markata-k8s-topology, markata-k8s-action) button {
+  :is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness) button {
     border-color: CanvasText;
   }
 }

@@ -17,15 +17,18 @@ import (
 )
 
 const (
-	kubernetesLabHook = "experimental_kubernetes_labs"
-	labClusterKind    = "cluster"
-	labActionKind     = "action"
-	labTopologyKind   = "topology"
-	labPodLabel       = "web"
+	kubernetesLabHook   = "experimental_kubernetes_labs"
+	labClusterKind      = "cluster"
+	labViewKind         = "view"
+	labTopologyKind     = "topology"
+	labActionKind       = "action"
+	labReadinessKind    = "readiness"
+	labReadinessFixture = "readiness-probe"
+	labPodLabel         = "web"
 )
 
 var (
-	labBlockPattern = regexp.MustCompile(`(?s)<pre><code class="language-k8s-(cluster|view|topology|action)">(.*?)</code></pre>`)
+	labBlockPattern = regexp.MustCompile(`(?s)<pre><code class="language-k8s-(cluster|view|topology|action|readiness)">(.*?)</code></pre>`)
 	labClusterName  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 	//go:embed kubernetes_lab_assets
@@ -98,6 +101,7 @@ func (p *kubernetesLabsPlugin) Write(m *lifecycle.Manager) error {
 
 type labFence struct {
 	kind, cluster, fixture, title, operation string
+	baseline, probe                          string
 }
 
 func parseLabFence(kind, body string) (labFence, error) {
@@ -107,52 +111,100 @@ func parseLabFence(kind, body string) (labFence, error) {
 	}
 	decoder := yaml.NewDecoder(strings.NewReader(body))
 	decoder.KnownFields(true)
+	var err error
 	switch kind {
 	case labClusterKind:
-		var def struct{ Name, Fixture string }
-		if err := decoder.Decode(&def); err != nil {
-			return f, err
-		}
-		f.cluster, f.fixture = def.Name, def.Fixture
-		if f.fixture == "" {
-			fixture, err := matchInlineFixture(decoder)
-			if err != nil {
-				return f, err
-			}
-			f.fixture = fixture
-		}
-		if f.fixture != "selector-match" && f.fixture != "selector-mismatch" {
-			return f, errors.New("expected selector-match or selector-mismatch fixture")
-		}
-	case "view", labTopologyKind:
-		var view struct{ Cluster, Title string }
-		if err := decoder.Decode(&view); err != nil {
-			return f, err
-		}
-		f.cluster, f.title = view.Cluster, view.Title
-		if f.title == "" {
-			if kind == labTopologyKind {
-				f.title = "Cluster topology"
-			} else {
-				f.title = "Service endpoints"
-			}
-		}
+		f, err = parseLabCluster(decoder)
+	case labViewKind, labTopologyKind:
+		f, err = parseLabView(kind, decoder)
 	case labActionKind:
-		var action struct{ Cluster, Operation string }
-		if err := decoder.Decode(&action); err != nil {
-			return f, err
-		}
-		f.cluster, f.operation = action.Cluster, action.Operation
-		if f.operation != "request" && f.operation != "repair-selector" {
-			return f, errors.New("expected request or repair-selector operation")
-		}
+		f, err = parseLabAction(decoder)
+	case labReadinessKind:
+		f, err = parseLabReadiness(decoder)
+	default:
+		err = errors.New("unsupported Kubernetes lab fence")
 	}
-	if !labClusterName.MatchString(f.cluster) {
+	f.kind = kind
+	if err != nil {
+		return f, err
+	}
+	if f.kind != labReadinessKind && !labClusterName.MatchString(f.cluster) {
 		return f, errors.New("invalid cluster name")
 	}
 	var trailing yaml.Node
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		return f, errors.New("unexpected trailing YAML document")
+	}
+	return f, nil
+}
+
+func parseLabCluster(decoder *yaml.Decoder) (labFence, error) {
+	var def struct{ Name, Fixture string }
+	if err := decoder.Decode(&def); err != nil {
+		return labFence{}, err
+	}
+	f := labFence{kind: labClusterKind, cluster: def.Name, fixture: def.Fixture}
+	if f.fixture == "" {
+		fixture, err := matchInlineFixture(decoder)
+		if err != nil {
+			return labFence{}, err
+		}
+		f.fixture = fixture
+	}
+	switch f.fixture {
+	case "selector-match", "selector-mismatch", labReadinessFixture:
+		return f, nil
+	default:
+		return labFence{}, errors.New("expected selector-match, selector-mismatch, or readiness-probe fixture")
+	}
+}
+
+func parseLabView(kind string, decoder *yaml.Decoder) (labFence, error) {
+	var view struct{ Cluster, Title string }
+	if err := decoder.Decode(&view); err != nil {
+		return labFence{}, err
+	}
+	f := labFence{kind: kind, cluster: view.Cluster, title: view.Title}
+	if f.title == "" {
+		if kind == labTopologyKind {
+			f.title = "Cluster topology"
+		} else {
+			f.title = "Service endpoints"
+		}
+	}
+	return f, nil
+}
+
+func parseLabAction(decoder *yaml.Decoder) (labFence, error) {
+	var action struct{ Cluster, Operation string }
+	if err := decoder.Decode(&action); err != nil {
+		return labFence{}, err
+	}
+	f := labFence{kind: labActionKind, cluster: action.Cluster, operation: action.Operation}
+	if f.operation != "request" && f.operation != "repair-selector" {
+		return labFence{}, errors.New("expected request or repair-selector operation")
+	}
+	return f, nil
+}
+
+func parseLabReadiness(decoder *yaml.Decoder) (labFence, error) {
+	var comparison struct {
+		Baseline string
+		Probe    string
+		Title    string
+	}
+	if err := decoder.Decode(&comparison); err != nil {
+		return labFence{}, err
+	}
+	f := labFence{kind: labReadinessKind, baseline: comparison.Baseline, probe: comparison.Probe, title: comparison.Title}
+	if f.title == "" {
+		f.title = "Readiness probe comparison"
+	}
+	if !labClusterName.MatchString(f.baseline) || !labClusterName.MatchString(f.probe) {
+		return labFence{}, errors.New("invalid readiness cluster name")
+	}
+	if f.baseline == f.probe {
+		return labFence{}, errors.New("baseline and probe clusters must be independent")
 	}
 	return f, nil
 }
@@ -201,28 +253,27 @@ func renderLabFences(body string) (rendered string, live bool, err error) {
 		}
 		fences = append(fences, f)
 	}
-	startViews := make(map[string]bool)
-	referenced := make(map[string]bool)
 	for i, f := range fences {
-		if f.kind == labClusterKind {
+		if f.kind != labReadinessKind {
 			continue
 		}
-		if _, ok := defs[f.cluster]; !ok {
-			return "", false, fmt.Errorf("k8s-%s fence %d: unknown cluster %q", f.kind, i+1, f.cluster)
-		}
-		referenced[f.cluster] = true
-		if f.kind == "view" {
-			startViews[f.cluster] = true
+		if defs[f.baseline] != labReadinessFixture || defs[f.probe] != labReadinessFixture {
+			return "", false, fmt.Errorf("k8s-readiness fence %d: baseline and probe must reference readiness-probe clusters", i+1)
 		}
 	}
+	readinessRoles := make(map[string]string)
 	for i, f := range fences {
-		if f.kind == labActionKind && !startViews[f.cluster] {
-			return "", false, fmt.Errorf("k8s-action fence %d: cluster %q needs a k8s-view fence to start it", i+1, f.cluster)
+		if f.kind != labReadinessKind {
+			continue
 		}
-	}
-	for i, f := range fences {
-		if f.kind == labClusterKind && !referenced[f.cluster] {
-			return "", false, fmt.Errorf("k8s-cluster fence %d: cluster %q is not referenced by a view or action", i+1, f.cluster)
+		for _, assignment := range []struct{ cluster, role string }{
+			{f.baseline, "baseline"},
+			{f.probe, "probe"},
+		} {
+			if previous, exists := readinessRoles[assignment.cluster]; exists && previous != assignment.role {
+				return "", false, fmt.Errorf("k8s-readiness fence %d: cluster %q is assigned to both %s and %s readiness lanes", i+1, assignment.cluster, previous, assignment.role)
+			}
+			readinessRoles[assignment.cluster] = assignment.role
 		}
 	}
 
@@ -234,7 +285,14 @@ func renderLabFences(body string) (rendered string, live bool, err error) {
 		if f.kind == labClusterKind {
 			continue
 		}
-		fixture := defs[f.cluster]
+		fixture, ok := defs[f.cluster]
+		if f.kind == labReadinessKind {
+			out.WriteString(f.readinessComponent())
+			continue
+		}
+		if !ok {
+			return "", false, fmt.Errorf("k8s-%s fence %d: unknown cluster %q", f.kind, i+1, f.cluster)
+		}
 		out.WriteString(f.component(fixture))
 	}
 	out.WriteString(body[last:])
@@ -243,7 +301,7 @@ func renderLabFences(body string) (rendered string, live bool, err error) {
 
 func (f labFence) component(fixture string) string {
 	attrs := fmt.Sprintf(`data-cluster=%q data-fixture=%q`, f.cluster, fixture)
-	if f.kind == labActionKind {
+	if f.kind == "action" {
 		label := "Send simulated request"
 		fallback := "The simulated request uses the web Service’s NodePort."
 		if f.operation == "repair-selector" {
@@ -287,5 +345,39 @@ func (f labFence) component(fixture string) string {
 </figure>
 </markata-k8s-topology>`, attrs, f.cluster, html.EscapeString(f.title), selector, html.EscapeString(routeExpectation))
 	}
+	if fixture == labReadinessFixture {
+		return fmt.Sprintf(`<markata-k8s-view %s><figure class="k8s-readiness-view"><figcaption><small>Simulated cluster · %s</small><strong>%s</strong></figcaption><dl><div><dt>Pod</dt><dd data-pod>Not observed</dd></div><div><dt>Pod phase</dt><dd data-phase>Not observed</dd></div><div><dt>Pod UID (this cluster)</dt><dd data-uid>Not observed</dd></div><div><dt>Container restartCount</dt><dd data-restarts>Not observed</dd></div><div><dt>Probe response</dt><dd data-probe>Not observed</dd></div><div><dt>Pod Ready condition</dt><dd data-ready>Not observed</dd></div><div><dt>EndpointSlice ready endpoints</dt><dd data-count>Not observed</dd></div><div><dt>Last simulated request</dt><dd data-result>Not sent</dd></div><div><dt>Last successful request</dt><dd data-last-success>Not sent</dd></div></dl><span data-control="Start cluster"></span> <output>Start the cluster to inspect the same live state.</output></figure></markata-k8s-view>`, attrs, f.cluster, html.EscapeString(f.title))
+	}
 	return fmt.Sprintf(`<markata-k8s-view %s><figure><figcaption><small>Simulated cluster · %s</small><strong>%s</strong></figcaption><dl><div><dt>Service selector</dt><dd data-selector>app: %s</dd></div><div><dt>Ready endpoints</dt><dd data-count>—</dd></div><div><dt>Latest request</dt><dd data-result data-state="unsent">Unsent</dd></div><div><dt>Last successful request</dt><dd data-last-success>Unsent</dd></div></dl><span data-control="Start cluster"></span> <output>Initial configuration</output></figure></markata-k8s-view>`, attrs, f.cluster, html.EscapeString(f.title), selector)
+}
+
+func (f labFence) readinessComponent() string {
+	return fmt.Sprintf(`<markata-k8s-readiness data-baseline=%q data-probe=%q>
+<figure class="k8s-readiness">
+  <figcaption><small>Two independent simulated clusters</small><h3>%s</h3></figcaption>
+  <div class="k8s-readiness__reset"><span data-control="Reset both clusters" data-operation="reset" aria-disabled="true">Reset both clusters</span><small data-reset-reason hidden></small></div>
+  <div class="k8s-readiness__lanes">
+    <section class="k8s-readiness__lane" data-lane="baseline" data-cluster=%q aria-label="Healthy reference cluster">
+      <h4>Healthy reference</h4>
+      <p>The fixed readiness endpoint stays at HTTP 200.</p>
+      <dl><div><dt>Pod</dt><dd data-pod>Not observed</dd></div><div><dt>Pod phase</dt><dd data-phase>Not observed</dd></div><div><dt>Pod UID (this cluster)</dt><dd><span data-uid>Not observed</span><small data-uid-continuity hidden></small></dd></div><div><dt>Container restartCount</dt><dd data-restarts>Not observed</dd></div><div><dt>Probe response</dt><dd data-probe>Not observed</dd></div><div><dt>Pod Ready condition</dt><dd data-ready>Not observed</dd></div><div><dt>EndpointSlice ready endpoints</dt><dd data-count>Not observed</dd></div><div><dt>Last simulated request</dt><dd data-result>Not sent</dd></div></dl>
+      <div class="k8s-readiness__controls"><span data-control="Start cluster" data-operation="start" aria-disabled="true">Start cluster</span><span data-control="Send same request" data-operation="request" aria-disabled="true">Send same request</span></div>
+      <p class="k8s-readiness__reason" data-reason hidden></p>
+      <span data-working aria-live="off" hidden></span><output role="status" aria-live="polite" tabindex="-1">Start the cluster to inspect its fixed readiness probe.</output>
+    </section>
+    <section class="k8s-readiness__lane" data-lane="probe" data-cluster=%q aria-label="Probe cluster">
+      <h4>Probe lane</h4>
+      <p>The same workload starts healthy. Change only its readiness response.</p>
+      <dl><div><dt>Pod</dt><dd data-pod>Not observed</dd></div><div><dt>Pod phase</dt><dd data-phase>Not observed</dd></div><div><dt>Pod UID (this cluster)</dt><dd><span data-uid>Not observed</span><small data-uid-continuity hidden></small></dd></div><div><dt>Container restartCount</dt><dd data-restarts>Not observed</dd></div><div><dt>Probe response</dt><dd data-probe>Not observed</dd></div><div><dt>Pod Ready condition</dt><dd data-ready>Not observed</dd></div><div><dt>EndpointSlice ready endpoints</dt><dd data-count>Not observed</dd></div><div><dt>Last simulated request</dt><dd data-result>Not sent</dd></div></dl>
+      <div class="k8s-readiness__controls"><span data-control="Start cluster" data-operation="start" aria-disabled="true">Start cluster</span><span data-control="Fail readiness probe" data-operation="fail-readiness" aria-disabled="true">Fail readiness probe</span><span data-control="Restore readiness probe" data-operation="restore-readiness" aria-disabled="true">Restore readiness probe</span><span data-control="Send same request" data-operation="request" aria-disabled="true">Send same request</span></div>
+      <p class="k8s-readiness__reason" data-reason hidden></p>
+      <span data-working aria-live="off" hidden></span><output role="status" aria-live="polite" tabindex="-1">Start the cluster to inspect its fixed readiness probe.</output>
+    </section>
+  </div>
+  <div data-fallback>
+    <p>Interactive controls require JavaScript. This recorded fixed-fixture sequence is evidence, not a live cluster.</p>
+    <table><thead><tr><th>Probe</th><th>Pod phase</th><th>Pod Ready</th><th>EndpointSlice ready count</th><th>Simulated request</th><th>restartCount</th><th>UID</th></tr></thead><tbody><tr><td>HTTP 200</td><td>Running</td><td>True</td><td>1</td><td>HTTP 200</td><td>0</td><td>Stable within each cluster</td></tr><tr><td>HTTP 503</td><td>Running</td><td>False</td><td>0</td><td>Connection refused (ECONNREFUSED)</td><td>0</td><td>Same Pod within the probe cluster</td></tr><tr><td>HTTP 200</td><td>Running</td><td>True</td><td>1</td><td>HTTP 200</td><td>0</td><td>Same Pod within the probe cluster</td></tr></tbody></table>
+  </div>
+</figure>
+</markata-k8s-readiness>`, f.baseline, f.probe, html.EscapeString(f.title), f.baseline, f.probe)
 }
