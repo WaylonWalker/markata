@@ -43,6 +43,8 @@ func TestKubernetesLab_FenceDiagnostics(t *testing.T) {
 		{"unknown", "```k8s-view\ncluster: other\n```", "fence 1: unknown cluster"},
 		{"unresolved action", "```k8s-action\ncluster: other\noperation: request\n```", "fence 1: unknown cluster"},
 		{"unknown operation", cluster + "```k8s-action\ncluster: demo\noperation: exec\n```", "expected request or repair-selector"},
+		{"action-only cluster", cluster + "```k8s-action\ncluster: demo\noperation: request\n```", "needs a k8s-view fence to start it"},
+		{"definition-only cluster", cluster, "is not referenced by a view or action"},
 		{"unknown field", cluster + "```k8s-view\ncluster: demo\nimage: test\n```", "field image not found"},
 		{"injected name", strings.Replace(cluster, "name: demo", "name: '<button>'", 1), "invalid cluster name"},
 		{"third cluster", cluster + strings.ReplaceAll(cluster, "demo", "two") + strings.ReplaceAll(cluster, "demo", "three"), "maximum two"},
@@ -58,6 +60,23 @@ func TestKubernetesLab_FenceDiagnostics(t *testing.T) {
 				t.Errorf("got body %q, live=%v, err=%v, want %s", body, live, err, tc.want)
 			}
 		})
+	}
+}
+
+func TestKubernetesLab_ForwardViewCanStartActionCluster(t *testing.T) {
+	input := "```k8s-view\ncluster: demo\n```\n```k8s-action\ncluster: demo\noperation: request\n```\n```k8s-cluster\nname: demo\nfixture: selector-match\n```"
+	renderer := NewRenderMarkdownPlugin()
+	markdown, err := renderer.doRender(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, live, err := renderLabFences(markdown)
+	if err != nil || !live {
+		t.Fatalf("render forward references: live=%v err=%v", live, err)
+	}
+	if !strings.Contains(body, `<markata-k8s-view data-cluster="demo" data-fixture="selector-match">`) ||
+		!strings.Contains(body, `<markata-k8s-action data-cluster="demo" data-fixture="selector-match" data-operation="request">`) {
+		t.Fatalf("forward references were not resolved: %s", body)
 	}
 }
 

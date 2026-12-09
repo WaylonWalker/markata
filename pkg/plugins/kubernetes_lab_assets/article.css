@@ -13,6 +13,9 @@ markata-k8s-view strong { font-size: 1.3rem; overflow-wrap: anywhere; }
 markata-k8s-view dl { display: flex; flex-wrap: wrap; gap: .75rem 2rem; margin: 1rem 0; }
 markata-k8s-view dt { font-size: .85rem; }
 markata-k8s-view dd { margin: 0; font-family: monospace; }
+markata-k8s-view [data-result][data-state="success"] { color: var(--color-success, currentColor); }
+markata-k8s-view [data-result][data-state="error"] { color: var(--color-error, currentColor); }
+markata-k8s-view [data-result][data-state="pending"] { color: var(--color-warning, currentColor); }
 :is(markata-k8s-view, markata-k8s-action) button {
   min-height: 44px;
   padding: .45rem .9rem;
