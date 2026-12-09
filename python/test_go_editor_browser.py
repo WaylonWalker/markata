@@ -234,6 +234,39 @@ class GoEditorBrowserTest(unittest.TestCase):
             expect(self.preview.locator("tbody tr").first).to_contain_text("A")
             expect(self.preview.locator('script[src$="/js/sortable-tables.js"]')).to_have_count(1)
 
+    def test_opt_in_searchable_table_and_sorting(self):
+        for title in ["First inventory", "Second inventory"]:
+            self.edit(f"""# {title}
+
+::: md-table
+
+| Service | Count | Status |
+| --- | ---: | --- |
+| Worker | 10 | Failing |
+| API | 2 | Passing |
+| Database | 1 | Passing |
+
+:::
+
+| Plain |
+| --- |
+| No search |
+""")
+            expect(self.preview.locator("h1")).to_have_text(title)
+            wrapper = self.preview.locator(".md-table")
+            expect(wrapper.locator('input[type="search"]')).to_have_count(1)
+            wrapper.get_by_label("Column").select_option("2")
+            wrapper.get_by_label("Search rows").fill("PASSING")
+            expect(wrapper.locator("tbody tr:visible")).to_have_count(2)
+            expect(wrapper.get_by_role("status")).to_have_text("2 of 3 rows")
+            wrapper.get_by_role("button", name="Sort by Count").click()
+            expect(wrapper.locator("tbody tr:visible").first).to_contain_text("Database")
+            wrapper.get_by_label("Search rows").fill("missing")
+            expect(wrapper.get_by_role("status")).to_have_text("0 of 3 rows")
+            wrapper.get_by_role("button", name="Clear search").click()
+            expect(wrapper.locator("tbody tr:visible")).to_have_count(3)
+            expect(self.preview.locator('input[type="search"]')).to_have_count(1)
+
     def test_charts_and_mermaid_update_without_reloading(self):
         for label in ["First", "Second"]:
             self.edit(f'''# {label}

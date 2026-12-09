@@ -196,3 +196,7 @@ Implementations SHOULD test at minimum:
 3. content after an inner close remains inside the outer container
 4. named and attributed `:::` lines are treated as openers
 5. bare colon-only markers are the documented closing form
+
+## Searchable tables
+
+A `md-table` container with one direct simple table (one body, rectangular cells) opts in to client-side case-insensitive substring search across all cells or a selected column. It MUST preserve the source table, sorting, authored hidden rows, and complete no-JS/print output. Controls MUST be keyboard accessible, report the visible row count, and initialize idempotently during partial navigation and preview updates. Unsupported shapes remain readable ordinary tables. Search MUST NOT execute code, persist reader input, or make network requests.

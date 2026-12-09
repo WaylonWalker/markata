@@ -553,6 +553,28 @@ pages that contain a header table.
 | `\|:---:\|` | Center |
 | `\|---:\|` | Right |
 
+#### Searchable tables
+
+Wrap one regular Markdown table in `md-table` to add a search field,
+column selector, clear button, and visible row count. Search is case-insensitive
+substring matching within cells, optionally limited to a column. Existing sorting
+works on all rows and does not clear the search. With no JavaScript all rows remain
+visible, and printing includes all rows. Use one direct table per container;
+merged cells and multiple tables are not supported by the enhancement.
+This is local reader-side state, not a change to the article or live data.
+
+````markdown
+::: md-table
+
+| Service | Latency | Status |
+| --- | ---: | --- |
+| API | 24 ms | Passing |
+| Database | 12 ms | Passing |
+| Worker | 250 ms | Failing |
+
+:::
+````
+
 ### Strikethrough
 
 **Input:**
