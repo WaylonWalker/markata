@@ -561,6 +561,8 @@ substring matching within cells, optionally limited to a column. Existing sortin
 works on all rows and does not clear the search. With no JavaScript all rows remain
 visible, and printing includes all rows. Use one direct table per container;
 merged cells and multiple tables are not supported by the enhancement.
+Sites with custom CSS purge attribute allowlists should retain
+`data-markata-table-search` and `data-markata-search-hidden`.
 This is local reader-side state, not a change to the article or live data.
 
 ````markdown
