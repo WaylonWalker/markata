@@ -1310,6 +1310,7 @@ func feedToMap(f *models.FeedConfig) map[string]interface{} {
 		"simple":   f.HasView(models.FeedViewSimple),
 		"calendar": f.HasView(models.FeedViewCalendar),
 		"shorts":   f.HasView(models.FeedViewShorts),
+		"daily":    f.Formats.HTML && f.HasView(models.FeedViewDaily),
 	}
 
 	formats := map[string]interface{}{

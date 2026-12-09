@@ -249,3 +249,7 @@ Wide dedicated calendar pages show four theme-surface month panels per row (thre
 ### Recent publication times
 
 Use an RFC3339 publication timestamp (including timezone) when posting a rapid activity log. Default feed cards display relative time for recent timestamped posts; date-only frontmatter remains an absolute date. Do not fabricate a clock for date-only posts.
+
+### Daily activity view
+
+For busy publishing feeds opt in with `views = ["default", "simple", "calendar", "daily"]`. The Daily view groups dated posts into static pages with at most 100 rows per page and media counts. Preserve the default view.
