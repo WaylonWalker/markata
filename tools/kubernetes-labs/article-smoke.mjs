@@ -117,8 +117,14 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   const topologyViews = `Array.from(${topology})`;
   assert.deepEqual(await evaluate(`${topologyViews}.map(view => view.dataset.cluster)`), ["healthy", "incident", "incident"]);
   assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, priorEngineRequests, "the topology page must wait for reader activation");
-  await evaluate(`${topologyViews}[0].querySelector('[data-operation="start"]').click(); ${topologyViews}[1].querySelector('[data-operation="start"]').click()`);
-  assert.deepEqual(await evaluate(`${topologyViews}.map(view => view.querySelector('[data-operation="request"]').getAttribute("aria-disabled"))`), ["true", "true", "true"]);
+  await evaluate(`${topologyViews}[0].querySelector('[data-operation="start"]').focus()`);
+  await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", unmodifiedText: "\r", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  await until(`${topologyCounts}[0].startsWith("2 ready endpoints") && !${topologyViews}[0].store.busy`);
+  assert.equal(await evaluate(`document.activeElement === ${topologyViews}[0].querySelector("[data-topology-status]")`), true, "starting a cluster moves keyboard focus to its live status");
+  assert.equal(await evaluate(`${topologyViews}[0].querySelector("[data-topology-status]").getAttribute("aria-live")`), "polite");
+  await evaluate(`${topologyViews}[1].querySelector('[data-operation="start"]').click()`);
+  assert.deepEqual(await evaluate(`${topologyViews}.map(view => view.querySelector('[data-operation="request"]').getAttribute("aria-disabled"))`), ["false", "true", "true"]);
   await until(`${topologyCounts}[0].startsWith("2 ready endpoints") && ${topologyCounts}[1].startsWith("0 ready endpoints")`);
   await until(`${topologyViews}[0].querySelectorAll(".k8s-topology__pod-name").length === 2 && ${topologyViews}[1].querySelectorAll(".k8s-topology__pod-name").length === 2`);
   await until(`${topologyViews}[0].querySelectorAll(".k8s-topology__pod-state--ready").length === 2 && ${topologyViews}[1].querySelectorAll(".k8s-topology__pod-state--ready").length === 2`);
@@ -258,6 +264,20 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   ]);
   await until(`${topologyViews}[1].querySelectorAll(".k8s-topology__pod-state--ready").length === 2`);
   await until(`${topologyViews}[2].querySelector('[data-operation="request"]').disabled === false && ${topologyViews}[2].querySelector('[data-operation="request"]').getAttribute("aria-disabled") === "false"`);
+  await evaluate(`{
+    const view=${topologyViews}[2];
+    const lab=view.store.lab;
+    view.__request=lab.request.bind(lab);
+    lab.request=async()=>({code:"ECONNREFUSED"});
+    view.querySelector('[data-operation="request"]').click();
+  }`);
+  await until(`${topologyViews}[2].querySelector("[data-topology-status]").textContent.includes("despite 2 ready endpoints reported")`);
+  assert.equal(await evaluate(`${topologyViews}[2].querySelector("[data-topology-status]").textContent`), "Last simulated request: Connection refused (ECONNREFUSED) despite 2 ready endpoints reported.");
+  await evaluate(`{
+    const view=${topologyViews}[2];
+    view.store.lab.request=view.__request;
+    delete view.__request;
+  }`);
   await evaluate(`${topologyViews}[2].querySelector('[data-operation="request"]').click()`);
   await until(`${topologyResults}[1].includes("HTTP 200") && ${topologyResults}[2].includes("HTTP 200")`);
   assert.deepEqual(await evaluate(topologyCounts), [

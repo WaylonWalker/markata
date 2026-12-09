@@ -37,9 +37,11 @@ button and a Send simulated request button. When the endpoint count is positive,
 Send waits until the matching Service's endpoint count catches up with the
 Ready Pod snapshots. The selector-mismatch fixture keeps zero endpoints after
 its Pod snapshot arrives, so Send stays available and readers can observe the
-failure. While a request runs, its control remains in the keyboard tab order
-but blocks repeat activation. The live status announces request and selector
-repair failures so readers can retry.
+failure. While a cluster starts, focus moves to its live status when the Start
+control disappears. During a request, its control stays in the tab order but
+blocks repeat activation. The live status announces request and selector repair
+failures so readers can retry. A connection refusal does not imply that the
+observed endpoint count is zero.
 
 Use this fence to place the live topology at the point where the prose explains
 it:
