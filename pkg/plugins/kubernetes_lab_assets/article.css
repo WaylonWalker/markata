@@ -55,6 +55,11 @@ markata-k8s-view [data-result][data-state="pending"] { color: var(--color-warnin
   outline-offset: 3px;
 }
 
+:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action) output:focus-visible {
+  outline: 3px solid var(--color-primary, currentColor);
+  outline-offset: 3px;
+}
+
 :is(markata-k8s-view, markata-k8s-topology, markata-k8s-action) button:disabled {
   opacity: .65;
   cursor: default;
