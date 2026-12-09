@@ -39,6 +39,16 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
 
   await evaluate(`${views}[0].querySelector("button").click(); ${views}[1].querySelector("button").click()`);
   await until(`!${actions}[0].disabled && ${counts}[1] === "0"`);
+  await evaluate(`(()=>{
+    const lab=${views}[0].store.lab;
+    const request=lab.request.bind(lab);
+    lab.request=async()=>{lab.request=request;throw new Error("forced request failure")};
+  })()`);
+  await evaluate(`${actions}[0].click()`);
+  await until(`${results}[0] === "Request failed"`);
+  assert.equal(await evaluate(`${views}[0].querySelector("[data-result]").dataset.state`), "error");
+  assert.equal(await evaluate(`${views}[0].querySelector("[data-last-success]").textContent`), "Unsent");
+  assert.match(await evaluate(`${views}[0].querySelector("output").textContent`), /Request failed: forced request failure/);
   await evaluate(`${actions}[0].click()`);
   await until(`${results}[0] === "ECONNREFUSED"`);
   assert.deepEqual(await evaluate(results), ["ECONNREFUSED", "Unsent", "ECONNREFUSED"]);
@@ -52,8 +62,8 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   assert.deepEqual(await evaluate(counts), ["0", "0", "0"]);
   assert.deepEqual(await evaluate(results), ["ECONNREFUSED", "Unsent", "ECONNREFUSED"]);
 
-  // Remove both rollout views, then repair from the independently mounted action.
-  await evaluate(`window.detached = Array.from(${views}).filter(v => v.dataset.cluster === "rollout").map(view => {
+  // Remove both target views, then repair from the independently mounted action.
+  await evaluate(`window.detached = Array.from(${views}).filter(v => v.dataset.cluster === "target").map(view => {
     const marker = document.createComment("view");
     view.replaceWith(marker);
     return [marker, view];
@@ -63,6 +73,17 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await until(`${counts}[0] === "2" && ${counts}[2] === "2"`);
   assert.deepEqual(await evaluate(selectors), ["app: web", "app: missing", "app: web"]);
   assert.deepEqual(await evaluate(results), ["Unsent", "Unsent", "Unsent"]);
+  await evaluate(`${actions}[2].click()`);
+  await until(`${results}[0] === "HTTP 200"`);
+  assert.deepEqual(await evaluate(`[${views}[0].querySelector("[data-last-success]").textContent,${views}[2].querySelector("[data-last-success]").textContent]`), ["HTTP 200", "HTTP 200"]);
+  await evaluate(`(()=>{
+    const lab=${views}[0].store.lab;
+    const request=lab.request.bind(lab);
+    lab.request=async()=>{lab.request=request;throw new Error("forced retry failure")};
+  })()`);
+  await evaluate(`${actions}[2].click()`);
+  await until(`${results}[0] === "Request failed"`);
+  assert.deepEqual(await evaluate(`[${views}[0].querySelector("[data-result]").dataset.state,${views}[0].querySelector("[data-last-success]").textContent]`), ["error", "HTTP 200"]);
   await evaluate(`${actions}[2].click()`);
   await until(`${results}[0] === "HTTP 200"`);
   await evaluate(`${views}[0].scrollIntoView(); ${views}[2].scrollIntoView()`);

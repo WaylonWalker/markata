@@ -45,7 +45,7 @@ path and fence number. A failed article must not produce a partial live lab.
 | Fence | Fields |
 | --- | --- |
 | `k8s-cluster` | `name` and `fixture` (`selector-match` or `selector-mismatch`). Alternatively, use `name` followed by YAML documents for the exact fixture Deployment and Service, in that order. |
-| `k8s-view` | `cluster` and optional plain-text `title`. Shows the Service's ready endpoint count and the last simulated request result. |
+| `k8s-view` | `cluster` and optional plain-text `title`. Shows the Service's ready endpoint count, latest request state, and last successful request. |
 | `k8s-action` | `cluster` and `operation` (`request` or `repair-selector`). |
 
 Cluster names start with a lowercase ASCII letter and contain at most 32
@@ -57,12 +57,23 @@ HTML-escaped. General manifests, images, request targets, and executable
 commands are outside the contract.
 
 Views offer an explicit start button. Before activation, the article shows a
-static description and requests no engine. A page owns one adapter per started
-cluster. A mounted view reads the current store and subscribes until removed.
-A request records the real adapter result. Repair updates the existing
-Service, waits for convergence and clears the previous request result.
-Each action requires a click. Scrolling and remounting never apply actions.
-Page teardown closes the adapters. Other pages and feeds require no lab module.
+static description and requests no engine. Every referenced cluster must have
+at least one view because views provide the explicit start control. A cluster
+definition that no view or action references is a build error. Definitions may
+appear after their references. A page owns one adapter per started cluster. A
+mounted view reads the current store and subscribes until removed. A request
+shows its pending, error, or completed result separately from the last
+successful request. Repair updates the existing Service, waits for convergence,
+and clears the displayed request state. Each action requires a click. Scrolling
+and remounting never apply actions. Reloading the article resets its clusters;
+an in-article reset control is not part of this slice and remains tracked by
+#2268 and #2273. Page teardown closes the adapters. Other pages and feeds require
+no lab module.
+
+The initial templates emit root-relative `/assets/kubernetes-lab/` URLs. This
+slice supports the default post template at a site served from its origin root.
+Custom theme templates and deployments under a URL subpath are not verified or
+supported by this integration.
 
 This is a local, fixed-fixture experiment. Public author-configurable labs
 remain blocked on the network boundary and validation gates in #2279.

@@ -9,6 +9,8 @@ on:
       - "pkg/plugins/code_fence.go"
       - "pkg/plugins/registry.go"
       - "pkg/themes/default/templates/post.html"
+      - "templates/post.html"
+      - "pkg/plugins/image_library.go"
       - "spec/spec/KUBERNETES_LABS.md"
       - ".github/workflows/kubernetes-labs.yml"
   push:
@@ -20,6 +22,8 @@ on:
       - "pkg/plugins/code_fence.go"
       - "pkg/plugins/registry.go"
       - "pkg/themes/default/templates/post.html"
+      - "templates/post.html"
+      - "pkg/plugins/image_library.go"
       - "spec/spec/KUBERNETES_LABS.md"
       - ".github/workflows/kubernetes-labs.yml"
 
