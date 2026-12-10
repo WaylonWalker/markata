@@ -27,6 +27,7 @@ type isolatedPublishTestResult struct {
 	Status       string `json:"status"`
 	Commit       string `json:"commit"`
 	RemoteSource string `json:"remote_source"`
+	Error        string `json:"error"`
 }
 
 type racingCandidatePublisher struct {
@@ -294,5 +295,39 @@ func TestIsolatedPublishPreservesSamePostConflict(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(root, "posts", "one.md")); err != nil || string(got) != source {
 		t.Fatalf("saved source changed: %q %v", got, err)
+	}
+}
+
+func TestIsolatedPublishReportsOriginRejectionWithoutRaceRetry(t *testing.T) {
+	root, handler := initPublishRepository(t)
+	_, _ = setupPublishSyncRemote(t, root)
+	bare := isolatedGit(t, root, "remote", "get-url", "origin")
+	attempts := filepath.Join(t.TempDir(), "attempts")
+	hook := "#!/bin/sh\necho attempt >> '" + attempts + "'\n" +
+		"echo 'protected branch; token ghp_secretvalue rejected' >&2\nexit 1\n"
+	//nolint:gosec // Git runs the pre-receive hook only when it is executable.
+	if err := os.WriteFile(filepath.Join(bare, "hooks", "pre-receive"), []byte(hook), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	head := isolatedGit(t, root, "rev-parse", "HEAD")
+	source := "---\npublished: true\n---\n\n# Rejected edit\n"
+	if err := os.WriteFile(filepath.Join(root, "posts", "one.md"), []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec, result := requestIsolatedPublish(t, handler, head, source)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("rejected push status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(result.Error, "kept changing") || strings.Contains(result.Error, "branch changed") {
+		t.Fatalf("rejected push reported as an origin race: %q", result.Error)
+	}
+	if !strings.Contains(result.Error, "rejected") || strings.Contains(result.Error, "ghp_") || strings.Contains(result.Error, "protected branch") {
+		t.Fatalf("rejected push error is not actionable and secret-free: %q", result.Error)
+	}
+	if got, err := os.ReadFile(attempts); err != nil || strings.Count(string(got), "attempt") != 1 {
+		t.Fatalf("origin push attempts = %q %v, want exactly one", got, err)
+	}
+	if got := isolatedGit(t, root, "rev-parse", "HEAD"); got != head {
+		t.Fatalf("editor branch changed to %s", got)
 	}
 }
