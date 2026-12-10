@@ -557,7 +557,18 @@ func (s *gitPublisherService) pushVerifiedCommit(ctx context.Context, branch, co
 		return errors.New("remote branch changed; sync and review again")
 	}
 	if _, err := s.runGit(ctx, "push", "--porcelain", s.pushURL, commit+":"+branch); err != nil {
-		return errors.New("remote push failed; local commit is retained")
+		// Only a moved branch is a race. An unchanged branch means origin
+		// refused the update, which retrying cannot fix.
+		switch after, readErr := s.remoteHead(ctx); {
+		case readErr != nil:
+			return errors.New("remote push failed; local commit is retained")
+		case after == commit:
+			return nil
+		case after != parent:
+			return errors.New("remote branch changed; sync and review again")
+		default:
+			return errors.New("origin rejected the push; remote branch is unchanged")
+		}
 	}
 	remote, err = s.remoteHead(ctx)
 	if err != nil || remote != commit {

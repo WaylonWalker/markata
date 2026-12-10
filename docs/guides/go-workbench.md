@@ -614,6 +614,11 @@ A post created only in local Git history can publish when origin has not
 created or changed the same path. You can edit and publish the same post again;
 the editor remembers the last confirmed origin copy for that post. A remote
 race is retried a limited number of times without changing your active branch.
+If origin refuses the push while its branch is unchanged, for example because of
+branch protection, a server hook, or a token without write access, the editor
+stops at once. It reports **origin rejected this publication** and keeps your
+saved draft. Ask a repository maintainer to check push access for the branch;
+retrying does not help.
 A confirmed push reports **Sent to
 the site · live status not verified**. Use **Check live status** to verify a
 configured Builder Admin deployment. A lost push response is resolved by

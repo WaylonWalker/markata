@@ -217,6 +217,16 @@ the same source snapshot a bounded number of times. A same-path race becomes
 review-required. A confirmed push reports awaiting deployment until the
 deployed source revision is verified.
 
+After a failed push, the publisher MUST read the remote branch again before
+classifying the failure. It is a race only when the branch moved away from the
+candidate's parent. When the branch still points to that parent, origin refused
+the update (for example branch protection, a pre-receive hook, or a token
+without write access). The request MUST then stop without retrying and return
+HTTP 403 with a distinct message that names those likely causes and says the
+saved draft is unchanged. The message MUST NOT include Git or hook output,
+because that output can contain credentials. The hosted publisher reports the
+same distinction as `origin rejected the push` or `remote branch changed`.
+
 The detailed local Commit and Push controls remain Git-oriented tools. The
 primary Publish path uses the isolated transaction described above.
 

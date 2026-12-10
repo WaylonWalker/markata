@@ -16,6 +16,14 @@ import (
 	"github.com/WaylonWalker/markata/pkg/editorworkspace"
 )
 
+var (
+	errIsolatedOriginMoved  = errors.New("remote branch changed")
+	errIsolatedPushRejected = errors.New("origin rejected the push")
+)
+
+const isolatedPushRejectedMessage = "origin rejected this publication; branch protection, a server hook, or missing write access " +
+	"can block it. Your saved draft is unchanged. Ask a repository maintainer to check push access for this branch"
+
 type isolatedPublishResult struct {
 	Status string `json:"status"`
 	Commit string `json:"commit,omitempty"`
@@ -122,14 +130,18 @@ func (h *Handler) servePublishIsolated(w http.ResponseWriter, r *http.Request) {
 		if h.gitPublisher != nil {
 			err = h.gitPublisher.PushCandidate(ctx, branch, commit, relative, blob)
 		} else {
-			err = pushIsolatedCandidate(ctx, root, branch, commit)
+			err = pushIsolatedCandidate(ctx, root, branch, commit, remote)
 		}
-		if err == nil {
+		switch {
+		case err == nil:
 			rememberIsolatedPublish(ctx, root, relative, commit)
 			writeIsolatedPublishResult(w, isolatedPublishResult{Status: "pushed-awaiting-deployment", Commit: commit, Branch: branch})
 			return
-		}
-		if !strings.Contains(err.Error(), "remote branch changed") {
+		case isolatedPushRejected(err):
+			// Git output can carry credentials or hook text, so it is never relayed.
+			fail(w, http.StatusForbidden, isolatedPushRejectedMessage)
+			return
+		case !isolatedPushRaced(err):
 			fail(w, http.StatusServiceUnavailable, "could not push this post; your saved draft is unchanged")
 			return
 		}
@@ -196,20 +208,36 @@ func prepareIsolatedPublishCommit(ctx context.Context, root, parent, relative, s
 	return commit, blob, err
 }
 
-func pushIsolatedCandidate(ctx context.Context, root, branch, commit string) error {
+// pushIsolatedCandidate pushes commit, whose parent is the fetched origin
+// head. A failed push is a race only when origin moved away from that parent;
+// an unchanged origin means the remote refused the update.
+func pushIsolatedCandidate(ctx context.Context, root, branch, commit, parent string) error {
 	_, pushErr := commitGit(ctx, root, "", "push", "--porcelain", "origin", commit+":"+branch)
 	remote, err := commitGit(ctx, root, "", "ls-remote", "--heads", "origin", branch)
 	fields := strings.Fields(remote)
 	if err != nil || len(fields) != 2 || fields[1] != branch {
 		return errors.New("cannot confirm remote branch")
 	}
-	if fields[0] == commit {
+	switch {
+	case fields[0] == commit:
 		return nil
+	case pushErr == nil:
+		return errors.New("push completed but the remote revision could not be confirmed")
+	case fields[0] != parent:
+		return errIsolatedOriginMoved
+	default:
+		return errIsolatedPushRejected
 	}
-	if pushErr != nil {
-		return errors.New("remote branch changed")
-	}
-	return errors.New("push completed but the remote revision could not be confirmed")
+}
+
+// The hosted publisher reports these conditions across its socket as text,
+// so classification matches the stable message prefixes on both paths.
+func isolatedPushRaced(err error) bool {
+	return errors.Is(err, errIsolatedOriginMoved) || strings.Contains(err.Error(), errIsolatedOriginMoved.Error())
+}
+
+func isolatedPushRejected(err error) bool {
+	return errors.Is(err, errIsolatedPushRejected) || strings.Contains(err.Error(), errIsolatedPushRejected.Error())
 }
 
 func writeIsolatedPublishResult(w http.ResponseWriter, result isolatedPublishResult) {

@@ -414,3 +414,40 @@ func publisherTestCredentialFiles(t *testing.T) (key, knownHosts string) {
 	}
 	return key, knownHosts
 }
+
+func TestGitPublisherClassifiesFailedPushByRemoteHead(t *testing.T) {
+	commit := strings.Repeat("a", 40)
+	parent := strings.Repeat("b", 40)
+	other := strings.Repeat("e", 40)
+	tests := []struct {
+		name  string
+		after string
+		want  string
+	}{
+		{name: "origin refused update", after: parent, want: "origin rejected the push"},
+		{name: "origin moved", after: other, want: "remote branch changed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reads := 0
+			service := publisherTestService(func(_ context.Context, args ...string) (string, error) {
+				switch call := strings.Join(args, " "); call {
+				case "ls-remote --heads " + publisherTestPush + " " + publisherTestBranch:
+					reads++
+					if reads == 1 {
+						return parent + "\t" + publisherTestBranch, nil
+					}
+					return tt.after + "\t" + publisherTestBranch, nil
+				case "push --porcelain " + publisherTestPush + " " + commit + ":" + publisherTestBranch:
+					return "", errors.New("git operation failed: exit status 1")
+				default:
+					return "", errors.New("unexpected Git command: " + call)
+				}
+			})
+			err := service.pushVerifiedCommit(context.Background(), publisherTestBranch, commit, parent)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("pushVerifiedCommit() error = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
