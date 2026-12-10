@@ -298,3 +298,20 @@ go install github.com/WaylonWalker/markata/cmd/markata@main
 ::::
 
 :::
+
+## Recorded terminal transcript
+
+Illustrative test failure, not real CI telemetry:
+
+::: md-terminal {data-label="Unit tests" data-exit-code="1" data-duration-ms="1234"}
+
+```bash title="Command"
+go test ./...
+```
+
+```text title="Output"
+FAIL  example/pkg
+exit status 1
+```
+
+:::
