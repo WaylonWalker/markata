@@ -265,3 +265,95 @@ func TestPublishSyncRequiresSameOrigin(t *testing.T) {
 		t.Fatalf("missing Origin was accepted: HTTP %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// pushRemoteFileForTest force-adds path on origin so it bypasses any ignore
+// rules a writer may have locally.
+func pushRemoteFileForTest(t *testing.T, remoteWork, branch, path, text string) {
+	t.Helper()
+	full := filepath.Join(remoteWork, filepath.FromSlash(path))
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitForReviewTest(t, remoteWork, "add", "-f", path)
+	gitForReviewTest(t, remoteWork, "commit", "-qm", "remote adds "+path)
+	gitForReviewTest(t, remoteWork, "push", "origin", strings.TrimPrefix(branch, "refs/heads/"))
+}
+
+func excludeLocallyForTest(t *testing.T, root, pattern string) {
+	t.Helper()
+	exclude, err := gitOutputForTest(root, "rev-parse", "--git-path", "info/exclude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exclude = strings.TrimSpace(exclude)
+	if !filepath.IsAbs(exclude) {
+		exclude = filepath.Join(root, exclude)
+	}
+	if err := os.MkdirAll(filepath.Dir(exclude), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exclude, []byte(pattern+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPublishSyncPreservesIgnoredFileThatOriginAdds(t *testing.T) {
+	localDraft := "# Unsaved ignored draft\n"
+	tests := []struct {
+		name       string
+		ignore     string
+		localPath  string
+		remotePath string
+		commit     bool
+	}{
+		{"fast-forward same path", "drafts/", "drafts/x.md", "drafts/x.md", false},
+		{"fast-forward file where origin needs a directory", "notes", "notes", "notes/x.md", false},
+		{"fast-forward ignored directory where origin adds a file", "cache/", "cache/keep.md", "cache", false},
+		{"rebase same path", "drafts/", "drafts/x.md", "drafts/x.md", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root, handler := initPublishRepository(t)
+			remoteWork, branch := setupPublishSyncRemote(t, root)
+			source := "---\npublished: true\n---\n\n# Original\n"
+			if tt.commit {
+				source = "---\npublished: true\n---\n\n# Reviewed local post\n"
+				if err := os.WriteFile(filepath.Join(root, "posts", "one.md"), []byte(source), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				gitForReviewTest(t, root, "commit", "-qam", "publish reviewed post")
+			}
+			head, err := gitOutputForTest(root, "rev-parse", "HEAD")
+			if err != nil {
+				t.Fatal(err)
+			}
+			head = strings.TrimSpace(head)
+			pushRemoteFileForTest(t, remoteWork, branch, tt.remotePath, "# Origin copy\n")
+			excludeLocallyForTest(t, root, tt.ignore)
+			local := filepath.Join(root, filepath.FromSlash(tt.localPath))
+			if err := os.MkdirAll(filepath.Dir(local), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(local, []byte(localDraft), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if untracked, err := gitOutputForTest(root, "ls-files", "--others", "--exclude-standard"); err != nil || untracked != "" {
+				t.Fatalf("fixture draft is not ignored: %q %v", untracked, err)
+			}
+
+			rec, result := publishSyncRequestForTest(t, handler, head, source)
+			if rec.Code != http.StatusConflict || result.Status != "review-required" {
+				t.Fatalf("ignored draft did not block sync: HTTP %d %s", rec.Code, rec.Body.String())
+			}
+			if got, err := os.ReadFile(local); err != nil || string(got) != localDraft {
+				t.Fatalf("ignored draft changed: %q %v", got, err)
+			}
+			if got, err := gitOutputForTest(root, "rev-parse", "HEAD"); err != nil || strings.TrimSpace(got) != head {
+				t.Fatalf("local HEAD changed: %q %v", got, err)
+			}
+		})
+	}
+}
