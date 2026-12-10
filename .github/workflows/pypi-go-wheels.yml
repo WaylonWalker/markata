@@ -3,6 +3,8 @@ name: Go Markata PyPI wheels
 # PRs validate wheels without publishing. A successful GitHub Release workflow
 # automatically publishes the same verified tag to PyPI via trusted OIDC.
 # Manual dispatch remains available for recovering a missed tagged release.
+# A weekly schedule (or a smoke_only dispatch) builds main and runs the native
+# macOS/Windows install smoke tests before a release, without publishing.
 on:
   pull_request:
     paths:
@@ -37,6 +39,8 @@ on:
   workflow_run:
     workflows: [Release]
     types: [completed]
+  schedule:
+    - cron: '17 6 * * 1'
   workflow_dispatch:
     inputs:
       version:
@@ -44,10 +48,15 @@ on:
         required: true
         type: string
         default: '0.15.0'
+      smoke_only:
+        description: 'Build the dispatched ref and run native install smoke tests without publishing (version is ignored)'
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   # A publish must not be cancelled halfway through or race another upload.
-  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || inputs.version || github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || (github.event_name == 'schedule' || inputs.smoke_only) && format('smoke-{0}', github.ref) || inputs.version || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -68,6 +77,7 @@ jobs:
       version: ${{ steps.source.outputs.version }}
       commit: ${{ steps.source.outputs.commit }}
       already_published: ${{ steps.source.outputs.already_published }}
+      publish: ${{ steps.source.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -81,13 +91,17 @@ jobs:
           REQUESTED_VERSION: ${{ inputs.version }}
           RELEASE_BRANCH: ${{ github.event.workflow_run.head_branch }}
           RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+          SMOKE_ONLY: ${{ inputs.smoke_only }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+          # PRs, the weekly schedule and smoke-only dispatches verify the
+          # checked-out commit as a dev build and never receive publish rights.
+          if [[ "$EVENT_NAME" == "pull_request" || "$EVENT_NAME" == "schedule" || "$SMOKE_ONLY" == "true" ]]; then
             echo "version=0.14.0.dev0" >> "$GITHUB_OUTPUT"
             echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
             echo "already_published=false" >> "$GITHUB_OUTPUT"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [[ "$EVENT_NAME" == "workflow_dispatch" && "$GITHUB_REF" != "refs/heads/main" ]]; then
@@ -113,6 +127,7 @@ jobs:
             jq -e --arg tag "$tag" '.tag_name == $tag and .draft == false and .prerelease == false and ([.assets[].name] | index("checksums.txt") != null)' >/dev/null
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "commit=$tag_sha" >> "$GITHUB_OUTPUT"
+          echo "publish=true" >> "$GITHUB_OUTPUT"
           # Re-running successful releases must not overwrite immutable PyPI files.
           python - "$version" "$GITHUB_OUTPUT" <<'PY'
           import json
@@ -270,8 +285,9 @@ jobs:
     name: Install Go CLI on ${{ matrix.os }}
     needs: [release-source, wheels]
     # PRs still cross-build and inspect all eight wheels and exercise Linux.
-    # Require native non-Linux installs on verified releases and recovery,
-    # without consuming scarce desktop runners for ordinary PR validation.
+    # Require native non-Linux installs on verified releases and recovery, and
+    # run them weekly on main, without consuming scarce desktop runners for
+    # ordinary PR validation.
     if: github.event_name != 'pull_request'
     runs-on: ${{ matrix.os }}
     strategy:
@@ -316,13 +332,14 @@ jobs:
     if: >-
       always() &&
       needs.release-source.result == 'success' &&
+      needs.release-source.outputs.publish == 'true' &&
       needs.release-source.outputs.already_published == 'false' &&
       needs.wheels.result == 'success' &&
       needs.smoke-platforms.result == 'success' &&
       (needs.editor-parity.result == 'success' ||
        (needs.release-source.outputs.version == '0.15.0' && needs.editor-parity.result == 'skipped')) &&
       (github.event_name == 'workflow_run' ||
-       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.smoke_only))
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -347,6 +364,7 @@ jobs:
       always() &&
       github.event_name != 'pull_request' &&
       needs.release-source.result == 'success' &&
+      needs.release-source.outputs.publish == 'true' &&
       needs.wheels.result == 'success' &&
       needs.smoke-platforms.result == 'success' &&
       (needs.editor-parity.result == 'success' ||
