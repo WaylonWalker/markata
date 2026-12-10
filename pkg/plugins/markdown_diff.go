@@ -13,7 +13,7 @@ import (
 // Count only lines inside a well-formed unified hunk, not ---/+++ file headers.
 // This deliberately supports one file per container; ordinary diff fences
 // remain the fallback for malformed, combined, or multi-file patches.
-var unifiedHunkHeader = regexp.MustCompile(`^@@ -[0-9]+(?:,([0-9]+))? \+[0-9]+(?:,([0-9]+))? @@(?: .*)?$`)
+var unifiedHunkHeader = regexp.MustCompile(`^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@(?: .*)?$`)
 
 const maxMarkdownDiffLines = 10000
 
@@ -23,6 +23,31 @@ func hunkCount(value string) (int, bool) {
 	}
 	n, err := strconv.Atoi(value)
 	return n, err == nil && n >= 0 && n <= maxMarkdownDiffLines
+}
+
+// isUnifiedDiffMetadata recognizes the pre-hunk headers of a single-file patch.
+func isUnifiedDiffMetadata(line string) bool {
+	if line == "" {
+		return true
+	}
+	for _, prefix := range []string{
+		"diff --git ", "index ", "--- ", "+++ ", "new file mode ", "deleted file mode ",
+	} {
+		if strings.HasPrefix(line, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func parseUnifiedHunk(line string) (int, int, bool) {
+	match := unifiedHunkHeader.FindStringSubmatch(line)
+	if match == nil {
+		return 0, 0, false
+	}
+	oldCount, oldOK := hunkCount(match[1])
+	newCount, newOK := hunkCount(match[2])
+	return oldCount, newCount, oldOK && newOK
 }
 
 // countUnifiedChanges validates hunk lengths before returning counts.
@@ -39,16 +64,8 @@ func countUnifiedChanges(lines []string) (added, removed int, valid bool) {
 			if oldRemaining != 0 || newRemaining != 0 {
 				return 0, 0, false
 			}
-			match := unifiedHunkHeader.FindStringSubmatch(line)
-			if match == nil {
-				return 0, 0, false
-			}
 			var ok bool
-			oldRemaining, ok = hunkCount(match[1])
-			if !ok {
-				return 0, 0, false
-			}
-			newRemaining, ok = hunkCount(match[2])
+			oldRemaining, newRemaining, ok = parseUnifiedHunk(line)
 			if !ok {
 				return 0, 0, false
 			}
@@ -56,19 +73,15 @@ func countUnifiedChanges(lines []string) (added, removed int, valid bool) {
 			continue
 		}
 		if !seenHunk {
-			// Git and traditional unified diff metadata, before the first hunk.
-			if line == "" || strings.HasPrefix(line, "diff --git ") ||
-				strings.HasPrefix(line, "index ") || strings.HasPrefix(line, "--- ") ||
-				strings.HasPrefix(line, "+++ ") || strings.HasPrefix(line, "new file mode ") ||
-				strings.HasPrefix(line, "deleted file mode ") {
-				continue
+			if !isUnifiedDiffMetadata(line) {
+				return 0, 0, false
 			}
-			return 0, 0, false
+			continue
 		}
 		if line == `\ No newline at end of file` {
 			continue
 		}
-		if len(line) == 0 {
+		if line == "" {
 			return 0, 0, false
 		}
 		switch line[0] {
