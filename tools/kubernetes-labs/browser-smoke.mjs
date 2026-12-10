@@ -151,7 +151,10 @@ try {
 } finally {
   socket?.close();
   server.close();
-  browser.kill("SIGTERM");
-  await new Promise(resolveClose => browser.once("exit", resolveClose));
+  if (browser.exitCode === null && browser.signalCode === null) {
+    const exited = new Promise(resolveClose => browser.once("exit", resolveClose));
+    browser.kill("SIGTERM");
+    if (browser.exitCode === null && browser.signalCode === null) await exited;
+  }
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }

@@ -96,10 +96,16 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
     const response=await fetch("/workspace/");
     const page=new DOMParser().parseFromString(await response.text(),"text/html");
     const workspaces=Array.from(page.querySelectorAll("markata-k8s-workspace"));
-    return {count:workspaces.length,controls:workspaces.reduce((sum,workspace)=>sum+workspace.querySelectorAll("button").length,0),prose:workspaces.map(workspace=>workspace.textContent).join(" ")};
+    return {count:workspaces.length,controls:workspaces.reduce((sum,workspace)=>sum+workspace.querySelectorAll("button").length,0),diagnostics:workspaces.map(workspace=>workspace.querySelector("[data-diagnostic]")?.textContent),topology:page.querySelectorAll("markata-k8s-topology").length,actions:page.querySelectorAll('markata-k8s-action[data-operation="request"]').length,prose:workspaces.map(workspace=>workspace.textContent).join(" ")};
   })()`);
   assert.equal(workspaceFallback.count, 2);
+  assert.equal(workspaceFallback.topology, 1);
+  assert.equal(workspaceFallback.actions, 1);
   assert.equal(workspaceFallback.controls, 0, "workspace static fallback must not show inactive controls");
+  assert.deepEqual(workspaceFallback.diagnostics, [
+    "JavaScript is required. This static article does not start a cluster.",
+    "JavaScript is required. This static article does not start a cluster.",
+  ], "a page fetched without executing scripts retains its explicit no-JavaScript diagnostic");
   assert.match(workspaceFallback.prose, /JavaScript is required/);
   await command("Page.navigate", { url: origin + "/selector/" });
   await until("document.querySelector('markata-k8s-view button')?.disabled === false");
@@ -1202,12 +1208,39 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   await until('document.querySelector("markata-k8s-workspace button[data-op=start]")?.disabled === false');
   const workspace = 'document.querySelector("markata-k8s-workspace")';
   const workspacePeer = 'document.querySelectorAll("markata-k8s-workspace")[1]';
+  const workspaceTopology = 'document.querySelector("markata-k8s-topology")';
+  const workspaceAction = 'document.querySelector("markata-k8s-action[data-operation=request]")';
+  const applyReadyGate = await evaluate(`new Promise(resolve=>{
+    const prototype=Object.getPrototypeOf(${workspace});
+    let ready=false, settled=false, elapsed=null;
+    const observedPods=()=>Array.from({length:2},(_,index)=>({metadata:{name:"web-"+index},status:{phase:"Running",conditions:[{type:"Ready",status:ready?"True":"False"}]}}));
+    const deployment={metadata:{name:"web"},spec:{replicas:2},status:{readyReplicas:ready?2:0}};
+    const lab={
+      state:()=>({selectorApp:"web"}),
+      resourceSnapshot:type=>type==="pods"?observedPods():type==="deployments"?[{...deployment,status:{readyReplicas:ready?2:0}}]:type==="services"?[{metadata:{name:"web"},spec:{selector:{app:"web"}}}]:type==="endpointslices"?[{endpoints:Array.from({length:2},()=>({conditions:{ready}}))}]:[],
+    };
+    const started=performance.now();
+    const waiting=prototype.waitForObserved.call({store:{lab}},{replicas:2,selector:"web"},[]).then(()=>{settled=true;elapsed=performance.now()-started});
+    setTimeout(()=>{const settledBeforeReady=settled;ready=true;waiting.then(()=>resolve({settledBeforeReady,elapsed}))},250);
+  })`);
+  assert.equal(applyReadyGate.settledBeforeReady, false, "Apply waits while Running Pods and the Deployment still report zero Ready replicas");
+  assert.ok(applyReadyGate.elapsed >= 200, `Apply settles only after Ready Pod and Deployment observations arrive: ${applyReadyGate.elapsed}ms`);
   const setWorkspace = async (replicas, selector) => {
     const yaml = `apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\nspec: {replicas: ${replicas}}\n---\napiVersion: v1\nkind: Service\nmetadata: {name: web}\nspec: {selector: {app: ${selector}}}`;
     await evaluate(`${workspace}.editor.value=${JSON.stringify(yaml)}; ${workspace}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
   };
   await evaluate(`${workspace}.querySelector('[data-op="start"]').click()`);
-  await until(`${workspace}.store.requestAdmission().allowed`);
+  await until(`${workspace}.store.requestAdmission().allowed && ${workspace}.store.pods.length === 2`);
+  const hydratedWorkspaceDiagnostics = `Array.from(document.querySelectorAll("markata-k8s-workspace"))
+    .filter(view => view instanceof customElements.get("markata-k8s-workspace"))
+    .map(view => view.querySelector("[data-diagnostic]").textContent)`;
+  const hydratedWorkspaceText = `Array.from(document.querySelectorAll("markata-k8s-workspace"))
+    .filter(view => view instanceof customElements.get("markata-k8s-workspace"))
+    .map(view => view.textContent)`;
+  const liveDiagnostics = await evaluate(hydratedWorkspaceDiagnostics);
+  assert.equal(liveDiagnostics.length, 2, "both workspace placements are hydrated");
+  assert.ok(liveDiagnostics.every(text => /Shared cluster live: 2 observed Pods/.test(text)), "each hydrated placement reports its shared observed state");
+  assert.ok((await evaluate(hydratedWorkspaceText)).every(text => !/JavaScript is required/i.test(text)), "no upgraded workspace retains JavaScript-required fallback copy");
   await setWorkspace(6, "web");
   assert.match(await evaluate(`${workspace}.querySelector('[data-diagnostic]').textContent`), /Unsupported Deployment replicas/);
   assert.equal(await evaluate(`${workspace}.querySelector('[data-op="apply"]').disabled`), true, "unsupported YAML cannot be applied");
@@ -1215,36 +1248,159 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   assert.equal(await evaluate(`${workspace}.querySelector('[data-op="apply"]').disabled`), true, "Apply admits one field per operation");
   assert.match(await evaluate(`${workspace}.querySelector('[data-diagnostic]').textContent`), /one admitted field at a time/);
   assert.equal(await evaluate(`${workspacePeer}.store === ${workspace}.store`), true, "placements share one article-scoped store");
+  assert.equal(await evaluate(`${workspaceTopology}.store === ${workspace}.store && ${workspaceAction}.store === ${workspace}.store`), true, "topology and separate action use the same article store");
   await setWorkspace(3, "web");
+  await evaluate(`(()=>{
+    const lab=${workspace}.store.lab,store=${workspace}.store;
+    window.__transitionEvidence=null;
+    window.__transitionRequest=new Promise(resolve=>{
+      const timeout=setTimeout(()=>resolve({timeout:true,evidence:window.__transitionEvidence}),5000);
+      const unsubscribe=lab.subscribeResourceChanges(change=>{
+        if(change.kind!=="pods"||change.type!=="add"||!store.busy||store.activeOperation!=="apply")return;
+        const pods=lab.resourceSnapshot("pods");
+        if(pods.length!==3||pods.every(pod=>pod.status?.conditions?.some(condition=>condition.type==="Ready"&&condition.status==="True")))return;
+        window.__transitionEvidence={busy:store.busy,operation:store.activeOperation,podCount:pods.length,readyPods:pods.filter(pod=>pod.status?.conditions?.some(condition=>condition.type==="Ready"&&condition.status==="True")).length,endpoints:lab.state().endpointCount};
+        unsubscribe();
+        const request=${workspaceAction}.querySelector("button[data-operation=request]");
+        if(request.getAttribute("aria-disabled")==="true") { clearTimeout(timeout); resolve({evidence:window.__transitionEvidence,rejected:request.title||request.getAttribute("aria-describedby")}); return; }
+        request.click();
+        const timer=setInterval(()=>{if(!store.requestPending&&store.lastAttempt){clearInterval(timer);clearTimeout(timeout);resolve({evidence:window.__transitionEvidence,result:store.lastAttempt.result})}},20);
+      });
+    });
+  })()`);
   await evaluate(`${workspace}.querySelector('[data-op="apply"]').click()`);
   await until(`${workspace}.store.workspaceApplied?.replicas === 3 && !${workspace}.store.busy`);
-  assert.equal(await evaluate(`${workspacePeer}.querySelector('[data-applied]').textContent`), "Deployment replicas: 3\nService selector app: web");
-  await evaluate(`${workspace}.querySelector('[data-command-run]').click()`);
+  const transitionRequest = await evaluate("window.__transitionRequest");
+  assert.equal(transitionRequest.timeout, undefined, "the intermediate request observer fired during real reconciliation");
+  assert.equal(transitionRequest.rejected, undefined, "the separate request action admitted the intermediate request");
+  assert.equal(transitionRequest.evidence.busy, true, "the actual request starts while Apply is reconciling");
+  assert.equal(transitionRequest.evidence.operation, "apply");
+  assert.ok(transitionRequest.evidence.readyPods < 3 || transitionRequest.evidence.endpoints !== 3, "the request was dispatched from a real intermediate Pod or EndpointSlice observation");
+  assert.match(transitionRequest.result, /HTTP 200|ECONNREFUSED/);
+  const reconciledDiagnostics = await evaluate(hydratedWorkspaceDiagnostics);
+  assert.ok(reconciledDiagnostics.every(text => !/JavaScript is required/i.test(text)), "live workspace diagnostics remain hydrated after Apply");
+  assert.ok(reconciledDiagnostics.every(text => /3 observed Pods/.test(text)), "both placements report the reconciled shared Pod snapshots");
+  assert.ok((await evaluate(hydratedWorkspaceText)).every(text => !/JavaScript is required/i.test(text)), "hydrated workspace copy remains free of the static fallback diagnostic after reconciliation");
+  assert.equal(await evaluate(`${workspaceTopology}.querySelectorAll('.k8s-topology__pod-name').length`), 3, "separately placed topology observes the scaled Pods");
+  assert.equal(await evaluate(`${workspacePeer}.querySelector('[data-config-state]').textContent`), "Draft and last applied match: 3 replicas, selector app web.", "matching config values appear once with explicit draft/applied status");
+  assert.equal(await evaluate(`${workspace}.querySelectorAll('.k8s-workspace__steps li').length`), 5, "workspace shows the Edit, Apply, Observe, kubectl, Request sequence");
+  assert.equal(await evaluate(`${workspace}.querySelectorAll('[data-observed-pods] .k8s-workspace__pod-name').length`), 3, "workspace renders actual Pods as compact cards");
+  assert.equal(await evaluate(`${workspace}.querySelector('[data-endpoint-count]').textContent`), "3 ready endpoints", "Service route displays actual EndpointSlice endpoint count");
+  assert.equal(await evaluate(`${workspace}.querySelector('[data-original]').closest('details').open`), false, "original fixture YAML is collapsed by default");
+  await evaluate(`${workspace}.querySelector('[data-command-run]').closest("details").open=true; ${workspace}.querySelector('[data-command-run]').click()`);
   const listed = await evaluate(`${workspace}.querySelector('[data-command-output]').textContent`);
-  assert.equal(listed.split("\n").length, 4, "get pods must list the three observed Pods");
+  assert.equal(listed.split("\n").length, 5, `the command prompt, header, and three observed Pods appear in the transcript: ${JSON.stringify(listed)}`);
+  assert.match(listed, /^\$ kubectl get pods\nNAME/, "the visible transcript identifies the simulated command that produced it");
+  assert.equal(await evaluate(`${workspace}.querySelector('[data-command-output]').hidden`), false, "kubectl output is visible at this workspace placement after a command runs");
+  assert.equal(await evaluate(`${workspace}.querySelector('[data-command-label]').hidden`), false);
   await evaluate(`${workspace}.querySelector('[data-command-input]').value="kubectl get pods -A"; ${workspace}.querySelector('[data-command-run]').click()`);
   assert.match(await evaluate(`${workspace}.querySelector('[data-command-output]').textContent`), /Unsupported simulated kubectl command/);
   await evaluate(`${workspace}.querySelector('[data-command-input]').value="kubectl get pods"; ${workspace}.querySelector('[data-command-run]').click()`);
-  await evaluate(`${workspacePeer}.querySelector('[data-command-run]').click()`);
+  await evaluate(`${workspacePeer}.querySelector('[data-command-run]').closest("details").open=true; ${workspacePeer}.querySelector('[data-command-run]').click()`);
   assert.equal(await evaluate(`${workspacePeer}.querySelector('[data-command-output]').textContent`), listed, "get pods serializes the same observed resources at each placement");
   assert.match(await evaluate(`${workspace}.querySelector('[data-resource-inspector]').textContent`), /\"kind\": \"Deployment\"/);
+  await evaluate(`${workspace}.querySelector('[data-op="request"]').click()`);
+  await until(`${workspace}.store.lastAttempt?.result === "HTTP 200"`);
+  assert.equal(await evaluate(`${workspace}.querySelector('[data-request-result]').textContent`), "HTTP 200", "the Service-local action reports its shared observed request result");
+  await setWorkspace(4, "web");
+  assert.equal(await evaluate(`${workspace}.querySelector('[data-op="apply"]').disabled`), false, "the enabled Apply action is visually available for a changed draft");
+  assert.match(await evaluate(`${workspace}.querySelector('[data-config-state]').textContent`), /Draft differs from last applied/);
+  const workspaceScreenshotDir = new URL("./article/screenshots/", import.meta.url);
+  await mkdir(workspaceScreenshotDir, { recursive: true });
+  for (const [width, height, mode, label] of [
+    [1000, 900, "light", "desktop-light"], [1000, 900, "dark", "desktop-dark"],
+    [390, 844, "light", "mobile-light"], [390, 844, "dark", "mobile-dark"],
+  ]) {
+    await command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+    await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: mode }, { name: "prefers-reduced-motion", value: mode === "dark" ? "reduce" : "no-preference" }] });
+    await evaluate(`(()=>{const root=document.documentElement;const token=${JSON.stringify(mode === "light" ? "--palette-light" : "--palette-dark")};const palette=getComputedStyle(root).getPropertyValue(token).replace(/["']/g,"").trim();if(typeof window.markata?.paletteSwitcher?.setColorMode==="function")window.markata.paletteSwitcher.setColorMode(${JSON.stringify(mode)});else{root.dataset.theme=${JSON.stringify(mode)};root.classList.toggle("dark",${JSON.stringify(mode)}==="dark");root.dataset.palette=palette}})()`);
+    await until(`document.documentElement.dataset.theme === ${JSON.stringify(mode)}`);
+    await evaluate(`window.scrollTo({top:0,behavior:"instant"});new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
+    const topOfPage = await evaluate(`({x:0,y:0,width:document.documentElement.clientWidth,height:document.documentElement.scrollHeight})`);
+    const fullArticle = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { ...topOfPage, scale: 1 } });
+    await writeFile(new URL(`workspace-article-${label}.png`, workspaceScreenshotDir), Buffer.from(fullArticle.data, "base64"));
+    await evaluate(`${workspace}.scrollIntoView({behavior:"instant",block:"start"});new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
+    assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), `workspace must not overflow at ${width}px`);
+    const terminalLayout = await evaluate(`(()=>{const terminal=${workspace}.querySelector('[data-command-output]'),style=getComputedStyle(terminal);return{whiteSpace:style.whiteSpace,overflowX:style.overflowX,scrollWidth:terminal.scrollWidth,clientWidth:terminal.clientWidth}})()`);
+    assert.equal(terminalLayout.whiteSpace, "pre", `terminal rows stay aligned without wrapping at ${width}px`);
+    assert.equal(terminalLayout.overflowX, "auto", `long terminal rows can be read by horizontal scrolling at ${width}px`);
+    assert.ok(terminalLayout.scrollWidth >= terminalLayout.clientWidth, `terminal output remains inside its responsive scroll viewport at ${width}px`);
+    const background = await evaluate("getComputedStyle(document.body).backgroundColor");
+    const channel = background.match(/[\d.]+/g).slice(0, 3).map(value => Number(value) / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
+    const luminance = .2126 * channel[0] + .7152 * channel[1] + .0722 * channel[2];
+    assert.ok(mode === "light" ? luminance > .7 : luminance < .2, `${mode} workspace capture background luminance was ${luminance}`);
+    const clip = await evaluate(`(()=>{const rect=${workspace}.getBoundingClientRect();return{x:0,y:window.scrollY+rect.top,width:document.documentElement.clientWidth,height:Math.ceil(rect.height)}})()`);
+    const screenshot = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { ...clip, scale: 1 } });
+    await writeFile(new URL(`workspace-scale-${label}.png`, workspaceScreenshotDir), Buffer.from(screenshot.data, "base64"));
+  }
+  await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "reduce" }] });
+  await evaluate(`(()=>{const root=document.documentElement;const palette=getComputedStyle(root).getPropertyValue("--palette-light").replace(/["']/g,"").trim();if(typeof window.markata?.paletteSwitcher?.setColorMode==="function")window.markata.paletteSwitcher.setColorMode("light");else{root.dataset.theme="light";root.classList.remove("dark");root.dataset.palette=palette}})()`);
+  await until('document.documentElement.dataset.theme === "light"');
+  assert.deepEqual(await evaluate("({width:innerWidth,height:innerHeight,deviceScaleFactor:devicePixelRatio})"), { width: 390, height: 844, deviceScaleFactor: 1 }, "focused mobile captures use a native 390×844 viewport at 1× scale");
+  await evaluate(`(()=>{const note=${workspace}.querySelector(".k8s-workspace__static-note"),first=note.getBoundingClientRect();window.scrollTo({top:window.scrollY+first.top,behavior:"instant"});return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))})()`);
+  const mapEvidence = await evaluate(`(()=>{const note=${workspace}.querySelector(".k8s-workspace__static-note"),map=${workspace}.querySelector(".k8s-workspace__map"),summary=${workspace}.querySelector("[data-observed-summary]"),rect=element=>{const box=element.getBoundingClientRect();return{top:box.top,bottom:box.bottom,left:box.left,right:box.right,width:box.width}},cards=["[data-deployment]","[data-replicaset]","[data-observed-pods]","[data-service]","[data-endpoints]"].map(selector=>{const element=map.querySelector(selector);return{selector,...rect(element),text:element.innerText}}),targets=[...map.querySelectorAll("[data-endpoint-targets] .k8s-workspace__endpoint")].map(element=>({text:element.innerText,...rect(element)})),podNames=[...map.querySelectorAll("[data-observed-pods] .k8s-workspace__pod-name")].map(element=>element.textContent.trim());return{note:rect(note),map:rect(map),summary:rect(summary),cards,targets,podNames,podCount:${workspace}.querySelector("[data-pod-count]").textContent,request:${workspace}.querySelector("[data-request-result]").textContent,endpoints:${workspace}.querySelector("[data-endpoint-count]").textContent}})()`);
+  assert.ok(mapEvidence.note.top >= 0 && mapEvidence.note.bottom <= 844, `the full fixed-envelope note is visible above the native mobile map: ${JSON.stringify(mapEvidence.note)}`);
+  assert.ok(mapEvidence.map.top >= 0 && mapEvidence.map.bottom <= 844, `the complete mobile resource map fits inside the native viewport: ${JSON.stringify(mapEvidence.map)}`);
+  assert.ok(mapEvidence.summary.top >= 0 && mapEvidence.summary.bottom <= 844, `the observed-state caption fits below the mobile resource map: ${JSON.stringify(mapEvidence.summary)}`);
+  assert.ok(mapEvidence.cards.every(card => card.top >= 0 && card.bottom <= 844), `each workload and routing card is visible in the map capture: ${JSON.stringify(mapEvidence.cards)}`);
+  assert.equal(mapEvidence.cards.length, 5);
+  assert.equal(mapEvidence.targets.length, 3, "all three observed EndpointSlice targets appear in the mobile map");
+  assert.ok(mapEvidence.targets.every(target => target.top >= 0 && target.bottom <= 844), `each EndpointSlice target is inside the viewport: ${JSON.stringify(mapEvidence.targets)}`);
+  assert.deepEqual(mapEvidence.targets.map(target => target.text).sort(), [...mapEvidence.podNames].sort(), "the full-width EndpointSlice rows show the names of those same observed Pods");
+  assert.ok(mapEvidence.targets.every(target => target.width > 100), `EndpointSlice targets occupy separate full-width rows: ${JSON.stringify(mapEvidence.targets)}`);
+  assert.match(mapEvidence.podCount, /3 observed/);
+  assert.equal(mapEvidence.request, "HTTP 200");
+  assert.equal(mapEvidence.endpoints, "3 ready endpoints");
+  assert.match(await evaluate(`${workspace}.querySelector('[data-observed-pods] button[data-op="delete"]').getAttribute("aria-label")`), /^Delete observed Pod /, "the destructive action is scoped to its observed Pod card");
+  const mapCapture = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+  const mapPNG = Buffer.from(mapCapture.data, "base64");
+  assert.deepEqual([mapPNG.readUInt32BE(16), mapPNG.readUInt32BE(20)], [390, 844], "the live-map screenshot is exactly 390×844 pixels");
+  await writeFile(new URL("workspace-mobile-map-390x844.png", workspaceScreenshotDir), mapPNG);
+  const editorAndOutputBounds = await evaluate(`(()=>{const field=${workspace}.querySelector("[data-editor]").closest("label").getBoundingClientRect(),output=${workspace}.querySelector("[data-command-output]");return{fieldTop:field.top,fieldBottom:field.bottom,outputBottom:output.getBoundingClientRect().bottom,outputHidden:output.hidden,outputTabIndex:output.tabIndex,hintHidden:${workspace}.querySelector("[data-terminal-hint]").hidden,outputText:output.textContent}})()`);
+  assert.equal(editorAndOutputBounds.outputHidden, false, "the focused mobile editor capture includes visible simulated kubectl output");
+  assert.equal(editorAndOutputBounds.outputTabIndex, 0, "the horizontally scrollable terminal output is keyboard focusable");
+  assert.equal(editorAndOutputBounds.hintHidden, false, "the mobile transcript explains that wider columns can be reached by horizontal scrolling");
+  assert.match(editorAndOutputBounds.outputText, /^\$ kubectl get pods\nNAME/, "the focused mobile capture includes the command prompt");
+  await evaluate(`(()=>{const field=${workspace}.querySelector("[data-editor]").closest("label"),output=${workspace}.querySelector("[data-command-output]"),fieldRect=field.getBoundingClientRect(),outputRect=output.getBoundingClientRect();const span=outputRect.bottom-fieldRect.top;window.scrollTo({top:window.scrollY+fieldRect.top-Math.max(8,(innerHeight-span)/2),behavior:"instant"});return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))})()`);
+  const editorView = await evaluate(`(()=>{const field=${workspace}.querySelector("[data-editor]").closest("label").getBoundingClientRect(),output=${workspace}.querySelector("[data-command-output]").getBoundingClientRect();return{fieldTop:field.top,fieldBottom:field.bottom,outputTop:output.top,outputBottom:output.bottom,outputHidden:${workspace}.querySelector("[data-command-output]").hidden}})()`);
+  assert.ok(editorView.fieldTop >= 0 && editorView.fieldBottom <= 844, `the entire YAML field label and editor are visible in the native mobile capture: ${JSON.stringify(editorView)}`);
+  assert.ok(editorView.outputTop >= 0 && editorView.outputBottom <= 844, `the simulated kubectl output is fully visible with the YAML editor: ${JSON.stringify(editorView)}`);
+  const editorCapture = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+  const editorPNG = Buffer.from(editorCapture.data, "base64");
+  assert.deepEqual([editorPNG.readUInt32BE(16), editorPNG.readUInt32BE(20)], [390, 844], "the editor/output screenshot is exactly 390×844 pixels");
+  await writeFile(new URL("workspace-mobile-editor-command-390x844.png", workspaceScreenshotDir), editorPNG);
+  const terminalScroll = await evaluate(`(()=>{const terminal=${workspace}.querySelector("[data-command-output]");terminal.scrollLeft=terminal.scrollWidth;return{left:terminal.scrollLeft,max:terminal.scrollWidth-terminal.clientWidth,uidColumn:terminal.textContent.includes("UID")}})()`);
+  assert.ok(terminalScroll.left > 0 && terminalScroll.max > 0 && terminalScroll.uidColumn, `the real Pod Node and UID columns remain reachable by horizontal scrolling: ${JSON.stringify(terminalScroll)}`);
+  await evaluate(`${workspace}.querySelector("[data-command-output]").scrollLeft=0`);
+  await command("Emulation.clearDeviceMetricsOverride");
+  await setWorkspace(3, "web");
   const beforeDelete = await evaluate(`${workspace}.store.lab.resourceSnapshot("pods").map(p=>p.metadata.uid)`);
-  await evaluate(`${workspace}.querySelector('[data-op="delete"]').click()`);
+  await evaluate(`(()=>{const button=${workspace}.querySelector('[data-observed-pods] button[data-op="delete"]');button.focus();button.click()})()`);
+  assert.equal(await evaluate(`document.activeElement === ${workspace}.querySelector("[data-diagnostic]")`), true, "deleting a focused Pod hands keyboard focus to the shared live status before replacing the Pod card");
   await until(`${workspace}.store.lab.resourceSnapshot("pods").length === 3 && ${workspace}.store.lab.resourceSnapshot("pods").some(p=>!${JSON.stringify(beforeDelete)}.includes(p.metadata.uid)) && !${workspace}.store.busy`);
+  assert.equal(await evaluate(`document.activeElement === ${workspace}.querySelector("[data-diagnostic]")`), true, "the live status keeps focus after the replacement Pod is observed");
+  assert.equal(await evaluate(`${workspaceTopology}.querySelectorAll('.k8s-topology__pod-name').length`), 3, "topology continues to render the shared Pod set after deletion");
   await setWorkspace(3, "missing");
   await evaluate(`${workspace}.querySelector('[data-op="apply"]').click()`);
   await until(`${workspace}.store.workspaceApplied?.selector === "missing" && !${workspace}.store.busy`);
   assert.equal(await evaluate(`${workspace}.store.lab.resourceSnapshot("endpointslices").flatMap(s=>s.endpoints||[]).filter(e=>e.conditions?.ready!==false).length`), 0);
-  await evaluate(`${workspace}.querySelector('[data-op="request"]').click()`);
+  await evaluate(`${workspaceAction}.querySelector('button[data-operation="request"]').click()`);
   await until(`${workspace}.store.lastAttempt?.result.includes("ECONNREFUSED")`);
+  assert.match(await evaluate(`${workspaceAction}.querySelector("output").textContent`), /ECONNREFUSED/);
   await setWorkspace(3, "web");
   await evaluate(`${workspace}.querySelector('[data-op="apply"]').click()`);
   await until(`${workspace}.store.workspaceApplied?.selector === "web" && !${workspace}.store.busy`);
-  await evaluate(`${workspace}.querySelector('[data-op="request"]').click()`);
+  await evaluate(`${workspaceAction}.querySelector('button[data-operation="request"]').click()`);
   await until(`${workspace}.store.lastAttempt?.result === "HTTP 200"`);
   await evaluate(`${workspace}.querySelector('[data-op="reset"]').click()`);
   await until(`!${workspace}.store.lab && !${workspace}.store.busy`);
   assert.equal(await evaluate(`${workspace}.store.resourceSnapshots.pods`), undefined, "reset clears current resource observations");
+  assert.equal(await evaluate(`${workspacePeer}.querySelector('[data-config-state]').textContent`), "Draft and last applied match: 2 replicas, selector app web.", "reset updates the shared last-applied fixture at every placement");
+  const resetDiagnostics = await evaluate(hydratedWorkspaceDiagnostics);
+  assert.ok(resetDiagnostics.every(text => /Shared cluster stopped/.test(text)), "both placements report that the shared cluster has reset");
+  assert.ok(resetDiagnostics.every(text => !/JavaScript is required/i.test(text)), "no upgraded workspace reverts to the static JavaScript fallback diagnostic after reset");
+  assert.ok((await evaluate(hydratedWorkspaceText)).every(text => !/JavaScript is required/i.test(text)), "no hydrated placement restores static JavaScript-required copy after reset");
 }
 
 async function expireRequest(evaluate, storeExpression, cleanupChecks) {

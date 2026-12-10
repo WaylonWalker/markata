@@ -422,9 +422,47 @@ func (f labFence) component(fixture string) string {
 	if f.kind == labWorkspaceKind {
 		return fmt.Sprintf(`<markata-k8s-workspace %s>
 <section class="k8s-workspace" aria-label="Kubernetes workspace">
-  <p><strong>Simulated cluster · %s</strong></p><h3>%s</h3>
-  <p>Fixed fixture editor: Deployment replicas 1–5 and Service selector app web/missing only.</p>
-  <h4>Original YAML · fixed fixture</h4><pre data-original>apiVersion: apps/v1
+  <header class="k8s-workspace__header">
+    <div><p class="k8s-workspace__eyebrow">Observed cluster / %s</p><h3>%s</h3></div>
+    <div class="k8s-workspace__lifecycle"><span data-control data-op="start">Start cluster</span><span data-control data-op="reset">Reset</span></div>
+  </header>
+  <ol class="k8s-workspace__steps" aria-label="Workflow"><li>Edit</li><li>Apply</li><li>Observe</li><li>kubectl</li><li>Request</li></ol>
+  <p class="k8s-workspace__static-note">JavaScript is required to start this fixed simulation. The editor accepts Deployment replicas 1–5 and Service selector app web/missing.</p>
+  <section class="k8s-workspace__map" aria-label="Observed Kubernetes resources">
+    <div class="k8s-workspace__workload" data-workload>
+      <article class="k8s-workspace__resource" data-deployment>
+        <p class="k8s-workspace__kind">Deployment</p><h4>web</h4>
+        <p data-deployment-state>Not observed</p>
+      </article>
+      <span class="k8s-workspace__link" aria-hidden="true">→</span>
+      <article class="k8s-workspace__resource" data-replicaset>
+        <p class="k8s-workspace__kind">ReplicaSet</p><h4 data-replicaset-name>Not observed</h4>
+        <p data-replicaset-state>Not observed</p>
+      </article>
+      <span class="k8s-workspace__link" aria-hidden="true">→</span>
+      <section class="k8s-workspace__pod-group" aria-label="Observed Pods">
+        <p class="k8s-workspace__kind">Pods <span data-pod-count>0 observed</span></p>
+        <div data-observed-pods><p class="k8s-workspace__empty">No Pod snapshots yet.</p></div>
+      </section>
+    </div>
+    <div class="k8s-workspace__routing">
+      <article class="k8s-workspace__resource k8s-workspace__service" data-service>
+        <p class="k8s-workspace__kind">Service</p><h4>web</h4>
+        <p>Observed selector <code data-service-selector>Not observed</code></p>
+        <span data-control data-op="request">Send request</span>
+        <output data-request-result aria-live="polite">No request sent</output>
+      </article>
+      <span class="k8s-workspace__link" aria-hidden="true">→</span>
+      <article class="k8s-workspace__resource k8s-workspace__endpoints" data-endpoints>
+        <p class="k8s-workspace__kind">EndpointSlice</p><h4 data-endpoint-count>Not observed</h4>
+        <div data-endpoint-targets><p class="k8s-workspace__empty">No EndpointSlice snapshots yet.</p></div>
+      </article>
+    </div>
+  </section>
+  <p class="k8s-workspace__observed-label" data-observed-summary>Actual snapshots appear here after the cluster starts.</p>
+  <details class="k8s-workspace__editor" open>
+    <summary>Change the fixture YAML</summary>
+    <label><span>Edited YAML / fixed input envelope</span><textarea data-editor rows="9" spellcheck="false" disabled>apiVersion: apps/v1
 kind: Deployment
 metadata: {name: web}
 spec: {replicas: 2}
@@ -432,8 +470,11 @@ spec: {replicas: 2}
 apiVersion: v1
 kind: Service
 metadata: {name: web}
-spec: {selector: {app: web}}</pre>
-  <label>Edited YAML<textarea data-editor rows="13" spellcheck="false" aria-describedby="k8s-workspace-diagnostic" disabled>apiVersion: apps/v1
+spec: {selector: {app: web}}</textarea>
+    </label>
+    <p class="k8s-workspace__config-state" data-config-state>Draft and last applied values match: 2 replicas, selector app web.</p>
+    <div class="k8s-workspace__editor-actions"><span data-control data-op="apply">Apply YAML</span><span id="k8s-workspace-diagnostic" data-diagnostic role="status" aria-live="polite" tabindex="-1">JavaScript is required. This static article does not start a cluster.</span></div>
+    <details><summary>Original YAML / fixed fixture</summary><pre data-original>apiVersion: apps/v1
 kind: Deployment
 metadata: {name: web}
 spec: {replicas: 2}
@@ -441,12 +482,12 @@ spec: {replicas: 2}
 apiVersion: v1
 kind: Service
 metadata: {name: web}
-spec: {selector: {app: web}}</textarea></label>
-  <p><span data-control data-op="start">Start cluster</span> · <span data-control data-op="apply">Apply</span> · <span data-control data-op="delete">Delete an observed Pod</span> · <span data-control data-op="request">Send simulated request</span> · <span data-control data-op="reset">Reset</span></p>
-  <p id="k8s-workspace-diagnostic" data-diagnostic role="status" aria-live="polite">JavaScript is required. This static article does not start a cluster.</p>
-  <h4>Desired configuration</h4><pre data-desired>None</pre><h4>Submitted configuration</h4><pre data-submitted>None</pre><h4>Last applied configuration</h4><pre data-applied>None</pre>
-  <h4>Observed engine state</h4><p data-observed-summary>No cluster is running. No resources are observed.</p><div data-observed-pods></div><details><summary>Observed resource inspector</summary><pre data-resource-inspector>No observed resources.</pre></details>
-  <details><summary>Simulated kubectl command subset</summary><label>Command<input type="text" data-command-input value="kubectl get pods" disabled></label><span data-command-run>Run command</span><pre data-command-output>Unavailable without JavaScript.</pre></details>
+spec: {selector: {app: web}}</pre></details>
+  </details>
+  <details class="k8s-workspace__tools"><summary>Simulated kubectl subset / kubectl get pods</summary><label>Command<input type="text" data-command-input value="kubectl get pods" disabled></label><span data-command-run>Run command</span></details>
+  <p class="k8s-workspace__terminal-label" data-command-label hidden>Simulated command output / current Pod snapshots</p><pre class="k8s-workspace__terminal" data-command-output hidden tabindex="0" aria-label="Simulated kubectl get pods output; scroll horizontally for all columns" aria-live="polite">No simulated command has run.</pre>
+  <p class="k8s-workspace__terminal-hint" data-terminal-hint hidden>Scroll horizontally to read all observed Node and UID columns.</p>
+  <details class="k8s-workspace__tools"><summary>Observed resource inspector</summary><pre data-resource-inspector>No observed resources.</pre></details>
 </section></markata-k8s-workspace>`, attrs, html.EscapeString(f.cluster), html.EscapeString(f.title))
 	}
 	selector := labPodLabel

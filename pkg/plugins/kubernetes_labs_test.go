@@ -46,7 +46,7 @@ func TestKubernetesLab_WorkspaceFenceIsStrictAndStatic(t *testing.T) {
 	if err != nil || !live {
 		t.Fatalf("render workspace: live=%v err=%v", live, err)
 	}
-	for _, expected := range []string{"<markata-k8s-workspace", "Original YAML", "data-editor", "data-op=\"apply\"", "Last applied configuration", "Observed engine state", "Simulated kubectl command subset", "JavaScript is required"} {
+	for _, expected := range []string{"<markata-k8s-workspace", "Original YAML", "data-editor", "data-op=\"apply\"", "data-config-state", "data-deployment", "data-replicaset", "data-endpoints", "Actual snapshots", "kubectl get pods", "JavaScript is required"} {
 		if !strings.Contains(rendered, expected) {
 			t.Errorf("workspace output missing %q", expected)
 		}

@@ -361,9 +361,18 @@ The admitted edit surface is limited to Deployment `spec.replicas` (1–5) and
 Service `spec.selector.app` (`web` or `missing`). Original YAML, edited YAML,
 last applied configuration, desired configuration, and observed engine state
 are separate values. Apply acceptance records intent only; the workspace is
-settled only after real observed Pods, Service selector, and EndpointSlice
-state match the desired configuration. Request admission follows current
-observed state, not the last command or Apply result.
+settled only after the observed Deployment reports the desired ready replica
+count, every desired Pod reports Ready, and the Service selector and
+EndpointSlice state match the desired configuration. Request admission follows
+current observed state, not the last command or Apply result.
+
+Lead the workspace with a compact resource map built from actual snapshots:
+Deployment → ReplicaSet → Pod cards, then Service → observed EndpointSlice
+endpoints and request result. Place observed-Pod deletion with its Pod card
+and the bounded simulated request with the Service. Use one concise status
+line for draft, submitted, and last-applied values; do not repeat equal
+configurations. Keep Original YAML collapsed initially and resource/command
+details in disclosures. Preserve article-scoped sharing across every fence.
 
 The command view is a fixed simulated subset and reads the same observed
 resource snapshots. Unsupported verbs, resources, flags, and malformed
@@ -373,5 +382,20 @@ observed Pod and waits for a replacement UID, applies a selector mismatch and
 observes zero endpoints and request refusal, repairs the selector, verifies
 HTTP 200, then resets the same store. Multiple workspace placements share
 the same article store. Request dispatch is unavailable while another store
-operation is reconciling. The static fallback contains prose and YAML
-descriptions but no inactive controls.
+operation is reconciling, except that the fixed simulated request may overlap
+an Apply or observed Pod deletion. That request requires current Pod and
+EndpointSlice snapshots and reports the actual engine response while those
+resources change. It does not claim a settled route. Other operations remain
+serialized. When a focused Pod-delete control is replaced during rendering,
+move focus to the workspace's live status and keep it there through replacement
+observation. The article places `k8s-topology` and a separate `k8s-action`
+request beside the two editor placements; all use the same cluster store. The
+static fallback contains prose and YAML descriptions but no inactive controls.
+Its JavaScript-required diagnostics remain in the no-JavaScript HTML. After
+hydration, every workspace placement replaces that copy with a status derived
+from the shared cluster's current observations, applied config, and latest
+request result.
+Independent YAML-editor and terminal fences are not supported in this slice;
+keep the change surface and simulated command input inside `k8s-workspace`.
+Other existing views and request actions can be placed separately and share
+the named article-scoped cluster.

@@ -195,9 +195,25 @@ Use distinct seeds if you explicitly set seeds for independent clusters.
 The local article also contains `workspace/`, which places `k8s-workspace`
 twice against one `selector-match` cluster. Edit only one admitted field per
 Apply: Deployment replicas (1–5) or Service `spec.selector.app` (`web` or
-`missing`). The page shows draft, submitted, last-applied, and observed values
-separately. Apply is complete only after resource snapshots report the desired
+`missing`). The workspace leads with observed Deployment → ReplicaSet → Pod
+cards and a Service → EndpointSlice view. Delete sits with each observed Pod;
+the request sits beside the Service. The YAML editor shows whether its draft
+matches the last applied values, and shows a submitted value while it differs
+from the last applied state. Equal values appear once. Original YAML starts
+collapsed. Apply is complete only after resource snapshots report the desired
 Pods, Service selector, and EndpointSlice state. Simulated `kubectl get pods`
 reads those same observed Pod resources. Unsupported YAML and command syntax
-receive explicit diagnostics. The static fallback remains readable without
-JavaScript and does not show inactive controls.
+receive explicit diagnostics. The resource inspector and command panel are
+disclosures. The static fallback remains readable without JavaScript and does
+not show inactive controls. The workspace labels the order Edit → Apply →
+Observe → `kubectl` → Request. After `kubectl get pods` runs, its observed
+output stays visible below the disclosure at that workspace placement; the
+request result stays beside Service.
+After hydration, each placement replaces its JavaScript-required fallback
+diagnostic with live shared Pod, endpoint, last-applied, and request status.
+The YAML editor and command input share the `k8s-workspace` fence in this
+slice. Separate editor and terminal fences are not yet supported.
+The article also places a separate `k8s-topology` and `k8s-action` request
+against that cluster. The request action may run during Apply or Pod deletion
+when current Pod and EndpointSlice snapshots are available. Its result comes
+from the adapter request; it does not indicate that reconciliation is done.
