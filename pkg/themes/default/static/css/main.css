@@ -2858,6 +2858,7 @@ a.wikilink.wikilink-missing:focus-visible {
 }
 
 
+@layer components {
 /* Opt-in Markdown table search; the unenhanced table remains normal HTML. */
 .post-content .md-table > [data-markata-table-search] {
   display: flex;
@@ -2892,4 +2893,5 @@ a.wikilink.wikilink-missing:focus-visible {
 @media print {
   .post-content .md-table > [data-markata-table-search] { display: none !important; }
   .post-content .md-table tr[data-markata-search-hidden] { display: table-row !important; }
+}
 }
