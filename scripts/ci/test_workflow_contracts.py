@@ -30,6 +30,11 @@ def runs_on(job):
     return match.group(1).strip() if match else None
 
 
+def condition(job):
+    match = re.search(r"^    if:\s*(>-\n(?:      .*\n?)+|.*)", job, re.M)
+    return match.group(1) if match else ""
+
+
 class PlaywrightRunners(unittest.TestCase):
     def test_playwright_156_jobs_avoid_ubuntu_latest(self):
         # Playwright 1.56.x cannot install Chromium dependencies on Ubuntu 26.04.
@@ -40,6 +45,42 @@ class PlaywrightRunners(unittest.TestCase):
             if PLAYWRIGHT_156.search(job) and runs_on(job) != "ubuntu-24.04"
         ]
         self.assertEqual(offenders, [])
+
+
+class NativeWheelSmoke(unittest.TestCase):
+    def setUp(self):
+        self.path = WORKFLOWS / "pypi-go-wheels.yml"
+        self.text = self.path.read_text(encoding="utf-8")
+        self.jobs = jobs(self.path)
+
+    def test_weekly_schedule_and_smoke_dispatch(self):
+        self.assertRegex(self.text, r"(?m)^  schedule:\n    - cron: '[^']+'")
+        self.assertRegex(self.text, r"(?m)^      smoke_only:\n(?:        .*\n)*?        type: boolean")
+
+    def test_native_smoke_runs_outside_pull_requests(self):
+        smoke = self.jobs["smoke-platforms"]
+        self.assertIn("macos-latest", smoke)
+        self.assertIn("windows-latest", smoke)
+        self.assertEqual(condition(smoke).strip(), "github.event_name != 'pull_request'")
+
+    def test_non_release_events_build_without_publish_rights(self):
+        source = self.jobs["release-source"]
+        self.assertIn('"$EVENT_NAME" == "schedule"', source)
+        self.assertIn('"$SMOKE_ONLY" == "true"', source)
+        dev_path = source.split('"$SMOKE_ONLY" == "true"', 1)[1].split("exit 0", 1)[0]
+        self.assertIn('echo "publish=false"', dev_path)
+        self.assertIn('echo "publish=true"', source.split("exit 0", 1)[1])
+
+    def test_publish_and_verify_require_release_and_native_smoke(self):
+        for name in ("publish", "verify-pypi"):
+            gate = condition(self.jobs[name])
+            with self.subTest(job=name):
+                self.assertIn("needs.release-source.outputs.publish == 'true'", gate)
+                self.assertIn("needs.smoke-platforms.result == 'success'", gate)
+        publish = condition(self.jobs["publish"])
+        self.assertIn("github.event_name == 'workflow_run'", publish)
+        self.assertIn("!inputs.smoke_only", publish)
+        self.assertNotIn("schedule", publish)
 
 
 if __name__ == "__main__":
