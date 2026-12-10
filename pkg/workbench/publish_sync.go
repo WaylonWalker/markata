@@ -127,11 +127,19 @@ func (h *Handler) servePublishSync(w http.ResponseWriter, r *http.Request) {
 				"Origin and this workspace both changed at least one file. Your saved files are safe; review the overlap before syncing.")
 			return
 		}
+		if collisions, err := publishIncomingCollisions(ctx, root, head, remoteHead); err != nil {
+			fail(w, http.StatusServiceUnavailable, "cannot inspect saved workspace changes")
+			return
+		} else if len(collisions) != 0 {
+			h.writePublishSyncReview(ctx, w, root, relative, head, remoteHead,
+				"Origin adds a file where this workspace already has an untracked or ignored file. Your saved files are safe; review them before syncing.")
+			return
+		}
 		if current, err := commitGit(ctx, root, "", "rev-parse", "HEAD"); err != nil || current != head {
 			fail(w, http.StatusConflict, "repository changed during sync; refresh the review")
 			return
 		}
-		if _, err := commitGit(ctx, root, "", "merge", "--ff-only", "--no-edit", remoteHead); err != nil {
+		if _, err := commitGit(ctx, root, "", "merge", "--ff-only", "--no-overwrite-ignore", "--no-autostash", "--no-edit", remoteHead); err != nil {
 			h.writePublishSyncReview(ctx, w, root, relative, head, remoteHead,
 				"Git could not safely fast-forward this workspace. Your saved version is safe; compare it with origin.")
 			return
@@ -202,11 +210,8 @@ func (h *Handler) rebaseReviewedPublishCommit(ctx context.Context, root, relativ
 	if err != nil {
 		return errors.New("cannot inspect saved workspace changes")
 	}
-	if working[relative] {
-		return errors.New("this post has additional unsaved edits; review it before syncing the committed copy")
-	}
-	if overlap := intersectPaths(remoteChanges, working); len(overlap) != 0 {
-		return errors.New("origin and this workspace changed at least one file; review the overlap before syncing")
+	if err := verifyPublishRebaseWorkspace(ctx, root, relative, head, remoteHead, remoteChanges, working); err != nil {
+		return err
 	}
 	if err := verifyPublishRebaseCheckout(ctx, root, relative, head, source, remoteChanges, working); err != nil {
 		return err
@@ -223,6 +228,24 @@ func (h *Handler) rebaseReviewedPublishCommit(ctx context.Context, root, relativ
 	}
 	if current, err := commitGit(ctx, root, "", "rev-parse", "HEAD"); err != nil || current == head {
 		return errors.New("git did not create an updated commit")
+	}
+	return nil
+}
+
+// verifyPublishRebaseWorkspace refuses a rebase that would carry or overwrite
+// saved workspace files.
+func verifyPublishRebaseWorkspace(ctx context.Context, root, relative, head, remoteHead string, remoteChanges, working map[string]bool) error {
+	if working[relative] {
+		return errors.New("this post has additional unsaved edits; review it before syncing the committed copy")
+	}
+	if overlap := intersectPaths(remoteChanges, working); len(overlap) != 0 {
+		return errors.New("origin and this workspace changed at least one file; review the overlap before syncing")
+	}
+	// Rebase has no --no-overwrite-ignore, so this check is its only guard.
+	if collisions, err := publishIncomingCollisions(ctx, root, head, remoteHead); err != nil {
+		return errors.New("cannot inspect saved workspace changes")
+	} else if len(collisions) != 0 {
+		return errors.New("origin adds a file where this workspace already has an untracked or ignored file; review it before syncing")
 	}
 	return nil
 }
@@ -325,7 +348,7 @@ func publishGitPathChanged(ctx context.Context, root, left, right, path string) 
 }
 
 func publishChangedPaths(ctx context.Context, root, left, right string) (map[string]bool, error) {
-	output, err := publishGitOutput(ctx, root, "diff", "--name-only", "-z", left, right)
+	output, err := publishGitOutput(ctx, root, "diff", "--no-renames", "--name-only", "-z", left, right)
 	if err != nil {
 		return nil, err
 	}
@@ -333,7 +356,7 @@ func publishChangedPaths(ctx context.Context, root, left, right string) (map[str
 }
 
 func publishWorkingPaths(ctx context.Context, root, head string) (map[string]bool, error) {
-	tracked, err := publishGitOutput(ctx, root, "diff", "--name-only", "-z", head)
+	tracked, err := publishGitOutput(ctx, root, "diff", "--no-renames", "--name-only", "-z", head)
 	if err != nil {
 		return nil, err
 	}
@@ -346,6 +369,56 @@ func publishWorkingPaths(ctx context.Context, root, head string) (map[string]boo
 		paths[path] = true
 	}
 	return paths, nil
+}
+
+// publishIncomingCollisions lists paths origin adds that would land on an
+// existing untracked or ignored file. publishWorkingPaths omits ignored files,
+// and Git checkout treats them as expendable, so check the filesystem for each
+// added path and each parent directory Git would need to create.
+func publishIncomingCollisions(ctx context.Context, root, head, target string) ([]string, error) {
+	output, err := publishGitOutput(ctx, root, "diff", "--no-renames", "--name-status", "-z", head, target)
+	if err != nil {
+		return nil, err
+	}
+	fields := strings.Split(strings.TrimSuffix(string(output), "\x00"), "\x00")
+	if len(fields)%2 != 0 {
+		return nil, errors.New("unexpected Git name-status output")
+	}
+	var collisions []string
+	for i := 0; i+1 < len(fields); i += 2 {
+		if fields[i] != "A" {
+			continue
+		}
+		collides, err := publishPathOccupied(root, fields[i+1])
+		if err != nil {
+			return nil, err
+		}
+		if collides {
+			collisions = append(collisions, filepath.ToSlash(fields[i+1]))
+		}
+	}
+	return collisions, nil
+}
+
+// publishPathOccupied reports whether anything exists at a path Git would add,
+// or whether a parent of that path is a non-directory.
+func publishPathOccupied(root, path string) (bool, error) {
+	parts := strings.Split(path, "/")
+	current := root
+	for i, part := range parts {
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if i == len(parts)-1 || !info.IsDir() {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func gitNULPaths(output []byte) map[string]bool {
