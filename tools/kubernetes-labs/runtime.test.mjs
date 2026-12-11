@@ -651,8 +651,12 @@ test("real readiness probe traffic cannot be attributed to a pending user fetch"
     const idOf = event => event.request.header["X-Webernetes-Request-Id"]?.[0];
     assert.notEqual(probe.request.url.href, userResponse.request.url.href);
     assert.notEqual(idOf(probe), idOf(userResponse));
-    assert.ok(result.servedBy === null || lab.snapshot().some(pod => pod.uid === result.servedBy.uid
-      && pod.name === result.servedBy.name));
+    const userPod = userResponse.chain.find(hop => hop.type === "pod")?.resource;
+    if (!userPod) assert.equal(result.servedBy, null);
+    else {
+      assert.deepEqual(result.servedBy, { uid: userPod.metadata.uid, name: userPod.metadata.name });
+      assert.ok(lab.snapshot().some(pod => pod.uid === userPod.metadata.uid && pod.name === userPod.metadata.name));
+    }
   } finally { releaseFetch(); await lab.close(); }
 });
 
