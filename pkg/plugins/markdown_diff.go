@@ -40,7 +40,7 @@ func isUnifiedDiffMetadata(line string) bool {
 	return false
 }
 
-func parseUnifiedHunk(line string) (int, int, bool) {
+func parseUnifiedHunk(line string) (oldLines, newLines int, valid bool) {
 	match := unifiedHunkHeader.FindStringSubmatch(line)
 	if match == nil {
 		return 0, 0, false
