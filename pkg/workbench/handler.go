@@ -351,6 +351,26 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		serve(w, r, "favicon.ico", data)
+	case r.URL.Path == "/workspace/model":
+		// Only the authenticated parent editor may fetch workspace model bytes.
+		// No wildcard CORS: the isolated preview uses a parent-mediated bridge.
+		reader, ok := h.workspace.(interface {
+			ReadModel(string) ([]byte, error)
+		})
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		name := r.URL.Query().Get("path")
+		data, err := reader.ReadModel(name)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", "attachment")
+		http.ServeContent(w, r, path.Base(name), time.Time{}, bytes.NewReader(data))
 	case strings.HasPrefix(r.URL.Path, "/images/"):
 		// Inline gallery Markdown uses /images/... while the cover image is
 		// rendered through /workspace/image. Both must use the same contained
