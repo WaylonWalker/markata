@@ -189,3 +189,11 @@ Use `snapshot()` to read Pod identity and readiness. Use `state()` to read
 is a fixture setting. The request result records the latest completed
 NodePort request. Compare Pod UIDs across transitions within each cluster.
 Use distinct seeds if you explicitly set seeds for independent clusters.
+
+The adapter accepts only the fixed fixture options. `openLab()` throws for an
+unknown option, such as `image`, and the readiness fixture throws if you also
+pass `broken: true` or `replicas`. Pod operations on the selector fixtures are
+bounded: if `deletePod(name)` or `replacePod()` reaches its 15-second deadline,
+the adapter closes the lab and rejects with code `MARKATA_LAB_TIMEOUT`. Open a
+new lab to continue. `replacePod()` resolves to `{ removedUID, replacementUID }`
+after the Pod informer has observed the replacement Pod.

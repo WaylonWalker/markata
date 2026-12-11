@@ -14,7 +14,7 @@ The documented engine supports Deployment/ReplicaSet, Pod, Service (ClusterIP/No
 - Apply plain Kubernetes resource objects; initially use a fixed Deployment and NodePort Service fixture.
 - Subscribe to pod, Service, and EndpointSlice changes using upstream informers. Emit copied, frozen snapshots and plain network event records; expose no raw engine to article UI.
 - Compare two independently instantiated fixtures with different Service selectors; the same simulated HTTP request should succeed on healthy and fail on broken. Do not infer real network performance.
-- Enable requests after the Service is known and the EndpointSlice informer has delivered route state. A delivered slice with an empty endpoint list is valid state: the broken selector must allow a request and show its actual routing failure. Do not require a positive endpoint count to enable Send. If no matching slice event arrives, keep route initialization pending until its bounded timeout. Repairing the selector in the same cluster must restore the request after endpoints update.
+- Enable requests after the Service is known and the EndpointSlice informer has delivered route state. A delivered slice with an empty endpoint list is valid state: the broken selector must allow a request and show its actual routing failure. Do not require a positive endpoint count to enable Send. If no matching slice event arrives, keep route initialization pending until its bounded timeout. Repairing the selector in the same cluster must restore the request after endpoints update. Derive route initialization from observed state on every Service or EndpointSlice event: the two informers may deliver their initial adds in either order, and a slice observed before its Service must not leave routing uninitialized.
 - Return a disposable lab handle before startup completes. Bound startup, requests, and cleanup to 30 s, 15 s, and 5 s. One absolute request deadline covers initialization readiness, route convergence, and the engine fetch. Dispose during init must cancel the engine context before startup can install informers or apply resources. Guard each awaited node boot and control-plane pod boundary so late init stops before beginning more startup work.
 - In Webernetes 0.6.1, `Cluster.init()` has no `AbortSignal` parameter. `Cluster.close()` cancels its context synchronously, then awaits node shutdown before closing etcd and clearing the clock. Its implementation does not await an in-flight `init()`, so calling public close while a node boot is delayed can let init create work after the clock is cleared. With this exact locked version, the adapter invokes the package's runtime-private `cancelContext` method first and waits for init to settle before calling public `close()`. The bounded adapter close rejects if init has not settled by its deadline; deferred cleanup continues, and a successful close only resolves after nodes, informers, and the clock are stopped. Re-audit this private lifecycle hook before any package upgrade. `Cluster.fetch()` passes the cluster context to the network layer; its fallback fetch listens for context cancellation and aborts its `AbortController`. Dispose during fetch must settle the adapter request promptly.
 - Close clusters and informers when disposed. Await both sides of paired UI operations before restoring controls. Cleanup errors must not replace the primary startup/request error. No subscriber updates may occur after close resolves, and UI busy state must clear in a `finally` path.
@@ -54,11 +54,27 @@ observed state.
 The typed `deletePod(name)` operation only accepts a Pod name in the current
 observed fixed workload. It waits for the informer delete before resolving;
 one convergence deadline covers both the API delete request and the observed
-delete wait. Closing the lab rejects a pending delete wait. Replica
-replacement is reported only when the Pod informer later observes the new
-Pod and UID. Scaling and Service selector changes continue to wait for their
+delete wait. Closing the lab rejects a pending delete wait. Webernetes 0.6.1
+Pod deletes take no `AbortSignal` and ignore context cancellation, so when the
+deadline expires the adapter closes the lab before rejecting with
+`MARKATA_LAB_TIMEOUT`; cancelling the cluster context is the only way to stop
+the API delete. `replacePod()` deletes one ready Pod and resolves only after
+the Pod informer has observed both the old Pod's delete and a Pod UID that was
+not present before the operation, in either order, within one convergence
+deadline. It resolves to frozen `{ removedUID, replacementUID }`; its timeout
+closes the lab in the same way. Each pending wait holds one timer and is
+re-checked on informer events; it registers no reaction on a promise that
+outlives the operation. Scaling and Service selector changes continue to wait for their
 corresponding observed state. These operations are bounded to the fixed
 fixture and do not accept arbitrary manifests, images, or commands.
+
+`openLab()` accepts only `broken`, `replicas`, `readinessProbe`, `seed`, the
+callbacks, the test hooks, and the timeout overrides. Until #2279 defines
+author-configurable labs, any other option is rejected with
+`Unsupported Kubernetes lab option: <name>` before a cluster is constructed.
+`broken` and `readinessProbe` must be booleans, `replicas` an integer from 0
+to 5, and `seed` a safe integer. The `readiness-probe` fixture rejects
+`broken` and `replicas` rather than ignoring them.
 
 The runtime fixture starts two clusters with three default nodes each. It confirmed two ready healthy endpoints, zero broken endpoints, HTTP 200 on the healthy NodePort, and `ECONNREFUSED` on the broken selector, including with zero matching Pods. The empty-endpoint slice enables Send once its informer event arrives; absence of a route event remains pending. Updating the selector restored HTTP 200 without replacing the cluster. Scaling, Pod deletion/replacement, frozen snapshots, paired operation settlement, dispose during actual init, delayed real node boot teardown, startup timeout, a single-deadline route-plus-fetch timeout, dispose during a delayed actual fetch, pending-work teardown, and post-close subscriber silence are covered by tests. Chromium network observation starts before the first app navigation; the run also exercised scale, close/reset, restart, and recorded zero external requests from the first navigation onward. These results apply to the fixed fixture only. Seeded randomness alone does not guarantee deterministic replay; test clock controls and scheduling separately.
 

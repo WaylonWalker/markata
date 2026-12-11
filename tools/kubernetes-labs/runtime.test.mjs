@@ -91,9 +91,11 @@ test("two actual clusters converge, route, repair, scale, replace a Pod and clos
     assert.throws(() => { before[0].name = "tampered"; }, TypeError);
     assert.notEqual(healthy.snapshot()[0].name, "tampered");
 
-    const replacedUID = await healthy.replacePod();
-    await until(() => healthy.snapshot().filter(pod => pod.ready).length === 2
-      && !healthy.snapshot().some(pod => pod.uid === replacedUID));
+    const { removedUID: replacedUID, replacementUID } = await healthy.replacePod();
+    assert.ok(!healthy.snapshot().some(pod => pod.uid === replacedUID), "replacePod waits for the observed delete");
+    assert.ok(healthy.snapshot().some(pod => pod.uid === replacementUID),
+      "replacePod resolves only after the replacement Pod UID is observed");
+    await until(() => healthy.snapshot().filter(pod => pod.ready).length === 2);
     assert.equal(new Set(healthy.snapshot().map(pod => pod.uid)).size, 2);
 
     await assert.rejects(healthy.deletePod("not-a-fixture-pod"), /not part of the currently observed fixed workload/);
@@ -177,9 +179,11 @@ test("closing a cluster cancels pending scaling and settles teardown", { timeout
   }
 });
 
-test("deletePod bounds a stalled API delete with its informer convergence deadline", { timeout: 30000 }, async () => {
+test("deletePod timeout closes the lab to cancel a stalled API delete", { timeout: 30000 }, async () => {
   const apiDeleteStarted = Promise.withResolvers();
+  let closeStarted = false;
   const lab = openLab({
+    onCloseStart: () => { closeStarted = true; },
     convergenceTimeout: 100,
     clusterFactory: options => {
       const cluster = new Cluster(options);
@@ -192,13 +196,19 @@ test("deletePod bounds a stalled API delete with its informer convergence deadli
   });
   try {
     await lab.ready;
-    await lab.waitForConvergence();
-    const startedAt = Date.now();
+    // convergenceTimeout bounds lab operations; give startup routing its own budget.
+    await lab.waitForConvergence(15000);
+    await until(() => lab.snapshot().length > 0);
     const deleting = lab.deletePod(lab.snapshot()[0].name);
     await apiDeleteStarted.promise;
+    // A delete that never settled would hang until the test timeout instead.
     await assert.rejects(deleting, error => error.code === "MARKATA_LAB_TIMEOUT"
-      && /Observed deletion of Pod/.test(error.message));
-    assert.ok(Date.now() - startedAt < 1000, "the API request must share the bounded convergence deadline");
+      && /Observed deletion of Pod .* timed out after 100 ms/.test(error.message));
+    // The engine delete has no AbortSignal; closing cancels the cluster context.
+    assert.equal(closeStarted, true, "the timeout must close the lab before the caller sees it");
+    assert.equal(lab.state().closed, true);
+    await lab.cleanupCompletion();
+    await assert.rejects(lab.deletePod("web"), /Cluster is closed/);
   } finally {
     await lab.close();
   }
@@ -219,12 +229,14 @@ test("closing during a stalled API delete settles the pending delete caller", { 
   try {
     await lab.ready;
     await lab.waitForConvergence();
+    await until(() => lab.snapshot().length > 0);
     const deleting = lab.deletePod(lab.snapshot()[0].name);
+    let deleteSettled = false;
+    deleting.catch(() => {}).finally(() => { deleteSettled = true; });
     await apiDeleteStarted.promise;
-    const closeStartedAt = Date.now();
     await lab.close();
+    assert.equal(deleteSettled, true, "close rejects the delete wait before teardown resolves");
     await assert.rejects(deleting, /Cluster is closed/);
-    assert.ok(Date.now() - closeStartedAt < 1000, "close must interrupt the delete wait promptly");
   } finally {
     await lab.close();
   }
@@ -683,4 +695,169 @@ test("the readiness probe changes real routing without restarting the Pod", { ti
   } finally {
     await reset.close();
   }
+});
+
+function stubCluster(seeds) {
+  return options => {
+    seeds?.push(options.seed);
+    return {
+      servers: [], registerImage() {}, on() {}, async init() {}, async apply() {},
+      informer: () => ({ stop() {} }), async close() {},
+    };
+  };
+}
+
+function gatedInformers(kinds) {
+  const queued = Object.fromEntries(kinds.map(kind => [kind, []]));
+  let hold = () => true;
+  return {
+    queued,
+    holdWhile(predicate) { hold = predicate; },
+    deliver(kind) { for (const item of queued[kind].splice(0)) item.deliver(); },
+    clusterFactory: options => {
+      const cluster = new Cluster(options);
+      const informer = cluster.informer.bind(cluster);
+      cluster.informer = (resource, callback, informerOptions) => resource in queued
+        ? informer(resource, (event, value) => {
+          if (hold(resource, event, value)) {
+            queued[resource].push({ event, value, deliver: () => callback(event, value) });
+          } else callback(event, value);
+        }, informerOptions)
+        : informer(resource, callback, informerOptions);
+      return cluster;
+    },
+  };
+}
+
+for (const order of [["services", "endpointslices"], ["endpointslices", "services"]]) {
+  test(`routing initializes when ${order[0]} informer events precede ${order[1]}`, { timeout: 30000 }, async () => {
+    const gate = gatedInformers(["services", "endpointslices"]);
+    const lab = openLab({ broken: true, clusterFactory: gate.clusterFactory });
+    try {
+      await lab.ready;
+      await until(() => gate.queued.services.some(item => item.value?.metadata?.name === "web")
+        && gate.queued.endpointslices.some(item =>
+          item.value?.metadata?.labels?.["kubernetes.io/service-name"] === "web"));
+      gate.holdWhile(() => false);
+      gate.deliver(order[0]);
+      assert.equal(lab.state().ready, false, "one routing informer alone must not enable requests");
+      gate.deliver(order[1]);
+      assert.equal(lab.state().ready, true, "the zero-endpoint broken slice is enough once both are observed");
+      assert.equal(lab.state().endpointCount, 0);
+      await lab.waitForConvergence(0);
+    } finally {
+      await lab.close();
+    }
+  });
+}
+
+test("deletePod waits without registering reactions on lab-lifetime promises", { timeout: 30000 }, async () => {
+  const lab = openLab({
+    convergenceTimeout: 1500,
+    clusterFactory: options => {
+      const cluster = new Cluster(options);
+      // The API accepts the delete, but the informer never observes it.
+      cluster.api.corev1.deleteNamespacedPod = async () => ({});
+      return cluster;
+    },
+  });
+  const then = Promise.prototype.then;
+  const pending = new WeakSet();
+  const counts = new Map();
+  let peak = 0;
+  try {
+    await lab.ready;
+    await lab.waitForConvergence(15000);
+    await until(() => lab.snapshot().length > 0);
+    Promise.prototype.then = function (...args) {
+      if (!pending.has(this) && /runtime\.mjs/.test(new Error().stack)) {
+        const receiver = this;
+        counts.set(receiver, (counts.get(receiver) ?? 0) + 1);
+        peak = Math.max(peak, counts.get(receiver));
+        if (counts.get(receiver) === 1) {
+          pending.add(receiver);
+          then.call(receiver, () => counts.delete(receiver), () => counts.delete(receiver));
+          pending.delete(receiver);
+        }
+      }
+      return then.apply(this, args);
+    };
+    const deleting = lab.deletePod(lab.snapshot()[0].name);
+    await assert.rejects(deleting, { code: "MARKATA_LAB_TIMEOUT" });
+    Promise.prototype.then = then;
+    // The peak is recorded while each promise is pending, so settling
+    // lab-lifetime promises during the timeout close cannot hide a pile-up.
+    assert.ok(peak <= 2, `a still-pending promise accumulated ${peak} runtime reactions`);
+  } finally {
+    Promise.prototype.then = then;
+    await lab.close();
+  }
+});
+
+test("replacePod reports only after the informer observes the replacement Pod UID", { timeout: 30000 }, async () => {
+  const gate = gatedInformers(["pods"]);
+  gate.holdWhile(() => false);
+  const lab = openLab({ clusterFactory: gate.clusterFactory });
+  try {
+    await lab.ready;
+    await lab.waitForConvergence(15000);
+    await until(() => lab.snapshot().filter(pod => pod.ready).length === 2);
+    const before = new Set(lab.snapshot().map(pod => pod.uid));
+    gate.holdWhile((_kind, _event, value) => !before.has(value?.metadata?.uid));
+    let settled = false;
+    const replacing = lab.replacePod().finally(() => { settled = true; });
+    await until(() => lab.snapshot().length === 1 && gate.queued.pods.length > 0);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert.equal(settled, false, "the old Pod delete alone is not a replacement");
+    gate.holdWhile(() => false);
+    gate.deliver("pods");
+    const { removedUID, replacementUID } = await replacing;
+    assert.ok(before.has(removedUID));
+    assert.ok(!before.has(replacementUID));
+    assert.ok(lab.snapshot().some(pod => pod.uid === replacementUID));
+    assert.ok(!lab.snapshot().some(pod => pod.uid === removedUID));
+  } finally {
+    await lab.close();
+  }
+});
+
+test("openLab rejects unsupported and conflicting fixture options", async () => {
+  const cases = [
+    [{ readinessProbe: true, broken: true }, /readiness-probe fixture does not support broken/],
+    [{ readinessProbe: true, replicas: 3 }, /readiness-probe fixture does not support replicas/],
+    [{ readinessProbe: "yes" }, /readinessProbe must be a boolean/],
+    [{ readinessProbe: 1 }, /readinessProbe must be a boolean/],
+    [{ broken: "true" }, /broken must be a boolean/],
+    [{ replicas: 6 }, /Expected 0–5 fixture replicas/],
+    [{ replicas: 2.5 }, /Expected 0–5 fixture replicas/],
+    [{ seed: "42" }, /seed must be a safe integer/],
+    [{ name: "probe" }, /Unsupported Kubernetes lab option: name/],
+    [{ image: "nginx" }, /Unsupported Kubernetes lab option: image/],
+  ];
+  for (const [options, message] of cases) {
+    const seeds = [];
+    assert.throws(() => openLab({ ...options, clusterFactory: stubCluster(seeds) }), message);
+    assert.deepEqual(seeds, [], "a rejected definition must not construct a cluster");
+  }
+});
+
+test("openLab accepts the article's fixture definitions", async () => {
+  const labs = [
+    { broken: false, readinessProbe: false }, { broken: true, readinessProbe: false },
+    { broken: false, readinessProbe: true }, { replicas: 0 }, { seed: 7 },
+  ].map(options => openLab({ ...options, clusterFactory: stubCluster() }));
+  // Closing before startup settles rejects ready; that is expected here.
+  await Promise.all(labs.map(lab => Promise.all([lab.ready.catch(() => {}), lab.close()])));
+});
+
+test("default readiness instances use different engine seeds", async () => {
+  const seeds = [];
+  const open = options => openLab({ ...options, clusterFactory: stubCluster(seeds) });
+  const labs = [open({ readinessProbe: true }), open({ readinessProbe: true }), open({}), open({ seed: 7 })];
+  // Closing before startup settles rejects ready; that is expected here.
+  await Promise.all(labs.map(lab => Promise.all([lab.ready.catch(() => {}), lab.close()])));
+  const [baseline, probe, selector, explicit] = seeds;
+  assert.notEqual(baseline, probe, "independent readiness lanes need different seeds");
+  assert.equal(selector, 42);
+  assert.equal(explicit, 7);
 });
