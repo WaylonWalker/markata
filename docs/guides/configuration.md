@@ -2227,7 +2227,10 @@ See the [[search|Search Guide]] for detailed usage and customization.
 ### Feed Defaults (`[markata-go.feed_defaults]`)
 
 Set `views = ["default", "simple", "calendar"]` to choose the available HTML
-presentations. All three are enabled by default. Per-feed `views` replaces this
+presentations. All three are enabled by default. Two opt-in views can be added:
+`shorts` (a full-screen photo/video player) and `daily` (one publishing day at
+a time under `/<feed>/daily/`, see [Daily activity feeds](./feed-daily-activity.md)).
+Per-feed `views` replaces this
 list; omitted values inherit it. Every explicit list must include `default`,
 and an empty list or unknown name is invalid. Disabling `simple` suppresses its
 HTML output even when `formats.simple_html` is true; disabling `calendar` removes

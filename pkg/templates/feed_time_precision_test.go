@@ -23,8 +23,8 @@ func TestFeedTimePrecision(t *testing.T) {
 		{"", ""},
 	} {
 		p := &models.Post{Date: &stamp, RawFrontmatter: tc.raw}
-		if got := feedTimePrecision(p); got != tc.want {
-			t.Errorf("feedTimePrecision(%q) = %q, want %q", tc.raw, got, tc.want)
+		if got := FeedTimePrecision(p); got != tc.want {
+			t.Errorf("FeedTimePrecision(%q) = %q, want %q", tc.raw, got, tc.want)
 		}
 	}
 }
