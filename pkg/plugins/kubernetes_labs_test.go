@@ -86,7 +86,7 @@ func TestKubernetesLab_FenceDiagnostics(t *testing.T) {
 		{"unknown topology cluster", "```k8s-topology\ncluster: other\n```", "fence 1: unknown cluster"},
 		{"unresolved action", "```k8s-action\ncluster: other\noperation: request\n```", "fence 1: unknown cluster"},
 		{"unknown operation", cluster + "```k8s-action\ncluster: demo\noperation: exec\n```", "expected request or repair-selector"},
-		{"action-only cluster", cluster + "```k8s-action\ncluster: demo\noperation: request\n```", "needs a k8s-view fence to start it"},
+		{"action-only cluster", cluster + "```k8s-action\ncluster: demo\noperation: request\n```", "needs a k8s-view or k8s-topology fence to start it"},
 		{"definition-only cluster", cluster, "is not referenced by a view or action"},
 		{"unknown field", cluster + "```k8s-view\ncluster: demo\nimage: test\n```", "field image not found"},
 		{"unknown topology field", cluster + "```k8s-topology\ncluster: demo\nimage: test\n```", "field image not found"},
@@ -122,6 +122,23 @@ func TestKubernetesLab_ForwardViewCanStartActionCluster(t *testing.T) {
 		!strings.Contains(body, `<markata-k8s-action data-cluster="demo" data-fixture="selector-match" data-operation="request">`) ||
 		!strings.Contains(body, `<span data-reason>Interactive controls require JavaScript.</span>`) {
 		t.Fatalf("forward references were not resolved: %s", body)
+	}
+}
+
+func TestKubernetesLab_TopologyCanStartActionCluster(t *testing.T) {
+	input := "```k8s-topology\ncluster: demo\n```\n```k8s-action\ncluster: demo\noperation: repair-selector\n```\n```k8s-cluster\nname: demo\nfixture: selector-mismatch\n```"
+	renderer := NewRenderMarkdownPlugin()
+	markdown, err := renderer.doRender(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, live, err := renderLabFences(markdown)
+	if err != nil || !live {
+		t.Fatalf("render topology-started action cluster: live=%v err=%v", live, err)
+	}
+	if !strings.Contains(body, `<markata-k8s-topology data-cluster="demo" data-fixture="selector-mismatch">`) ||
+		!strings.Contains(body, `<markata-k8s-action data-cluster="demo" data-fixture="selector-mismatch" data-operation="repair-selector">`) {
+		t.Fatalf("topology and action references were not resolved: %s", body)
 	}
 }
 

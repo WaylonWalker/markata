@@ -311,20 +311,21 @@ with `cluster` in separate `k8s-view` and `k8s-action` fences. Put the view near
 the evidence it explains. Use `operation: request` or `operation: repair-selector`
 beside the relevant prose. Views of one name share state for that page.
 Use another name for an isolated comparison. Keep the expected outcome in prose.
-Every cluster used by an action needs at least one view with its start control;
-unused cluster definitions fail the build. Reload the article to reset its
-clusters. This integration uses root-relative assets with the default post
-template at the site origin root; custom templates and URL subpaths are not
-supported.
+Every cluster used by an action needs at least one `k8s-view` or
+`k8s-topology` fence with a start control; a topology fence can start a cluster
+used by a separate action. Unused cluster definitions fail the build. Reload
+the article to reset its clusters. This integration uses root-relative assets
+with the default post template at the site origin root; custom templates and
+URL subpaths are not supported.
 Public author-configurable labs await issue #2279. Use the fixed selector
 article for the exact inline YAML contract. See `docs/guides/kubernetes-selector-lab.md`.
 
 The optional `k8s-topology` fence accepts `cluster` and optional plain-text
-`title`. It shows only the adapter's Pod snapshots, reported node names,
-Service selector, endpoint count, and simulated request result. Its controls
-appear below the title and share state with other views and actions that name
-the same cluster. The phase describes routing observation, not whole-cluster
-health. Node count is a summary; do not draw unnamed or apparently empty nodes.
+`title`. It has a start control and shows only the adapter's Pod snapshots,
+reported node names, Service selector, endpoint count, and simulated request
+result. Its controls appear below the title and share state with other views and
+actions that name the same cluster. The phase describes routing observation,
+not whole-cluster health. Node count is a summary; do not draw unnamed or apparently empty nodes.
 Selector relationship text is derived from the fixed fixture, not observed Pod
 labels. Endpoint counts do not identify target Pods. Do not describe probes,
 Deployment ownership, events, logs, latency, production metrics, or real

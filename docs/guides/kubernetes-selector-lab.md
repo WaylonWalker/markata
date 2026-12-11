@@ -89,10 +89,11 @@ hooks = ["default", "experimental_kubernetes_labs"]
 ```
 
 Place a view where readers first encounter the Service. Put its actions beside
-the paragraphs that explain them. Each view includes a start button. Every
-cluster used by an action needs at least one view so readers can start it. A
-cluster definition that no view or action uses is a build error. Definitions
-can appear after their references.
+the paragraphs that explain them. Both `k8s-view` and `k8s-topology` include a
+start button. Every cluster used by an action needs at least one of these
+start-capable views, so a topology fence can start a cluster used by a separate
+action without a redundant `k8s-view`. A cluster definition that no view or
+action uses is a build error. Definitions can appear after their references.
 
 ````markdown
 ```k8s-view
