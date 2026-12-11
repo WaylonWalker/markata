@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -386,7 +389,10 @@ func divergedDraftFixture(t *testing.T, root string) (head, branch, source, draf
 // blockCheckoutForTest makes Git stall while it checks out path until test
 // cleanup, so a sync budget expires partway through a rebase. It returns the
 // file the filter creates once Git is inside the checkout.
-func blockCheckoutForTest(t *testing.T, root, path string) string {
+// blockCheckoutForTest makes checking out path block until released. It
+// returns the file the filter creates once it starts, and a release function
+// that lets the orphaned filter exit and waits for it; cleanup also calls it.
+func blockCheckoutForTest(t *testing.T, root, path string) (started string, release func()) {
 	t.Helper()
 	gate := filepath.ToSlash(t.TempDir())
 	command := fmt.Sprintf("exec 2>/dev/null; : > '%[1]s/started'; while [ ! -f '%[1]s/release' ]; do sleep 0.05; done; : > '%[1]s/exited'; cat", gate)
@@ -405,18 +411,23 @@ func blockCheckoutForTest(t *testing.T, root, path string) string {
 	if err := os.WriteFile(attributes, []byte(path+" filter=slow\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		// Let the orphaned filter exit before its directories are removed.
-		if err := os.WriteFile(filepath.Join(gate, "release"), nil, 0o600); err != nil {
-			t.Error(err)
-		}
-		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-			if _, err := os.Stat(filepath.Join(gate, "exited")); err == nil {
-				return
+	var once sync.Once
+	release = func() {
+		once.Do(func() {
+			if err := os.WriteFile(filepath.Join(gate, "release"), nil, 0o600); err != nil {
+				t.Error(err)
 			}
-		}
-	})
-	return filepath.Join(gate, "started")
+			for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+				if _, err := os.Stat(filepath.Join(gate, "exited")); err == nil {
+					return
+				}
+			}
+			t.Error("orphaned checkout filter did not exit")
+		})
+	}
+	// Let the orphaned filter exit before its directories are removed.
+	t.Cleanup(release)
+	return filepath.Join(gate, "started"), release
 }
 
 func publishDraftRefsForTest(t *testing.T, root string) []string {
@@ -434,7 +445,7 @@ func TestPublishSyncAbortsTimedOutRebaseAndRestoresDrafts(t *testing.T) {
 	}
 	root, handler := initPublishRepository(t)
 	head, _, source, draft := divergedDraftFixture(t, root)
-	started := blockCheckoutForTest(t, root, "incoming.md")
+	started, _ := blockCheckoutForTest(t, root, "incoming.md")
 	handler.publishSyncTimeouts = publishSyncTimeouts{apply: 2 * time.Second}
 
 	rec, result := publishSyncRequestForTest(t, handler, head, source)
@@ -464,7 +475,7 @@ func TestPublishSyncAbortsTimedOutRebaseAndRestoresDrafts(t *testing.T) {
 func TestPublishSyncReportsDraftsWhenKilledRebaseCannotAbort(t *testing.T) {
 	root, handler := initPublishRepository(t)
 	head, branch, source, draft := divergedDraftFixture(t, root)
-	started := blockCheckoutForTest(t, root, "incoming.md")
+	started, release := blockCheckoutForTest(t, root, "incoming.md")
 	handler.publishSyncTimeouts = publishSyncTimeouts{apply: 2 * time.Second}
 	// A hard kill leaves Git's index.lock behind, so `rebase --abort` fails.
 	// This is the only way to stop Git on Windows.
@@ -496,7 +507,10 @@ func TestPublishSyncReportsDraftsWhenKilledRebaseCannotAbort(t *testing.T) {
 		t.Fatalf("local branch moved: %q %v", got, err)
 	}
 
-	// Following the reported steps must bring the drafts back.
+	// Following the reported steps must bring the drafts back. They apply once
+	// the stuck Git work has ended: on Windows a hard kill stops only git.exe,
+	// and its orphaned filter keeps index.lock open until it exits.
+	release()
 	lock, err := gitOutputForTest(root, "rev-parse", "--git-path", "index.lock")
 	if err != nil {
 		t.Fatal(err)
@@ -505,7 +519,13 @@ func TestPublishSyncReportsDraftsWhenKilledRebaseCannotAbort(t *testing.T) {
 	if !filepath.IsAbs(lock) {
 		lock = filepath.Join(root, lock)
 	}
-	if err := os.Remove(lock); err != nil {
+	// The filter marks its exit just before its process ends, so Windows can
+	// still report the lock in use for a moment.
+	err = os.Remove(lock)
+	for deadline := time.Now().Add(5 * time.Second); err != nil && !errors.Is(err, fs.ErrNotExist) && time.Now().Before(deadline); err = os.Remove(lock) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err != nil {
 		t.Fatalf("expected a stale index.lock after a hard kill: %v", err)
 	}
 	gitForReviewTest(t, root, "config", "--unset", "filter.slow.smudge")
