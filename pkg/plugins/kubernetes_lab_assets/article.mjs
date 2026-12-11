@@ -1594,6 +1594,7 @@ class TrafficComponent extends LabComponent {
       return row;
     }));
   }
+
 }
 customElements.define("markata-k8s-traffic", TrafficComponent);
 customElements.define("markata-k8s-readiness", ReadinessComponent);

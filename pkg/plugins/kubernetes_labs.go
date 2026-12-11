@@ -24,6 +24,7 @@ const (
 	labActionKind              = "action"
 	labReadinessKind           = "readiness"
 	labWorkspaceKind           = "workspace"
+	labTrafficKind             = "traffic"
 	labReadinessFixture        = "readiness-probe"
 	labSelectorMatchFixture    = "selector-match"
 	labSelectorMismatchFixture = "selector-mismatch"
@@ -32,7 +33,7 @@ const (
 )
 
 var (
-	labBlockPattern = regexp.MustCompile(`(?s)<pre><code class="language-k8s-(cluster|view|topology|action|readiness|workspace)">(.*?)</code></pre>`)
+	labBlockPattern = regexp.MustCompile(`(?s)<pre><code class="language-k8s-(cluster|view|topology|action|readiness|workspace|traffic)">(.*?)</code></pre>`)
 	labClusterName  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 	//go:embed kubernetes_lab_assets
@@ -138,6 +139,13 @@ func parseLabFence(kind, body string) (labFence, error) {
 		}
 		if f.title == "" {
 			f.title = "One cluster, observed together"
+		}
+	case labTrafficKind:
+		var traffic struct{ Cluster, Title string }
+		err = decoder.Decode(&traffic)
+		f = labFence{kind: kind, cluster: traffic.Cluster, title: traffic.Title}
+		if f.title == "" {
+			f.title = "Request observations"
 		}
 	default:
 		err = errors.New("unsupported Kubernetes lab fence")
@@ -317,12 +325,12 @@ func validateLabReferences(defs map[string]string, fences []labFence) error {
 	readinessInteractiveRefs := make(map[string]bool)
 	for i, f := range fences {
 		switch f.kind {
-		case labViewKind, labTopologyKind, labActionKind, labWorkspaceKind:
+		case labViewKind, labTopologyKind, labActionKind, labWorkspaceKind, labTrafficKind:
 			if _, ok := defs[f.cluster]; !ok {
 				return fmt.Errorf("k8s-%s fence %d: unknown cluster %q", f.kind, i+1, f.cluster)
 			}
 			referenced[f.cluster] = true
-			if f.kind == labViewKind || f.kind == labActionKind {
+			if f.kind == labViewKind || f.kind == labActionKind || f.kind == labTrafficKind {
 				readinessInteractiveRefs[f.cluster] = true
 			}
 			if f.kind != labActionKind {
@@ -343,7 +351,7 @@ func validateLabReferences(defs map[string]string, fences []labFence) error {
 	}
 	for i, f := range fences {
 		if f.kind == labClusterKind && !referenced[f.cluster] {
-			return fmt.Errorf("cluster definition fence %d: cluster %q is not referenced by a k8s-view, k8s-topology, k8s-action, k8s-workspace, or k8s-readiness fence", i+1, f.cluster)
+			return fmt.Errorf("cluster definition fence %d: cluster %q is not referenced by a k8s-view, k8s-topology, k8s-action, k8s-workspace, k8s-traffic, or k8s-readiness fence", i+1, f.cluster)
 		}
 	}
 	for i, f := range fences {
@@ -413,6 +421,9 @@ func renderLabComponents(body string, matches [][]int, defs map[string]string, f
 
 func (f labFence) component(fixture string) string {
 	attrs := fmt.Sprintf(`data-cluster=%q data-fixture=%q`, f.cluster, fixture)
+	if f.kind == labTrafficKind {
+		return fmt.Sprintf(`<markata-k8s-traffic %s><section class="k8s-traffic" aria-label="%s"><p>Live requests run only when you select a control. A destination is shown only when its UID and name match a current Pod snapshot; otherwise it is Unknown.</p><span data-control data-traffic="one">Send one</span> <span data-control data-traffic="six">Send six</span><p data-traffic-status role="status" aria-live="polite">Recorded examples below are not live values.</p><ol data-traffic-history><li>Recorded example: HTTP 200; answering Pod Unknown (not live).</li><li>Recorded example: Connection refused (ECONNREFUSED); no Pod reached (not live).</li></ol></section></markata-k8s-traffic>`, attrs, html.EscapeString(f.title))
+	}
 	if f.kind == "action" {
 		label := "Send simulated request"
 		fallback := "The simulated request uses the web Service’s NodePort."

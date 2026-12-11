@@ -132,6 +132,13 @@ markata-k8s-workspace { display: block; margin-block: 1.5rem; }
 }
 markata-k8s-topology { scroll-margin-block-start: .75rem; }
 
+markata-k8s-traffic { display: block; max-width: 44rem; margin-block: 1.5rem; }
+.k8s-traffic { border-inline-start: .25rem solid var(--color-primary, currentColor); padding: .25rem 0 .25rem 1rem; }
+.k8s-traffic ol { padding-inline-start: 1.5rem; }
+.k8s-traffic li { margin-block: .35rem; }
+.k8s-traffic [data-traffic-status] { min-height: 1.5em; }
+.k8s-traffic button { font: inherit; }
+
 markata-k8s-view figure {
   margin: 0;
   padding: clamp(1rem, 3vw, 1.75rem);

@@ -4,6 +4,19 @@ Status: experimental. Issue #2264 tracks the runtime and #2265 tracks the local 
 
 ## Engine boundary
 
+### Request traffic transcript
+
+The `k8s-traffic` fence attaches to an existing start-capable cluster and
+shares its article-scoped store with other placements. Mounting, scrolling,
+and replacing a view do not send requests. Readers explicitly select Send
+one or Send six. Six requests run sequentially under a shared lock; each
+settled result is retained in a maximum-six-entry history until reset/close.
+Reset clears the history. A displayed answering Pod requires adapter
+`servedBy` UID and name to match one current Pod snapshot exactly. Missing or
+ambiguous identity is rendered as Unknown. Endpoint membership and ordering
+are not request destination evidence. Static HTML uses visibly recorded,
+non-live fallback examples and has no working controls.
+
 Pin `@ngrok/webernetes` 0.6.1 (Apache-2.0; preserve LICENSE and NOTICE on redistribution). The published tarball and installed package metadata were checked at 0.6.1; the tarball contains `LICENSE` and `NOTICE`, and the committed npm lockfile pins the resolved dependency graph. Keep the engine behind a Markata-owned adapter. No engine import on ordinary pages. No Node.js requirement for site authors or readers, no CDN, no real Kubernetes credentials.
 
 The documented engine supports Deployment/ReplicaSet, Pod, Service (ClusterIP/NodePort), EndpointSlice, Namespace, Node, and Event resources; HTTP/DNS and container health behavior are modeled. OCI image execution, storage, resource limits, full TCP/UDP, external load balancers and Ingress are not part of the initial contract. Unsupported resources must be diagnosed rather than silently emulated.

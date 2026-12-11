@@ -330,3 +330,21 @@ func TestKubernetesLab_TitleAndLiteralFence(t *testing.T) {
 		}
 	}
 }
+
+func TestKubernetesLab_TrafficFenceRendersRecordedFallback(t *testing.T) {
+	input := "```k8s-cluster\nname: web\nfixture: selector-match\n```\n```k8s-view\ncluster: web\n```\n```k8s-traffic\ncluster: web\ntitle: Requests\n```"
+	renderer := NewRenderMarkdownPlugin()
+	markdown, err := renderer.doRender(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, live, err := renderLabFences(markdown)
+	if err != nil || !live {
+		t.Fatalf("live=%v err=%v", live, err)
+	}
+	for _, want := range []string{"<markata-k8s-traffic data-cluster=\"web\"", "Recorded example", "not live", "data-traffic=\"one\"", "data-traffic=\"six\""} {
+		if !strings.Contains(body, want) {
+			t.Errorf("traffic fallback missing %q: %s", want, body)
+		}
+	}
+}

@@ -107,6 +107,47 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
     "JavaScript is required. This static article does not start a cluster.",
   ], "a page fetched without executing scripts retains its explicit no-JavaScript diagnostic");
   assert.match(workspaceFallback.prose, /JavaScript is required/);
+  const trafficFallback = await evaluate(`(async()=>{const response=await fetch("/traffic/"),page=new DOMParser().parseFromString(await response.text(),"text/html"),traffic=page.querySelector("markata-k8s-traffic");return {text:traffic?.textContent||"",buttons:traffic?.querySelectorAll("button").length||0,view:page.querySelectorAll("markata-k8s-view").length}})()`);
+  assert.equal(trafficFallback.buttons, 0, "static traffic fallback has no inactive controls");
+  assert.match(trafficFallback.text, /Recorded example/);
+  assert.match(trafficFallback.text, /not live/);
+  assert.equal(trafficFallback.view, 2);
+  assert.ok(!requests.some(url => new URL(url).origin !== origin), "traffic article makes no off-site requests");
+  await command("Page.navigate", { url: origin + "/traffic/" });
+  await until(`document.querySelector('markata-k8s-view button')?.disabled === false && document.querySelector('markata-k8s-traffic button[data-traffic="one"]')`);
+  const traffic = 'document.querySelector("markata-k8s-traffic")';
+  const trafficView = 'document.querySelector("markata-k8s-view")';
+  await evaluate(`${trafficView}.querySelector('button[data-operation="start"]').click()`);
+  await until(`${trafficView}.store.lab && ${trafficView}.store.lab.state().endpointCount === 2`);
+  await evaluate(`(()=>{const store=${traffic}.store;store.__requestCount=0;store.__inFlight=0;store.__maxInFlight=0;const request=store.lab.request.bind(store.lab);store.lab.request=async()=>{store.__requestCount++;store.__inFlight++;store.__maxInFlight=Math.max(store.__maxInFlight,store.__inFlight);try{return await request()}finally{store.__inFlight--}}})()`);
+  await evaluate(`${traffic}.querySelector('[data-traffic="one"]').click()`);
+  await until(`${traffic}.store.__requestCount === 1 && !${traffic}.store.requestPending`);
+  assert.equal(await evaluate(`${traffic}.store.requestHistory.length`), 1);
+  assert.equal(await evaluate(`${trafficView}.querySelector('[data-result]').textContent`), await evaluate(`${traffic}.store.lastAttempt.result`), "latest request is shared with the separate view");
+  await evaluate(`${traffic}.querySelector('[data-traffic="six"]').click()`);
+  await until(`${traffic}.store.__requestCount === 7 && !${traffic}.store.batchRunning`);
+  assert.deepEqual(await evaluate(`[${traffic}.store.requestHistory.length,${traffic}.store.__maxInFlight,${traffic}.store.requestHistory.every(row=>row.status===200)]`), [6, 1, true], "six requests run sequentially and retain six actual responses");
+  assert.equal(await evaluate(`${traffic}.store.requestHistory.some(row=>row.servedBy && !((${traffic}.store.resourceSnapshots.pods||[]).some(p=>p.metadata?.uid===row.servedBy.uid&&p.metadata?.name===row.servedBy.name)))`), false, "any displayed servedBy evidence matches a current Pod snapshot");
+  const trafficShots = new URL("./article/screenshots/", import.meta.url);
+  await mkdir(trafficShots, { recursive: true });
+  for (const viewport of [{ name: "desktop", width: 1280, height: 900, mobile: false }, { name: "mobile", width: 390, height: 844, mobile: true }]) {
+    await command("Emulation.setDeviceMetricsOverride", { width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: viewport.mobile });
+    for (const scheme of ["light", "dark"]) {
+      await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+      const shot = await command("Page.captureScreenshot", { format: "png", fromSurface: true, captureBeyondViewport: false });
+      await writeFile(new URL(`traffic-${viewport.name}-${scheme}.png`, trafficShots), Buffer.from(shot.data, "base64"));
+    }
+  }
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+  await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await evaluate(`${traffic}.store.perform("reset")`);
+  assert.equal(await evaluate(`${traffic}.store.requestHistory.length`), 0, "reset clears transcript history");
+  await evaluate(`document.querySelectorAll("markata-k8s-view")[1].querySelector("button").click()`);
+  await until(`document.querySelectorAll("markata-k8s-view")[1].store.lab && document.querySelectorAll("markata-k8s-view")[1].store.lab.state().endpointCount===0 && document.querySelectorAll("markata-k8s-view")[1].store.requestAdmission().allowed`);
+  await evaluate(`document.querySelectorAll("markata-k8s-traffic")[1].querySelector('[data-traffic="one"]').click()`);
+  await until(`document.querySelectorAll("markata-k8s-traffic")[1].store.lastAttempt?.result.includes("ECONNREFUSED")`);
+  assert.equal(await evaluate(`document.querySelectorAll("markata-k8s-traffic")[1].store.lastAttempt.result`), "Connection refused (ECONNREFUSED)");
+  const engineRequestsBeforeSelector = requests.filter(url => url.endsWith("/engine.mjs")).length;
   await command("Page.navigate", { url: origin + "/selector/" });
   await until("document.querySelector('markata-k8s-view button')?.disabled === false");
   const views = 'document.querySelectorAll("markata-k8s-view")';
@@ -116,7 +157,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   const selectors = `Array.from(${views}, v => v.querySelector("[data-selector]").textContent)`;
   await evaluate(`${views}[2].scrollIntoView()`);
   assert.deepEqual(await evaluate(counts), ["—", "—", "—"]);
-  assert.ok(!requests.some(url => url.endsWith("/engine.mjs")));
+  assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, engineRequestsBeforeSelector, "ordinary selector page navigation does not fetch another runtime engine asset");
 
   await evaluate(`${views}[0].querySelector("button").click(); ${views}[1].querySelector("button").click()`);
   try {
@@ -175,7 +216,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await evaluate(`${views}[0].scrollIntoView(); ${views}[2].scrollIntoView()`);
   assert.deepEqual(await evaluate(results), ["HTTP 200", "Not sent", "HTTP 200"]);
   assert.deepEqual(await evaluate(counts), ["2", "0", "2"]);
-  assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, 1);
+  assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, engineRequestsBeforeSelector + 1);
 
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   const priorEngineRequests = requests.filter(url => url.endsWith("/engine.mjs")).length;
@@ -663,7 +704,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
     assert.ok(Object.values(alignment).flat().every(delta => delta <= 1), `${state} lane rows align within one pixel: ${JSON.stringify(alignment)}`);
   };
   await assertLaneAlignment("not-started");
-  assert.equal(engineRequestsBeforeStart, 2, "the readiness page does not load the engine before interaction");
+  assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, engineRequestsBeforeStart, "the readiness page does not load the engine before interaction");
   await evaluate(`${baseline}.querySelector('[data-operation="start"]').focus()`);
   await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", unmodifiedText: "\r", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
   await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
@@ -676,7 +717,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
     throw error;
   }
   await until(`${baseline}.querySelector("[data-probe]").textContent === "HTTP 200" && ${baseline}.querySelector("[data-count]").textContent === "1"`);
-  assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, 3, "the first explicit start loads the bundled engine once");
+  assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, engineRequestsBeforeStart + 1, "the first explicit start loads the bundled engine once");
   assert.equal(await evaluate(`document.activeElement === ${baseline}.querySelector("output")`), true, "Start hands keyboard focus to the baseline status");
   await evaluate(`${probe}.querySelector('[data-operation="start"]').click()`);
   await until(`${probe}.querySelector("[data-probe]").textContent === "HTTP 200" && ${probe}.querySelector("[data-count]").textContent === "1"`);
@@ -1028,7 +1069,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   assert.deepEqual(await evaluate("window.__readinessLabs.map(lab=>lab.state().closed)"), [true, true]);
   assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "the readiness article must not overflow horizontally");
 
-  assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, 3);
+  assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, engineRequestsBeforeStart + 1);
   await checkPreviewCleanup({ command, evaluate, until, origin });
   const externalRequests = requests.filter(url => /^https?:/.test(url) && !url.startsWith(origin + "/"));
   assert.deepEqual(externalRequests, []);
