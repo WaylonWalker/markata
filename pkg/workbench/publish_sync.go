@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -431,10 +432,14 @@ func publishRebaseStuckError(ctx context.Context, root, head, drafts string) err
 
 // terminatePublishGit stops a Git command whose budget expired. A graceful
 // signal lets Git remove its lock files, so `rebase --abort` can recover.
-// Windows supports only Kill. Tests replace it to reproduce a hard kill.
+// Windows supports only a kill, applied to the whole process tree. Tests
+// replace it to reproduce a hard kill.
 var terminatePublishGit = func(process *os.Process) error {
+	if runtime.GOOS == "windows" {
+		return killPublishGitTree(process)
+	}
 	if err := process.Signal(syscall.SIGTERM); err != nil {
-		return process.Kill()
+		return killPublishGitTree(process)
 	}
 	return nil
 }

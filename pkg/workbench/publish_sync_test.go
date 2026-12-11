@@ -457,7 +457,7 @@ func divergedDraftFixture(t *testing.T, root string) (head, branch, source, draf
 // file the filter creates once Git is inside the checkout.
 // blockCheckoutForTest makes checking out path block until released. It
 // returns the file the filter creates once it starts, and a release function
-// that lets the orphaned filter exit and waits for it; cleanup also calls it.
+// that lets an orphaned filter exit and waits for it; cleanup also calls it.
 func blockCheckoutForTest(t *testing.T, root, path string) (started string, release func()) {
 	t.Helper()
 	gate := filepath.ToSlash(t.TempDir())
@@ -488,7 +488,9 @@ func blockCheckoutForTest(t *testing.T, root, path string) (started string, rele
 					return
 				}
 			}
-			t.Error("orphaned checkout filter did not exit")
+			// A process-tree kill (Windows) stops the filter too, so it never
+			// marks its exit.
+			t.Log("checkout filter did not report exiting; it was likely killed with Git")
 		})
 	}
 	// Let the orphaned filter exit before its directories are removed.
@@ -544,9 +546,10 @@ func TestPublishSyncReportsDraftsWhenKilledRebaseCannotAbort(t *testing.T) {
 	started, release := blockCheckoutForTest(t, root, "incoming.md")
 	handler.publishSyncTimeouts = publishSyncTimeouts{apply: 2 * time.Second}
 	// A hard kill leaves Git's index.lock behind, so `rebase --abort` fails.
-	// This is the only way to stop Git on Windows.
+	// This is the only way to stop Git on Windows, where it must stop the whole
+	// process tree: git.exe is often a launcher for the real Git.
 	terminate := terminatePublishGit
-	terminatePublishGit = (*os.Process).Kill
+	terminatePublishGit = killPublishGitTree
 	t.Cleanup(func() { terminatePublishGit = terminate })
 
 	rec, result := publishSyncRequestForTest(t, handler, head, source)
@@ -577,8 +580,7 @@ func TestPublishSyncReportsDraftsWhenKilledRebaseCannotAbort(t *testing.T) {
 	}
 
 	// Following the reported steps must bring the drafts back. They apply once
-	// the stuck Git work has ended: on Windows a hard kill stops only git.exe,
-	// and its orphaned filter keeps index.lock open until it exits.
+	// no Git work is running, so let any orphaned filter (Unix) exit first.
 	release()
 	lock, err := gitOutputForTest(root, "rev-parse", "--git-path", "index.lock")
 	if err != nil {
@@ -588,15 +590,13 @@ func TestPublishSyncReportsDraftsWhenKilledRebaseCannotAbort(t *testing.T) {
 	if !filepath.IsAbs(lock) {
 		lock = filepath.Join(root, lock)
 	}
-	// The filter marks its exit just before its process ends, so Windows can
-	// still report the lock in use for a moment.
+	// Windows can report the lock in use until the killed processes' handles
+	// close, so retry the removal briefly.
 	err = os.Remove(lock)
 	for deadline := time.Now().Add(5 * time.Second); err != nil && !errors.Is(err, fs.ErrNotExist) && time.Now().Before(deadline); err = os.Remove(lock) {
 		time.Sleep(50 * time.Millisecond)
 	}
-	// On Unix the killed Git leaves index.lock behind. On Windows the lock goes
-	// away once the last process holding it, the orphaned filter, exits.
-	if err != nil && (runtime.GOOS != "windows" || !errors.Is(err, fs.ErrNotExist)) {
+	if err != nil {
 		t.Fatalf("expected a stale index.lock after a hard kill: %v", err)
 	}
 	gitForReviewTest(t, root, "config", "--unset", "filter.slow.smudge")
