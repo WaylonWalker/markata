@@ -18,6 +18,8 @@
     'dropper-dev.wayl.one'
   ]);
 
+  // Smallest preview height worth showing: the date line plus a post row.
+  const minPreviewHeight = 128;
   // Grace period for moving the pointer across the gap into a hover preview.
   const hoverCloseDelay = 150;
 
@@ -156,11 +158,15 @@
     preview.style.maxWidth = `${Math.max(0, width - 2 * edge)}px`;
     const naturalHeight = preview.scrollHeight + preview.offsetHeight - preview.clientHeight;
     const opensAbove = naturalHeight > below && above > below;
-    preview.style.maxHeight = `${opensAbove ? above : below}px`;
+    // In a short viewport neither side may fit a readable preview; keep a
+    // usable minimum and let it overlap the day rather than show a strip.
+    const minHeight = Math.min(naturalHeight, minPreviewHeight, Math.max(0, height - 2 * edge));
+    preview.style.maxHeight = `${Math.max(opensAbove ? above : below, minHeight)}px`;
     const rect = preview.getBoundingClientRect();
     const left = Math.max(edge, Math.min(anchor.left + (anchor.width - rect.width) / 2, width - edge - rect.width));
+    const top = opensAbove ? anchor.top - gap - rect.height : anchor.bottom + gap;
     preview.style.left = `${left}px`;
-    preview.style.top = `${Math.max(edge, opensAbove ? anchor.top - gap - rect.height : anchor.bottom + gap)}px`;
+    preview.style.top = `${Math.max(edge, Math.min(top, height - edge - rect.height))}px`;
   }
 
   function showPreview(details) {
