@@ -27,6 +27,7 @@ type isolatedPublishTestResult struct {
 	Status       string `json:"status"`
 	Commit       string `json:"commit"`
 	RemoteSource string `json:"remote_source"`
+	RemoteHead   string `json:"remote_head"`
 	Error        string `json:"error"`
 }
 
@@ -54,7 +55,15 @@ func requestIsolatedPublish(t *testing.T, handler *Handler, head, source string)
 
 func requestIsolatedPublishPath(t *testing.T, handler *Handler, path, head, source string) (*httptest.ResponseRecorder, isolatedPublishTestResult) {
 	t.Helper()
-	body, err := json.Marshal(commitRequest{Path: path, Head: head, Version: editorworkspace.SourceVersion(source), Message: "Publish one"})
+	return requestIsolatedPublishReviewed(t, handler, path, head, source, "")
+}
+
+func requestIsolatedPublishReviewed(t *testing.T, handler *Handler, path, head, source, reviewedOrigin string) (*httptest.ResponseRecorder, isolatedPublishTestResult) {
+	t.Helper()
+	body, err := json.Marshal(isolatedPublishRequest{
+		commitRequest:  commitRequest{Path: path, Head: head, Version: editorworkspace.SourceVersion(source), Message: "Publish one"},
+		ReviewedOrigin: reviewedOrigin,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,5 +338,121 @@ func TestIsolatedPublishReportsOriginRejectionWithoutRaceRetry(t *testing.T) {
 	}
 	if got := isolatedGit(t, root, "rev-parse", "HEAD"); got != head {
 		t.Fatalf("editor branch changed to %s", got)
+	}
+}
+
+// samePostConflict is a checkout whose saved source was written after origin
+// edited the same post, so a plain publish must ask for review.
+type samePostConflict struct {
+	root, remoteWork, branch, head, source string
+	handler                                *Handler
+}
+
+func newSamePostConflict(t *testing.T) samePostConflict {
+	t.Helper()
+	root, handler := initPublishRepository(t)
+	remoteWork, branch := setupPublishSyncRemote(t, root)
+	head := isolatedGit(t, root, "rev-parse", "HEAD")
+	pushOriginPost(t, remoteWork, branch, "---\npublished: true\n---\n\n# Origin edit\n")
+	source := "---\npublished: true\n---\n\n# Origin edit\n\nMy merged paragraph.\n"
+	if err := os.WriteFile(filepath.Join(root, "posts", "one.md"), []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return samePostConflict{root: root, remoteWork: remoteWork, branch: branch, head: head, source: source, handler: handler}
+}
+
+func pushOriginPost(t *testing.T, remoteWork, branch, content string) {
+	t.Helper()
+	gitForReviewTest(t, remoteWork, "pull", "-q", "--ff-only")
+	if err := os.WriteFile(filepath.Join(remoteWork, "posts", "one.md"), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitForReviewTest(t, remoteWork, "commit", "-qam", "origin edits post")
+	gitForReviewTest(t, remoteWork, "push", "-q", "origin", strings.TrimPrefix(branch, "refs/heads/"))
+}
+
+func originPost(t *testing.T, root, branch string) string {
+	t.Helper()
+	gitForReviewTest(t, root, "fetch", "-q", "origin")
+	return isolatedGit(t, root, "show", "origin/"+strings.TrimPrefix(branch, "refs/heads/")+":posts/one.md")
+}
+
+func TestIsolatedPublishReviewedOriginResolvesSamePostConflict(t *testing.T) {
+	c := newSamePostConflict(t)
+	root, handler, remoteWork, branch, head, source := c.root, c.handler, c.remoteWork, c.branch, c.head, c.source
+	rec, review := requestIsolatedPublish(t, handler, head, source)
+	if rec.Code != http.StatusConflict || review.Status != "review-required" || !gitHashPattern.MatchString(review.RemoteHead) {
+		t.Fatalf("first publish status=%d result=%+v", rec.Code, review)
+	}
+	// Without a resolution, every retry keeps asking for review.
+	if rec, again := requestIsolatedPublish(t, handler, head, source); rec.Code != http.StatusConflict || again.Status != "review-required" {
+		t.Fatalf("unresolved retry status=%d result=%+v", rec.Code, again)
+	}
+
+	rec, published := requestIsolatedPublishReviewed(t, handler, "posts/one.md", head, source, review.RemoteHead)
+	if rec.Code != http.StatusOK || published.Status != "pushed-awaiting-deployment" {
+		t.Fatalf("reviewed publish status=%d result=%+v", rec.Code, published)
+	}
+	if got := originPost(t, root, branch); got+"\n" != source {
+		t.Fatalf("origin post = %q, want merged draft", got)
+	}
+	if got := isolatedGit(t, root, "rev-parse", "HEAD"); got != head {
+		t.Fatalf("editor branch changed to %s", got)
+	}
+
+	// The confirmed push is the new baseline: a later edit needs no review.
+	next := source + "\nA later edit.\n"
+	if err := os.WriteFile(filepath.Join(root, "posts", "one.md"), []byte(next), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if rec, later := requestIsolatedPublish(t, handler, head, next); rec.Code != http.StatusOK || later.Status != "pushed-awaiting-deployment" {
+		t.Fatalf("later publish status=%d result=%+v", rec.Code, later)
+	}
+
+	// A new origin edit to the post requires review again.
+	pushOriginPost(t, remoteWork, branch, "---\npublished: true\n---\n\n# Origin again\n")
+	final := next + "\nOne more.\n"
+	if err := os.WriteFile(filepath.Join(root, "posts", "one.md"), []byte(final), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if rec, again := requestIsolatedPublish(t, handler, head, final); rec.Code != http.StatusConflict || again.Status != "review-required" {
+		t.Fatalf("publish after new origin edit status=%d result=%+v", rec.Code, again)
+	}
+}
+
+func TestIsolatedPublishStaleReviewedOriginRequiresReviewAgain(t *testing.T) {
+	c := newSamePostConflict(t)
+	root, handler, remoteWork, branch, head, source := c.root, c.handler, c.remoteWork, c.branch, c.head, c.source
+	_, review := requestIsolatedPublish(t, handler, head, source)
+	if review.Status != "review-required" {
+		t.Fatalf("first publish result=%+v", review)
+	}
+	newer := "---\npublished: true\n---\n\n# Origin edit after review\n"
+	pushOriginPost(t, remoteWork, branch, newer)
+	rec, stale := requestIsolatedPublishReviewed(t, handler, "posts/one.md", head, source, review.RemoteHead)
+	if rec.Code != http.StatusConflict || stale.Status != "review-required" || stale.RemoteSource != newer || stale.RemoteHead == review.RemoteHead {
+		t.Fatalf("stale reviewed publish status=%d result=%+v", rec.Code, stale)
+	}
+	if got := originPost(t, root, branch); got+"\n" != newer {
+		t.Fatalf("stale review overwrote origin: %q", got)
+	}
+}
+
+func TestIsolatedPublishIgnoresReviewedOriginOutsideOriginHistory(t *testing.T) {
+	c := newSamePostConflict(t)
+	root, handler, branch, head, source := c.root, c.handler, c.branch, c.head, c.source
+	// A local-only commit containing the draft is not origin history.
+	gitForReviewTest(t, root, "commit", "-qam", "local only draft")
+	local := isolatedGit(t, root, "rev-parse", "HEAD")
+	gitForReviewTest(t, root, "reset", "-q", "--soft", head)
+	rec, result := requestIsolatedPublishReviewed(t, handler, "posts/one.md", head, source, local)
+	if rec.Code != http.StatusConflict || result.Status != "review-required" {
+		t.Fatalf("non-origin reviewed commit status=%d result=%+v", rec.Code, result)
+	}
+	if got := originPost(t, root, branch); strings.Contains(got, "My merged paragraph") {
+		t.Fatalf("non-origin reviewed commit published the draft: %q", got)
+	}
+	if rec, _ := requestIsolatedPublishReviewed(t, handler, "posts/one.md", head, source, "not-a-hash"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("malformed reviewed_origin status=%d", rec.Code)
 	}
 }

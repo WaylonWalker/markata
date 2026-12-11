@@ -212,6 +212,36 @@ observed before fetching origin; a newer receipt written by a concurrent
 request MUST NOT silently become that request's baseline during a retry.
 The receipt MUST NOT alter the editor's active
 branch, index, worktree, or the source file.
+
+**Resolving a same-post review.** A review-required response MUST include
+`remote_head`, the fetched origin commit whose copy of the post the writer is
+shown. The review screen MUST offer
+these actions next to the comparison:
+
+- **Publish my version** sends the saved draft again with `reviewed_origin`
+  set to that `remote_head`. Use it to keep the saved draft, or after merging
+  the origin changes into the draft by hand.
+- **Use origin version** replaces the editor draft with the origin copy and
+  saves it. It publishes nothing. The editor MAY keep that `remote_head` for
+  the post in memory and send it as `reviewed_origin` with the next publish of
+  that post, because the draft now derives from that origin copy. This action
+  is unavailable when origin has no copy of the post.
+- **Back to editing** closes the comparison without a baseline change. The
+  next publish compares with origin again, so the writer can merge by hand and
+  then choose Publish my version.
+
+`reviewed_origin` is optional. A value that is not a full commit hash MUST be
+rejected with HTTP 400. The publisher MUST use it as the comparison baseline, ahead of the receipt and
+the merge base, only when it is the fetched origin head or one of its
+ancestors. Otherwise the publisher MUST ignore it. The same-path rule still
+applies to that baseline: if origin changed the post after the reviewed
+commit, the request MUST return review-required with the new `remote_head`. A
+stale review can therefore never overwrite an origin edit that the writer has
+not seen. A confirmed push then records the pushed commit as the post's
+receipt, so later publishes proceed without another review until origin edits
+the post again. `reviewed_origin` MUST NOT change the editor branch, index,
+worktree, or source file.
+
 If origin advances between candidate creation and push, fetch and retry with
 the same source snapshot a bounded number of times. A same-path race becomes
 review-required. A confirmed push reports awaiting deployment until the

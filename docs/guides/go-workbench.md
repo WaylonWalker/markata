@@ -615,6 +615,19 @@ published commit. Changes to other files on origin are included automatically.
 If your saved post already matches origin, the editor reports that it was
 already sent. If origin changed this post since the shared Git history, the
 editor keeps your saved copy and opens a comparison with the origin copy.
+Choose one action in the comparison:
+
+- **Publish my version** publishes your saved draft. Use it to keep your
+  version, or after you copy the origin changes you want into your draft.
+- **Use origin version** replaces your draft with the origin copy and saves it.
+  Nothing is published. Use **Undo** in the editor to get your draft back. Your
+  next edits to that post publish without another comparison.
+- **Back to editing** closes the comparison. Merge the two versions by hand,
+  then publish again and choose **Publish my version**.
+
+After **Publish my version** succeeds, later edits to the post publish
+directly. If origin changes the post again, even while you review, the editor
+shows a new comparison instead of overwriting that change.
 A post created only in local Git history can publish when origin has not
 created or changed the same path. You can edit and publish the same post again;
 the editor remembers the last confirmed origin copy for that post. A remote

@@ -24,6 +24,13 @@ var (
 const isolatedPushRejectedMessage = "origin rejected this publication; branch protection, a server hook, or missing write access " +
 	"can block it. Your saved draft is unchanged. Ask a repository maintainer to check push access for this branch"
 
+// isolatedPublishRequest is a publish of one saved post. ReviewedOrigin is the
+// origin commit whose copy of the post the writer last compared in review.
+type isolatedPublishRequest struct {
+	commitRequest
+	ReviewedOrigin string `json:"reviewed_origin,omitempty"`
+}
+
 type isolatedPublishResult struct {
 	Status string `json:"status"`
 	Commit string `json:"commit,omitempty"`
@@ -35,11 +42,12 @@ type isolatedPublishResult struct {
 //
 //nolint:gocyclo // Each explicit safety gate prevents an unsafe Git mutation.
 func (h *Handler) servePublishIsolated(w http.ResponseWriter, r *http.Request) {
-	var req commitRequest
+	var req isolatedPublishRequest
 	if !h.readPublishInput(w, r, &req) {
 		return
 	}
-	if !gitHashPattern.MatchString(req.Head) || !gitHashPattern.MatchString(req.Version) {
+	if !gitHashPattern.MatchString(req.Head) || !gitHashPattern.MatchString(req.Version) ||
+		(req.ReviewedOrigin != "" && !gitHashPattern.MatchString(req.ReviewedOrigin)) {
 		fail(w, http.StatusBadRequest, "expected revision hashes are required")
 		return
 	}
@@ -108,7 +116,7 @@ func (h *Handler) servePublishIsolated(w http.ResponseWriter, r *http.Request) {
 			writeIsolatedPublishResult(w, isolatedPublishResult{Status: "already-at-origin", Commit: remote, Branch: branch})
 			return
 		}
-		base, baseErr := isolatedPublishBase(ctx, root, req.Head, remote, receipt)
+		base, baseErr := isolatedPublishBase(ctx, root, req.Head, remote, req.ReviewedOrigin, receipt)
 		if baseErr != nil || !gitHashPattern.MatchString(base) {
 			h.writePublishSyncReview(ctx, w, root, relative, req.Head, remote, "Origin has a different history. Compare it with your saved draft.")
 			return
@@ -164,10 +172,17 @@ func isolatedPublishReceipt(ctx context.Context, root, relative string) (string,
 	return ref, nil
 }
 
-func isolatedPublishBase(ctx context.Context, root, head, remote, receipt string) (string, error) {
-	if receipt != "" {
-		if _, err := commitGit(ctx, root, "", "merge-base", "--is-ancestor", receipt, remote); err == nil {
-			return receipt, nil
+// isolatedPublishBase picks the post baseline: the origin commit the writer
+// reviewed, then the last confirmed receipt, then the merge base. A reviewed
+// or receipt commit counts only when it is origin history, so the caller's
+// same-path check still catches every origin edit made after it.
+func isolatedPublishBase(ctx context.Context, root, head, remote, reviewed, receipt string) (string, error) {
+	for _, candidate := range []string{reviewed, receipt} {
+		if candidate == "" {
+			continue
+		}
+		if _, err := commitGit(ctx, root, "", "merge-base", "--is-ancestor", candidate, remote); err == nil {
+			return candidate, nil
 		}
 	}
 	return commitGit(ctx, root, "", "merge-base", head, remote)
