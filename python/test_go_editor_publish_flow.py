@@ -69,6 +69,11 @@ class GoEditorPublishFlowTest(unittest.TestCase):
             "---\npublished: true\ndraft: false\n---\n\n# Conflict before\n",
             encoding="utf-8",
         )
+        take_origin_post = posts / "take-origin.md"
+        take_origin_post.write_text(
+            "---\npublished: true\ndraft: false\n---\n\n# Take before\n",
+            encoding="utf-8",
+        )
         long_post = posts / "long-gutter.md"
         long_post.write_text(
             "---\ntitle: Long gutter fixture\npublished: false\n---\n\n"
@@ -83,7 +88,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         clean_post.write_text("# Initial clean draft\n", encoding="utf-8")
         update_post = posts / "editor-update.md"
         update_post.write_text("# Before editor update\n", encoding="utf-8")
-        cls.git(cls.site, "add", "markata-go.toml", "posts/publish-flow.md", "posts/long-gutter.md", "posts/discard-flow.md", "posts/external-edit.md", "posts/autosave-clean.md", "posts/editor-update.md", "posts/quick-publish.md", "posts/sent-status.md", "posts/review-publish.md", "posts/sync-publish.md", "posts/conflict-publish.md")
+        cls.git(cls.site, "add", "markata-go.toml", "posts/publish-flow.md", "posts/long-gutter.md", "posts/discard-flow.md", "posts/external-edit.md", "posts/autosave-clean.md", "posts/editor-update.md", "posts/quick-publish.md", "posts/sent-status.md", "posts/review-publish.md", "posts/sync-publish.md", "posts/conflict-publish.md", "posts/take-origin.md")
         cls.git(cls.site, "commit", "-m", "Fixture baseline")
         cls.git(cls.site, "push", "-u", "origin", "main")
 
@@ -837,6 +842,70 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         expect(review.locator("#publish-source-diff")).to_contain_text("# My edit")
         expect(review.locator("#publish-source-diff")).to_contain_text("# Origin edit")
         self.assertIn("# My edit", (self.site / "posts" / "conflict-publish.md").read_text(encoding="utf-8"))
+
+        # Publish my version resolves the review instead of asking again.
+        local_head = self.git(self.site, "rev-parse", "HEAD")
+        expect(review.locator("#publish-take-origin")).to_be_visible()
+        review.locator("#publish-keep-mine").click()
+        expect(review).to_be_hidden(timeout=30000)
+        expect(page.locator("#markata-publish-status")).to_contain_text("Sent to site", timeout=30000)
+        self.assertIn("# My edit", self.git(self.remote, "show", "refs/heads/main:posts/conflict-publish.md"))
+        self.assertEqual(self.git(self.site, "rev-parse", "HEAD"), local_head)
+
+        # The pushed version is the new baseline, so a later edit publishes directly.
+        source = page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()")
+        self.edit_source(page, source + "\nAfter resolving.\n")
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+        page.locator(".CodeMirror").click()
+        page.keyboard.press("Control+S")
+        expect(page.locator("#markata-publish-status")).to_contain_text("Sent to site", timeout=30000)
+        self.assertIn("After resolving.", self.git(self.remote, "show", "refs/heads/main:posts/conflict-publish.md"))
+        expect(review).to_be_hidden()
+        self.assertEqual(errors, [])
+
+    def test_same_post_conflict_can_use_origin_version(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(self.url)
+        self.open_site_file(page, "posts/take-origin.md", errors)
+        source = page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()")
+        self.edit_source(page, source.replace("# Take before", "# Mine"))
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+
+        remote_work = self.root / "take-origin-remote-work"
+        self.git(self.root, "clone", "--branch", "main", str(self.remote), str(remote_work))
+        self.git(remote_work, "config", "user.name", "Remote Take Test")
+        self.git(remote_work, "config", "user.email", "remote-take@example.invalid")
+        origin_source = source.replace("# Take before", "# Origin wins")
+        (remote_work / "posts" / "take-origin.md").write_text(origin_source, encoding="utf-8")
+        self.git(remote_work, "add", "posts/take-origin.md")
+        self.git(remote_work, "commit", "-m", "Origin changed same post")
+        self.git(remote_work, "push", "origin", "main")
+        origin_head = self.git(self.remote, "rev-parse", "refs/heads/main")
+
+        page.locator(".CodeMirror").click()
+        page.keyboard.press("Control+S")
+        review = page.locator("#publish-review")
+        expect(review.locator("#publish-take-origin")).to_be_visible(timeout=30000)
+        review.locator("#publish-take-origin").click()
+        expect(review).to_be_hidden(timeout=15000)
+        self.assertEqual(page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()"), origin_source)
+        self.assertEqual((self.site / "posts" / "take-origin.md").read_text(encoding="utf-8"), origin_source)
+        self.assertEqual(self.git(self.remote, "rev-parse", "refs/heads/main"), origin_head)
+
+        # Edits on top of the origin copy publish without another review.
+        self.edit_source(page, origin_source + "\nBuilt on origin.\n")
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+        page.locator(".CodeMirror").click()
+        page.keyboard.press("Control+S")
+        expect(page.locator("#markata-publish-status")).to_contain_text("Sent to site", timeout=30000)
+        published = self.git(self.remote, "show", "refs/heads/main:posts/take-origin.md")
+        self.assertIn("# Origin wins", published)
+        self.assertIn("Built on origin.", published)
+        expect(review).to_be_hidden()
         self.assertEqual(errors, [])
 
     def test_git_gutter_large_document(self):

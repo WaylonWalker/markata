@@ -11,7 +11,7 @@
     '#cms-quick-actions', '.cms-flow-dialog',
     '[role="tab"]', '[role="option"]',
   ].join(',');
-  const PRIMARY = '#publish-open,#publish-commit-and-push,#fm-add,#fm-add-custom,#create-form [type="submit"]';
+  const PRIMARY = '#publish-open,#publish-commit-and-push,#publish-keep-mine,#fm-add,#fm-add-custom,#create-form [type="submit"]';
   const DANGER = '#publish-discard-accept';
   const SUBTLE = '.editor-toolbar > button,#frontmatter-raw,#fm-add-toggle,#fm-more,#preview-focus-editor,#site-sidebar .files-open,#header-new-post,#publish-confirm,#markata-live-check';
   const GHOST = '#commands,#header-commands,#publish-review-open,#settings-open,#sidebar-toggle,#theme-picker-toggle,#palette-mode-toggle,#diagnostics-toggle,#problems-toggle,.theme-switcher button';
