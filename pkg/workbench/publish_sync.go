@@ -591,6 +591,10 @@ func publishIncomingCollisions(ctx context.Context, root, head, target string) (
 	if err != nil {
 		return nil, err
 	}
+	// Identical trees (an empty origin commit, say) produce no output at all.
+	if len(output) == 0 {
+		return nil, nil
+	}
 	fields := strings.Split(strings.TrimSuffix(string(output), "\x00"), "\x00")
 	if len(fields)%2 != 0 {
 		return nil, errors.New("unexpected Git name-status output")
