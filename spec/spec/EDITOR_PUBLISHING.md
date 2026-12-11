@@ -388,6 +388,23 @@ commit after pushing. If a retry finds that the remote already points to that
 exact reviewed commit, it MUST acknowledge the existing push as successful
 without pushing again.
 
+The editor can write the shared checkout's `.git/config`, so the publisher
+MUST NOT let that file affect any command that holds the SSH key. Every
+network command (`ls-remote`, `fetch`, `push`) MUST run in a throwaway Git
+directory that the publisher creates and configures. That directory shares
+only the checkout's object store and shallow boundary; it MUST NOT read the
+checkout's config, so `url.*.insteadOf`, `url.*.pushInsteadOf`, `remote.*`,
+`protocol.*`, `core.alternateRefsCommand`, and config includes have no effect.
+It MUST disable automatic garbage collection and maintenance, because it holds
+none of the checkout's refs. After a fetch, the publisher writes only its sync
+ref back to the checkout. Every publisher Git command MUST set
+`GIT_ALLOW_PROTOCOL` to the configured transport (`ssh`), its own
+`GIT_SSH_COMMAND` and `GIT_SSH_VARIANT`, and command-line overrides for
+`core.hooksPath` and `core.fsmonitor`. System and global Git config and
+inherited `GIT_*` and `SSH_*` variables MUST be ignored. Local plumbing in the
+checkout (`rev-parse`, `rev-list`, `diff-tree`, `ls-tree`, `symbolic-ref`,
+`config --get`, `update-ref`) MUST NOT contact a remote.
+
 The publisher MUST log each accepted or rejected push with the branch, short
 commit ID, and outcome. Logs MUST NOT include document source, authentication
 material, or request bodies.

@@ -191,6 +191,8 @@ func TestGitPublisherCandidateFetchDoesNotReadEditorHead(t *testing.T) {
 			return "", nil
 		case "rev-parse --verify refs/markata-sync/main":
 			return remote, nil
+		case "update-ref refs/markata-sync/main " + remote:
+			return "", nil
 		default:
 			return "", errors.New("unexpected Git command: " + call)
 		}
@@ -287,6 +289,8 @@ func TestGitPublisherFetch_UsesConfiguredRemoteAndSyncRef(t *testing.T) {
 			return "", nil
 		case "rev-parse --verify refs/markata-sync/main":
 			return remote, nil
+		case "update-ref refs/markata-sync/main " + remote:
+			return "", nil
 		default:
 			return "", errors.New("unexpected Git command: " + call)
 		}
@@ -449,5 +453,161 @@ func TestGitPublisherClassifiesFailedPushByRemoteHead(t *testing.T) {
 				t.Fatalf("pushVerifiedCommit() error = %v, want %q", err, tt.want)
 			}
 		})
+	}
+}
+
+// hostilePublisherFixture is a checkout whose origin and decoy remotes both
+// start at parent, with commit publishing posts/one.md on top of parent.
+type hostilePublisherFixture struct {
+	checkout, bare, decoy string
+	parent, commit        string
+	service               *gitPublisherService
+}
+
+func newHostilePublisherFixture(t *testing.T) hostilePublisherFixture {
+	t.Helper()
+	checkout, _ := initPublishRepository(t)
+	gitForReviewTest(t, checkout, "remote", "add", "origin", publisherTestOrigin)
+	bare := filepath.Join(t.TempDir(), "origin.git")
+	decoy := filepath.Join(t.TempDir(), "decoy.git")
+	gitForReviewTest(t, checkout, "init", "-q", "--bare", bare)
+	gitForReviewTest(t, checkout, "init", "-q", "--bare", decoy)
+	gitForReviewTest(t, checkout, "push", "-q", bare, "HEAD:"+publisherTestBranch)
+	gitForReviewTest(t, checkout, "push", "-q", decoy, "HEAD:"+publisherTestBranch)
+	parent := isolatedGit(t, checkout, "rev-parse", "HEAD")
+	if err := os.WriteFile(filepath.Join(checkout, "posts", "one.md"), []byte("---\npublished: true\n---\n\n# Pushed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitForReviewTest(t, checkout, "commit", "-qam", "publish one post")
+	key, knownHosts := publisherTestCredentialFiles(t)
+	return hostilePublisherFixture{
+		checkout: checkout, bare: bare, decoy: decoy,
+		parent: parent, commit: isolatedGit(t, checkout, "rev-parse", "HEAD"),
+		service: &gitPublisherService{
+			root: checkout, originURL: publisherTestOrigin, pushURL: bare, branch: publisherTestBranch,
+			privateKey: key, knownHosts: knownHosts,
+		},
+	}
+}
+
+func assertNotExecuted(t *testing.T, marker string) {
+	t.Helper()
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("checkout config ran a command as the publisher (marker stat: %v)", err)
+	}
+}
+
+func TestGitPublisherIgnoresHostileCheckoutConfig(t *testing.T) {
+	f := newHostilePublisherFixture(t)
+	ctx := context.Background()
+	marker := filepath.Join(t.TempDir(), "executed")
+	touch := "touch " + shellQuote(marker)
+	hooks := filepath.Join(t.TempDir(), "hooks")
+	if err := os.MkdirAll(hooks, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, hook := range []string{"pre-push", "reference-transaction"} {
+		//nolint:gosec // The hostile hooks must be executable to prove they never run.
+		if err := os.WriteFile(filepath.Join(hooks, hook), []byte("#!/bin/sh\n"+touch+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// An alternate object store makes Git consult core.alternateRefsCommand
+	// during fetch negotiation.
+	alternates := filepath.Join(isolatedGit(t, f.checkout, "rev-parse", "--path-format=absolute", "--git-path", "objects"), "info", "alternates")
+	if err := os.WriteFile(alternates, []byte(filepath.Join(f.decoy, "objects")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, kv := range [][2]string{
+		{"protocol.allow", "always"},
+		{"url." + f.decoy + ".insteadOf", f.bare},
+		{"url." + f.decoy + ".pushInsteadOf", f.bare},
+		{"core.alternateRefsCommand", touch},
+		{"core.fsmonitor", touch},
+		{"core.sshCommand", touch},
+		{"core.hooksPath", hooks},
+	} {
+		gitForReviewTest(t, f.checkout, "config", kv[0], kv[1])
+	}
+
+	if remote, err := f.service.fetchRemote(ctx, publisherTestBranch); err != nil || remote != f.parent {
+		t.Fatalf("fetchRemote() = %q, %v; want configured origin head %s", remote, err, f.parent)
+	}
+	if err := f.service.pushVerifiedCommit(ctx, publisherTestBranch, f.commit, f.parent); err != nil {
+		t.Fatalf("pushVerifiedCommit() error = %v", err)
+	}
+	assertNotExecuted(t, marker)
+	if got := isolatedGit(t, f.bare, "rev-parse", publisherTestBranch); got != f.commit {
+		t.Fatalf("configured origin head = %s, want pushed commit %s", got, f.commit)
+	}
+	if got := isolatedGit(t, f.decoy, "rev-parse", publisherTestBranch); got != f.parent {
+		t.Fatalf("checkout insteadOf redirected the push to the decoy remote (%s)", got)
+	}
+	if got := isolatedGit(t, f.checkout, "rev-parse", gitPublisherSyncRef(publisherTestBranch)); got != f.parent {
+		t.Fatalf("checkout sync ref = %s, want %s", got, f.parent)
+	}
+}
+
+func TestGitPublisherRejectsCheckoutTransportRewrite(t *testing.T) {
+	f := newHostilePublisherFixture(t)
+	ctx := context.Background()
+	marker := filepath.Join(t.TempDir(), "executed")
+	ext := "ext::sh -c touch% " + marker
+	for _, kv := range [][2]string{
+		{"protocol.allow", "always"},
+		{"protocol.ext.allow", "always"},
+		{"url." + ext + ".insteadOf", f.bare},
+		{"url." + ext + ".pushInsteadOf", f.bare},
+	} {
+		gitForReviewTest(t, f.checkout, "config", kv[0], kv[1])
+	}
+	if remote, err := f.service.remoteHead(ctx); err != nil || remote != f.parent {
+		t.Fatalf("remoteHead() = %q, %v; want %s", remote, err, f.parent)
+	}
+	if remote, err := f.service.fetchRemote(ctx, publisherTestBranch); err != nil || remote != f.parent {
+		t.Fatalf("fetchRemote() = %q, %v; want %s", remote, err, f.parent)
+	}
+	if err := f.service.pushVerifiedCommit(ctx, publisherTestBranch, f.commit, f.parent); err != nil {
+		t.Fatalf("pushVerifiedCommit() error = %v", err)
+	}
+	assertNotExecuted(t, marker)
+}
+
+func TestGitPublisherFetchesAndPushesFromShallowCheckout(t *testing.T) {
+	f := newHostilePublisherFixture(t)
+	ctx := context.Background()
+	// Hosted checkouts are depth-limited clones. Give origin history below the
+	// shallow boundary, then advance it after cloning.
+	upstream := filepath.Join(t.TempDir(), "upstream")
+	gitForReviewTest(t, f.checkout, "clone", "-q", f.bare, upstream)
+	gitForReviewTest(t, upstream, "config", "user.name", "Markata Review")
+	gitForReviewTest(t, upstream, "config", "user.email", "markata-review@example.com")
+	gitForReviewTest(t, upstream, "commit", "-q", "--allow-empty", "-m", "second")
+	gitForReviewTest(t, upstream, "push", "-q", "origin", "HEAD:"+publisherTestBranch)
+	shallow := filepath.Join(t.TempDir(), "shallow")
+	// --depth needs a URL; a Windows drive path needs a leading slash in one.
+	bareURL := filepath.ToSlash(f.bare)
+	if !strings.HasPrefix(bareURL, "/") {
+		bareURL = "/" + bareURL
+	}
+	gitForReviewTest(t, upstream, "clone", "-q", "--depth=1", "file://"+bareURL, shallow)
+	gitForReviewTest(t, shallow, "remote", "set-url", "origin", publisherTestOrigin)
+	gitForReviewTest(t, upstream, "commit", "-q", "--allow-empty", "-m", "third")
+	gitForReviewTest(t, upstream, "push", "-q", "origin", "HEAD:"+publisherTestBranch)
+	advanced := isolatedGit(t, upstream, "rev-parse", "HEAD")
+
+	service := *f.service
+	service.root = shallow
+	remote, err := service.fetchRemote(ctx, publisherTestBranch)
+	if err != nil || remote != advanced {
+		t.Fatalf("fetchRemote() from shallow checkout = %q, %v; want %s", remote, err, advanced)
+	}
+	tree := isolatedGit(t, shallow, "rev-parse", remote+"^{tree}")
+	commit := isolatedGit(t, shallow, "commit-tree", tree, "-p", remote, "-m", "publish from shallow checkout")
+	if err := service.pushVerifiedCommit(ctx, publisherTestBranch, commit, remote); err != nil {
+		t.Fatalf("pushVerifiedCommit() from shallow checkout error = %v", err)
+	}
+	if got := isolatedGit(t, f.bare, "rev-parse", publisherTestBranch); got != commit {
+		t.Fatalf("origin head = %s, want %s", got, commit)
 	}
 }
