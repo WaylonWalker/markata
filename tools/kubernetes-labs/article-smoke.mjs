@@ -1239,7 +1239,7 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
     .map(view => view.textContent)`;
   const liveDiagnostics = await evaluate(hydratedWorkspaceDiagnostics);
   assert.equal(liveDiagnostics.length, 2, "both workspace placements are hydrated");
-  assert.ok(liveDiagnostics.every(text => /Shared cluster live: 2 observed Pods/.test(text)), "each hydrated placement reports its shared observed state");
+  assert.ok(liveDiagnostics.every(text => text === "Observed state is current."), `each hydrated placement reports a concise shared-state status without repeating map values: ${JSON.stringify(liveDiagnostics)}`);
   assert.ok((await evaluate(hydratedWorkspaceText)).every(text => !/JavaScript is required/i.test(text)), "no upgraded workspace retains JavaScript-required fallback copy");
   await setWorkspace(6, "web");
   assert.match(await evaluate(`${workspace}.querySelector('[data-diagnostic]').textContent`), /Unsupported Deployment replicas/);
@@ -1279,10 +1279,10 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   assert.match(transitionRequest.result, /HTTP 200|ECONNREFUSED/);
   const reconciledDiagnostics = await evaluate(hydratedWorkspaceDiagnostics);
   assert.ok(reconciledDiagnostics.every(text => !/JavaScript is required/i.test(text)), "live workspace diagnostics remain hydrated after Apply");
-  assert.ok(reconciledDiagnostics.every(text => /3 observed Pods/.test(text)), "both placements report the reconciled shared Pod snapshots");
+  assert.ok(reconciledDiagnostics.every(text => text === "Observed state is current."), "both placements report concise completion without repeating map values");
   assert.ok((await evaluate(hydratedWorkspaceText)).every(text => !/JavaScript is required/i.test(text)), "hydrated workspace copy remains free of the static fallback diagnostic after reconciliation");
   assert.equal(await evaluate(`${workspaceTopology}.querySelectorAll('.k8s-topology__pod-name').length`), 3, "separately placed topology observes the scaled Pods");
-  assert.equal(await evaluate(`${workspacePeer}.querySelector('[data-config-state]').textContent`), "Draft and last applied match: 3 replicas, selector app web.", "matching config values appear once with explicit draft/applied status");
+  assert.equal(await evaluate(`${workspacePeer}.querySelector('[data-config-state]').textContent`), "Applied · 3 replicas, selector app web.", "matching config values appear once with explicit draft/applied status");
   assert.equal(await evaluate(`${workspace}.querySelectorAll('.k8s-workspace__steps li').length`), 5, "workspace shows the Edit, Apply, Observe, kubectl, Request sequence");
   assert.equal(await evaluate(`${workspace}.querySelectorAll('[data-observed-pods] .k8s-workspace__pod-name').length`), 3, "workspace renders actual Pods as compact cards");
   assert.equal(await evaluate(`${workspace}.querySelector('[data-endpoint-count]').textContent`), "3 ready endpoints", "Service route displays actual EndpointSlice endpoint count");
@@ -1293,7 +1293,32 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   assert.match(listed, /^\$ kubectl get pods\nNAME/, "the visible transcript identifies the simulated command that produced it");
   assert.equal(await evaluate(`${workspace}.querySelector('[data-command-output]').hidden`), false, "kubectl output is visible at this workspace placement after a command runs");
   assert.equal(await evaluate(`${workspace}.querySelector('[data-command-label]').hidden`), false);
+  const commandResources = ["deployments", "replicasets", "services", "endpointslices"];
+  for (const resourceKind of commandResources) {
+    await evaluate(`${workspace}.querySelector('[data-command-input]').value=${JSON.stringify(`kubectl get ${resourceKind}`)}; ${workspace}.querySelector('[data-command-run]').click()`);
+    const transcript = await evaluate(`${workspace}.querySelector('[data-command-output]').textContent`);
+    const snapshot = await evaluate(`${workspace}.store.lab.resourceSnapshot(${JSON.stringify(resourceKind)})`);
+    assert.match(transcript, new RegExp(`^\\$ kubectl get ${resourceKind}\\n`), `${resourceKind} transcript identifies its simulated command`);
+    for (const resource of snapshot) assert.ok(transcript.includes(resource.metadata.name), `${resourceKind} output contains observed resource ${resource.metadata.name}`);
+  }
+  await evaluate(`${workspace}.querySelector('[data-command-input]').value="kubectl get pods -o json"; ${workspace}.querySelector('[data-command-run]').click()`);
+  const podJSON = JSON.parse(await evaluate(`${workspace}.querySelector('[data-command-output]').textContent`));
+  const podSnapshot = await evaluate(`${workspace}.store.lab.resourceSnapshot("pods")`);
+  assert.equal(podJSON.kind, "PodList", "JSON formatting labels its list wrapper explicitly");
+  assert.deepEqual(podJSON.items.map(pod => pod.metadata.uid), podSnapshot.map(pod => pod.metadata.uid), "JSON output contains the same observed Pod UIDs as the shared cluster snapshot");
+  await evaluate(`${workspace}.querySelector('[data-command-input]').value="kubectl get pods -o yaml"; ${workspace}.querySelector('[data-command-run]').click()`);
+  const podYAML = await evaluate(`${workspace}.querySelector('[data-command-output]').textContent`);
+  assert.match(podYAML, /^# Formatting envelope only; items are observed snapshots\.\n"apiVersion": "v1"\n"kind": "PodList"\n"items":\n  - "apiVersion":/);
+  assert.ok(podSnapshot.every(pod => podYAML.includes(pod.metadata.uid)), "YAML output serializes the observed Pods");
+  const podName = podSnapshot[0].metadata.name;
+  await evaluate(`${workspace}.querySelector('[data-command-input]').value=${JSON.stringify(`kubectl describe pod ${podName}`)}; ${workspace}.querySelector('[data-command-run]').click()`);
+  const described = await evaluate(`${workspace}.querySelector('[data-command-output]').textContent`);
+  assert.match(described, new RegExp(`^\\$ kubectl describe pod ${podName}\\nName: ${podName}`));
+  assert.ok(described.includes(podSnapshot[0].metadata.uid), "describe reports the selected observed Pod UID");
+  assert.doesNotMatch(described, /Events:|Age:/, "describe does not invent event history or resource age");
   await evaluate(`${workspace}.querySelector('[data-command-input]').value="kubectl get pods -A"; ${workspace}.querySelector('[data-command-run]').click()`);
+  assert.match(await evaluate(`${workspace}.querySelector('[data-command-output]').textContent`), /Unsupported simulated kubectl command/);
+  await evaluate(`${workspace}.querySelector('[data-command-input]').value="kubectl get pods -o wide"; ${workspace}.querySelector('[data-command-run]').click()`);
   assert.match(await evaluate(`${workspace}.querySelector('[data-command-output]').textContent`), /Unsupported simulated kubectl command/);
   await evaluate(`${workspace}.querySelector('[data-command-input]').value="kubectl get pods"; ${workspace}.querySelector('[data-command-run]').click()`);
   await evaluate(`${workspacePeer}.querySelector('[data-command-run]').closest("details").open=true; ${workspacePeer}.querySelector('[data-command-run]').click()`);
@@ -1304,7 +1329,7 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   assert.equal(await evaluate(`${workspace}.querySelector('[data-request-result]').textContent`), "HTTP 200", "the Service-local action reports its shared observed request result");
   await setWorkspace(4, "web");
   assert.equal(await evaluate(`${workspace}.querySelector('[data-op="apply"]').disabled`), false, "the enabled Apply action is visually available for a changed draft");
-  assert.match(await evaluate(`${workspace}.querySelector('[data-config-state]').textContent`), /Draft differs from last applied/);
+  assert.match(await evaluate(`${workspace}.querySelector('[data-config-state]').textContent`), /Draft:/);
   const workspaceScreenshotDir = new URL("./article/screenshots/", import.meta.url);
   await mkdir(workspaceScreenshotDir, { recursive: true });
   for (const [width, height, mode, label] of [
@@ -1325,6 +1350,8 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
     assert.equal(terminalLayout.whiteSpace, "pre", `terminal rows stay aligned without wrapping at ${width}px`);
     assert.equal(terminalLayout.overflowX, "auto", `long terminal rows can be read by horizontal scrolling at ${width}px`);
     assert.ok(terminalLayout.scrollWidth >= terminalLayout.clientWidth, `terminal output remains inside its responsive scroll viewport at ${width}px`);
+    const hintHidden = await evaluate(`${workspace}.querySelector('[data-terminal-hint]').hidden`);
+    assert.equal(hintHidden, terminalLayout.scrollWidth <= terminalLayout.clientWidth + 1, `horizontal-scroll guidance appears only when output overflows at ${width}px`);
     const background = await evaluate("getComputedStyle(document.body).backgroundColor");
     const channel = background.match(/[\d.]+/g).slice(0, 3).map(value => Number(value) / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
     const luminance = .2126 * channel[0] + .7152 * channel[1] + .0722 * channel[2];
@@ -1360,7 +1387,7 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   const editorAndOutputBounds = await evaluate(`(()=>{const field=${workspace}.querySelector("[data-editor]").closest("label").getBoundingClientRect(),output=${workspace}.querySelector("[data-command-output]");return{fieldTop:field.top,fieldBottom:field.bottom,outputBottom:output.getBoundingClientRect().bottom,outputHidden:output.hidden,outputTabIndex:output.tabIndex,hintHidden:${workspace}.querySelector("[data-terminal-hint]").hidden,outputText:output.textContent}})()`);
   assert.equal(editorAndOutputBounds.outputHidden, false, "the focused mobile editor capture includes visible simulated kubectl output");
   assert.equal(editorAndOutputBounds.outputTabIndex, 0, "the horizontally scrollable terminal output is keyboard focusable");
-  assert.equal(editorAndOutputBounds.hintHidden, false, "the mobile transcript explains that wider columns can be reached by horizontal scrolling");
+  assert.equal(editorAndOutputBounds.hintHidden, false, "the overflowing mobile transcript explains that more output is available horizontally");
   assert.match(editorAndOutputBounds.outputText, /^\$ kubectl get pods\nNAME/, "the focused mobile capture includes the command prompt");
   await evaluate(`(()=>{const heading=${workspace}.querySelector(".k8s-workspace__editor > summary").getBoundingClientRect(),output=${workspace}.querySelector("[data-command-output]"),outputRect=output.getBoundingClientRect();const span=outputRect.bottom-heading.top;window.scrollTo({top:window.scrollY+heading.top-Math.max(8,(innerHeight-span)/2),behavior:"instant"});return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))})()`);
   const editorView = await evaluate(`(()=>{const heading=${workspace}.querySelector(".k8s-workspace__editor > summary").getBoundingClientRect(),field=${workspace}.querySelector("[data-editor]").closest("label").getBoundingClientRect(),output=${workspace}.querySelector("[data-command-output]").getBoundingClientRect(),hint=${workspace}.querySelector("[data-terminal-hint]").getBoundingClientRect();return{headingTop:heading.top,headingBottom:heading.bottom,fieldTop:field.top,fieldBottom:field.bottom,outputTop:output.top,outputBottom:output.bottom,hintTop:hint.top,hintBottom:hint.bottom,outputHidden:${workspace}.querySelector("[data-command-output]").hidden}})()`);
@@ -1398,9 +1425,9 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   await evaluate(`${workspace}.querySelector('[data-op="reset"]').click()`);
   await until(`!${workspace}.store.lab && !${workspace}.store.busy`);
   assert.equal(await evaluate(`${workspace}.store.resourceSnapshots.pods`), undefined, "reset clears current resource observations");
-  assert.equal(await evaluate(`${workspacePeer}.querySelector('[data-config-state]').textContent`), "Draft and last applied match: 2 replicas, selector app web.", "reset updates the shared last-applied fixture at every placement");
+  assert.equal(await evaluate(`${workspacePeer}.querySelector('[data-config-state]').textContent`), "Applied · 2 replicas, selector app web.", "reset updates the shared last-applied fixture at every placement");
   const resetDiagnostics = await evaluate(hydratedWorkspaceDiagnostics);
-  assert.ok(resetDiagnostics.every(text => /Shared cluster stopped/.test(text)), "both placements report that the shared cluster has reset");
+  assert.ok(resetDiagnostics.every(text => /Cluster stopped/.test(text)), "both placements report that the shared cluster has reset");
   assert.ok(resetDiagnostics.every(text => !/JavaScript is required/i.test(text)), "no upgraded workspace reverts to the static JavaScript fallback diagnostic after reset");
   assert.ok((await evaluate(hydratedWorkspaceText)).every(text => !/JavaScript is required/i.test(text)), "no hydrated placement restores static JavaScript-required copy after reset");
 }

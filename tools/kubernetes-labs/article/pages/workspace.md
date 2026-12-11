@@ -53,14 +53,19 @@ operation: request
 
 The static version above is intentional. JavaScript is required for the
 simulation. The live editor will admit Deployment replicas from 1 through 5
-and the Service selector `app` value `web` or `missing`. Other YAML fields,
-resources, verbs, flags, and command forms are unsupported and must be
-reported explicitly.
+and the Service selector `app` value `web` or `missing`. The simulated
+read-only command subset supports `kubectl get` for Pods, Deployments,
+ReplicaSets, Services, and EndpointSlices, including `-o yaml` and `-o json`,
+plus `kubectl describe pod NAME`. List wrappers in YAML or JSON are formatting
+envelopes; their items come from the observed cluster snapshots. Other
+resources, verbs, flags, and command forms are unsupported and reported
+explicitly. This is not the official kubectl binary.
 
 The workspace map follows Edit, Apply, Observe, `kubectl`, and Request. Apply
 controls the visible YAML draft; it does not report success until snapshots
-confirm the desired resources. Run `kubectl get pods` from the simulated
-command disclosure directly after the editor. Its observed Pod output appears
-there, before the collapsed Original YAML disclosure, so you can compare the
-edited manifest with the Pods reported by the same cluster. The Service
-request result stays visible beside the Service.
+confirm the desired resources. Run the simulated read-only commands from the
+disclosure directly after the editor. Their output comes from the same
+observed snapshots shown in the resource map; it appears before the collapsed
+Original YAML disclosure. The horizontal scroll hint appears only when the
+output is wider than its viewport. The Service request result stays visible
+beside the Service, so the concise editor status does not repeat it.

@@ -374,12 +374,23 @@ line for draft, submitted, and last-applied values; do not repeat equal
 configurations. Keep Original YAML collapsed initially and resource/command
 details in disclosures. Place the simulated kubectl transcript directly after
 the editor, before the Original YAML disclosure, so the edited manifest and
-its observed command output can be read together on a phone. Preserve
-article-scoped sharing across every fence.
+its observed command output can be read together on a phone. Keep input labels
+visually subordinate to the workspace section headings. Show the horizontal
+scroll hint only when the rendered command output actually overflows its
+viewport, and recalculate it when the viewport changes. Keep action status
+concise: the resource map already displays observed counts and request results,
+so the editor status must not repeat those values or the last-applied config.
+Preserve article-scoped sharing across every fence.
 
 The command view is a fixed simulated subset and reads the same observed
-resource snapshots. Unsupported verbs, resources, flags, and malformed
-commands require explicit diagnostics. It is not the kubectl binary. The
+resource snapshots. Its read-only grammar is `kubectl get pods|deployments|
+replicasets|services|endpointslices`, with optional `-o yaml` or `-o json`, and
+`kubectl describe pod NAME`. Table output and serialized resource objects must
+use observed fields only; do not synthesize age, event history, cluster
+telemetry, or values absent from the snapshots. The YAML/JSON list envelope is
+formatting around the observed items, not a claim that a Kubernetes API server
+returned that list object. Unsupported verbs, resources, flags, and malformed
+commands require explicit diagnostics. This is not the kubectl binary. The
 article sequence applies replicas 2→3, runs `kubectl get pods`, deletes an
 observed Pod and waits for a replacement UID, applies a selector mismatch and
 observes zero endpoints and request refusal, repairs the selector, verifies

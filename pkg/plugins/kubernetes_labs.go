@@ -462,7 +462,7 @@ func (f labFence) component(fixture string) string {
   <p class="k8s-workspace__observed-label" data-observed-summary>Actual snapshots appear here after the cluster starts.</p>
   <details class="k8s-workspace__editor" open>
     <summary>Change the fixture YAML</summary>
-    <label><span>Edited YAML / fixed input envelope</span><textarea data-editor rows="9" spellcheck="false" disabled>apiVersion: apps/v1
+    <label><span>Edited manifest · fixed fields</span><textarea data-editor rows="8" spellcheck="false" disabled>apiVersion: apps/v1
 kind: Deployment
 metadata: {name: web}
 spec: {replicas: 2}
@@ -475,9 +475,9 @@ spec: {selector: {app: web}}</textarea>
     <p class="k8s-workspace__config-state" data-config-state>Draft and last applied values match: 2 replicas, selector app web.</p>
     <div class="k8s-workspace__editor-actions"><span data-control data-op="apply">Apply YAML</span><span id="k8s-workspace-diagnostic" data-diagnostic role="status" aria-live="polite" tabindex="-1">JavaScript is required. This static article does not start a cluster.</span></div>
   </details>
-  <details class="k8s-workspace__tools"><summary>Simulated kubectl · Pods</summary><label>Command<input type="text" data-command-input value="kubectl get pods" disabled></label><span data-command-run>Run command</span></details>
-  <p class="k8s-workspace__terminal-label" data-command-label hidden>kubectl get pods · observed</p><pre class="k8s-workspace__terminal" data-command-output hidden tabindex="0" aria-label="Simulated kubectl get pods output; scroll horizontally for all columns" aria-live="polite">No simulated command has run.</pre>
-  <p class="k8s-workspace__terminal-hint" data-terminal-hint hidden>Scroll sideways to read Node and UID columns.</p>
+  <details class="k8s-workspace__tools"><summary>Simulated kubectl</summary><label>Command<input type="text" data-command-input value="kubectl get pods" disabled></label><span data-command-run>Run command</span></details>
+  <p class="k8s-workspace__terminal-label" data-command-label hidden>Observed command output</p><pre class="k8s-workspace__terminal" data-command-output hidden tabindex="0" aria-label="Simulated kubectl output from observed cluster resources" aria-live="polite">No simulated command has run.</pre>
+  <p class="k8s-workspace__terminal-hint" data-terminal-hint hidden>Scroll horizontally to read the full output.</p>
   <details><summary>Original YAML / fixed fixture</summary><pre data-original>apiVersion: apps/v1
 kind: Deployment
 metadata: {name: web}

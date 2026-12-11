@@ -201,16 +201,20 @@ the request sits beside the Service. The YAML editor shows whether its draft
 matches the last applied values, and shows a submitted value while it differs
 from the last applied state. Equal values appear once. Original YAML starts
 collapsed. Apply is complete only after resource snapshots report the desired
-Pods, Service selector, and EndpointSlice state. Simulated `kubectl get pods`
-reads those same observed Pod resources. Unsupported YAML and command syntax
-receive explicit diagnostics. The resource inspector and command panel are
-disclosures. The static fallback remains readable without JavaScript and does
-not show inactive controls. The workspace labels the order Edit → Apply →
-Observe → `kubectl` → Request. After `kubectl get pods` runs, its observed
-output stays visible below the disclosure at that workspace placement; the
-request result stays beside Service.
-After hydration, each placement replaces its JavaScript-required fallback
-diagnostic with live shared Pod, endpoint, last-applied, and request status.
+Pods, Service selector, and EndpointSlice state. The simulated read-only
+command subset supports `kubectl get pods|deployments|replicasets|services|
+endpointslices`, optional `-o yaml|json`, and `kubectl describe pod NAME`.
+Serialized list wrappers format the same observed resource snapshots; they are
+not API-server responses. Unsupported YAML and command syntax receive explicit
+diagnostics. The resource inspector and command panel are disclosures. The
+static fallback remains readable without JavaScript and does not show inactive
+controls. The workspace labels the order Edit → Apply → Observe → `kubectl` →
+Request. Command output stays visible below its disclosure at that workspace
+placement, with a horizontal-scroll hint only when content overflows. The
+request result stays beside Service. A concise editor status avoids repeating
+the resource map's observed values. After hydration, each placement replaces
+its JavaScript-required fallback diagnostic with concise status from the shared
+cluster.
 The YAML editor and command input share the `k8s-workspace` fence in this
 slice. Separate editor and terminal fences are not yet supported.
 The article also places a separate `k8s-topology` and `k8s-action` request

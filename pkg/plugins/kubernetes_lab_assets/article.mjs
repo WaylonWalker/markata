@@ -773,6 +773,107 @@ function workspaceConfigText(config) {
   return `${config.replicas} replicas, selector app ${config.selector}`;
 }
 
+const workspaceCommandResources = Object.freeze({
+  pods: { label: "Pods", apiVersion: "v1", listKind: "PodList" },
+  deployments: { label: "Deployments", apiVersion: "apps/v1", listKind: "DeploymentList" },
+  replicasets: { label: "ReplicaSets", apiVersion: "apps/v1", listKind: "ReplicaSetList" },
+  services: { label: "Services", apiVersion: "v1", listKind: "ServiceList" },
+  endpointslices: { label: "EndpointSlices", apiVersion: "discovery.k8s.io/v1", listKind: "EndpointSliceList" },
+});
+
+function commandReadyCondition(resource) {
+  const ready = resource.status?.conditions?.find(condition => condition.type === "Ready")?.status;
+  return ready === "True" ? "True" : ready === "False" ? "False" : "Not reported";
+}
+
+function commandResourceRow(resourceKind, resource) {
+  if (resourceKind === "pods") {
+    const node = resource.spec?.nodeName ?? "Not reported";
+    return `${resource.metadata?.name ?? "Not reported"}\t${resource.status?.phase ?? "Not reported"}\t${commandReadyCondition(resource)}\t${node}\t${resource.metadata?.uid ?? "Not reported"}`;
+  }
+  if (resourceKind === "deployments" || resourceKind === "replicasets") {
+    const ready = resource.status?.readyReplicas ?? "Not reported";
+    const desired = resource.spec?.replicas ?? "Not reported";
+    return `${resource.metadata?.name ?? "Not reported"}\t${ready}/${desired}`;
+  }
+  if (resourceKind === "services") {
+    const selector = Object.entries(resource.spec?.selector || {}).map(([key, value]) => `${key}=${value}`).join(",") || "Not reported";
+    const type = resource.spec?.type ?? "Not reported";
+    return `${resource.metadata?.name ?? "Not reported"}\t${type}\t${selector}`;
+  }
+  const endpoints = (resource.endpoints || []).map(endpoint => {
+    const target = endpoint.targetRef?.name || endpoint.addresses?.join(",") || "target not reported";
+    const readiness = endpoint.conditions?.ready === true ? "ready" : endpoint.conditions?.ready === false ? "not ready" : "readiness not reported";
+    return `${target} (${readiness})`;
+  });
+  return `${resource.metadata?.name ?? "Not reported"}\t${endpoints.length}\t${endpoints.join(", ") || "No endpoints reported"}`;
+}
+
+function commandTable(resourceKind, resources) {
+  const headers = {
+    pods: "NAME\tPHASE\tREADY\tNODE\tUID",
+    deployments: "NAME\tREADY / DESIRED",
+    replicasets: "NAME\tREADY / DESIRED",
+    services: "NAME\tTYPE\tSELECTOR",
+    endpointslices: "NAME\tENDPOINT COUNT\tOBSERVED TARGETS",
+  };
+  const rows = resources.map(resource => commandResourceRow(resourceKind, resource));
+  return [`$ kubectl get ${resourceKind}`, headers[resourceKind], ...(rows.length ? rows : ["No resources reported in this snapshot."])].join("\n");
+}
+
+function yamlScalar(value) {
+  if (typeof value === "string") return JSON.stringify(value);
+  if (value === null || typeof value === "number" || typeof value === "boolean") return String(value);
+  return "null";
+}
+
+function yamlIsBlock(value) {
+  return Array.isArray(value) ? value.length > 0 : Boolean(value && typeof value === "object" && Object.keys(value).length > 0);
+}
+
+function yamlPair(key, value, indent, sequenceItem = false) {
+  const pad = " ".repeat(indent);
+  const prefix = `${pad}${sequenceItem ? "- " : ""}${JSON.stringify(key)}:`;
+  if (!yamlIsBlock(value)) return `${prefix} ${Array.isArray(value) ? "[]" : value && typeof value === "object" ? "{}" : yamlScalar(value)}`;
+  return `${prefix}\n${yamlLines(value, indent + (sequenceItem ? 4 : 2))}`;
+}
+
+function yamlLines(value, indent = 0) {
+  const pad = " ".repeat(indent);
+  if (Array.isArray(value)) {
+    if (!value.length) return `${pad}[]`;
+    return value.map(item => {
+      if (item && typeof item === "object" && !Array.isArray(item)) {
+        const entries = Object.entries(item).filter(([, child]) => child !== undefined);
+        if (!entries.length) return `${pad}- {}`;
+        return [yamlPair(entries[0][0], entries[0][1], indent, true), ...entries.slice(1).map(([key, child]) => yamlPair(key, child, indent + 2))].join("\n");
+      }
+      if (Array.isArray(item) && item.length) return `${pad}- ${JSON.stringify(item)}`;
+      return `${pad}- ${item && typeof item === "object" ? "{}" : Array.isArray(item) ? "[]" : yamlScalar(item)}`;
+    }).join("\n");
+  }
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value).filter(([, child]) => child !== undefined);
+    return entries.length ? entries.map(([key, child]) => yamlPair(key, child, indent)).join("\n") : `${pad}{}`;
+  }
+  return `${pad}${yamlScalar(value)}`;
+}
+
+function describeObservedPod(pod) {
+  const lines = [
+    `Name: ${pod.metadata?.name ?? "Not reported"}`,
+    `UID: ${pod.metadata?.uid ?? "Not reported"}`,
+    `Node: ${pod.spec?.nodeName ?? "Not reported"}`,
+    `Phase: ${pod.status?.phase ?? "Not reported"}`,
+    `Ready: ${commandReadyCondition(pod)}`,
+  ];
+  if (pod.metadata?.namespace !== undefined) lines.splice(1, 0, `Namespace: ${pod.metadata.namespace}`);
+  for (const container of pod.status?.containerStatuses || []) {
+    lines.push(`Container ${container.name ?? "name not reported"} restart count: ${container.restartCount ?? "Not reported"}`);
+  }
+  return lines.join("\n");
+}
+
 class WorkspaceComponent extends HTMLElement {
   connectedCallback() {
     this.store = storeFor(this);
@@ -787,6 +888,10 @@ class WorkspaceComponent extends HTMLElement {
     }
     this.editor = this.querySelector("[data-editor]");
     this.diagnostic = this.querySelector("[data-diagnostic]");
+    this.commandOutput = this.querySelector("[data-command-output]");
+    this.terminalHint = this.querySelector("[data-terminal-hint]");
+    this.terminalResizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => this.updateTerminalHint());
+    this.terminalResizeObserver?.observe(this.commandOutput);
     this.querySelector(".k8s-workspace__static-note").textContent = "Fixed input envelope: Deployment replicas 1–5; Service selector app web or missing.";
     this.diagnostic.id = `k8s-workspace-diagnostic-${++nextWorkspaceDiagnosticID}`;
     this.localDiagnostic = "";
@@ -803,6 +908,7 @@ class WorkspaceComponent extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this.terminalResizeObserver?.disconnect();
     this.editor?.removeEventListener("input", this);
     this.querySelectorAll("button[data-op],button[data-command-run]").forEach(button => button.removeEventListener("click", this));
     this.store?.views.delete(this);
@@ -931,21 +1037,55 @@ class WorkspaceComponent extends HTMLElement {
 
   runCommand() {
     const input = this.querySelector("[data-command-input]").value.trim();
-    const output = this.querySelector("[data-command-output]");
+    const output = this.commandOutput;
     output.hidden = false;
     this.querySelector("[data-command-label]").hidden = false;
-    this.querySelector("[data-terminal-hint]").hidden = true;
-    if (input !== "kubectl get pods") {
-      output.textContent = `Unsupported simulated kubectl command: ${input || "(empty)"}. Supported command: kubectl get pods.`;
+    const label = this.querySelector("[data-command-label]");
+    const get = input.match(/^kubectl get (pods|deployments|replicasets|services|endpointslices)(?: -o (yaml|json))?$/);
+    const describe = input.match(/^kubectl describe pod ([a-z0-9](?:[-a-z0-9.]*[a-z0-9])?)$/);
+    if (!get && !describe) {
+      label.textContent = "Unsupported simulated command";
+      output.textContent = `Unsupported simulated kubectl command: ${input || "(empty)"}. Supported resources: pods, deployments, replicasets, services, endpointslices. Examples: kubectl get pods -o yaml; kubectl describe pod NAME.`;
+      this.updateTerminalHint();
       return;
     }
-    const pods = this.store.lab?.resourceSnapshot("pods");
-    if (!pods) { output.textContent = "Cluster is not started; no observed Pods are available."; return; }
-    output.textContent = [`$ ${input}`, "NAME\tPHASE\tREADY\tNODE\tUID", ...pods.map(pod => {
-      const ready = pod.status?.conditions?.some(condition => condition.type === "Ready" && condition.status === "True") ?? false;
-      return `${pod.metadata?.name ?? "<unnamed>"}\t${pod.status?.phase ?? "Unknown"}\t${ready}\t${pod.spec?.nodeName ?? "<none>"}\t${pod.metadata?.uid ?? "<unknown>"}`;
-    })].join("\n");
-    this.querySelector("[data-terminal-hint]").hidden = false;
+    label.textContent = get?.[2]
+      ? `Simulated ${get[2]} list envelope · observed ${get[1]}`
+      : `Simulated output · ${input} · observed snapshots`;
+    if (!this.store.lab) {
+      output.textContent = `Cluster is not started; no observed resources are available for ${input}.`;
+      this.updateTerminalHint();
+      return;
+    }
+    if (get) {
+      const [, resourceKind, format] = get;
+      const resources = this.store.lab.resourceSnapshot(resourceKind);
+      if (!Array.isArray(resources)) {
+        output.textContent = `No ${workspaceCommandResources[resourceKind].label} snapshot is available.`;
+        this.updateTerminalHint();
+        return;
+      }
+      if (!format) output.textContent = commandTable(resourceKind, resources);
+      else {
+        const descriptor = workspaceCommandResources[resourceKind];
+        const list = { apiVersion: descriptor.apiVersion, kind: descriptor.listKind, items: resources };
+        output.textContent = format === "json"
+          ? JSON.stringify(list, null, 2)
+          : `# Formatting envelope only; items are observed snapshots.\n${yamlLines(list)}`;
+      }
+    } else {
+      const pods = this.store.lab.resourceSnapshot("pods") || [];
+      const pod = pods.find(resource => resource.metadata?.name === describe[1]);
+      output.textContent = pod
+        ? [`$ ${input}`, describeObservedPod(pod)].join("\n")
+        : `Pod ${describe[1]} is not present in the current observed Pod snapshot.`;
+    }
+    this.updateTerminalHint();
+  }
+
+  updateTerminalHint() {
+    if (!this.commandOutput || !this.terminalHint) return;
+    this.terminalHint.hidden = this.commandOutput.hidden || this.commandOutput.scrollWidth <= this.commandOutput.clientWidth + 1;
   }
 
   get applied() { return this.store?.workspaceApplied; }
@@ -987,16 +1127,16 @@ class WorkspaceComponent extends HTMLElement {
     const submitted = this.store.workspaceSubmitted;
     const configState = this.querySelector("[data-config-state]");
     if (!draft) {
-      configState.textContent = `Draft rejected. Last applied: ${workspaceConfigText(applied)}.`;
+      configState.textContent = `Draft rejected · applied: ${workspaceConfigText(applied)}.`;
       configState.dataset.state = "invalid";
     } else if (submitted && !sameWorkspaceConfig(submitted, applied)) {
-      configState.textContent = `Submitted: ${workspaceConfigText(submitted)}. Last applied: ${workspaceConfigText(applied)}. Draft: ${workspaceConfigText(draft)}.`;
+      configState.textContent = `Apply pending · draft: ${workspaceConfigText(submitted)} · applied: ${workspaceConfigText(applied)}.`;
       configState.dataset.state = "submitted";
     } else if (sameWorkspaceConfig(draft, applied)) {
-      configState.textContent = `Draft and last applied match: ${workspaceConfigText(applied)}.`;
+      configState.textContent = `Applied · ${workspaceConfigText(applied)}.`;
       configState.dataset.state = "applied";
     } else {
-      configState.textContent = `Draft differs from last applied. Draft: ${workspaceConfigText(draft)}. Last applied: ${workspaceConfigText(applied)}.`;
+      configState.textContent = `Draft: ${workspaceConfigText(draft)}. Applied: ${workspaceConfigText(applied)}.`;
       configState.dataset.state = "draft";
     }
 
@@ -1011,22 +1151,17 @@ class WorkspaceComponent extends HTMLElement {
     const readyCount = pods.filter(pod => pod.status?.conditions?.some(condition => condition.type === "Ready" && condition.status === "True")).length;
     const endpoints = slices.flatMap(slice => (slice.endpoints || []).map(endpoint => ({ slice, endpoint })))
       .filter(({ endpoint }) => endpoint.conditions?.ready !== false);
-    const appliedDiagnostic = this.applied ? ` Last applied: ${workspaceConfigText(this.applied)}.` : "";
     let sharedDiagnostic;
     if (!lab) {
-      sharedDiagnostic = `Shared cluster stopped. No live resource observations are available.${appliedDiagnostic}`;
+      sharedDiagnostic = "Cluster stopped. No live observations.";
     } else {
-      const observation = `${pods.length} observed Pods, ${readyCount} ready, ${endpoints.length} ready endpoints`;
       if (busy) {
         const operation = this.store.activeOperation === "apply" ? "Applying the submitted YAML"
           : this.store.activeOperation === "delete" ? "Replacing a deleted Pod"
             : `Running ${this.store.activeOperation || "a cluster operation"}`;
-        const submitted = this.store.workspaceSubmitted && this.store.activeOperation === "apply"
-          ? ` (${workspaceConfigText(this.store.workspaceSubmitted)})` : "";
-        sharedDiagnostic = `Shared cluster live. ${operation}${submitted}; ${observation} so far.`;
+        sharedDiagnostic = `${operation}. Waiting for observed state.`;
       } else {
-        const request = this.store.lastAttempt?.result || "not sent";
-        sharedDiagnostic = `Shared cluster live: ${observation}.${appliedDiagnostic} Request: ${request}.`;
+        sharedDiagnostic = "Observed state is current.";
       }
     }
     this.diagnostic.textContent = this.localDiagnostic
@@ -1101,8 +1236,8 @@ class WorkspaceComponent extends HTMLElement {
       : this.store.lastAttempt?.result || "No request sent";
     requestResult.dataset.state = this.store.requestPending ? "pending" : this.store.lastAttempt?.state || "unsent";
     this.querySelector("[data-observed-summary]").textContent = lab
-      ? "Live snapshots from the running engine: Deployment, ReplicaSet, Pods, Service and EndpointSlice."
-      : "Actual snapshots appear here after the cluster starts.";
+      ? "Observed by the shared simulated cluster."
+      : "The map updates after Start.";
     const inspector = this.querySelector("[data-resource-inspector]");
     if (inspector) inspector.textContent = lab ? JSON.stringify(Object.fromEntries(["deployments", "replicasets", "pods", "services", "endpointslices"].map(kind => [kind, lab.resourceSnapshot(kind)])), null, 2) : "No observed resources.";
     this.querySelector("[data-command-run]").disabled = !started;

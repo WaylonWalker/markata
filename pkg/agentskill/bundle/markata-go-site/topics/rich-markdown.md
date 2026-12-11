@@ -326,8 +326,9 @@ fixture. Allow one field per Apply: Deployment replicas 1–5 or Service
 selector app `web`/`missing`. It reads frozen resource snapshots and informer
 events from its article-scoped adapter. Keep draft, submitted, last-applied,
 desired, and observed values separate. Label the limited command panel as a
-simulated subset; `kubectl get pods` must serialize the same observed Pod
-resources shown by the inspector. Reject every unsupported YAML field,
+simulated subset; supported `get` and `describe pod` commands must read the
+same observed resource snapshots shown by the inspector. Restrict output
+formats and command grammar explicitly. Reject every unsupported YAML field,
 command, verb, resource, and flag with a diagnostic. Never imply real kubectl
 or a real cluster. Separate `k8s-topology` and `k8s-action` request fences may
 share the workspace's cluster name. A fixed request may overlap Apply or
@@ -341,12 +342,14 @@ default, and put resource/command details in disclosures. Show draft,
 submitted, and last-applied status without repeating equal values. Show the
 Edit → Apply → Observe → `kubectl` → Request order. After a simulated command
 runs, keep its observed output visible at that workspace placement, outside
-the collapsed command disclosure. Keep the request result visible beside the
+the collapsed command disclosure. Show the horizontal scroll hint only when
+output overflows. Keep editor status concise because the map already shows
+observed counts and requests. Keep the request result visible beside the
 Service. The YAML editor and command input share one `k8s-workspace` fence in
 this slice; separate editor and terminal fences are not supported yet.
 The static HTML retains its JavaScript-required diagnostic. After hydration,
-each placement reports the shared observed Pods, endpoints, last-applied
-configuration, and latest request result instead.
+each placement reports concise shared-operation status; the map and editor
+already show observed resources and applied configuration.
 
 For the fixed readiness lesson, define two clusters with
 `fixture: readiness-probe`, then reference them once with a `k8s-readiness`
