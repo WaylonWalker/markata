@@ -215,8 +215,22 @@ branch, index, worktree, or the source file.
 
 **Resolving a same-post review.** A review-required response MUST include
 `remote_head`, the fetched origin commit whose copy of the post the writer is
-shown. The review screen MUST offer
-these actions next to the comparison:
+shown, and two flags:
+
+- `remote_readable` is true when origin's copy was inspected: it was loaded,
+  or origin has no file at that path. When it is false, `remote_exists` and
+  `remote_source` carry no information. The review MUST NOT present the post
+  as missing on origin, MUST NOT show a comparison, and MUST show the message,
+  which explains that the origin copy could not be loaded.
+- `resolvable` is true only for a conflict over this post that a version
+  choice settles: origin changed the post, or origin has a different history.
+  It MUST be false when `remote_readable` is false, and for workspace problems
+  (staged changes, overlapping or colliding files, unpublished commits, a
+  failed fast-forward) and for rebase recovery reports. Those messages carry
+  their own instructions and MUST be shown without version-choice text.
+
+Only when both flags are true, the review screen MUST offer these actions next
+to the comparison:
 
 - **Publish my version** sends the saved draft again with `reviewed_origin`
   set to that `remote_head`. Use it to keep the saved draft, or after merging

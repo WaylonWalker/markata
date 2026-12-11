@@ -628,6 +628,12 @@ Choose one action in the comparison:
 After **Publish my version** succeeds, later edits to the post publish
 directly. If origin changes the post again, even while you review, the editor
 shows a new comparison instead of overwriting that change.
+
+The two version choices appear only when the editor could load origin's copy
+of the post. If it could not, the review says so and shows no comparison; your
+saved file is unchanged, so review origin in Git. Other reviews, such as staged
+changes, files changed on both sides, or the recovery steps after an
+interrupted sync, show only their own instructions.
 A post created only in local Git history can publish when origin has not
 created or changed the same path. You can edit and publish the same post again;
 the editor remembers the last confirmed origin copy for that post. A remote

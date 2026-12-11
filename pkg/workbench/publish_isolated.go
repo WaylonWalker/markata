@@ -118,7 +118,7 @@ func (h *Handler) servePublishIsolated(w http.ResponseWriter, r *http.Request) {
 		}
 		base, baseErr := isolatedPublishBase(ctx, root, req.Head, remote, req.ReviewedOrigin, receipt)
 		if baseErr != nil || !gitHashPattern.MatchString(base) {
-			h.writePublishSyncReview(ctx, w, root, relative, req.Head, remote, "Origin has a different history. Compare it with your saved draft.")
+			h.writePublishPostConflict(ctx, w, root, relative, req.Head, remote, "Origin has a different history. Compare it with your saved draft.")
 			return
 		}
 		baseSource, baseExists, baseErr := publishSourceAtRevision(ctx, root, base, relative)
@@ -127,7 +127,7 @@ func (h *Handler) servePublishIsolated(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if baseExists != remoteExists || baseSource != remoteSource {
-			h.writePublishSyncReview(ctx, w, root, relative, req.Head, remote, "The published post changed. Compare it with your saved draft.")
+			h.writePublishPostConflict(ctx, w, root, relative, req.Head, remote, "The published post changed. Compare it with your saved draft.")
 			return
 		}
 		commit, blob, prepareErr := prepareIsolatedPublishCommit(ctx, root, remote, relative, source, message)
