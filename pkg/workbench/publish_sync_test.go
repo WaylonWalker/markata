@@ -151,11 +151,47 @@ func TestPublishSyncShowsBothVersionsWhenOriginChangedPost(t *testing.T) {
 	if !result.RemoteExists || result.RemoteSource != remoteText {
 		t.Fatalf("missing origin copy: %+v", result)
 	}
+	if !result.RemoteReadable || !result.Resolvable {
+		t.Fatalf("same-post conflict must be resolvable with a readable origin copy: %+v", result)
+	}
 	if got, err := os.ReadFile(filepath.Join(root, "posts", "one.md")); err != nil || string(got) != localText {
 		t.Fatalf("local copy changed: %q %v", got, err)
 	}
 	if got, err := gitOutputForTest(root, "rev-parse", "HEAD"); err != nil || strings.TrimSpace(got) != initial {
 		t.Fatalf("local HEAD changed during conflict: %q %v", got, err)
+	}
+}
+
+func TestPublishSyncDoesNotOfferChoicesWhenOriginCopyIsUnreadable(t *testing.T) {
+	root, handler := initPublishRepository(t)
+	remoteWork, branch := setupPublishSyncRemote(t, root)
+	initial, err := gitOutputForTest(root, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial = strings.TrimSpace(initial)
+	// The review cannot load a source containing NUL, so origin's copy exists
+	// but is unreadable here. That must not look like a deleted post.
+	if err := os.WriteFile(filepath.Join(remoteWork, "posts", "one.md"), []byte("# Remote\x00binary\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitForReviewTest(t, remoteWork, "add", "posts/one.md")
+	gitForReviewTest(t, remoteWork, "commit", "-qm", "remote unreadable edit")
+	gitForReviewTest(t, remoteWork, "push", "origin", strings.TrimPrefix(branch, "refs/heads/"))
+	localText := "---\npublished: true\n---\n\n# Local version\n"
+	if err := os.WriteFile(filepath.Join(root, "posts", "one.md"), []byte(localText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	rec, result := publishSyncRequestForTest(t, handler, initial, localText)
+	if rec.Code != http.StatusConflict || result.Status != "review-required" {
+		t.Fatalf("sync status=%d result=%+v body=%s", rec.Code, result, rec.Body.String())
+	}
+	if result.RemoteReadable || result.Resolvable || result.RemoteExists || result.RemoteSource != "" {
+		t.Fatalf("unreadable origin copy reported as inspected or resolvable: %+v", result)
+	}
+	if !strings.Contains(result.Message, "could not be loaded") {
+		t.Fatalf("message does not explain the unreadable origin copy: %s", result.Message)
 	}
 }
 
@@ -519,6 +555,9 @@ func TestPublishSyncReportsDraftsWhenKilledRebaseCannotAbort(t *testing.T) {
 	}
 	if rec.Code != http.StatusConflict || result.Status != "review-required" {
 		t.Fatalf("killed rebase not reported: HTTP %d %s", rec.Code, rec.Body.String())
+	}
+	if result.Resolvable {
+		t.Fatalf("recovery instructions offered as a version choice: %+v", result)
 	}
 	refs := publishDraftRefsForTest(t, root)
 	if len(refs) != 1 {

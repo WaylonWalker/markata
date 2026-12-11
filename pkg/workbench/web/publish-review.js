@@ -513,11 +513,15 @@
       reportQuick('Origin changed. Your saved post is safe. Open Review to compare it with origin.', 'warning');
       return;
     }
-    state.data.baseline = result.remote_exists ? result.remote_source || '' : '';
-    state.data.baseline_exists = Boolean(result.remote_exists);
+    // remote_exists means nothing unless origin's copy could be inspected; an
+    // unreadable copy must not look like a deleted post.
+    const readable = result.remote_readable === true;
+    state.data.baseline = readable && result.remote_exists ? result.remote_source || '' : '';
+    state.data.baseline_exists = readable && Boolean(result.remote_exists);
     state.data.baseline_kind = 'origin';
     state.data.changed = state.data.baseline !== current;
-    dialog.querySelector('#publish-before-name').textContent = result.remote_exists ? 'Origin version' : 'No origin copy';
+    dialog.querySelector('#publish-before-name').textContent = !readable ? 'Origin copy unavailable' :
+      result.remote_exists ? 'Origin version' : 'No origin copy';
     dialog.querySelector('#publish-title').textContent = titleFromSource(current) || path.split('/').pop();
     dialog.querySelector('#publish-path').textContent = path;
     renderChips(state.data);
@@ -528,10 +532,13 @@
     dialog.querySelector('#publish-mark-public').hidden = true;
     dialog.querySelector('#publish-discard').hidden = true;
     dialog.querySelector('#publish-no-changes').hidden = true;
-    dialog.querySelector('.publish-mode-tabs').hidden = false;
+    // Without origin's copy there is nothing to compare, so show only the notice.
+    dialog.querySelector('.publish-mode-tabs').hidden = !readable;
     setMode('source');
-    dialog.querySelector('#publish-body').hidden = false;
-    const reviewable = /^[0-9a-f]{40}$/.test(result.remote_head || '');
+    dialog.querySelector('#publish-body').hidden = !readable;
+    // Only a same-post conflict with a readable origin copy offers a choice;
+    // workspace problems and rebase recovery steps keep their own message.
+    const reviewable = readable && result.resolvable === true && /^[0-9a-f]{40}$/.test(result.remote_head || '');
     state.originReview = reviewable ? {
       path, current, remoteHead:result.remote_head,
       remoteExists:Boolean(result.remote_exists), remoteSource:result.remote_source || ''

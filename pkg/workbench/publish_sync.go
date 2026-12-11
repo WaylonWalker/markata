@@ -77,7 +77,18 @@ type publishSyncResult struct {
 	Message      string `json:"message,omitempty"`
 	RemoteSource string `json:"remote_source,omitempty"`
 	RemoteExists bool   `json:"remote_exists"`
+	// RemoteReadable is true when the origin copy was inspected: it was read,
+	// or origin has no file there. False means RemoteExists says nothing.
+	RemoteReadable bool `json:"remote_readable"`
+	// Resolvable marks a same-post conflict the writer can settle by keeping
+	// their draft or taking origin's. Workspace problems and rebase recovery
+	// instructions are not resolvable that way.
+	Resolvable bool `json:"resolvable"`
 }
+
+// errPublishOriginChangedPost reports that origin edited the post being
+// synced, which the writer resolves by choosing a version.
+var errPublishOriginChangedPost = errors.New("origin changed this post; compare both copies before choosing what to keep")
 
 // servePublishSync makes one guarded attempt to align the editor checkout with
 // origin. It only fast-forwards or rebases one reviewed, single-file commit.
@@ -152,7 +163,7 @@ func (h *Handler) servePublishSync(w http.ResponseWriter, r *http.Request) {
 
 	base, err := commitGit(ctx, root, "", "merge-base", head, remoteHead)
 	if err != nil || !gitHashPattern.MatchString(base) {
-		h.writePublishSyncReview(ctx, w, root, relative, head, remoteHead,
+		h.writePublishPostConflict(ctx, w, root, relative, head, remoteHead,
 			"Origin has a different Git history. Your saved version is safe; compare it with the origin copy before choosing what to keep.")
 		return
 	}
@@ -162,7 +173,7 @@ func (h *Handler) servePublishSync(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusServiceUnavailable, "cannot compare the post with origin")
 			return
 		} else if changed {
-			h.writePublishSyncReview(ctx, w, root, relative, head, remoteHead,
+			h.writePublishPostConflict(ctx, w, root, relative, head, remoteHead,
 				"Origin changed this post. Your saved version is safe; compare both copies before choosing what to keep.")
 			return
 		}
@@ -215,6 +226,10 @@ func (h *Handler) servePublishSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.rebaseReviewedPublishCommit(ctx, limits, root, relative, branch, head, base, remoteHead, source); err != nil {
+		if errors.Is(err, errPublishOriginChangedPost) {
+			h.writePublishPostConflict(ctx, w, root, relative, head, remoteHead, err.Error())
+			return
+		}
 		h.writePublishSyncReview(ctx, w, root, relative, head, remoteHead, err.Error())
 		return
 	}
@@ -258,7 +273,7 @@ func (h *Handler) rebaseReviewedPublishCommit(ctx context.Context, limits publis
 	if changedOnOrigin, err := publishGitPathChanged(ctx, root, base, remoteHead, relative); err != nil {
 		return errors.New("cannot compare this post with origin")
 	} else if changedOnOrigin {
-		return errors.New("origin changed this post; compare both copies before choosing what to keep")
+		return errPublishOriginChangedPost
 	}
 	remoteChanges, err := publishChangedPaths(ctx, root, base, remoteHead)
 	if err != nil {
@@ -482,7 +497,19 @@ func verifyPublishRebaseCheckout(ctx context.Context, root, relative, head, sour
 	return nil
 }
 
+// writePublishSyncReview asks the writer to review a workspace or recovery
+// problem. It shows origin's copy for comparison but offers no version choice.
 func (h *Handler) writePublishSyncReview(ctx context.Context, w http.ResponseWriter, root, relative, head, remoteHead, message string) {
+	writePublishReview(ctx, w, root, relative, head, remoteHead, message, false)
+}
+
+// writePublishPostConflict reports that origin and the draft disagree about
+// this post. It is resolvable only when origin's copy could be inspected.
+func (h *Handler) writePublishPostConflict(ctx context.Context, w http.ResponseWriter, root, relative, head, remoteHead, message string) {
+	writePublishReview(ctx, w, root, relative, head, remoteHead, message, true)
+}
+
+func writePublishReview(ctx context.Context, w http.ResponseWriter, root, relative, head, remoteHead, message string, resolvable bool) {
 	// The caller's budget may already be spent by a timed-out Git command.
 	ctx, cancel := detachedSyncContext(ctx, defaultPublishSyncTimeouts.inspect)
 	defer cancel()
@@ -495,8 +522,10 @@ func (h *Handler) writePublishSyncReview(ctx context.Context, w http.ResponseWri
 	case err == nil && exists:
 		result.RemoteSource = remoteSource
 		result.RemoteExists = true
+		result.RemoteReadable, result.Resolvable = true, resolvable
 	case err == nil:
 		result.RemoteExists = false
+		result.RemoteReadable, result.Resolvable = true, resolvable
 	default:
 		result.Message += " The origin copy could not be loaded here; keep the local file and review origin in Git."
 	}

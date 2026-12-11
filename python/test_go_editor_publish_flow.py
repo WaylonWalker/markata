@@ -4,6 +4,7 @@ Set MARKATA_GO_EDITOR_BINARY to a built markata-go executable to run this
 end-to-end test. It creates a temporary site repository and bare remote.
 """
 import base64
+import json
 import os
 import re
 import socket
@@ -74,6 +75,16 @@ class GoEditorPublishFlowTest(unittest.TestCase):
             "---\npublished: true\ndraft: false\n---\n\n# Take before\n",
             encoding="utf-8",
         )
+        unreadable_origin_post = posts / "unreadable-origin.md"
+        unreadable_origin_post.write_text(
+            "---\npublished: true\ndraft: false\n---\n\n# Unreadable before\n",
+            encoding="utf-8",
+        )
+        recovery_review_post = posts / "recovery-review.md"
+        recovery_review_post.write_text(
+            "---\npublished: true\ndraft: false\n---\n\n# Recovery before\n",
+            encoding="utf-8",
+        )
         long_post = posts / "long-gutter.md"
         long_post.write_text(
             "---\ntitle: Long gutter fixture\npublished: false\n---\n\n"
@@ -88,7 +99,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         clean_post.write_text("# Initial clean draft\n", encoding="utf-8")
         update_post = posts / "editor-update.md"
         update_post.write_text("# Before editor update\n", encoding="utf-8")
-        cls.git(cls.site, "add", "markata-go.toml", "posts/publish-flow.md", "posts/long-gutter.md", "posts/discard-flow.md", "posts/external-edit.md", "posts/autosave-clean.md", "posts/editor-update.md", "posts/quick-publish.md", "posts/sent-status.md", "posts/review-publish.md", "posts/sync-publish.md", "posts/conflict-publish.md", "posts/take-origin.md")
+        cls.git(cls.site, "add", "markata-go.toml", "posts/publish-flow.md", "posts/long-gutter.md", "posts/discard-flow.md", "posts/external-edit.md", "posts/autosave-clean.md", "posts/editor-update.md", "posts/quick-publish.md", "posts/sent-status.md", "posts/review-publish.md", "posts/sync-publish.md", "posts/conflict-publish.md", "posts/take-origin.md", "posts/unreadable-origin.md", "posts/recovery-review.md")
         cls.git(cls.site, "commit", "-m", "Fixture baseline")
         cls.git(cls.site, "push", "-u", "origin", "main")
 
@@ -906,6 +917,57 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         self.assertIn("# Origin wins", published)
         self.assertIn("Built on origin.", published)
         expect(review).to_be_hidden()
+        self.assertEqual(errors, [])
+
+    def review_with_stubbed_isolated_publish(self, path, marker, body):
+        """Open path, edit it, and quick-publish against a stubbed review response."""
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.route("**/workspace/publish/isolated", lambda route: route.fulfill(
+            status=409, content_type="application/json", body=json.dumps(body)))
+        page.goto(self.url)
+        self.open_site_file(page, path, errors)
+        source = page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()")
+        self.edit_source(page, source.replace(marker, "# Mine"))
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+        page.locator(".CodeMirror").click()
+        page.keyboard.press("Control+S")
+        review = page.locator("#publish-review")
+        expect(review).to_be_visible(timeout=30000)
+        return page, review, errors
+
+    def test_unreadable_origin_copy_offers_no_version_choice(self):
+        # The publisher could not load origin's copy. remote_exists is false but
+        # says nothing, so this must not read as a deleted post or offer a choice.
+        head = self.git(self.remote, "rev-parse", "refs/heads/main")
+        message = "The published post changed. Compare it with your saved draft. The origin copy could not be loaded here; keep the local file and review origin in Git."
+        page, review, errors = self.review_with_stubbed_isolated_publish("posts/unreadable-origin.md", "# Unreadable before", {
+            "status": "review-required", "head": head, "remote_head": head, "message": message,
+            "remote_exists": False, "remote_readable": False, "resolvable": False,
+        })
+        expect(review.locator("#publish-notice")).to_have_text(message)
+        expect(review.locator("#publish-before-name")).to_have_text("Origin copy unavailable")
+        expect(review.locator("#publish-body")).to_be_hidden()
+        expect(review.locator("#publish-keep-mine")).to_be_hidden()
+        expect(review.locator("#publish-take-origin")).to_be_hidden()
+        self.assertEqual(errors, [])
+
+    def test_sync_recovery_review_keeps_its_instructions(self):
+        # Interrupted-rebase recovery is not a version choice: the comparison may
+        # show, but the instructions stand alone with no publish actions.
+        head = self.git(self.remote, "rev-parse", "refs/heads/main")
+        message = "Git stopped while replaying this post. Your drafts are saved in refs/markata/publish-sync/drafts/x; run git rebase --abort, then git stash apply."
+        page, review, errors = self.review_with_stubbed_isolated_publish("posts/recovery-review.md", "# Recovery before", {
+            "status": "review-required", "head": head, "remote_head": head, "message": message,
+            "remote_exists": True, "remote_source": "# Origin\n", "remote_readable": True, "resolvable": False,
+        })
+        expect(review.locator("#publish-notice")).to_have_text(message)
+        expect(review.locator("#publish-before-name")).to_have_text("Origin version")
+        expect(review.locator("#publish-keep-mine")).to_be_hidden()
+        expect(review.locator("#publish-take-origin")).to_be_hidden()
         self.assertEqual(errors, [])
 
     def test_git_gutter_large_document(self):
