@@ -201,7 +201,7 @@ func renderLabFences(body string) (rendered string, live bool, err error) {
 		}
 		fences = append(fences, f)
 	}
-	startViews := make(map[string]bool)
+	startControls := make(map[string]bool)
 	referenced := make(map[string]bool)
 	for i, f := range fences {
 		if f.kind == labClusterKind {
@@ -211,13 +211,13 @@ func renderLabFences(body string) (rendered string, live bool, err error) {
 			return "", false, fmt.Errorf("k8s-%s fence %d: unknown cluster %q", f.kind, i+1, f.cluster)
 		}
 		referenced[f.cluster] = true
-		if f.kind == "view" {
-			startViews[f.cluster] = true
+		if f.kind == "view" || f.kind == labTopologyKind {
+			startControls[f.cluster] = true
 		}
 	}
 	for i, f := range fences {
-		if f.kind == labActionKind && !startViews[f.cluster] {
-			return "", false, fmt.Errorf("k8s-action fence %d: cluster %q needs a k8s-view fence to start it", i+1, f.cluster)
+		if f.kind == labActionKind && !startControls[f.cluster] {
+			return "", false, fmt.Errorf("k8s-action fence %d: cluster %q needs a k8s-view or k8s-topology fence to start it", i+1, f.cluster)
 		}
 	}
 	for i, f := range fences {
