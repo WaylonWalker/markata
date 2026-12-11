@@ -428,3 +428,21 @@ test('Calendar preview closes when an outside control stops click propagation', 
     assert.equal(await page.evaluate(() => window.__themeToggleClicks), 1, 'Theme toggle still receives its click');
   }, {viewport:{width:1000,height:700}});
 });
+
+test('Calendar preview keeps a usable height in a short viewport', {timeout:60000}, async () => {
+  await withBrowser(async (page, origin) => {
+    await page.goto(origin + '/calendar-preview/');
+    await page.addStyleTag({content:'footer {display:none}'});
+    const day = page.getByLabel('December 8, 2026: 16 posts', {exact:true});
+    await day.waitFor({state:'visible'});
+    await day.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - (innerHeight - el.offsetHeight) / 2));
+    await day.hover();
+    const preview = page.locator('.calendar-day-preview:popover-open');
+    await preview.waitFor({state:'visible'});
+    const geometry = await preview.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return {usable:r.height >= 120, fits:r.top >= 0 && r.bottom <= innerHeight, scrolls:el.scrollHeight > el.clientHeight};
+    });
+    assert.deepEqual(geometry, {usable:true, fits:true, scrolls:true});
+  }, {viewport:{width:1000,height:200}});
+});
