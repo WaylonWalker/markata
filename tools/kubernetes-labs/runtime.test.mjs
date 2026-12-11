@@ -723,8 +723,21 @@ test("routing initializes when the Service informer reports after EndpointSlice"
     assert.equal((await lab.waitForConvergence(100)).ready, true);
     callbacks.get("services")("delete", service);
     assert.equal(lab.state().ready, false, "deleting the Service invalidates route initialization");
+    assert.equal(lab.state().endpointSliceObserved, false,
+      "a slice from the deleted Service lifecycle no longer counts as current route evidence");
     callbacks.get("services")("add", service);
-    assert.equal(lab.state().ready, true, "the route initializes again when the Service returns");
+    assert.equal(lab.state().ready, false,
+      "re-adding a Service cannot reuse its previous EndpointSlice observation");
+    callbacks.get("endpointslices")("update", endpointSlice);
+    assert.equal(lab.state().ready, true,
+      "a new EndpointSlice observation restores routing after the Service returns");
+    callbacks.get("services")("delete", service);
+    callbacks.get("endpointslices")("update", endpointSlice);
+    assert.equal(lab.state().ready, false,
+      "a fresh slice event does not initialize routing while the Service is absent");
+    callbacks.get("services")("add", service);
+    assert.equal(lab.state().ready, true,
+      "a fresh Service event can complete initialization after the new slice arrives");
     callbacks.get("endpointslices")("delete", endpointSlice);
     assert.equal(lab.state().ready, false, "deleting the EndpointSlice invalidates route initialization");
   } finally {

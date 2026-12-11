@@ -134,6 +134,9 @@ export function openLab({
   const subscribers = new Set();
   const endpointSlices = resources.endpointslices;
   let service;
+  let routingGeneration = 0;
+  let serviceGeneration = -1;
+  const endpointSliceGenerations = new Map();
   let routingInitialized = false;
   let isBroken = broken;
   let probeFailed = false;
@@ -176,7 +179,20 @@ export function openLab({
     const map = resources[kind];
     if (operation === "delete") map.delete(key);
     else map.set(key, value);
-    if (kind === "services") service = operation === "delete" ? undefined : value;
+    if (kind === "services") {
+      if (operation === "delete") {
+        service = undefined;
+        serviceGeneration = -1;
+        routingGeneration++;
+      } else {
+        service = value;
+        serviceGeneration = routingGeneration;
+      }
+    }
+    if (kind === "endpointslices") {
+      if (operation === "delete") endpointSliceGenerations.delete(key);
+      else endpointSliceGenerations.set(key, routingGeneration);
+    }
     if (kind === "services" || kind === "endpointslices") updateRoutingState();
     const change = Object.freeze({ type: operation, kind, resource: cloneAndFreeze(value) });
     for (const listener of subscribers) {
@@ -186,7 +202,9 @@ export function openLab({
     notify();
   }
   function updateRoutingState() {
-    routingInitialized = Boolean(service) && endpointSlices.size > 0;
+    const currentSliceObserved = [...endpointSlices.keys()].some(key =>
+      endpointSliceGenerations.get(key) === routingGeneration);
+    routingInitialized = Boolean(service) && serviceGeneration === routingGeneration && currentSliceObserved;
   }
   function endpointCount() {
     return [...endpointSlices.values()].flatMap(slice => slice.endpoints ?? [])
@@ -198,7 +216,8 @@ export function openLab({
       serviceReady: Boolean(service),
       selectorApp: service?.spec?.selector?.app ?? null,
       endpointCount: endpointCount(),
-      endpointSliceObserved: endpointSlices.size > 0,
+      endpointSliceObserved: [...endpointSlices.keys()].some(key =>
+        endpointSliceGenerations.get(key) === routingGeneration),
       routingInitialized: !closed && routingInitialized && Boolean(service),
       // A known Service plus an EndpointSlice informer event is enough
       // to enable a request. Zero matching endpoints is a meaningful result.
