@@ -354,9 +354,10 @@ each placement reports concise shared-operation status; the map and editor
 already show observed resources and applied configuration. Start the workspace
 editor with conventional block-style YAML; the previous compact flow-map form
 is also accepted. Keep the exact fixed Deployment and Service documents, key
-order, and nested indentation. Use spaces, not tabs. Blank lines and comments
-are allowed, while extra fields, documents, aliases, and unsupported syntax
-are rejected.
+order, and nested indentation. Write replicas as unsigned base-10 digits from
+1 through 5; fractions, exponents, signs, and alternate numeric notation are
+rejected. Use spaces, not tabs. Blank lines and comments are allowed, while
+extra fields, documents, aliases, and unsupported syntax are rejected.
 
 For the fixed readiness lesson, define two clusters with
 `fixture: readiness-probe`, then reference them once with a `k8s-readiness`

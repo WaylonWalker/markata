@@ -4913,9 +4913,9 @@ access are not supported.
 `k8s-workspace` combines a fixed-fixture YAML editor, an observed resource map,
 and a simulated read-only kubectl subset against one article-scoped cluster.
 The editor admits only the fixed Deployment and Service documents, in block
-style or the original compact flow-map form, with Deployment replicas 1–5 and
-Service selector app `web` or `missing`. Extra fields and documents are
-rejected. The command adapter supports only documented `get` and `describe pod`
+style or the original compact flow-map form, with Deployment replicas written
+as unsigned base-10 digits from 1–5 and Service selector app `web` or `missing`.
+Extra fields and documents are rejected. The command adapter supports only documented `get` and `describe pod`
 forms; it is not the official kubectl binary. See the
 [selector lab guide](/docs/guides/kubernetes-selector-lab/) for the full
 workflow and limitations.

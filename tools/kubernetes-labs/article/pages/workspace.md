@@ -63,8 +63,10 @@ explicitly. This is not the official kubectl binary.
 
 The editor starts with standard block-style YAML and also accepts the earlier
 compact flow-map form. Keep the fixed Deployment and Service documents in the
-shown order and indentation. Use spaces, not tabs. Blank lines and comments are
-allowed; extra documents, fields, aliases, and unsupported syntax are rejected.
+shown order and indentation. Write replicas as unsigned base-10 digits from 1
+through 5; fractions, exponents, signs, and alternate numeric notation are
+rejected. Use spaces, not tabs. Blank lines and comments are allowed; extra
+documents, fields, aliases, and unsupported syntax are rejected.
 
 The workspace map follows Edit, Apply, Observe, `kubectl`, and Request. Apply
 controls the visible YAML draft; it does not report success until snapshots

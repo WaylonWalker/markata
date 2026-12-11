@@ -1240,12 +1240,22 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   const badIndentation = initialWorkspaceYAML.replace("  replicas: 2", "    replicas: 2");
   await evaluate(`${workspace}.editor.value=${JSON.stringify(badIndentation)}; ${workspace}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
   assert.match(await evaluate(`${workspace}.querySelector('[data-diagnostic]').textContent`), /Unsupported YAML/, "block-style input with invalid Kubernetes nesting is rejected");
+  for (const scalar of ["2.0", "2e0", "+2", "02", "0x2"]) {
+    const nonIntegerBlock = initialWorkspaceYAML.replace("  replicas: 2", `  replicas: ${scalar}`);
+    await evaluate(`${workspace}.editor.value=${JSON.stringify(nonIntegerBlock)}; ${workspace}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
+    assert.match(await evaluate(`${workspace}.querySelector('[data-diagnostic]').textContent`), /unsigned base-10 digits/, `block YAML rejects non-decimal integer scalar ${scalar}`);
+  }
   const tabIndentation = initialWorkspaceYAML.replace("  replicas: 2", "\treplicas: 2");
   await evaluate(`${workspace}.editor.value=${JSON.stringify(tabIndentation)}; ${workspace}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
   assert.match(await evaluate(`${workspace}.querySelector('[data-diagnostic]').textContent`), /spaces, not tabs/, "tab indentation is rejected with an explicit fix");
   const previousFlowYAML = `apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\nspec: {replicas: 2}\n---\napiVersion: v1\nkind: Service\nmetadata: {name: web}\nspec: {selector: {app: web}}`;
   await evaluate(`${workspace}.editor.value=${JSON.stringify(previousFlowYAML)}; ${workspace}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
   assert.deepEqual(await evaluate(`[${workspace}.draft.replicas,${workspace}.draft.selector]`), [2, "web"], "the previous fixed flow-map representation remains accepted");
+  for (const scalar of ["2.0", "2e0", "+2", "02", "0x2"]) {
+    const nonIntegerFlow = previousFlowYAML.replace("replicas: 2", `replicas: ${scalar}`);
+    await evaluate(`${workspace}.editor.value=${JSON.stringify(nonIntegerFlow)}; ${workspace}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
+    assert.match(await evaluate(`${workspace}.querySelector('[data-diagnostic]').textContent`), /unsigned base-10 digits/, `compact flow YAML rejects non-decimal integer scalar ${scalar}`);
+  }
   const extraFieldYAML = initialWorkspaceYAML.replace("  replicas: 2", "  replicas: 2\n  template: {} ");
   await evaluate(`${workspace}.editor.value=${JSON.stringify(extraFieldYAML)}; ${workspace}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
   assert.match(await evaluate(`${workspace}.querySelector('[data-diagnostic]').textContent`), /Unsupported YAML/, "fields outside the admitted manifest envelope remain rejected");

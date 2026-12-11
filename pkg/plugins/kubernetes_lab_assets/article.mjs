@@ -791,7 +791,11 @@ function parseWorkspaceYAML(source) {
     && blockSelector !== undefined;
 
   if (!flowShape && !blockShape) throw genericError();
-  const replicas = Number(flowShape ? flowReplicas : blockReplicas);
+  const replicaScalar = flowShape ? flowReplicas : blockReplicas;
+  if (!/^(?:0|[1-9]\d*)$/.test(replicaScalar)) {
+    throw new Error("Unsupported Deployment replicas: use unsigned base-10 digits from 1 through 5.");
+  }
+  const replicas = Number(replicaScalar);
   const selector = flowShape ? flowSelector : blockSelector;
   if (!Number.isInteger(replicas) || replicas < 1 || replicas > 5) throw new Error("Unsupported Deployment replicas: use an integer from 1 through 5.");
   if (selector !== "web" && selector !== "missing") throw new Error("Unsupported Service selector app: use web or missing.");

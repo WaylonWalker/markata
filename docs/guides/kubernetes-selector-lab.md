@@ -221,9 +221,11 @@ cluster.
 
 The editor starts with conventional block-style YAML and also accepts the
 original compact flow-map form. Keep the fixed Deployment and Service documents
-in their declared key order and indentation. Use spaces, not tabs. Blank lines
-and YAML comments are allowed; extra fields, documents, aliases, and unsupported
-syntax are rejected.
+in their declared key order and indentation. Write replicas as unsigned
+base-10 digits (`1` through `5`); fractions, exponents, signs, and alternate
+numeric notation are rejected. Use spaces, not tabs. Blank lines and YAML
+comments are allowed; extra fields, documents, aliases, and unsupported syntax
+are rejected.
 This is a fixed-fixture editor, not a general manifest editor.
 The YAML editor and command input share the `k8s-workspace` fence in this
 slice. Separate editor and terminal fences are not yet supported.

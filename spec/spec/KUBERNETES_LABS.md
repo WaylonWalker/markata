@@ -379,7 +379,9 @@ form and the original compact flow-map form for these exact documents. Blank
 lines and YAML comments may appear between or after admitted entries. Only
 Deployment
 `spec.replicas` (1–5) and Service `spec.selector.app` (`web` or `missing`) may
-change. The block form requires two-space indentation increments and key order;
+change. Replica values must use unsigned base-10 digits only; fractions,
+exponents, signs, separators, and alternate numeric notation are rejected. The
+block form requires two-space indentation increments and key order;
 tabs are rejected. Extra fields, documents, aliases, tags, and unsupported
 syntax remain rejected; this is a narrow admission parser, not general YAML
 support. Original YAML, edited YAML, last applied configuration, desired
