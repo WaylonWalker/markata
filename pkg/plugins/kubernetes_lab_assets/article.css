@@ -53,7 +53,8 @@ markata-k8s-workspace[data-part="all"] .k8s-workspace__terminal-status { display
 .k8s-workspace__pod-state { color: var(--color-text-muted, currentColor); font-size: .8rem; }
 .k8s-workspace__pod-state[data-ready="true"] { color: var(--color-success, currentColor); }
 .k8s-workspace__pod-state[data-ready="false"] { color: var(--color-warning, currentColor); }
-.k8s-workspace__endpoint { display: inline-block; margin: .2rem .25rem .1rem 0; padding: .1rem .4rem; border: 1px solid var(--workspace-border); border-radius: 999px; font: .76rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+.k8s-workspace [data-endpoint-targets] { display: flex; align-items: center; gap: .25rem; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; overflow-x: auto; padding-block: .2rem; }
+.k8s-workspace__endpoint { flex: 0 0 auto; white-space: nowrap; overflow-wrap: normal; margin: .1rem 0; padding: .1rem .4rem; border: 1px solid var(--workspace-border); border-radius: 999px; font: .76rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
 .k8s-workspace__service output { display: block; min-height: 1.5em; margin-block-start: .35rem; font-size: .82rem; overflow-wrap: anywhere; }
 .k8s-workspace__service output[data-state="success"] { color: var(--color-success, currentColor); }
 .k8s-workspace__service output[data-state="error"] { color: var(--color-error, currentColor); }
@@ -106,7 +107,6 @@ markata-k8s-workspace[data-part="all"] .k8s-workspace__terminal-status { display
   .k8s-workspace__pod-group { gap: .2rem; }
   .k8s-workspace [data-observed-pods] { gap: .25rem; }
   .k8s-workspace__pod { padding: .3rem; }
-  .k8s-workspace__endpoint { display: block; width: 100%; box-sizing: border-box; margin: .1rem 0; border-radius: .3rem; }
   .k8s-workspace__header { align-items: flex-start; }
   .k8s-workspace__workload { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: stretch; }
   .k8s-workspace__workload > :nth-child(1) { grid-column: 1; grid-row: 1; }

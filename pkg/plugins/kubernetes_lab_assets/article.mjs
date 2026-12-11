@@ -830,6 +830,14 @@ function sameWorkspaceConfig(left, right) {
   return Boolean(left && right && left.replicas === right.replicas && left.selector === right.selector);
 }
 
+function compareWorkspaceNames(left, right) {
+  return left.localeCompare(right, "en", { numeric: true, sensitivity: "base" });
+}
+
+function workspaceEndpointName(endpoint) {
+  return endpoint.targetRef?.name || endpoint.addresses?.[0] || "Endpoint observed";
+}
+
 function workspaceConfigText(config) {
   return `${config.replicas} replicas, selector app ${config.selector}`;
 }
@@ -1207,7 +1215,8 @@ class WorkspaceComponent extends HTMLElement {
       configState.dataset.state = "draft";
     }
 
-    const pods = lab?.resourceSnapshot("pods") || [];
+    const pods = (lab?.resourceSnapshot("pods") || []).slice()
+      .sort((left, right) => compareWorkspaceNames(left.metadata?.name || "", right.metadata?.name || ""));
     const deployments = lab?.resourceSnapshot("deployments") || [];
     const replicaSets = lab?.resourceSnapshot("replicasets") || [];
     const services = lab?.resourceSnapshot("services") || [];
@@ -1217,7 +1226,8 @@ class WorkspaceComponent extends HTMLElement {
     const service = services.find(resource => resource.metadata?.name === "web");
     const readyCount = pods.filter(pod => pod.status?.conditions?.some(condition => condition.type === "Ready" && condition.status === "True")).length;
     const endpoints = slices.flatMap(slice => (slice.endpoints || []).map(endpoint => ({ slice, endpoint })))
-      .filter(({ endpoint }) => endpoint.conditions?.ready !== false);
+      .filter(({ endpoint }) => endpoint.conditions?.ready !== false)
+      .sort((left, right) => compareWorkspaceNames(workspaceEndpointName(left.endpoint), workspaceEndpointName(right.endpoint)));
     let sharedDiagnostic;
     if (!lab) {
       sharedDiagnostic = "Cluster stopped. No live observations.";
@@ -1294,7 +1304,7 @@ class WorkspaceComponent extends HTMLElement {
       for (const { endpoint } of endpoints) {
         const target = document.createElement("span");
         target.className = "k8s-workspace__endpoint";
-        target.textContent = endpoint.targetRef?.name || endpoint.addresses?.[0] || "Endpoint observed";
+        target.textContent = workspaceEndpointName(endpoint);
         endpointTargets.append(target);
       }
     }
@@ -1390,7 +1400,8 @@ class WorkspaceComponent extends HTMLElement {
     const requestCanOverlap = busy && ["apply", "delete"].includes(this.store.activeOperation) && admission.allowed && !this.store.requestPending;
     if (request) request.disabled = !admission.allowed || (busy && !requestCanOverlap);
 
-    const pods = lab?.resourceSnapshot("pods") || [];
+    const pods = (lab?.resourceSnapshot("pods") || []).slice()
+      .sort((left, right) => compareWorkspaceNames(left.metadata?.name || "", right.metadata?.name || ""));
     const deployments = lab?.resourceSnapshot("deployments") || [];
     const replicaSets = lab?.resourceSnapshot("replicasets") || [];
     const services = lab?.resourceSnapshot("services") || [];
@@ -1400,7 +1411,8 @@ class WorkspaceComponent extends HTMLElement {
     const service = services.find(resource => resource.metadata?.name === "web");
     const readyCount = pods.filter(pod => pod.status?.conditions?.some(condition => condition.type === "Ready" && condition.status === "True")).length;
     const endpoints = slices.flatMap(slice => (slice.endpoints || []).map(endpoint => ({ slice, endpoint })))
-      .filter(({ endpoint }) => endpoint.conditions?.ready !== false);
+      .filter(({ endpoint }) => endpoint.conditions?.ready !== false)
+      .sort((left, right) => compareWorkspaceNames(workspaceEndpointName(left.endpoint), workspaceEndpointName(right.endpoint)));
     text("[data-deployment-state]", deployment
       ? `${deployment.status?.readyReplicas ?? 0} ready / ${deployment.spec?.replicas ?? "?"} desired`
       : started ? "Deployment not observed" : "Not observed");
@@ -1464,7 +1476,7 @@ class WorkspaceComponent extends HTMLElement {
         for (const { endpoint } of endpoints) {
           const target = document.createElement("span");
           target.className = "k8s-workspace__endpoint";
-          target.textContent = endpoint.targetRef?.name || endpoint.addresses?.[0] || "Endpoint observed";
+          target.textContent = workspaceEndpointName(endpoint);
           endpointTargets.append(target);
         }
       }

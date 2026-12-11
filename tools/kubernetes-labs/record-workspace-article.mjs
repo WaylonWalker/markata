@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const root = process.env.ARTICLE_OUTPUT_DIR
   ? resolve(process.env.ARTICLE_OUTPUT_DIR)
   : fileURLToPath(new URL("./article/output/", import.meta.url));
-const destination = fileURLToPath(new URL("./article/screenshots/workspace-milestone-split-final3-20261211.mp4", import.meta.url));
+const destination = fileURLToPath(new URL("./article/screenshots/workspace-milestone-split-final4-20261211.mp4", import.meta.url));
 const mime = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".woff2": "font/woff2" };
 const server = createServer(async (request, response) => {
   try {
