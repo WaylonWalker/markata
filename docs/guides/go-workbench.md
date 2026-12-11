@@ -705,7 +705,26 @@ is configured, it can confirm the deployed source revision. “Last committed”
 not necessarily the live site revision. If the remote branch changed, the local
 commit remains saved and the editor asks you to resolve the branch before
 another push. A safe in-editor sync flow is tracked separately; do not hard
-reset the workspace to recover a reviewed post. A scratch file must first be
+reset the workspace to recover a reviewed post.
+
+If a sync replays your reviewed commit on top of origin and Git fails or runs
+out of time, the editor undoes the rebase and checks that your post and other
+drafts are back. Before the rebase, it saves your other changed tracked files
+as a Git stash commit under `refs/markata/publish-sync/drafts/`. If Git cannot
+undo the rebase (for example, a stopped Git process left `.git/index.lock`
+behind), the notice names that commit and lists the steps:
+
+```bash
+# Only when no other Git command is running in this repository:
+rm .git/index.lock         # the notice gives the exact path
+git rebase --abort         # brings back the post and the drafts
+git stash apply <commit>   # only if drafts are still missing
+```
+
+When everything is restored, you can delete the backup ref with
+`git update-ref -d refs/markata/publish-sync/drafts/<commit>`.
+
+A scratch file must first be
 created or opened as a
 workspace Markdown post. If the workspace has no Git history, the review
 reports this rather than assuming a baseline.

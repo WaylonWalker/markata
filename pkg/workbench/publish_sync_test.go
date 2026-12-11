@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/WaylonWalker/markata/pkg/editorworkspace"
 )
@@ -355,5 +358,199 @@ func TestPublishSyncPreservesIgnoredFileThatOriginAdds(t *testing.T) {
 				t.Fatalf("local HEAD changed: %q %v", got, err)
 			}
 		})
+	}
+}
+
+// divergedDraftFixture commits a reviewed post, leaves a tracked draft on
+// another path, and has origin add incoming.md.
+func divergedDraftFixture(t *testing.T, root string) (head, branch, source, draft string) {
+	t.Helper()
+	remoteWork, branch := setupPublishSyncRemote(t, root)
+	source = "---\npublished: true\n---\n\n# Reviewed local post\n"
+	if err := os.WriteFile(filepath.Join(root, "posts", "one.md"), []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitForReviewTest(t, root, "commit", "-qam", "publish reviewed post")
+	head, err := gitOutputForTest(root, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pushRemoteFileForTest(t, remoteWork, branch, "incoming.md", "# Origin copy\n")
+	draft = "# Tracked draft that must survive\n"
+	if err := os.WriteFile(filepath.Join(root, "unrelated.md"), []byte(draft), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(head), branch, source, draft
+}
+
+// blockCheckoutForTest makes Git stall while it checks out path until test
+// cleanup, so a sync budget expires partway through a rebase. It returns the
+// file the filter creates once Git is inside the checkout.
+func blockCheckoutForTest(t *testing.T, root, path string) string {
+	t.Helper()
+	gate := filepath.ToSlash(t.TempDir())
+	command := fmt.Sprintf("exec 2>/dev/null; : > '%[1]s/started'; while [ ! -f '%[1]s/release' ]; do sleep 0.05; done; : > '%[1]s/exited'; cat", gate)
+	gitForReviewTest(t, root, "config", "filter.slow.smudge", command)
+	attributes, err := gitOutputForTest(root, "rev-parse", "--git-path", "info/attributes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	attributes = strings.TrimSpace(attributes)
+	if !filepath.IsAbs(attributes) {
+		attributes = filepath.Join(root, attributes)
+	}
+	if err := os.MkdirAll(filepath.Dir(attributes), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(attributes, []byte(path+" filter=slow\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		// Let the orphaned filter exit before its directories are removed.
+		if err := os.WriteFile(filepath.Join(gate, "release"), nil, 0o600); err != nil {
+			t.Error(err)
+		}
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			if _, err := os.Stat(filepath.Join(gate, "exited")); err == nil {
+				return
+			}
+		}
+	})
+	return filepath.Join(gate, "started")
+}
+
+func publishDraftRefsForTest(t *testing.T, root string) []string {
+	t.Helper()
+	refs, err := gitOutputForTest(root, "for-each-ref", "--format=%(objectname)", publishSyncDraftRefPrefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Fields(refs)
+}
+
+func TestPublishSyncAbortsTimedOutRebaseAndRestoresDrafts(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows can only hard-kill Git; TestPublishSyncReportsDraftsWhenKilledRebaseCannotAbort covers it")
+	}
+	root, handler := initPublishRepository(t)
+	head, _, source, draft := divergedDraftFixture(t, root)
+	started := blockCheckoutForTest(t, root, "incoming.md")
+	handler.publishSyncTimeouts = publishSyncTimeouts{apply: 2 * time.Second}
+
+	rec, result := publishSyncRequestForTest(t, handler, head, source)
+	if _, err := os.Stat(started); err != nil {
+		t.Fatalf("rebase never reached the blocked checkout: %v", err)
+	}
+	if rec.Code != http.StatusConflict || result.Status != "review-required" || !strings.Contains(result.Message, "undone") {
+		t.Fatalf("timed-out rebase not reported: HTTP %d %s", rec.Code, rec.Body.String())
+	}
+	if err := rejectActiveGitOperation(context.Background(), root); err != nil {
+		t.Fatalf("rebase left in progress: %v", err)
+	}
+	if got, err := gitOutputForTest(root, "rev-parse", "HEAD"); err != nil || strings.TrimSpace(got) != head {
+		t.Fatalf("local HEAD changed: %q %v", got, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "unrelated.md")); err != nil || string(got) != draft {
+		t.Fatalf("draft not restored: %q %v", got, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "posts", "one.md")); err != nil || string(got) != source {
+		t.Fatalf("saved post changed: %q %v", got, err)
+	}
+	if refs := publishDraftRefsForTest(t, root); len(refs) != 0 {
+		t.Fatalf("draft backup ref kept after full recovery: %v", refs)
+	}
+}
+
+func TestPublishSyncReportsDraftsWhenKilledRebaseCannotAbort(t *testing.T) {
+	root, handler := initPublishRepository(t)
+	head, branch, source, draft := divergedDraftFixture(t, root)
+	started := blockCheckoutForTest(t, root, "incoming.md")
+	handler.publishSyncTimeouts = publishSyncTimeouts{apply: 2 * time.Second}
+	// A hard kill leaves Git's index.lock behind, so `rebase --abort` fails.
+	// This is the only way to stop Git on Windows.
+	terminate := terminatePublishGit
+	terminatePublishGit = (*os.Process).Kill
+	t.Cleanup(func() { terminatePublishGit = terminate })
+
+	rec, result := publishSyncRequestForTest(t, handler, head, source)
+	if _, err := os.Stat(started); err != nil {
+		t.Fatalf("rebase never reached the blocked checkout: %v", err)
+	}
+	if rec.Code != http.StatusConflict || result.Status != "review-required" {
+		t.Fatalf("killed rebase not reported: HTTP %d %s", rec.Code, rec.Body.String())
+	}
+	refs := publishDraftRefsForTest(t, root)
+	if len(refs) != 1 {
+		t.Fatalf("draft backup refs = %v, want one", refs)
+	}
+	backup := refs[0]
+	for _, want := range []string{backup, "git stash apply " + backup, head, "git rebase --abort", "index.lock"} {
+		if !strings.Contains(result.Message, want) {
+			t.Fatalf("message does not say %q: %s", want, result.Message)
+		}
+	}
+	if got, err := gitOutputForTest(root, "show", backup+":unrelated.md"); err != nil || got != draft {
+		t.Fatalf("draft backup does not hold the draft: %q %v", got, err)
+	}
+	if got, err := gitOutputForTest(root, "rev-parse", branch); err != nil || strings.TrimSpace(got) != head {
+		t.Fatalf("local branch moved: %q %v", got, err)
+	}
+
+	// Following the reported steps must bring the drafts back.
+	lock, err := gitOutputForTest(root, "rev-parse", "--git-path", "index.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock = strings.TrimSpace(lock)
+	if !filepath.IsAbs(lock) {
+		lock = filepath.Join(root, lock)
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatalf("expected a stale index.lock after a hard kill: %v", err)
+	}
+	gitForReviewTest(t, root, "config", "--unset", "filter.slow.smudge")
+	gitForReviewTest(t, root, "rebase", "--abort")
+	if got, err := os.ReadFile(filepath.Join(root, "unrelated.md")); err != nil || string(got) != draft {
+		t.Fatalf("draft not restored by the reported steps: %q %v", got, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "posts", "one.md")); err != nil || string(got) != source {
+		t.Fatalf("saved post not restored by the reported steps: %q %v", got, err)
+	}
+}
+
+// budgetSpendingPublisher fetches origin, then holds the call until the
+// fetch budget expires, as a slow network would.
+type budgetSpendingPublisher struct {
+	racingCandidatePublisher
+	root string
+}
+
+func (p budgetSpendingPublisher) FetchRemote(ctx context.Context, branch, _ string) (string, error) {
+	ref := gitPublisherSyncRef(branch)
+	if _, err := commitGit(context.Background(), p.root, "", "fetch", "--no-tags", "origin", "+"+branch+":"+ref); err != nil {
+		return "", err
+	}
+	<-ctx.Done()
+	return commitGit(context.Background(), p.root, "", "rev-parse", "--verify", ref)
+}
+
+func TestPublishSyncRebaseHasItsOwnBudgetAfterSlowFetch(t *testing.T) {
+	root, handler := initPublishRepository(t)
+	head, _, source, draft := divergedDraftFixture(t, root)
+	handler.gitPublisher = budgetSpendingPublisher{root: root}
+	handler.publishSyncTimeouts = publishSyncTimeouts{fetch: 200 * time.Millisecond}
+
+	rec, result := publishSyncRequestForTest(t, handler, head, source)
+	if rec.Code != http.StatusOK || result.Status != "synced" {
+		t.Fatalf("slow fetch starved the rebase: HTTP %d %s", rec.Code, rec.Body.String())
+	}
+	if got, err := gitOutputForTest(root, "rev-parse", "HEAD^"); err != nil || strings.TrimSpace(got) != result.RemoteHead {
+		t.Fatalf("rebased parent does not match origin: %q %v", got, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "unrelated.md")); err != nil || string(got) != draft {
+		t.Fatalf("draft changed: %q %v", got, err)
+	}
+	if refs := publishDraftRefsForTest(t, root); len(refs) != 0 {
+		t.Fatalf("draft backup ref kept after a clean sync: %v", refs)
 	}
 }
