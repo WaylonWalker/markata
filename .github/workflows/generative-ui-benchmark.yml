@@ -25,7 +25,7 @@ jobs:
         run: python3 -m unittest discover -s python -p test_benchmark_generative_ui.py
       - name: Build Markata
         run: go build -o "${RUNNER_TEMP}/markata" ./cmd/markata
-      - name: Run six native renderer fixtures
+      - name: Run native renderer fixtures
         run: |
           python3 python/benchmark_generative_ui.py \
             --binary "${RUNNER_TEMP}/markata" \
