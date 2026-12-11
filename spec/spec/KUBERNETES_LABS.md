@@ -372,7 +372,10 @@ endpoints and request result. Place observed-Pod deletion with its Pod card
 and the bounded simulated request with the Service. Use one concise status
 line for draft, submitted, and last-applied values; do not repeat equal
 configurations. Keep Original YAML collapsed initially and resource/command
-details in disclosures. Preserve article-scoped sharing across every fence.
+details in disclosures. Place the simulated kubectl transcript directly after
+the editor, before the Original YAML disclosure, so the edited manifest and
+its observed command output can be read together on a phone. Preserve
+article-scoped sharing across every fence.
 
 The command view is a fixed simulated subset and reads the same observed
 resource snapshots. Unsupported verbs, resources, flags, and malformed

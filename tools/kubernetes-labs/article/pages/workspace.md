@@ -60,5 +60,7 @@ reported explicitly.
 The workspace map follows Edit, Apply, Observe, `kubectl`, and Request. Apply
 controls the visible YAML draft; it does not report success until snapshots
 confirm the desired resources. Run `kubectl get pods` from the simulated
-subset disclosure. Its observed Pod output appears below the disclosure at
-this placement. The Service request result stays visible beside the Service.
+command disclosure directly after the editor. Its observed Pod output appears
+there, before the collapsed Original YAML disclosure, so you can compare the
+edited manifest with the Pods reported by the same cluster. The Service
+request result stays visible beside the Service.

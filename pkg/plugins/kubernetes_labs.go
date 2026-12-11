@@ -474,7 +474,11 @@ spec: {selector: {app: web}}</textarea>
     </label>
     <p class="k8s-workspace__config-state" data-config-state>Draft and last applied values match: 2 replicas, selector app web.</p>
     <div class="k8s-workspace__editor-actions"><span data-control data-op="apply">Apply YAML</span><span id="k8s-workspace-diagnostic" data-diagnostic role="status" aria-live="polite" tabindex="-1">JavaScript is required. This static article does not start a cluster.</span></div>
-    <details><summary>Original YAML / fixed fixture</summary><pre data-original>apiVersion: apps/v1
+  </details>
+  <details class="k8s-workspace__tools"><summary>Simulated kubectl · Pods</summary><label>Command<input type="text" data-command-input value="kubectl get pods" disabled></label><span data-command-run>Run command</span></details>
+  <p class="k8s-workspace__terminal-label" data-command-label hidden>kubectl get pods · observed</p><pre class="k8s-workspace__terminal" data-command-output hidden tabindex="0" aria-label="Simulated kubectl get pods output; scroll horizontally for all columns" aria-live="polite">No simulated command has run.</pre>
+  <p class="k8s-workspace__terminal-hint" data-terminal-hint hidden>Scroll sideways to read Node and UID columns.</p>
+  <details><summary>Original YAML / fixed fixture</summary><pre data-original>apiVersion: apps/v1
 kind: Deployment
 metadata: {name: web}
 spec: {replicas: 2}
@@ -483,10 +487,6 @@ apiVersion: v1
 kind: Service
 metadata: {name: web}
 spec: {selector: {app: web}}</pre></details>
-  </details>
-  <details class="k8s-workspace__tools"><summary>Simulated kubectl subset / kubectl get pods</summary><label>Command<input type="text" data-command-input value="kubectl get pods" disabled></label><span data-command-run>Run command</span></details>
-  <p class="k8s-workspace__terminal-label" data-command-label hidden>Simulated command output / current Pod snapshots</p><pre class="k8s-workspace__terminal" data-command-output hidden tabindex="0" aria-label="Simulated kubectl get pods output; scroll horizontally for all columns" aria-live="polite">No simulated command has run.</pre>
-  <p class="k8s-workspace__terminal-hint" data-terminal-hint hidden>Scroll horizontally to read all observed Node and UID columns.</p>
   <details class="k8s-workspace__tools"><summary>Observed resource inspector</summary><pre data-resource-inspector>No observed resources.</pre></details>
 </section></markata-k8s-workspace>`, attrs, html.EscapeString(f.cluster), html.EscapeString(f.title))
 	}
