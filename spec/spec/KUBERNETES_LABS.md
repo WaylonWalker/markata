@@ -118,6 +118,11 @@ successful request remain visible as historical results until Reset; current
 selector, Pod and EndpointSlice observations remain separate. EndpointSlice
 snapshots include endpoint `targetRef` membership; this identifies Pods in the
 routing set, not the Pod that answered any individual request.
+For the fixed traffic experiment, answering-Pod identity is accepted only when
+the engine request and response events carry the same generated request ID and
+the response Pod UID and name match the current Pod snapshot. Unrelated probe
+events are ignored. If more than one same-target request is observed during a
+user fetch, identity is unknown; event order alone is not attribution evidence.
 Each action requires a click. Scrolling and remounting never apply actions.
 Page teardown or same-document article replacement starts closing the old
 adapters and immediately detaches their subscribers. A replacement article

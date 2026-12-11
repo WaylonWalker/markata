@@ -141,7 +141,9 @@ export function openLab({
   let lastRequest = null;
   let requestInFlight = false;
   let requestDispatched = false;
+  let activeRequestID = null;
   let responseEvidence = null;
+  let responseEvidenceAmbiguous = false;
   const informers = [];
   let closed = false;
   let closeTask;
@@ -399,10 +401,23 @@ export function openLab({
       cluster.registerImage(HttpImage);
     }
     cluster.on("request", event => {
+      if (requestDispatched && event.request?.url?.href === "http://192.168.1.1:31003/") {
+        const ids = event.request.header?.["X-Webernetes-Request-Id"] ?? event.request.header?.["x-webernetes-request-id"];
+        const id = Array.isArray(ids) ? ids[0] : ids;
+        if (activeRequestID !== null) responseEvidenceAmbiguous = true;
+        else activeRequestID = id ?? null;
+      }
       if (!closed) onEvent(Object.freeze({ type: "request", code: networkCode(event.error), latencyMs: event.latencyMs }));
     });
     cluster.on("response", event => {
-      if (requestDispatched) responseEvidence = event.chain?.find(hop => hop.type === "pod")?.resource ?? null;
+      if (requestDispatched) {
+        const url = event.request?.url;
+        const ids = event.request?.header?.["X-Webernetes-Request-Id"] ?? event.request?.header?.["x-webernetes-request-id"];
+        const id = Array.isArray(ids) ? ids[0] : ids;
+        if (url?.href === "http://192.168.1.1:31003/" && activeRequestID !== null && id === activeRequestID) {
+          responseEvidence = event.chain?.find(hop => hop.type === "pod")?.resource ?? null;
+        }
+      }
       if (!closed) onEvent(Object.freeze({ type: "response", status: event.response?.status ?? null,
         code: networkCode(event.error), latencyMs: event.latencyMs }));
     });
@@ -519,6 +534,8 @@ export function openLab({
       requestInFlight = true;
       requestDispatched = false;
       responseEvidence = null;
+      responseEvidenceAmbiguous = false;
+      activeRequestID = null;
       const deadline = Date.now() + requestTimeout;
       try {
         await withDeadline(() => ready, deadline, "Simulated request", requestTimeout);
@@ -529,7 +546,7 @@ export function openLab({
         requestDispatched = true;
         const response = await withDeadline(() => cluster.fetch(target), deadline,
           "Simulated request", requestTimeout);
-        const evidence = responseEvidence;
+        const evidence = responseEvidenceAmbiguous ? null : responseEvidence;
         const servedBy = evidence?.metadata?.uid
           ? snapshot().find(pod => pod.uid === evidence.metadata.uid && pod.name === evidence.metadata.name)
           : null;
@@ -543,7 +560,9 @@ export function openLab({
       } finally {
         requestInFlight = false;
         requestDispatched = false;
+        activeRequestID = null;
         responseEvidence = null;
+        responseEvidenceAmbiguous = false;
       }
     },
   };

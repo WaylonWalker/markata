@@ -569,6 +569,54 @@ test("a second request is rejected while the first fetch owns the identity corre
   }
 });
 
+test("unrelated probe responses cannot claim identity and competing same-target requests make it unknown", { timeout: 30000 }, async () => {
+  let releaseFetch;
+  let fetchStarted;
+  const started = new Promise(resolve => { fetchStarted = resolve; });
+  const gate = new Promise(resolve => { releaseFetch = resolve; });
+  let cluster;
+  const lab = openLab({ clusterFactory: options => {
+    cluster = new Cluster(options);
+    const fetch = cluster.fetch.bind(cluster);
+    cluster.fetch = async (...args) => { fetchStarted(); await gate; return fetch(...args); };
+    return cluster;
+  } });
+  try {
+    await lab.ready;
+    await lab.waitForConvergence();
+    await until(() => lab.snapshot().filter(pod => pod.ready).length === 2);
+    const request = lab.request();
+    await started;
+    cluster.emit("response", { request: { url: new URL("http://10.0.0.2:8080/readyz"), header: {} },
+      chain: [{ type: "pod", resource: lab.resourceSnapshot("pods")[0] }] });
+    releaseFetch();
+    const result = await request;
+    assert.ok(result.servedBy);
+  } finally { releaseFetch(); await lab.close(); }
+
+  let releaseSecondFetch;
+  let fetchStartedAgain;
+  const secondStarted = new Promise(resolve => { fetchStartedAgain = resolve; });
+  const secondGate = new Promise(resolve => { releaseSecondFetch = resolve; });
+  const ambiguousLab = openLab({ clusterFactory: options => {
+    cluster = new Cluster(options);
+    const fetch = cluster.fetch.bind(cluster);
+    cluster.fetch = async (...args) => { fetchStartedAgain(); await secondGate; return fetch(...args); };
+    return cluster;
+  } });
+  try {
+    await ambiguousLab.ready;
+    await ambiguousLab.waitForConvergence();
+    await until(() => ambiguousLab.snapshot().filter(pod => pod.ready).length === 2);
+    const request = ambiguousLab.request();
+    await secondStarted;
+    cluster.emit("request", { request: { url: new URL("http://192.168.1.1:31003/"),
+      header: { "X-Webernetes-Request-Id": ["unrelated-request"] } }, chain: [] });
+    releaseSecondFetch();
+    assert.equal((await request).servedBy, null);
+  } finally { releaseSecondFetch(); await ambiguousLab.close(); }
+});
+
 test("routing stays pending if the EndpointSlice informer has delivered no event", { timeout: 30000 }, async () => {
   const lab = openLab({
     replicas: 0,
