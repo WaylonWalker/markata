@@ -253,3 +253,5 @@ Use an RFC3339 publication timestamp (including timezone) when posting a rapid a
 ### Daily activity view
 
 For busy publishing feeds opt in with `views = ["default", "simple", "calendar", "daily"]`. The Daily view groups dated posts into static pages with at most 100 rows per page and media counts. Preserve the default view. The Daily view includes hourly headings with page-local counts; date-only posts have a Time not specified heading. No separate hourly feed or custom template is required.
+
+Daily only replaces files listed in its `.markata-daily` manifest, including pages that later build steps (CSS link hashing, critical CSS, resource hints) rewrote. A "daily output ... is already occupied" warning means a file Daily did not write sits on a Daily route; move that file or change the feed slug instead of deleting `output/` on every build.

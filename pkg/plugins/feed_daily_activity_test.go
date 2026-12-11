@@ -48,7 +48,10 @@ func TestGroupDailyHours(t *testing.T) {
 		makePost("2026-12-05T00:00:00-06:00", "2026-12-05T00:00:00-06:00"),
 		makePost("2026-12-05T00:00:00-06:00", "2026-12-05"),
 	}
-	groups := groupDailyHours(posts)
+	if !dailyMixedOffsets(posts) {
+		t.Fatal("day with -06:00 and -05:00 posts must report mixed offsets")
+	}
+	groups := groupDailyHours(posts, dailyMixedOffsets(posts))
 	wantLabels := []string{"01:00 -06:00", "01:00 -05:00", "00:00 -06:00", "Time not specified"}
 	wantCounts := []int{2, 1, 1, 1}
 	if len(groups) != len(wantLabels) {
@@ -59,10 +62,30 @@ func TestGroupDailyHours(t *testing.T) {
 			t.Errorf("group %d: label=%q count=%d rows=%d", i, group.Label, group.Count, len(group.Posts))
 		}
 	}
-	if got := groupDailyHours(posts[:2]); len(got) != 1 || got[0].Label != "01:00" || got[0].Count != 2 {
-		t.Fatalf("single-offset page: %+v", got)
+	if got := groupDailyHours(posts[:2], dailyMixedOffsets(posts[:2])); len(got) != 1 || got[0].Label != "01:00" || got[0].Count != 2 {
+		t.Fatalf("single-offset day: %+v", got)
 	}
-	if got := groupDailyHours(nil); len(got) != 0 {
+	if got := groupDailyHours(nil, false); len(got) != 0 {
 		t.Fatalf("empty page: %+v", got)
+	}
+}
+
+func TestDailyHourLabelsConsistentAcrossPages(t *testing.T) {
+	cst := time.FixedZone("", -6*3600)
+	posts := make([]*models.Post, 0, dailyActivityPageSize+1)
+	for i := range dailyActivityPageSize {
+		stamp := time.Date(2026, 12, 5, 10, 0, i, 0, cst)
+		posts = append(posts, &models.Post{Date: &stamp, RawFrontmatter: "date: " + stamp.Format(time.RFC3339)})
+	}
+	est := time.Date(2026, 12, 5, 8, 0, 0, 0, time.FixedZone("", -5*3600))
+	posts = append(posts, &models.Post{Date: &est, RawFrontmatter: "date: " + est.Format(time.RFC3339)})
+	day := groupDailyActivity(posts)[0]
+	if len(day.Pages) != 2 || !day.MixedOffsets {
+		t.Fatalf("want two pages of a mixed-offset day: pages=%d mixed=%v", len(day.Pages), day.MixedOffsets)
+	}
+	first := groupDailyHours(day.Pages[0], day.MixedOffsets)
+	second := groupDailyHours(day.Pages[1], day.MixedOffsets)
+	if first[0].Label != "10:00 -06:00" || second[0].Label != "08:00 -05:00" {
+		t.Fatalf("labels differ in style across pages: %q, %q", first[0].Label, second[0].Label)
 	}
 }

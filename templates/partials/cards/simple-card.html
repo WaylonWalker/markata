@@ -2,7 +2,7 @@
 <li class="simple-item h-entry">
   <a class="simple-item-title u-url p-name" href="{{ post.href }}">{{ post.title | default:post.slug }}</a>
   {% if post.date %}
-  <time class="simple-item-date dt-published" datetime="{{ post.date | atom_date }}"{% if post.feed_time_precision %} data-feed-time-precision="{{ post.feed_time_precision }}"{% endif %}>{{ post.date | human_date }}</time>
+  <time class="simple-item-date dt-published" datetime="{{ post.date | atom_date }}"{% if post.feed_time_precision %} data-feed-time-precision="{{ post.feed_time_precision }}" title="{{ post.date | atom_date }}"{% endif %}>{{ post.date | human_date }}</time>
   {% endif %}
   {% if post.reading_time %}
   <span class="simple-item-reading-time">{{ post.reading_time }} min</span>

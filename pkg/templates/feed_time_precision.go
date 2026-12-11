@@ -2,6 +2,7 @@ package templates
 
 import (
 	"regexp"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -10,9 +11,10 @@ import (
 
 var feedClockPattern = regexp.MustCompile(`[Tt ]\d{1,2}:\d{1,3}(:\d{1,3})?`)
 
-// feedTimePrecision uses the source scalar instead of the normalized midnight
-// value. It follows the loader's publication date alias precedence.
-func feedTimePrecision(p *models.Post) string {
+// FeedTimePrecision returns "second", "minute" or "" (date only or unknown).
+// It uses the source scalar instead of the normalized midnight value and
+// follows the loader's publication date alias precedence.
+func FeedTimePrecision(p *models.Post) string {
 	if p.Date == nil || p.RawFrontmatter == "" {
 		return ""
 	}
@@ -48,6 +50,20 @@ func feedTimePrecision(p *models.Post) string {
 			}
 			return "minute"
 		}
+	}
+	return ""
+}
+
+// FeedTimeFrontmatter returns a frontmatter document holding only the
+// publication date at its authored clock precision. Private feed copies drop
+// raw frontmatter; this keeps precision without other authored keys. The
+// exact datetime is already public in feed output.
+func FeedTimeFrontmatter(p *models.Post) string {
+	switch FeedTimePrecision(p) {
+	case "second":
+		return "date: " + p.Date.Format(time.RFC3339) + "\n"
+	case "minute":
+		return "date: " + p.Date.Format("2006-01-02T15:04Z07:00") + "\n"
 	}
 	return ""
 }
