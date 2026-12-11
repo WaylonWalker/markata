@@ -89,6 +89,18 @@ partial live lab.
 | `k8s-readiness` | `baseline` and `probe` cluster names plus optional plain-text `title`. Compares the two fixed readiness-probe clusters and provides Start, Send, fail/restore, and reset controls. Both referenced clusters must use `readiness-probe`. |
 | `k8s-action` | `cluster` and `operation` (`request` or `repair-selector`). `repair-selector` requires `selector-mismatch`; request works with all supported fixtures. |
 
+Fixture compatibility is fixed as follows. A readiness `k8s-view` is only a
+read-only mirror of a cluster already owned by a `k8s-readiness` comparison;
+readiness request actions likewise require that comparison. A workspace's
+declared fixture and referenced cluster definition must both be
+`selector-match`.
+
+| Fixture | `k8s-view` | `k8s-topology` | `k8s-readiness` | `k8s-workspace` | `k8s-action: request` | `k8s-action: repair-selector` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `selector-match` | Yes | Yes | No | Yes | Yes | No |
+| `selector-mismatch` | Yes | Yes | No | No | Yes | Yes |
+| `readiness-probe` | Mirror only | No | Yes | No | Comparison only | No |
+
 Cluster names start with a lowercase ASCII letter and contain at most 32
 lowercase letters, digits and hyphens. A post supports up to two clusters.
 The renderer compares decoded manifests with the pinned fixture and sends only
@@ -351,9 +363,13 @@ experimental release gate in #2274.
 
 ## Workspace component (#2270/#2301)
 
-The `k8s-workspace` fence references an article-scoped `selector-match`
-cluster. The adapter exposes frozen real informer snapshots through
-`resourceSnapshot(kind)` and `subscribeResourceChanges(listener)`. Workspace
+The `k8s-workspace` fence must reference an article-scoped cluster whose
+definition uses `selector-match`; its own `fixture` field must also be
+`selector-match`. Validate the referenced definition as well as the fence
+field, so the fixed matching YAML and initial workspace state cannot be paired
+with a mismatching or readiness fixture. The adapter exposes frozen real
+informer snapshots through `resourceSnapshot(kind)` and
+`subscribeResourceChanges(listener)`. Workspace
 integration must use this contract and typed adapter operations, never a
 second simulated resource store.
 

@@ -359,6 +359,9 @@ func validateLabOperations(defs map[string]string, fences []labFence) error {
 		if f.kind == labTopologyKind && defs[f.cluster] != labSelectorMatchFixture && defs[f.cluster] != labSelectorMismatchFixture {
 			return fmt.Errorf("k8s-topology fence %d: fixture %q is unsupported; expected selector-match or selector-mismatch", i+1, defs[f.cluster])
 		}
+		if f.kind == labWorkspaceKind && defs[f.cluster] != labSelectorMatchFixture {
+			return fmt.Errorf("k8s-workspace fence %d: referenced cluster %q must use the selector-match fixture", i+1, f.cluster)
+		}
 		if f.kind == labActionKind && f.operation == labRepairSelectorOperation && defs[f.cluster] != labSelectorMismatchFixture {
 			return fmt.Errorf("k8s-action fence %d: repair-selector requires the selector-mismatch fixture", i+1)
 		}

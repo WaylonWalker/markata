@@ -321,8 +321,10 @@ supported.
 Public author-configurable labs await issue #2279. Use the fixed selector
 article for the exact inline YAML contract. See `docs/guides/kubernetes-selector-lab.md`.
 
-The experimental `k8s-workspace` fence uses the fixed `selector-match`
-fixture. Allow one field per Apply: Deployment replicas 1–5 or Service
+The experimental `k8s-workspace` fence requires both its `fixture` field and
+the referenced `k8s-cluster` definition to use the fixed `selector-match`
+fixture. A matching workspace declaration does not make a mismatching cluster
+valid. Allow one field per Apply: Deployment replicas 1–5 or Service
 selector app `web`/`missing`. It reads frozen resource snapshots and informer
 events from its article-scoped adapter. Keep draft, submitted, last-applied,
 desired, and observed values separate. Label the limited command panel as a

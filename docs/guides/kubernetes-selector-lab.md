@@ -193,8 +193,11 @@ Use distinct seeds if you explicitly set seeds for independent clusters.
 ## Workspace example
 
 The local article also contains `workspace/`, which places `k8s-workspace`
-twice against one `selector-match` cluster. Edit only one admitted field per
-Apply: Deployment replicas (1–5) or Service `spec.selector.app` (`web` or
+twice against one cluster defined as `selector-match`. The workspace fence
+must also declare `fixture: selector-match`; the renderer checks both values
+and rejects a reference to a mismatch or readiness cluster. Edit only one
+admitted field per Apply: Deployment replicas (1–5) or Service
+`spec.selector.app` (`web` or
 `missing`). The workspace leads with observed Deployment → ReplicaSet → Pod
 cards and a Service → EndpointSlice view. Delete sits with each observed Pod;
 the request sits beside the Service. The YAML editor shows whether its draft

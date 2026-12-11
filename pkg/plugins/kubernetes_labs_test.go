@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -62,6 +63,52 @@ func TestKubernetesLab_WorkspaceFenceIsStrictAndStatic(t *testing.T) {
 		if _, _, err := renderLabFences(invalidHTML); err == nil {
 			t.Errorf("accepted unsupported workspace definition: %s", invalid)
 		}
+	}
+}
+
+func TestKubernetesLab_FixtureViewActionAdmissionMatrix(t *testing.T) {
+	const cluster = "```k8s-cluster\nname: demo\nfixture: %s\n```\n"
+	const readinessSupport = "```k8s-cluster\nname: healthy\nfixture: readiness-probe\n```\n" +
+		"```k8s-readiness\nbaseline: healthy\nprobe: incident\n```\n" +
+		"```k8s-cluster\nname: incident\nfixture: readiness-probe\n```\n"
+	renderer := NewRenderMarkdownPlugin()
+	tests := []struct {
+		name, source, wantError string
+	}{
+		{"matching view", fmt.Sprintf(cluster, "selector-match") + "```k8s-view\ncluster: demo\n```", ""},
+		{"matching topology", fmt.Sprintf(cluster, "selector-match") + "```k8s-topology\ncluster: demo\n```", ""},
+		{"matching request action", fmt.Sprintf(cluster, "selector-match") + "```k8s-topology\ncluster: demo\n```\n```k8s-action\ncluster: demo\noperation: request\n```", ""},
+		{"matching workspace", fmt.Sprintf(cluster, "selector-match") + "```k8s-workspace\ncluster: demo\nfixture: selector-match\n```", ""},
+		{"mismatch view", fmt.Sprintf(cluster, "selector-mismatch") + "```k8s-view\ncluster: demo\n```", ""},
+		{"mismatch topology", fmt.Sprintf(cluster, "selector-mismatch") + "```k8s-topology\ncluster: demo\n```", ""},
+		{"mismatch request action", fmt.Sprintf(cluster, "selector-mismatch") + "```k8s-topology\ncluster: demo\n```\n```k8s-action\ncluster: demo\noperation: request\n```", ""},
+		{"mismatch repair action", fmt.Sprintf(cluster, "selector-mismatch") + "```k8s-topology\ncluster: demo\n```\n```k8s-action\ncluster: demo\noperation: repair-selector\n```", ""},
+		{"mismatch workspace rejected", fmt.Sprintf(cluster, "selector-mismatch") + "```k8s-workspace\ncluster: demo\nfixture: selector-match\n```", "referenced cluster \"demo\" must use the selector-match fixture"},
+		{"matching repair action rejected", fmt.Sprintf(cluster, "selector-match") + "```k8s-topology\ncluster: demo\n```\n```k8s-action\ncluster: demo\noperation: repair-selector\n```", "repair-selector requires the selector-mismatch fixture"},
+		{"readiness comparison", readinessSupport, ""},
+		{"readiness view mirror", readinessSupport + "```k8s-view\ncluster: healthy\n```", ""},
+		{"readiness request action", readinessSupport + "```k8s-action\ncluster: healthy\noperation: request\n```", ""},
+		{"readiness topology rejected", readinessSupport + "```k8s-topology\ncluster: healthy\n```", `fixture "readiness-probe" is unsupported`},
+		{"readiness workspace rejected", readinessSupport + "```k8s-workspace\ncluster: healthy\nfixture: selector-match\n```", `referenced cluster "healthy" must use the selector-match fixture`},
+		{"readiness repair action rejected", readinessSupport + "```k8s-action\ncluster: healthy\noperation: repair-selector\n```", "repair-selector requires the selector-mismatch fixture"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			html, err := renderer.doRender(tc.source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _, err = renderLabFences(html)
+			if tc.wantError == "" {
+				if err != nil {
+					t.Fatalf("unexpected admission rejection: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("got error %v, want substring %q", err, tc.wantError)
+			}
+		})
 	}
 }
 
