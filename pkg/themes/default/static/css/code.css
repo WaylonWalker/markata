@@ -413,7 +413,7 @@ pre.line-numbers .line-numbers-rows > span::before {
 
 @media (max-width: 480px) {
   .post-content .code-block__header {
-    padding-inline-start: 3.5rem;
+    padding-inline-start: 4.25rem;
   }
 
   .post-content .code-block__copy span {
