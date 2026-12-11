@@ -11,6 +11,10 @@ shares its article-scoped store with other placements. Mounting, scrolling,
 and replacing a view do not send requests. Readers explicitly select Send
 one or Send six. Six requests run sequentially under a shared lock; each
 settled result is retained in a maximum-six-entry history until reset/close.
+Only a fresh attempt produced by the selected action may be appended; an
+early return or rejected operation must not repeat the preceding result. A
+rejected batch reports its error and releases the batch admission state so a
+later request can be admitted.
 The batch control is unavailable during an Apply or Pod-delete mutation and
 exposes that reason to assistive technology; a single request may overlap only
 when current Pod and EndpointSlice snapshots exist. Batch progress is local to

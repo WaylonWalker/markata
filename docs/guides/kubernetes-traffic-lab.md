@@ -29,7 +29,10 @@ title: Request observations
 The view and traffic transcript share article-scoped state. The traffic
 controls send only after a reader selects **Send one** or **Send six**. The
 six-request transcript runs one request at a time and retains at most six
-settled results. Reset clears it.
+settled results. If a request action exits without producing a new result, the
+transcript does not repeat the previous result. A batch error ends the batch
+and releases its controls so you can try another request. Reset clears the
+transcript.
 
 The transcript reports outcomes from the local simulation. It names an
 answering Pod only when the adapter supplies both UID and name and both match

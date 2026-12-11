@@ -137,6 +137,10 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await until(`${traffic}.store.__requestCount === 1 && !${traffic}.store.requestPending`);
   assert.equal(await evaluate(`${traffic}.store.requestHistory.length`), 1);
   assert.equal(await evaluate(`${trafficView}.querySelector('[data-result]').textContent`), await evaluate(`${traffic}.store.lastAttempt.result`), "latest request is shared with the separate view");
+  await evaluate(`(()=>{const store=${traffic}.store;store.__savedPerform=store.perform;store.perform=async()=>{}})()`);
+  await evaluate(`${traffic}.sendOne()`);
+  assert.deepEqual(await evaluate(`[${traffic}.store.requestHistory.length,${traffic}.store.requestSequence,${traffic}.store.requestHistory.at(-1).result]`), [1, 1, "HTTP 200"], "an early return without a new request does not append the previous attempt to history");
+  await evaluate(`(()=>{const store=${traffic}.store;store.perform=store.__savedPerform;delete store.__savedPerform})()`);
   await evaluate(`(()=>{const s=${traffic}.store,perform=s.perform.bind(s);s.__armBatchBarrier=()=>{s.__batchHeld=false;s.__batchEntered=new Promise(resolve=>s.__signalBatchEntered=resolve);s.__batchRelease=new Promise(resolve=>s.__releaseBatch=resolve)};s.__armBatchBarrier();s.perform=async operation=>{if(operation==="request"&&s.batchRunning&&!s.__batchHeld){s.__batchHeld=true;s.__signalBatchEntered();await s.__batchRelease}return perform(operation)}})()`);
   await evaluate(`${traffic}.querySelector('[data-traffic="six"]').focus(); ${traffic}.querySelector('[data-traffic="six"]').click()`);
   await evaluate(`${traffic}.store.__batchEntered`);
@@ -173,6 +177,15 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await evaluate(`${traffic}.store.__releaseBatch()`);
   await until(`${traffic}.store.__requestCount === 14 && !${traffic}.store.batchRunning`);
   assert.deepEqual(await evaluate(`${traffic}.store.requestHistory.map(entry=>entry.sequence)`), [9, 10, 11, 12, 13, 14], "a second six-request batch keeps monotonic transcript sequence numbers");
+  assert.equal(await evaluate(`${traffic}.sendSix.toString().includes("previousAttempt")`), true, "generated article includes the fresh-attempt guard");
+  await evaluate(`(()=>{const store=${traffic}.store;store.__savedPerform=store.perform;store.__earlyCalls=0;store.perform=async()=>{store.__earlyCalls++}})()`);
+  await evaluate(`${traffic}.sendSix()`);
+  assert.deepEqual(await evaluate(`[${traffic}.store.batchRequestActive,${traffic}.store.batchRunning,${traffic}.store.requestSequence,${traffic}.store.requestHistory.length,${traffic}.store.__earlyCalls]`), [false, false, 14, 0, 1], "an early batch return does not repeat the previous attempt as a new request");
+  await evaluate(`(()=>{const store=${traffic}.store;store.perform=store.__savedPerform;delete store.__savedPerform})()`);
+  await evaluate(`(()=>{const store=${traffic}.store;store.__savedPerform=store.perform;store.perform=async()=>{throw new Error("injected request failure")}})()`);
+  await evaluate(`${traffic}.sendSix()`);
+  assert.deepEqual(await evaluate(`[${traffic}.store.batchRequestActive,${traffic}.store.batchRunning,${traffic}.store.batchProgress,${traffic}.store.requestAdmission().allowed,${traffic}.store.requestHistory.length,${traffic}.querySelector('[data-traffic-status]').textContent]`), [false, false, 0, true, 0, "Request batch failed: injected request failure"], "a rejected batch request clears admission state, reports its failure, and cannot record a stale attempt");
+  await evaluate(`(()=>{const store=${traffic}.store;store.perform=store.__savedPerform;delete store.__savedPerform})()`);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
   await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await evaluate(`${traffic}.store.perform("reset")`);

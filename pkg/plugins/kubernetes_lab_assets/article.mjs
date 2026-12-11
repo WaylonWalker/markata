@@ -1619,12 +1619,14 @@ class TrafficComponent extends LabComponent {
   }
 
   async sendOne() {
-    if (!this.store.requestAdmission({ allowDuringMutation: true }).allowed) return;
-    await this.store.perform("request");
-    if (this.store.lastAttempt && !this.store.closed) {
-      this.store.requestHistory = [...this.store.requestHistory.slice(-5), { ...this.store.lastAttempt, sequence: ++this.store.requestSequence }];
+    const store = this.store;
+    if (!store.requestAdmission({ allowDuringMutation: true }).allowed) return;
+    const previousAttempt = store.lastAttempt;
+    await store.perform("request");
+    if (store.lastAttempt && store.lastAttempt !== previousAttempt && !store.closed) {
+      store.requestHistory = [...store.requestHistory.slice(-5), { ...store.lastAttempt, sequence: ++store.requestSequence }];
     }
-    this.store.notify();
+    store.notify();
     this.render();
   }
 
@@ -1634,6 +1636,7 @@ class TrafficComponent extends LabComponent {
     store.requestHistory = [];
     store.batchProgress = 0;
     store.batchRunning = true;
+    store.operationError = null;
     store.notify();
     try {
       for (let i = 0; i < 6; i++) {
@@ -1641,15 +1644,23 @@ class TrafficComponent extends LabComponent {
         store.batchProgress = i + 1;
         store.notify();
         store.batchRequestActive = true;
-        await store.perform("request");
-        store.batchRequestActive = false;
+        const previousAttempt = store.lastAttempt;
+        try {
+          await store.perform("request");
+        } finally {
+          store.batchRequestActive = false;
+        }
         if (store.closed || !store.article.connected || store.article.resetPhase || store.cleanup || store.cleanupError !== null) break;
         const attempt = store.lastAttempt;
-        if (!attempt) break;
+        if (!attempt || attempt === previousAttempt) break;
         store.requestHistory = [...store.requestHistory.slice(-5), { ...attempt, sequence: ++store.requestSequence }];
         store.notify();
         if (attempt.state === "error") break;
       }
+    } catch (error) {
+      const failure = error instanceof Error ? error.message : String(error);
+      store.operationError = { operation: "request-batch", message: failure };
+      store.message = `Request batch failed: ${failure}`;
     } finally {
       store.batchRequestActive = false;
       store.batchRunning = false;
@@ -1675,7 +1686,8 @@ class TrafficComponent extends LabComponent {
     this.querySelector("[data-traffic-endpoints]").textContent = state?.endpointSliceObserved ? String(state.endpointCount) : "Not observed";
     this.querySelector('[data-traffic-status]').textContent = store.batchRunning
       ? `Sending request ${store.batchProgress} of 6…`
-      : currentAttempt ? `Latest request result: ${currentAttempt.result}` : "Not sent.";
+      : store.operationError?.operation === "request-batch" ? `Request batch failed: ${store.operationError.message}`
+        : currentAttempt ? `Latest request result: ${currentAttempt.result}` : "Not sent.";
     const list = this.querySelector('[data-traffic-history]');
     list.replaceChildren(...store.requestHistory.map((entry, index) => {
       const row = document.createElement("li");
