@@ -126,7 +126,12 @@ GitHub host key shown above for strict SSH host checking. An init container
 copies the Secret into an ephemeral volume with owner-only file permissions;
 the Git publisher sidecar is the only long-running container that mounts that
 volume. It uses the configured repository and branch as an allowlist, and
-accepts requests only over a local Unix socket. The editor has no private-key
+accepts requests only over a local Unix socket. The publisher does not trust
+the checkout's `.git/config`, which the editor can write: it runs every fetch
+and push from a private Git directory that shares only the checkout's objects,
+and it allows only the SSH transport. A changed remote URL, `insteadOf`
+rewrite, hook, or SSH command in the checkout cannot redirect a push or run a
+command with the deploy key. The editor has no private-key
 mount, SSH command, or agent socket; it continues to require the authenticated
 review, commit, and push flow.
 
