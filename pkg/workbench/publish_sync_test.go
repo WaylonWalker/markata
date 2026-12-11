@@ -594,7 +594,9 @@ func TestPublishSyncReportsDraftsWhenKilledRebaseCannotAbort(t *testing.T) {
 	for deadline := time.Now().Add(5 * time.Second); err != nil && !errors.Is(err, fs.ErrNotExist) && time.Now().Before(deadline); err = os.Remove(lock) {
 		time.Sleep(50 * time.Millisecond)
 	}
-	if err != nil {
+	// On Unix the killed Git leaves index.lock behind. On Windows the lock goes
+	// away once the last process holding it, the orphaned filter, exits.
+	if err != nil && (runtime.GOOS != "windows" || !errors.Is(err, fs.ErrNotExist)) {
 		t.Fatalf("expected a stale index.lock after a hard kill: %v", err)
 	}
 	gitForReviewTest(t, root, "config", "--unset", "filter.slow.smudge")
