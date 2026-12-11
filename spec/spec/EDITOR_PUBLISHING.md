@@ -431,9 +431,16 @@ ref back to the checkout. Every publisher Git command MUST set
 `GIT_ALLOW_PROTOCOL` to the configured transport (`ssh`), its own
 `GIT_SSH_COMMAND` and `GIT_SSH_VARIANT`, and command-line overrides for
 `core.hooksPath` and `core.fsmonitor`. System and global Git config and
-inherited `GIT_*` and `SSH_*` variables MUST be ignored. Local plumbing in the
-checkout (`rev-parse`, `rev-list`, `diff-tree`, `ls-tree`, `symbolic-ref`,
-`config --get`, `update-ref`) MUST NOT contact a remote.
+inherited `GIT_*` and `SSH_*` variables MUST be ignored.
+
+Commit verification (`rev-list`, `diff-tree`, `ls-tree` on the candidate) MUST
+run in the same throwaway directory as the push, so it inspects exactly the
+objects the push transfers. The checkout's `refs/replace/*` and `info/grafts`
+are editor-writable and could otherwise show verification a different commit
+graph. Every publisher Git command MUST also set `GIT_NO_REPLACE_OBJECTS=1` and
+`GIT_GRAFT_FILE=/dev/null`. Remaining local plumbing in the checkout
+(`rev-parse`, `symbolic-ref`, `config --get`, `update-ref`) MUST NOT contact a
+remote.
 
 The publisher MUST log each accepted or rejected push with the branch, short
 commit ID, and outcome. Logs MUST NOT include document source, authentication

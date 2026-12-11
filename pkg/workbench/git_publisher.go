@@ -516,23 +516,30 @@ func (s *gitPublisherService) pushCandidate(ctx context.Context, request gitPubl
 	if err := s.validateOrigin(ctx); err != nil {
 		return errors.New("configured Git origin does not match the publisher allowlist")
 	}
-	parents, err := s.runGit(ctx, "rev-list", "--parents", "-n", "1", request.Commit)
-	if err != nil {
-		return errors.New("cannot verify candidate commit")
+	var parent string
+	if err := s.withObjectGit(ctx, func(objectGit gitRunner) error {
+		parents, err := objectGit(ctx, "rev-list", "--parents", "-n", "1", request.Commit)
+		if err != nil {
+			return errors.New("cannot verify candidate commit")
+		}
+		fields := strings.Fields(parents)
+		if len(fields) != 2 || fields[0] != request.Commit || !gitHashPattern.MatchString(fields[1]) {
+			return errors.New("candidate must have exactly one parent")
+		}
+		changed, err := objectGit(ctx, "diff-tree", "--no-commit-id", "--name-only", "-r", request.Commit)
+		if err != nil || changed != request.Path {
+			return errors.New("candidate must change only the selected post")
+		}
+		entry, err := objectGit(ctx, "ls-tree", request.Commit, "--", request.Path)
+		if err != nil || entry != "100644 blob "+request.Blob+"\t"+request.Path {
+			return errors.New("candidate post blob differs from the reviewed source")
+		}
+		parent = fields[1]
+		return nil
+	}); err != nil {
+		return err
 	}
-	fields := strings.Fields(parents)
-	if len(fields) != 2 || fields[0] != request.Commit || !gitHashPattern.MatchString(fields[1]) {
-		return errors.New("candidate must have exactly one parent")
-	}
-	changed, err := s.runGit(ctx, "diff-tree", "--no-commit-id", "--name-only", "-r", request.Commit)
-	if err != nil || changed != request.Path {
-		return errors.New("candidate must change only the selected post")
-	}
-	entry, err := s.runGit(ctx, "ls-tree", request.Commit, "--", request.Path)
-	if err != nil || entry != "100644 blob "+request.Blob+"\t"+request.Path {
-		return errors.New("candidate post blob differs from the reviewed source")
-	}
-	return s.pushVerifiedCommit(ctx, request.Branch, request.Commit, fields[1])
+	return s.pushVerifiedCommit(ctx, request.Branch, request.Commit, parent)
 }
 
 func (s *gitPublisherService) push(ctx context.Context, branch, commit string) error {
@@ -627,32 +634,40 @@ func (s *gitPublisherService) validatePushCommit(ctx context.Context, branch, co
 	if err := s.validateOrigin(ctx); err != nil {
 		return "", errors.New("configured Git origin does not match the publisher allowlist")
 	}
-	parents, err := s.runGit(ctx, "rev-list", "--parents", "-n", "1", commit)
+	var parent string
+	err = s.withObjectGit(ctx, func(objectGit gitRunner) error {
+		parents, err := objectGit(ctx, "rev-list", "--parents", "-n", "1", commit)
+		if err != nil {
+			return errors.New("cannot verify publish commit")
+		}
+		parentFields := strings.Fields(parents)
+		if len(parentFields) != 2 || parentFields[0] != commit || !gitHashPattern.MatchString(parentFields[1]) {
+			return errors.New("publish commit must have exactly one parent")
+		}
+		changed, err := objectGit(ctx, "diff-tree", "--no-commit-id", "--name-only", "-r", commit)
+		if err != nil {
+			return errors.New("cannot inspect publish commit")
+		}
+		changed = strings.TrimSuffix(changed, "\n")
+		if changed == "" || strings.ContainsAny(changed, "\r\n\t\x00\"") || !filepath.IsLocal(filepath.FromSlash(changed)) || !strings.EqualFold(filepath.Ext(changed), ".md") {
+			return errors.New("publish commit must change exactly one Markdown file")
+		}
+		treeEntry, err := objectGit(ctx, "ls-tree", commit, "--", changed)
+		if err != nil {
+			return errors.New("cannot verify published file type")
+		}
+		entryParts := strings.SplitN(treeEntry, "\t", 2)
+		entryFields := strings.Fields(entryParts[0])
+		if len(entryParts) != 2 || entryParts[1] != changed || len(entryFields) != 3 || entryFields[0] != "100644" || entryFields[1] != "blob" {
+			return errors.New("publish commit must contain one regular Markdown file")
+		}
+		parent = parentFields[1]
+		return nil
+	})
 	if err != nil {
-		return "", errors.New("cannot verify publish commit")
+		return "", err
 	}
-	parentFields := strings.Fields(parents)
-	if len(parentFields) != 2 || parentFields[0] != commit || !gitHashPattern.MatchString(parentFields[1]) {
-		return "", errors.New("publish commit must have exactly one parent")
-	}
-	changed, err := s.runGit(ctx, "diff-tree", "--no-commit-id", "--name-only", "-r", commit)
-	if err != nil {
-		return "", errors.New("cannot inspect publish commit")
-	}
-	changed = strings.TrimSuffix(changed, "\n")
-	if changed == "" || strings.ContainsAny(changed, "\r\n\t\x00\"") || !filepath.IsLocal(filepath.FromSlash(changed)) || !strings.EqualFold(filepath.Ext(changed), ".md") {
-		return "", errors.New("publish commit must change exactly one Markdown file")
-	}
-	treeEntry, err := s.runGit(ctx, "ls-tree", commit, "--", changed)
-	if err != nil {
-		return "", errors.New("cannot verify published file type")
-	}
-	entryParts := strings.SplitN(treeEntry, "\t", 2)
-	entryFields := strings.Fields(entryParts[0])
-	if len(entryParts) != 2 || entryParts[1] != changed || len(entryFields) != 3 || entryFields[0] != "100644" || entryFields[1] != "blob" {
-		return "", errors.New("publish commit must contain one regular Markdown file")
-	}
-	return parentFields[1], nil
+	return parent, nil
 }
 
 func (s *gitPublisherService) localRevision(ctx context.Context) (head, branch string, err error) {
@@ -706,6 +721,13 @@ func (s *gitPublisherService) runGit(ctx context.Context, args ...string) (strin
 }
 
 type gitRunner func(context.Context, ...string) (string, error)
+
+// withObjectGit runs commit inspection in the same isolated Git directory as
+// the push. The checkout's refs/replace, info/grafts and config could otherwise
+// show verification different objects from the ones the push transfers.
+func (s *gitPublisherService) withObjectGit(ctx context.Context, fn func(gitRunner) error) error {
+	return s.withRemoteGit(ctx, nil, fn)
+}
 
 // withRemoteGit gives fn a runner for network commands. It uses a throwaway
 // Git directory owned by the publisher that shares only the checkout's object
@@ -820,6 +842,10 @@ func gitPublisherEnvironment(root, privateKey, knownHosts, protocol string) []st
 		"GIT_OPTIONAL_LOCKS=0",
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=/dev/null",
+		// Replacement refs and grafts change which objects Git reports; keep
+		// every publisher command on the real object graph.
+		"GIT_NO_REPLACE_OBJECTS=1",
+		"GIT_GRAFT_FILE=/dev/null",
 		"GIT_ALLOW_PROTOCOL="+protocol,
 		"GIT_SSH_COMMAND="+sshCommand,
 		"GIT_SSH_VARIANT=ssh",

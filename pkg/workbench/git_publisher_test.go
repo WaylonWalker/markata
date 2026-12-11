@@ -573,6 +573,66 @@ func TestGitPublisherRejectsCheckoutTransportRewrite(t *testing.T) {
 	assertNotExecuted(t, marker)
 }
 
+// smuggledCandidateForTest builds a commit the publisher must refuse: from the
+// fixture's parent it changes the reviewed post and also adds evil.md. It
+// returns that commit and the blob of the reviewed post.
+func smuggledCandidateForTest(t *testing.T, f hostilePublisherFixture, parent string) (commit, blob string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(f.checkout, "evil.md"), []byte("# Not reviewed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitForReviewTest(t, f.checkout, "add", "evil.md")
+	tree := isolatedGit(t, f.checkout, "write-tree")
+	gitForReviewTest(t, f.checkout, "rm", "-q", "--cached", "evil.md")
+	commit = isolatedGit(t, f.checkout, "commit-tree", tree, "-p", parent, "-m", "smuggle evil.md")
+	return commit, isolatedGit(t, f.checkout, "rev-parse", f.commit+":posts/one.md")
+}
+
+func assertOriginUnchanged(t *testing.T, f hostilePublisherFixture) {
+	t.Helper()
+	if got := isolatedGit(t, f.bare, "rev-parse", publisherTestBranch); got != f.parent {
+		t.Fatalf("origin head = %s, want unchanged %s", got, f.parent)
+	}
+}
+
+func TestGitPublisherCandidateIgnoresCheckoutReplacementRefs(t *testing.T) {
+	f := newHostilePublisherFixture(t)
+	smuggled, blob := smuggledCandidateForTest(t, f, f.parent)
+	// The editor can write refs/replace in the checkout. If verification honored
+	// it, the publisher would inspect the valid commit and push the smuggled one.
+	gitForReviewTest(t, f.checkout, "replace", smuggled, f.commit)
+	request := gitPublisherCandidateRequest{Branch: publisherTestBranch, Commit: smuggled, Path: "posts/one.md", Blob: blob}
+	if err := f.service.pushCandidate(context.Background(), request); err == nil {
+		t.Fatal("candidate passed verification through a checkout replacement ref")
+	}
+	assertOriginUnchanged(t, f)
+}
+
+func TestGitPublisherCandidateIgnoresCheckoutGrafts(t *testing.T) {
+	f := newHostilePublisherFixture(t)
+	// The smuggled commit's real parent adds evil.md; a graft hides that parent
+	// so the candidate looks like a one-post change on top of origin.
+	hidden, _ := smuggledCandidateForTest(t, f, f.parent)
+	tree := isolatedGit(t, f.checkout, "rev-parse", f.commit+"^{tree}")
+	candidate := isolatedGit(t, f.checkout, "commit-tree", tree, "-p", hidden, "-m", "publish over a hidden parent")
+	grafts := isolatedGit(t, f.checkout, "rev-parse", "--path-format=absolute", "--git-path", "info/grafts")
+	if err := os.MkdirAll(filepath.Dir(grafts), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(grafts, []byte(candidate+" "+f.parent+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Silence Git's deprecation hint, as a hostile editor would, so the hint
+	// cannot reject the candidate by accident.
+	gitForReviewTest(t, f.checkout, "config", "advice.graftFileDeprecated", "false")
+	request := gitPublisherCandidateRequest{Branch: publisherTestBranch, Commit: candidate, Path: "posts/one.md",
+		Blob: isolatedGit(t, f.checkout, "rev-parse", f.commit+":posts/one.md")}
+	if err := f.service.pushCandidate(context.Background(), request); err == nil {
+		t.Fatal("candidate passed verification through a checkout graft")
+	}
+	assertOriginUnchanged(t, f)
+}
+
 func TestGitPublisherFetchesAndPushesFromShallowCheckout(t *testing.T) {
 	f := newHostilePublisherFixture(t)
 	ctx := context.Background()
