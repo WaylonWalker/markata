@@ -75,7 +75,8 @@ The calendar is progressive enhancement over server-rendered feed data:
 - Generated calendars include weekday labels and descriptive accessible labels for marked dates.
 - Day previews MUST allow direct pointer and keyboard activation of their post anchors, including when revealed by hover. Moving into a preview MUST NOT disable its links or open another day.
 - In browsers supporting the Popover API, previews MUST use the browser top layer to avoid footer/ancestor clipping, fit within the viewport, and prefer opening above the day when there is insufficient space below. Long previews MUST scroll internally. Older browsers retain a native disclosure with ordinary links.
-- Changing year or presentation MUST dismiss the preview. Escape and outside clicks dismiss an open preview without navigating.
+- Changing year or presentation MUST dismiss the preview. Escape and outside clicks dismiss an open preview without navigating. Outside clicks MUST be observed in the capture phase so controls that stop click propagation, such as the theme picker or sidebar toggles, still dismiss it.
+- A preview opened by hover MUST close when the pointer leaves both the day and its preview. A short grace period (150ms) MUST keep it open while the pointer crosses the gap into the preview. A preview opened by click, tap, or keyboard, or a hover preview that later receives click or keyboard focus, stays open until dismissed.
 
 The dedicated `calendar-feed.html` template MAY continue to use its complete server-rendered list as its no-JavaScript fallback and default to Calendar after enhancement.
 
