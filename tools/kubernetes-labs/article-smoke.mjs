@@ -4,6 +4,26 @@ import { mkdir, writeFile } from "node:fs/promises";
 
 // Run against the site produced by 'markata-go build', including its actual theme.
 export async function checkArticle({ command, evaluate, until, requests, exceptions, origin }) {
+  const setTrafficCaptureTheme = async mode => {
+    await evaluate(`(()=>{
+      const root=document.documentElement;
+      const token=${JSON.stringify(mode === "light" ? "--palette-light" : "--palette-dark")};
+      const palette=getComputedStyle(root).getPropertyValue(token).replace(/["']/g,"").trim();
+      if(!palette) throw new Error("Missing palette token: "+token);
+      if(typeof window.markata?.paletteSwitcher?.setColorMode === "function") {
+        window.markata.paletteSwitcher.setColorMode(${JSON.stringify(mode)});
+      } else {
+        root.dataset.theme=${JSON.stringify(mode)};
+        root.classList.toggle("dark",${JSON.stringify(mode)} === "dark");
+        root.dataset.palette=palette;
+      }
+    })()`);
+    await until(`document.documentElement.dataset.theme === ${JSON.stringify(mode)}`);
+    await evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+    await evaluate("new Promise(resolve=>setTimeout(resolve,200))");
+    const palette = await evaluate("document.documentElement.dataset.palette");
+    assert.match(palette, new RegExp(mode), `the ${mode} capture must use its matching palette`);
+  };
   const focusRingContrast = async elementExpression => evaluate(`(()=>{
     const components=value=>value.match(/[\\d.]+/g).map(Number);
     const rgb=value=>components(value).slice(0,3).map(channel=>{
@@ -130,6 +150,28 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await evaluate(`(()=>{const store=${traffic}.store;store.__requestCount=0;store.__inFlight=0;store.__maxInFlight=0;const request=store.lab.request.bind(store.lab);store.lab.request=async()=>{store.__requestCount++;store.__inFlight++;store.__maxInFlight=Math.max(store.__maxInFlight,store.__inFlight);try{return await request()}finally{store.__inFlight--}}})()`);
   await evaluate(`(()=>{const s=${traffic}.store;s.busy=true;s.activeOperation="apply";s.notify()})()`);
   assert.deepEqual(await evaluate(`[${traffic}.querySelector('[data-traffic="one"]').getAttribute("aria-disabled"),${traffic}.querySelector('[data-traffic="six"]').getAttribute("aria-disabled"),${traffic}.querySelector('[data-traffic="six"]').getAttribute("aria-describedby"),${traffic}.querySelector("[data-traffic-reason]").id,${traffic}.querySelector("[data-traffic-reason]").textContent]`), ["false", "true", await evaluate(`${traffic}.querySelector("[data-traffic-reason]").id`), await evaluate(`${traffic}.querySelector("[data-traffic-reason]").id`), "A cluster operation is already in progress."], "six-request control is visibly and accessibly unavailable during mutation while one request retains supported overlap");
+  for (const scheme of ["light", "dark"]) {
+    await setTrafficCaptureTheme(scheme);
+    const buttonStyles = await evaluate(`(()=>{
+      const active=${traffic}.querySelector('[data-traffic="one"]');
+      const unavailable=${traffic}.querySelector('[data-traffic="six"]');
+      const activeStyle=getComputedStyle(active), unavailableStyle=getComputedStyle(unavailable);
+      const channels=value=>{
+        const values=value.match(/[\\d.]+/g).slice(0,3).map(Number);
+        return value.startsWith("color(srgb ")?values:values.map(channel=>channel/255);
+      };
+      const linear=value=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4;
+      const luminance=value=>{const c=channels(value).map(linear);return .2126*c[0]+.7152*c[1]+.0722*c[2]};
+      const a=luminance(activeStyle.color), b=luminance(activeStyle.backgroundColor);
+      return {activeColor:activeStyle.color,activeBorder:activeStyle.borderTopStyle,unavailableBorder:unavailableStyle.borderTopStyle,
+        activeBackground:activeStyle.backgroundColor,unavailableBackground:unavailableStyle.backgroundColor,
+        activeLabelContrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+    })()`);
+    assert.equal(buttonStyles.activeBorder, "solid", `${scheme} available request has a solid action border`);
+    assert.equal(buttonStyles.unavailableBorder, "dashed", `${scheme} unavailable request retains the disabled cue`);
+    assert.notEqual(buttonStyles.activeBackground, buttonStyles.unavailableBackground, `${scheme} available and unavailable request surfaces differ`);
+    assert.ok(buttonStyles.activeLabelContrast >= 4.5, `${scheme} filled request label contrast was ${JSON.stringify(buttonStyles)}`);
+  }
   await evaluate(`${traffic}.querySelector('[data-traffic="six"]').click()`);
   assert.deepEqual(await evaluate(`[${traffic}.store.__requestCount,${traffic}.store.requestHistory.length]`), [0, 0], "clicking the aria-disabled six-request control during a mutation admits no requests");
   await evaluate(`(()=>{const s=${traffic}.store;s.busy=false;s.activeOperation=null;s.notify()})()`);
@@ -157,7 +199,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   for (const viewport of [{ name: "desktop", width: 1280, height: 900, mobile: false }, { name: "mobile", width: 390, height: 844, mobile: true }]) {
     await command("Emulation.setDeviceMetricsOverride", { width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: viewport.mobile });
     for (const scheme of ["light", "dark"]) {
-      await evaluate(`(()=>{const root=document.documentElement;root.dataset.theme=${JSON.stringify(scheme)};root.dataset.palette=window.__markataThemeDefaults[${JSON.stringify(scheme)}];root.classList.toggle("dark",${JSON.stringify(scheme)}==="dark")})()`);
+      await setTrafficCaptureTheme(scheme);
       const themeEvidence = await evaluate(`(()=>({theme:document.documentElement.dataset.theme,background:getComputedStyle(document.body).backgroundColor,surface:getComputedStyle(${traffic}.querySelector(".k8s-traffic")).backgroundColor}))()`);
       assert.equal(themeEvidence.theme, scheme);
       const shot = await command("Page.captureScreenshot", { format: "png", fromSurface: true, captureBeyondViewport: false });
@@ -195,12 +237,15 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await evaluate(`document.querySelectorAll("markata-k8s-traffic")[1].querySelector('[data-traffic="one"]').click()`);
   await until(`document.querySelectorAll("markata-k8s-traffic")[1].store.lastAttempt?.result.includes("ECONNREFUSED")`);
   assert.equal(await evaluate(`document.querySelectorAll("markata-k8s-traffic")[1].store.lastAttempt.result`), "Connection refused (ECONNREFUSED)");
+  assert.equal(await evaluate(`document.querySelectorAll("markata-k8s-traffic")[1].querySelector('[data-traffic-status]').textContent`), "Connection refused (ECONNREFUSED)", "the result value does not repeat its field label");
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll("markata-k8s-traffic")[1].querySelectorAll('[data-traffic-history] li'),row=>Array.from(row.children,item=>item.textContent))`), [["Request 1", "Connection refused (ECONNREFUSED)", "Answered by Unknown"]], "the mobile transcript exposes sequence, real result, and unknown identity as separate fields");
   const mismatchTraffic = 'document.querySelectorAll("markata-k8s-traffic")[1]';
+  await until(`${mismatchTraffic}.querySelector('[data-traffic="one"]').getAttribute("aria-disabled") === "false" && !${mismatchTraffic}.store.requestPending && !${mismatchTraffic}.store.busy`);
   for (const viewport of [{ name: "desktop", width: 1280, height: 900, mobile: false }, { name: "mobile", width: 390, height: 844, mobile: true }]) {
     await command("Emulation.setDeviceMetricsOverride", { width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: viewport.mobile });
     await evaluate(`${mismatchTraffic}.scrollIntoView({block:"start",behavior:"instant"})`);
     for (const scheme of ["light", "dark"]) {
-      await evaluate(`(()=>{const root=document.documentElement;root.dataset.theme=${JSON.stringify(scheme)};root.dataset.palette=window.__markataThemeDefaults[${JSON.stringify(scheme)}];root.classList.toggle("dark",${JSON.stringify(scheme)}==="dark")})()`);
+      await setTrafficCaptureTheme(scheme);
       const evidence = await evaluate(`({theme:document.documentElement.dataset.theme,background:getComputedStyle(document.body).backgroundColor})`);
       assert.equal(evidence.theme, scheme);
       const shot = await command("Page.captureScreenshot", { format: "png", fromSurface: true, captureBeyondViewport: false });
@@ -241,6 +286,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await evaluate(`${actions}[0].click()`);
   await until(`${results}[0] === "Connection refused (ECONNREFUSED)" && !${views}[0].store.busy`);
   assert.deepEqual(await evaluate(results), ["Connection refused (ECONNREFUSED)", "Not sent", "Connection refused (ECONNREFUSED)"]);
+  assert.equal(await evaluate(`${views}[0].querySelector("[data-last-success-row]").hidden`), true, "an unsent last-success value is omitted");
 
   await evaluate(`(async () => {
     for (const view of Array.from(${views}).reverse()) {
@@ -265,6 +311,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await evaluate(`${actions}[2].click()`);
   await until(`${results}[0] === "HTTP 200"`);
   assert.deepEqual(await evaluate(`[${views}[0].querySelector("[data-last-success]").textContent,${views}[2].querySelector("[data-last-success]").textContent]`), ["HTTP 200", "HTTP 200"]);
+  assert.deepEqual(await evaluate(`[${views}[0].querySelector("[data-last-success-row]").hidden,${views}[2].querySelector("[data-last-success-row]").hidden]`), [true, true], "a last-success value matching the latest success is omitted");
   await evaluate(`(()=>{
     const lab=${views}[0].store.lab;
     const request=lab.request.bind(lab);
@@ -273,6 +320,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await evaluate(`${actions}[2].click()`);
   await until(`${results}[0] === "Request failed: forced retry failure"`);
   assert.deepEqual(await evaluate(`[${views}[0].querySelector("[data-result]").dataset.state,${views}[0].querySelector("[data-last-success]").textContent]`), ["error", "HTTP 200"]);
+  assert.equal(await evaluate(`${views}[0].querySelector("[data-last-success-row]").hidden`), false, "an earlier success remains visible when the latest request fails");
   await evaluate(`${actions}[2].click()`);
   await until(`${results}[0] === "HTTP 200"`);
   await evaluate(`${views}[0].scrollIntoView(); ${views}[2].scrollIntoView()`);
@@ -655,11 +703,13 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await evaluate(`${standaloneIncident}.querySelector("button").click()`);
   await until(`${topologyResults}[1].includes("ECONNREFUSED")`);
   assert.equal(await evaluate(`${topologyViews}[1].querySelector("[data-last-success]").textContent`), "HTTP 200", "the earlier success remains historical evidence after the route reverses");
+  assert.equal(await evaluate(`${topologyViews}[1].querySelector("[data-last-success-row]").hidden`), false, "the earlier success is visible beside a later refusal");
   await evaluate(`${incidentAction}.store.lab.setBroken(false)`);
   await until(`${topologyCounts}[1].startsWith("2 ready endpoints") && ${topologyViews}[1].store.lab.state().selectorApp === "web"`);
   await evaluate(`${standaloneIncident}.querySelector("button").click()`);
   await until(`${topologyResults}[1].includes("HTTP 200")`);
   assert.equal(await evaluate(`${topologyViews}[1].querySelector("[data-last-success]").textContent`), "HTTP 200");
+  assert.equal(await evaluate(`${topologyViews}[1].querySelector("[data-last-success-row]").hidden`), true, "a recovered request does not repeat its latest HTTP 200 result");
   await expireRequest(evaluate, `${topologyViews}[1].store`);
   assert.deepEqual(await evaluate(`(()=>{
     const view=${topologyViews}[1];
@@ -1439,7 +1489,7 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   assert.match(await evaluate(`${workspacePeer}.querySelector('[data-resource-inspector]').textContent`), /\"kind\": \"Deployment\"/);
   await evaluate(`${workspaceTraffic}.querySelector('[data-traffic="one"]').click()`);
   await until(`${workspace}.store.lastAttempt?.result === "HTTP 200"`);
-  assert.equal(await evaluate(`${workspaceTraffic}.querySelector('[data-traffic-status]').textContent`), "Latest request result: HTTP 200", "the separate traffic view reports its shared observed request result");
+  assert.equal(await evaluate(`${workspaceTraffic}.querySelector('[data-traffic-status]').textContent`), "HTTP 200", "the separate traffic view reports its shared observed request result without repeating the label");
   await setWorkspace(4, "web");
   assert.equal(await evaluate(`${workspace}.querySelector('[data-op="apply"]').disabled`), false, "the enabled Apply action is visually available for a changed draft");
   assert.match(await evaluate(`${workspace}.querySelector('[data-config-state]').textContent`), /Draft:/);
@@ -1485,7 +1535,7 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   assert.ok(mapEvidence.nodes.top >= 0, `observed Pod placement follows the visible Service evidence in the dedicated topology: ${JSON.stringify(mapEvidence.nodes)}`);
   assert.equal(mapEvidence.podNames.length, 3, "the topology renders the three observed Pod identities");
   assert.match(mapEvidence.endpoints, /3 ready endpoints reported/);
-  assert.equal(mapEvidence.request, "Latest request result: HTTP 200", "request evidence remains in its separate traffic placement");
+  assert.equal(mapEvidence.request, "HTTP 200", "request evidence remains in its separate traffic placement");
   const mapCapture = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
   const mapPNG = Buffer.from(mapCapture.data, "base64");
   assert.deepEqual([mapPNG.readUInt32BE(16), mapPNG.readUInt32BE(20)], [390, 844], "the live-map screenshot is exactly 390×844 pixels");

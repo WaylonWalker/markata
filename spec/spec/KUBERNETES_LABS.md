@@ -24,6 +24,13 @@ store across resets. Reset clears the history. A displayed answering Pod require
 ambiguous identity is rendered as Unknown. Endpoint membership and ordering
 are not request destination evidence. Static HTML uses visibly recorded,
 non-live fallback examples and has no working controls.
+The single-request action is the filled primary control, with the theme's
+background color as its text. The available batch action uses a solid accent
+outline. Unavailable controls keep a dashed border and their visible reason in
+both light and dark themes. The latest result is the value beside its label,
+and each transcript row keeps its sequence, actual result, and observed
+answering identity on separate scan lines. A separate last-success value is
+shown only when it adds historical information beyond the latest request.
 
 Pin `@ngrok/webernetes` 0.6.1 (Apache-2.0; preserve LICENSE and NOTICE on redistribution). The published tarball and installed package metadata were checked at 0.6.1; the tarball contains `LICENSE` and `NOTICE`, and the committed npm lockfile pins the resolved dependency graph. Keep the engine behind a Markata-owned adapter. No engine import on ordinary pages. No Node.js requirement for site authors or readers, no CDN, no real Kubernetes credentials.
 

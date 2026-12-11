@@ -427,6 +427,15 @@ function storeFor(element) {
   return storeForCluster(articleStoreFor(element), cluster, fixture);
 }
 
+function renderLastSuccess(store, view) {
+  const value = view.querySelector("[data-last-success]");
+  const row = view.querySelector("[data-last-success-row]");
+  if (!value || !row) return;
+  value.textContent = store.lastSuccess;
+  row.hidden = !store.lastAttempt || store.lastSuccess === "Unsent" ||
+    (!store.requestPending && store.lastAttempt.result === store.lastSuccess);
+}
+
 function hasStandaloneAction(element, operation) {
   const article = element.closest("article") || document;
   return [...article.querySelectorAll("markata-k8s-action[data-cluster]")]
@@ -550,7 +559,7 @@ class LabComponent extends HTMLElement {
         const result = this.querySelector("[data-result]");
         result.textContent = request.result;
         result.dataset.state = request.state;
-        this.querySelector("[data-last-success]").textContent = this.store.lastSuccess;
+        renderLastSuccess(this.store, this);
       } else {
         const initial = this.store.fixture === "selector-match" ? "web" : "missing";
         this.querySelector("[data-selector]").textContent = "app: " + (state?.selectorApp ?? initial);
@@ -558,7 +567,7 @@ class LabComponent extends HTMLElement {
         const result = this.querySelector("[data-result]");
         result.textContent = this.store.requestPending ? "Sending request…" : this.store.lastAttempt?.result || "Not sent";
         result.dataset.state = this.store.requestPending ? "pending" : this.store.lastAttempt?.state || "unsent";
-        this.querySelector("[data-last-success]").textContent = this.store.lastSuccess;
+        renderLastSuccess(this.store, this);
       }
     }
     let status = message;
@@ -632,7 +641,7 @@ class LabComponent extends HTMLElement {
       ? `${state.endpointCount} ready endpoints reported (count only)`
       : "Not observed";
     count.textContent = endpointText;
-    this.querySelector("[data-last-success]").textContent = this.store.lastSuccess;
+    renderLastSuccess(this.store, this);
 
     const nodeRoot = this.querySelector("[data-nodes]");
     nodeRoot.replaceChildren();
@@ -1687,13 +1696,21 @@ class TrafficComponent extends LabComponent {
     this.querySelector('[data-traffic-status]').textContent = store.batchRunning
       ? `Sending request ${store.batchProgress} of 6…`
       : store.operationError?.operation === "request-batch" ? `Request batch failed: ${store.operationError.message}`
-        : currentAttempt ? `Latest request result: ${currentAttempt.result}` : "Not sent.";
+        : currentAttempt ? currentAttempt.result : "Not sent.";
     const list = this.querySelector('[data-traffic-history]');
-    list.replaceChildren(...store.requestHistory.map((entry, index) => {
+    list.replaceChildren(...store.requestHistory.map(entry => {
       const row = document.createElement("li");
       const snapshot = store.resourceSnapshots.pods || [];
       const identity = entry.servedBy && snapshot.find(pod => pod.metadata?.uid === entry.servedBy.uid && pod.metadata?.name === entry.servedBy.name);
-      row.textContent = `Request ${entry.sequence}: ${entry.result}; answered by ${identity ? identity.metadata.name : "Unknown"}`;
+      const sequence = document.createElement("span");
+      sequence.textContent = `Request ${entry.sequence}`;
+      const result = document.createElement("span");
+      result.className = "k8s-traffic__result";
+      result.textContent = entry.result;
+      const destination = document.createElement("span");
+      destination.className = "k8s-traffic__destination";
+      destination.textContent = `Answered by ${identity ? identity.metadata.name : "Unknown"}`;
+      row.append(sequence, result, destination);
       return row;
     }));
   }
