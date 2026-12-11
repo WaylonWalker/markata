@@ -68,6 +68,9 @@ class ClusterStore {
     this.lastSuccess = "Unsent";
     this.requestPending = false;
     this.lastAttempt = null;
+    this.requestHistory = [];
+    this.batchRunning = false;
+    this.batchRequestActive = false;
     this.message = "Initial configuration";
     this.operationError = null;
     this.pods = [];
@@ -113,6 +116,7 @@ class ClusterStore {
   }
 
   requestAdmission({ allowDuringMutation = false } = {}) {
+    if (this.batchRunning && !this.batchRequestActive) return { allowed: false, code: "batch-running", reason: "A six-request transcript is in progress." };
     if (this.closed) return { allowed: false, code: "closed", reason: "This cluster has closed." };
     const cleanupReason = this.article.resetReason || this.cleanupReason;
     if (cleanupReason) return { allowed: false, code: "cleanup", reason: cleanupReason };
@@ -262,6 +266,8 @@ class ClusterStore {
         this.lastAttempt = {
           result: response.status ? `HTTP ${response.status}` : response.code === "ECONNREFUSED" ? `Connection refused (${response.code})` : response.code || response.error || "Request failed",
           state: this.resultState,
+          status: response.status ?? null,
+          servedBy: response.servedBy ?? null,
         };
         this.requestPending = false;
         if (this.resultState === "success") this.lastSuccess = this.result;
@@ -311,7 +317,7 @@ class ClusterStore {
       this.operationError = { operation, message: failure };
       if (operation === "request") {
         this.requestPending = false;
-        this.lastAttempt = { result: `Request failed: ${failure}`, state: "error" };
+        this.lastAttempt = { result: `Request failed: ${failure}`, state: "error", status: null, servedBy: null };
         this.result = "Request failed";
         this.resultState = "error";
       }
@@ -350,6 +356,9 @@ class ClusterStore {
     this.lastSuccess = "Unsent";
     this.requestPending = false;
     this.lastAttempt = null;
+    this.requestHistory = [];
+    this.batchRunning = false;
+    this.batchRequestActive = false;
   }
 
   releaseLab(lab) {
@@ -1506,6 +1515,87 @@ class ReadinessComponent extends HTMLElement {
 customElements.define("markata-k8s-view", class extends LabComponent {});
 customElements.define("markata-k8s-topology", class extends LabComponent {});
 customElements.define("markata-k8s-action", class extends LabComponent {});
+
+class TrafficComponent extends LabComponent {
+  connectedCallback() {
+    this.store = storeFor(this);
+    this.store.views.add(this);
+    this.innerHTML = `<section aria-label="Simulated request transcript"><p>One explicit request, or six sequential requests. Destinations are shown only when their identity matches a current Pod snapshot.</p><button type="button" data-traffic="one">Send one</button> <button type="button" data-traffic="six">Send six</button><p data-traffic-status role="status" aria-live="polite">No traffic sent.</p><ol data-traffic-history></ol></section>`;
+    this.oneButton = this.querySelector('[data-traffic="one"]');
+    this.sixButton = this.querySelector('[data-traffic="six"]');
+    this.oneButton.addEventListener("click", this);
+    this.sixButton.addEventListener("click", this);
+    this.render();
+  }
+
+  disconnectedCallback() {
+    this.oneButton?.removeEventListener("click", this);
+    this.sixButton?.removeEventListener("click", this);
+    this.store?.views.delete(this);
+  }
+
+  handleEvent(event) {
+    if (event.currentTarget.disabled) return;
+    if (event.currentTarget === this.oneButton) void this.sendOne();
+    else void this.sendSix();
+  }
+
+  async sendOne() {
+    if (!this.store.requestAdmission().allowed) return;
+    await this.store.perform("request");
+    if (this.store.lastAttempt && !this.store.closed) {
+      this.store.requestHistory = [...this.store.requestHistory.slice(-5), { ...this.store.lastAttempt }];
+    }
+    this.store.notify();
+    this.render();
+  }
+
+  async sendSix() {
+    const store = this.store;
+    if (store.batchRunning || !store.requestAdmission().allowed) return;
+    store.requestHistory = [];
+    store.batchRunning = true;
+    store.notify();
+    try {
+      for (let i = 0; i < 6; i++) {
+        if (store.closed || !store.article.connected || store.article.resetPhase || store.cleanup || store.cleanupError !== null || !store.lab) break;
+        store.batchRequestActive = true;
+        await store.perform("request");
+        store.batchRequestActive = false;
+        if (store.closed || !store.article.connected || store.article.resetPhase || store.cleanup || store.cleanupError !== null) break;
+        const attempt = store.lastAttempt;
+        if (!attempt) break;
+        store.requestHistory = [...store.requestHistory.slice(-5), { ...attempt }];
+        store.notify();
+        if (attempt.state === "error") break;
+      }
+    } finally {
+      store.batchRequestActive = false;
+      store.batchRunning = false;
+      store.notify();
+    }
+  }
+
+  render() {
+    if (!this.isConnected || !this.store) return;
+    const store = this.store;
+    this.oneButton.disabled = store.batchRunning || !store.requestAdmission().allowed;
+    this.sixButton.disabled = store.batchRunning || !store.requestAdmission().allowed;
+    const currentAttempt = store.lastAttempt;
+    this.querySelector('[data-traffic-status]').textContent = store.batchRunning
+      ? `Sending request ${Math.min(store.requestHistory.length + 1, 6)} of 6…`
+      : currentAttempt ? `Latest result: ${currentAttempt.result}` : "No request sent.";
+    const list = this.querySelector('[data-traffic-history]');
+    list.replaceChildren(...store.requestHistory.map((entry, index) => {
+      const row = document.createElement("li");
+      const snapshot = store.resourceSnapshots.pods || [];
+      const identity = entry.servedBy && snapshot.find(pod => pod.metadata?.uid === entry.servedBy.uid && pod.metadata?.name === entry.servedBy.name);
+      row.textContent = `Request ${index + 1}: ${entry.result}; answered by ${identity ? identity.metadata.name : "Unknown"}`;
+      return row;
+    }));
+  }
+}
+customElements.define("markata-k8s-traffic", TrafficComponent);
 customElements.define("markata-k8s-readiness", ReadinessComponent);
 customElements.define("markata-k8s-workspace", WorkspaceComponent);
 
