@@ -654,6 +654,9 @@ func TestGitPublisherFetchesAndPushesFromShallowCheckout(t *testing.T) {
 	}
 	gitForReviewTest(t, upstream, "clone", "-q", "--depth=1", "--branch", branch, "file://"+bareURL, shallow)
 	gitForReviewTest(t, shallow, "remote", "set-url", "origin", publisherTestOrigin)
+	// CI runners have no global identity to fall back on for commit-tree.
+	gitForReviewTest(t, shallow, "config", "user.name", "Markata Review")
+	gitForReviewTest(t, shallow, "config", "user.email", "markata-review@example.com")
 	gitForReviewTest(t, upstream, "commit", "-q", "--allow-empty", "-m", "third")
 	gitForReviewTest(t, upstream, "push", "-q", "origin", "HEAD:"+publisherTestBranch)
 	advanced := isolatedGit(t, upstream, "rev-parse", "HEAD")
