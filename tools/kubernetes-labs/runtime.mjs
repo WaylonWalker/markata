@@ -136,7 +136,13 @@ export function openLab({
   let service;
   let routingGeneration = 0;
   let serviceGeneration = -1;
+  let observationSequence = 0;
+  let serviceObservationSequence = -1;
+  let serviceResourceVersionFloor = null;
+  let awaitingFreshEndpointSlice = false;
   const endpointSliceGenerations = new Map();
+  const endpointSliceObservationVersions = new Map();
+  const endpointSliceObservationSequences = new Map();
   let routingInitialized = false;
   let isBroken = broken;
   let probeFailed = false;
@@ -176,6 +182,7 @@ export function openLab({
     const key = resourceKey(value);
     const operation = event === "delete" ? "delete" : event;
     if (!["add", "update", "delete"].includes(operation)) return;
+    const sequence = ++observationSequence;
     const map = resources[kind];
     if (operation === "delete") map.delete(key);
     else map.set(key, value);
@@ -184,14 +191,32 @@ export function openLab({
         service = undefined;
         serviceGeneration = -1;
         routingGeneration++;
+        awaitingFreshEndpointSlice = true;
+        serviceResourceVersionFloor = null;
+        serviceObservationSequence = -1;
       } else {
+        if (!service && awaitingFreshEndpointSlice) {
+          serviceResourceVersionFloor = numericResourceVersion(value.metadata?.resourceVersion);
+          serviceObservationSequence = sequence;
+        }
         service = value;
         serviceGeneration = routingGeneration;
       }
     }
     if (kind === "endpointslices") {
-      if (operation === "delete") endpointSliceGenerations.delete(key);
-      else endpointSliceGenerations.set(key, routingGeneration);
+      if (operation === "delete") {
+        endpointSliceGenerations.delete(key);
+        endpointSliceObservationVersions.delete(key);
+        endpointSliceObservationSequences.delete(key);
+      } else {
+        const version = endpointSliceObservationVersion(value);
+        const previousVersion = endpointSliceObservationVersions.get(key);
+        if (previousVersion !== version || !endpointSliceGenerations.has(key)) {
+          endpointSliceGenerations.set(key, routingGeneration);
+          endpointSliceObservationSequences.set(key, sequence);
+        }
+        endpointSliceObservationVersions.set(key, version);
+      }
     }
     if (kind === "services" || kind === "endpointslices") updateRoutingState();
     const change = Object.freeze({ type: operation, kind, resource: cloneAndFreeze(value) });
@@ -202,9 +227,41 @@ export function openLab({
     notify();
   }
   function updateRoutingState() {
-    const currentSliceObserved = [...endpointSlices.keys()].some(key =>
-      endpointSliceGenerations.get(key) === routingGeneration);
+    const currentSliceObserved = [...endpointSlices.keys()].some(isCurrentEndpointSliceObservation);
     routingInitialized = Boolean(service) && serviceGeneration === routingGeneration && currentSliceObserved;
+  }
+  function isCurrentEndpointSliceObservation(key) {
+    if (endpointSliceGenerations.get(key) !== routingGeneration) return false;
+    if (!awaitingFreshEndpointSlice) return true;
+    const sliceVersion = numericResourceVersion(endpointSlices.get(key)?.metadata?.resourceVersion);
+    // Informers can deliver a queued slice callback after Service recreation.
+    // The pinned engine uses cluster-wide numeric resource versions, so compare
+    // revisions when available; otherwise fail closed to callback order.
+    if (serviceResourceVersionFloor !== null && sliceVersion !== null) {
+      return compareNumericResourceVersions(sliceVersion, serviceResourceVersionFloor) > 0;
+    }
+    return endpointSliceObservationSequences.get(key) > serviceObservationSequence;
+  }
+  function endpointSliceObservationVersion(slice) {
+    // Identical delayed callbacks must not turn old route data into new evidence.
+    return JSON.stringify({
+      uid: slice.metadata?.uid ?? null,
+      resourceVersion: slice.metadata?.resourceVersion ?? null,
+      labels: slice.metadata?.labels ?? null,
+      addressType: slice.addressType ?? null,
+      ports: slice.ports ?? null,
+      endpoints: slice.endpoints ?? null,
+    });
+  }
+  function numericResourceVersion(value) {
+    if (typeof value !== "string" && typeof value !== "number") return null;
+    const version = String(value);
+    if (!/^\d+$/.test(version)) return null;
+    return version.replace(/^0+(?=\d)/, "");
+  }
+  function compareNumericResourceVersions(left, right) {
+    if (left.length !== right.length) return left.length > right.length ? 1 : -1;
+    return left === right ? 0 : left > right ? 1 : -1;
   }
   function endpointCount() {
     return [...endpointSlices.values()].flatMap(slice => slice.endpoints ?? [])
@@ -216,8 +273,7 @@ export function openLab({
       serviceReady: Boolean(service),
       selectorApp: service?.spec?.selector?.app ?? null,
       endpointCount: endpointCount(),
-      endpointSliceObserved: [...endpointSlices.keys()].some(key =>
-        endpointSliceGenerations.get(key) === routingGeneration),
+      endpointSliceObserved: [...endpointSlices.keys()].some(isCurrentEndpointSliceObservation),
       routingInitialized: !closed && routingInitialized && Boolean(service),
       // A known Service plus an EndpointSlice informer event is enough
       // to enable a request. Zero matching endpoints is a meaningful result.
