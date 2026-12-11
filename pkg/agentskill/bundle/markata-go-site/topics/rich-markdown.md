@@ -298,6 +298,10 @@ Executable installed wheels can render from read-only site-packages. Preserve
 the executable bit when packaging; prefer the persistent Go server for frequent
 interactive renders. See the Python renderer guide for packaging and size details.
 
+## Searchable tables
+
+Wrap one GFM table in `::: md-table` to opt in to reader-side search and a column selector. Ordinary Markdown tables remain sortable without search controls. Keep all data in the Markdown body for static reading and print. Do not use the component for a two-row table when ordinary prose or a comparison is clearer.
+
 ## Terminal and engineering reports
 
 Use `md-terminal` around separate command and output fences, with optional `data-label`, `data-exit-code` and `data-duration-ms`. Include metadata only from actual observed evidence; if unknown, omit it. Never fabricate successful exits or present a recorded transcript as live. Strip control sequences and secrets before publishing. Compose multiple steps with existing Markdown headings, roads or collapsible admonitions.

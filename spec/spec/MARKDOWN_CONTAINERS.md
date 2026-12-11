@@ -197,6 +197,10 @@ Implementations SHOULD test at minimum:
 4. named and attributed `:::` lines are treated as openers
 5. bare colon-only markers are the documented closing form
 
+## Searchable tables
+
+A `md-table` container with one direct simple table (one body, rectangular cells) opts in to client-side case-insensitive substring search across all cells or a selected column. It MUST preserve the source table, sorting, authored hidden rows, and complete no-JS/print output. Controls MUST be keyboard accessible, report the visible row count, and initialize idempotently during partial navigation and preview updates. Unsupported shapes remain readable ordinary tables. Search MUST NOT execute code, persist reader input, or make network requests.
+
 ## Recorded terminal transcripts
 
 An `md-terminal` container MUST render a static summary with an escaped `data-label` or the default "Terminal transcript". When explicitly present and valid, `data-exit-code` (unsigned 8-bit decimal) and `data-duration-ms` (unsigned 32-bit decimal) MUST display canonical numeric text. Missing/invalid values MUST be omitted. The original Markdown body and code fences MUST remain unchanged, readable without JavaScript, and independently copyable. This is authored evidence, not verified execution; rendering MUST NOT execute commands or invoke a shell.

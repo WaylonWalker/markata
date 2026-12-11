@@ -2,6 +2,92 @@
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
   const numberPattern = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?$/i;
 
+  // A Markdown container opts in to search; ordinary tables retain existing sorting.
+  const searches = new WeakMap();
+
+  function initializeSearch(table) {
+    const wrapper = table.parentElement;
+    if (!wrapper?.classList.contains('md-table') ||
+        wrapper.querySelectorAll(':scope > table').length !== 1 ||
+        table.tBodies.length !== 1) return;
+    const body = table.tBodies[0];
+    const header = table.tHead?.rows[table.tHead.rows.length - 1];
+    if (!header || Array.from(header.cells).some(cell => cell.colSpan !== 1 || cell.rowSpan !== 1)) return;
+    const rows = () => Array.from(body.rows);
+    if (rows().some(row => row.cells.length !== header.cells.length ||
+        Array.from(row.cells).some(cell => cell.colSpan !== 1 || cell.rowSpan !== 1))) return;
+
+    const previous = searches.get(table);
+    if (previous?.toolbar.parentElement === wrapper && previous.body === body && previous.header === header) {
+      previous.apply();
+      return;
+    }
+    // Preview replacement can retain the container while replacing the table.
+    wrapper.querySelectorAll(':scope > [data-markata-table-search]').forEach(node => node.remove());
+    const toolbar = document.createElement('div');
+    toolbar.setAttribute('data-markata-table-search', '');
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'search';
+    input.placeholder = 'Search rows';
+    label.append('Search rows ', input);
+
+    const columnLabel = document.createElement('label');
+    const column = document.createElement('select');
+    const all = document.createElement('option');
+    all.value = '';
+    all.textContent = 'All columns';
+    column.append(all);
+    Array.from(header.cells).forEach((cell, index) => {
+      const option = document.createElement('option');
+      option.value = String(index);
+      option.textContent = cell.textContent.trim() || 'Column ' + (index + 1);
+      column.append(option);
+    });
+    columnLabel.append('Column ', column);
+    const reset = document.createElement('button');
+    reset.type = 'button';
+    reset.textContent = 'Clear search';
+    const status = document.createElement('span');
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    toolbar.append(label, columnLabel, reset, status);
+
+    function apply() {
+      const query = input.value.trim().toLocaleLowerCase();
+      const current = rows();
+      let visible = 0;
+      current.forEach(row => {
+        // Only restore rows hidden by this feature, not authored hidden rows.
+        if (row.hasAttribute('data-markata-search-hidden')) {
+          row.removeAttribute('data-markata-search-hidden');
+          row.hidden = false;
+        }
+        if (row.hidden) return;
+        const cells = column.value === '' ? Array.from(row.cells) : [row.cells[Number(column.value)]];
+        const match = !query || cells.some(cell => cell?.textContent.toLocaleLowerCase().includes(query));
+        if (!match) {
+          row.setAttribute('data-markata-search-hidden', '');
+          row.hidden = true;
+        } else {
+          visible++;
+        }
+      });
+      status.textContent = visible + ' of ' + current.length + ' rows';
+    }
+    input.addEventListener('input', apply);
+    column.addEventListener('change', apply);
+    reset.addEventListener('click', () => {
+      input.value = '';
+      column.value = '';
+      apply();
+      input.focus();
+    });
+    wrapper.insertBefore(toolbar, table);
+    searches.set(table, { toolbar, body, header, apply });
+    apply();
+  }
+
   function initializeTables(root) {
     const selector = root === document ? '.post-content table thead' : 'table thead';
     root.querySelectorAll(selector).forEach((head) => {
@@ -9,6 +95,8 @@
       const body = table?.tBodies[0];
       const headerRow = head.rows[head.rows.length - 1];
       if (!table || !body || !headerRow) return;
+
+      initializeSearch(table);
 
       Array.from(headerRow.cells).forEach((cell, column) => {
         const label = cell.textContent.trim();
