@@ -472,18 +472,38 @@ operation is reconciling, except that the fixed simulated request may overlap
 an Apply or observed Pod deletion only when current Pod and EndpointSlice
 snapshots exist. The six-request batch remains unavailable during those
 mutations and exposes its disabled reason. The single request requires current
-Pod and EndpointSlice snapshots and
-EndpointSlice snapshots and reports the actual engine response while those
-resources change. It does not claim a settled route. Other operations remain
-serialized. When a focused Pod-delete control is replaced during rendering,
-move focus to the workspace's live status and keep it there through replacement
-observation. The article places `k8s-topology` and a separate `k8s-action`
-request beside the two editor placements; all use the same cluster store. The
-static fallback contains prose and YAML descriptions but no inactive controls.
-Its JavaScript-required diagnostics remain in the no-JavaScript HTML. After
-hydration, every workspace placement replaces that copy with a status derived
-from the shared cluster's current observations, applied config, and latest
-request result.
+Pod and EndpointSlice snapshots and reports the actual engine response while
+those resources change. It does not claim a settled route. Other operations
+remain serialized. When a focused Pod-delete control is replaced during
+rendering, move focus to the workspace's live status and keep it there through
+replacement observation. The article places `k8s-topology` and a separate
+`k8s-action` request beside the two editor placements; all use the same cluster
+store. The static fallback contains prose and YAML descriptions but no
+inactive controls. Its JavaScript-required diagnostics remain in the
+no-JavaScript HTML. After hydration, every workspace placement replaces that
+copy with a status derived from the shared cluster's current observations,
+applied config, and latest request result.
+
+### Official kubectl browser research (#2302)
+
+The separate Unkernel proof runs the checksum-pinned official Linux/arm64
+`kubectl` binary against a research-only local API bridge backed by the same
+in-memory Webernetes `Cluster` as its harness view. The verified subset is API
+discovery, `kubectl get pods`, and a Pod watch that receives a post-start Pod
+addition; a subsequent list contains the same Pod identity. The browser test
+blocks external DNS and asserts zero off-origin requests and bounded watch,
+VM, and Cluster cleanup. The exact reproduction, asset hashes, and measured
+results live in `tools/kubernetes-labs/wasm-cli-research.md`.
+
+This proof does not make the article workspace's fixed simulated command
+subset a real kubectl integration. It does not establish kubectl mutations,
+article-view reflection, watch reconnect or resource-version semantics,
+support for other resources, K9s, or general Kubernetes API compatibility.
+Do not claim those capabilities until separate tests prove them. The measured
+1 GiB guest-memory setting is a configured limit, not a peak-memory result;
+the roughly 58 MiB binary and 11 MiB Unkernel bundle also need a product-size
+and startup review before this research can be considered for reader delivery.
+
 Independent YAML-editor and terminal fences are not supported in this slice;
 keep the change surface and simulated command input inside `k8s-workspace`.
 Other existing views and request actions can be placed separately and share
