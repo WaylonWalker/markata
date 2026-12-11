@@ -535,6 +535,40 @@ for (const replicas of [1, 3]) {
   });
 }
 
+test("a second request is rejected while the first fetch owns the identity correlation lock", { timeout: 30000 }, async () => {
+  let releaseFetch;
+  let fetchStarted;
+  const started = new Promise(resolve => { fetchStarted = resolve; });
+  const gate = new Promise(resolve => { releaseFetch = resolve; });
+  let cluster;
+  const lab = openLab({ clusterFactory: options => {
+    cluster = new Cluster(options);
+    const fetch = cluster.fetch.bind(cluster);
+    cluster.fetch = async (...args) => {
+      fetchStarted();
+      await gate;
+      return fetch(...args);
+    };
+    return cluster;
+  } });
+  try {
+    await lab.ready;
+    await lab.waitForConvergence();
+    await until(() => lab.snapshot().filter(pod => pod.ready).length === 2);
+    const firstRequest = lab.request();
+    await started;
+    await assert.rejects(lab.request(), /A simulated request is already in flight/);
+    releaseFetch();
+    const result = await firstRequest;
+    assert.equal(result.status, 200);
+    assert.ok(result.servedBy);
+    assert.ok(lab.snapshot().some(pod => pod.uid === result.servedBy.uid && pod.name === result.servedBy.name));
+  } finally {
+    releaseFetch();
+    await lab.close();
+  }
+});
+
 test("routing stays pending if the EndpointSlice informer has delivered no event", { timeout: 30000 }, async () => {
   const lab = openLab({
     replicas: 0,
