@@ -373,14 +373,22 @@ informer snapshots through `resourceSnapshot(kind)` and
 integration must use this contract and typed adapter operations, never a
 second simulated resource store.
 
-The admitted edit surface is limited to Deployment `spec.replicas` (1–5) and
-Service `spec.selector.app` (`web` or `missing`). Original YAML, edited YAML,
-last applied configuration, desired configuration, and observed engine state
-are separate values. Apply acceptance records intent only; the workspace is
-settled only after the observed Deployment reports the desired ready replica
-count, every desired Pod reports Ready, and the Service selector and
-EndpointSlice state match the desired configuration. Request admission follows
-current observed state, not the last command or Apply result.
+The admitted edit surface is limited to a fixed two-document YAML stream: a
+Deployment named `web` and a Service named `web`. Accept the canonical block
+form and the original compact flow-map form for these exact documents. Blank
+lines and YAML comments may appear between or after admitted entries. Only
+Deployment
+`spec.replicas` (1–5) and Service `spec.selector.app` (`web` or `missing`) may
+change. The block form requires two-space indentation increments and key order;
+tabs are rejected. Extra fields, documents, aliases, tags, and unsupported
+syntax remain rejected; this is a narrow admission parser, not general YAML
+support. Original YAML, edited YAML, last applied configuration, desired
+configuration, and observed engine state are separate values. Apply acceptance
+records intent only; the workspace is settled only after the observed
+Deployment reports the desired ready replica count, every desired Pod reports
+Ready, and the Service selector and EndpointSlice state match the desired
+configuration. Request admission follows current observed state, not the last
+command or Apply result.
 
 Lead the workspace with a compact resource map built from actual snapshots:
 Deployment → ReplicaSet → Pod cards, then Service → observed EndpointSlice

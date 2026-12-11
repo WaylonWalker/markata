@@ -218,6 +218,13 @@ request result stays beside Service. A concise editor status avoids repeating
 the resource map's observed values. After hydration, each placement replaces
 its JavaScript-required fallback diagnostic with concise status from the shared
 cluster.
+
+The editor starts with conventional block-style YAML and also accepts the
+original compact flow-map form. Keep the fixed Deployment and Service documents
+in their declared key order and indentation. Use spaces, not tabs. Blank lines
+and YAML comments are allowed; extra fields, documents, aliases, and unsupported
+syntax are rejected.
+This is a fixed-fixture editor, not a general manifest editor.
 The YAML editor and command input share the `k8s-workspace` fence in this
 slice. Separate editor and terminal fences are not yet supported.
 The article also places a separate `k8s-topology` and `k8s-action` request

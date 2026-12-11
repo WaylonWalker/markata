@@ -465,15 +465,20 @@ func (f labFence) component(fixture string) string {
   <p class="k8s-workspace__observed-label" data-observed-summary>Actual snapshots appear here after the cluster starts.</p>
   <details class="k8s-workspace__editor" open>
     <summary>Change the fixture YAML</summary>
-    <label><span>Edited manifest · fixed fields</span><textarea data-editor rows="8" spellcheck="false" disabled>apiVersion: apps/v1
+    <label><span>Edited manifest · fixed fields</span><textarea data-editor rows="14" spellcheck="false" disabled>apiVersion: apps/v1
 kind: Deployment
-metadata: {name: web}
-spec: {replicas: 2}
+metadata:
+  name: web
+spec:
+  replicas: 2
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: web}
-spec: {selector: {app: web}}</textarea>
+metadata:
+  name: web
+spec:
+  selector:
+    app: web</textarea>
     </label>
     <p class="k8s-workspace__config-state" data-config-state>Draft and last applied values match: 2 replicas, selector app web.</p>
     <div class="k8s-workspace__editor-actions"><span data-control data-op="apply">Apply YAML</span><span id="k8s-workspace-diagnostic" data-diagnostic role="status" aria-live="polite" tabindex="-1">JavaScript is required. This static article does not start a cluster.</span></div>
@@ -483,13 +488,18 @@ spec: {selector: {app: web}}</textarea>
   <p class="k8s-workspace__terminal-hint" data-terminal-hint hidden>Scroll horizontally to read the full output.</p>
   <details><summary>Original YAML / fixed fixture</summary><pre data-original>apiVersion: apps/v1
 kind: Deployment
-metadata: {name: web}
-spec: {replicas: 2}
+metadata:
+  name: web
+spec:
+  replicas: 2
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: web}
-spec: {selector: {app: web}}</pre></details>
+metadata:
+  name: web
+spec:
+  selector:
+    app: web</pre></details>
   <details class="k8s-workspace__tools"><summary>Observed resource inspector</summary><pre data-resource-inspector>No observed resources.</pre></details>
 </section></markata-k8s-workspace>`, attrs, html.EscapeString(f.cluster), html.EscapeString(f.title))
 	}

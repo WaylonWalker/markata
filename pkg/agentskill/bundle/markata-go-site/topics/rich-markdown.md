@@ -319,7 +319,7 @@ root-relative assets with the default post
 template at the site origin root; custom templates and URL subpaths are not
 supported.
 Public author-configurable labs await issue #2279. Use the fixed selector
-article for the exact inline YAML contract. See `docs/guides/kubernetes-selector-lab.md`.
+article for the exact admitted YAML contract. See `docs/guides/kubernetes-selector-lab.md`.
 
 The experimental `k8s-workspace` fence requires both its `fixture` field and
 the referenced `k8s-cluster` definition to use the fixed `selector-match`
@@ -351,7 +351,12 @@ Service. The YAML editor and command input share one `k8s-workspace` fence in
 this slice; separate editor and terminal fences are not supported yet.
 The static HTML retains its JavaScript-required diagnostic. After hydration,
 each placement reports concise shared-operation status; the map and editor
-already show observed resources and applied configuration.
+already show observed resources and applied configuration. Start the workspace
+editor with conventional block-style YAML; the previous compact flow-map form
+is also accepted. Keep the exact fixed Deployment and Service documents, key
+order, and nested indentation. Use spaces, not tabs. Blank lines and comments
+are allowed, while extra fields, documents, aliases, and unsupported syntax
+are rejected.
 
 For the fixed readiness lesson, define two clusters with
 `fixture: readiness-probe`, then reference them once with a `k8s-readiness`

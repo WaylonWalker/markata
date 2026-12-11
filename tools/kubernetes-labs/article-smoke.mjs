@@ -1226,9 +1226,34 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   assert.equal(applyReadyGate.settledBeforeReady, false, "Apply waits while Running Pods and the Deployment still report zero Ready replicas");
   assert.ok(applyReadyGate.elapsed >= 200, `Apply settles only after Ready Pod and Deployment observations arrive: ${applyReadyGate.elapsed}ms`);
   const setWorkspace = async (replicas, selector) => {
-    const yaml = `apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\nspec: {replicas: ${replicas}}\n---\napiVersion: v1\nkind: Service\nmetadata: {name: web}\nspec: {selector: {app: ${selector}}}`;
+    const yaml = `apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: ${replicas}\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  selector:\n    app: ${selector}`;
     await evaluate(`${workspace}.editor.value=${JSON.stringify(yaml)}; ${workspace}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
   };
+  const initialWorkspaceYAML = await evaluate(`${workspace}.editor.value`);
+  assert.match(initialWorkspaceYAML, /metadata:\n  name: web\nspec:\n  replicas: 2/, "the editor starts with ordinary block-style Kubernetes YAML");
+  await evaluate(`${workspace}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
+  assert.match(await evaluate(`${workspace}.querySelector('[data-diagnostic]').textContent`), /Draft accepted for the fixed fixture\. Apply is still required\./, "the default block-style manifest passes the fixed admission parser");
+  const commentedYAML = `# Fixed Deployment and Service documents\n${initialWorkspaceYAML.replace("  replicas: 2", "  replicas: 2 # desired workload size")}`;
+  await evaluate(`${workspace}.editor.value=${JSON.stringify(commentedYAML)}; ${workspace}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
+  assert.deepEqual(await evaluate(`[${workspace}.draft.replicas,${workspace}.draft.selector]`), [2, "web"], "full-line and inline YAML comments do not change the admitted config");
+  assert.match(await evaluate(`${workspace}.editor.value`), /replicas: 2 # desired workload size/, "rendering preserves comments in an admitted draft");
+  const badIndentation = initialWorkspaceYAML.replace("  replicas: 2", "    replicas: 2");
+  await evaluate(`${workspace}.editor.value=${JSON.stringify(badIndentation)}; ${workspace}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
+  assert.match(await evaluate(`${workspace}.querySelector('[data-diagnostic]').textContent`), /Unsupported YAML/, "block-style input with invalid Kubernetes nesting is rejected");
+  const tabIndentation = initialWorkspaceYAML.replace("  replicas: 2", "\treplicas: 2");
+  await evaluate(`${workspace}.editor.value=${JSON.stringify(tabIndentation)}; ${workspace}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
+  assert.match(await evaluate(`${workspace}.querySelector('[data-diagnostic]').textContent`), /spaces, not tabs/, "tab indentation is rejected with an explicit fix");
+  const previousFlowYAML = `apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\nspec: {replicas: 2}\n---\napiVersion: v1\nkind: Service\nmetadata: {name: web}\nspec: {selector: {app: web}}`;
+  await evaluate(`${workspace}.editor.value=${JSON.stringify(previousFlowYAML)}; ${workspace}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
+  assert.deepEqual(await evaluate(`[${workspace}.draft.replicas,${workspace}.draft.selector]`), [2, "web"], "the previous fixed flow-map representation remains accepted");
+  const extraFieldYAML = initialWorkspaceYAML.replace("  replicas: 2", "  replicas: 2\n  template: {} ");
+  await evaluate(`${workspace}.editor.value=${JSON.stringify(extraFieldYAML)}; ${workspace}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
+  assert.match(await evaluate(`${workspace}.querySelector('[data-diagnostic]').textContent`), /Unsupported YAML/, "fields outside the admitted manifest envelope remain rejected");
+  const extraDocumentYAML = `${initialWorkspaceYAML}\n---\napiVersion: v1\nkind: ConfigMap`;
+  await evaluate(`${workspace}.editor.value=${JSON.stringify(extraDocumentYAML)}; ${workspace}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
+  assert.match(await evaluate(`${workspace}.querySelector('[data-diagnostic]').textContent`), /Unsupported YAML/, "additional YAML documents remain rejected");
+  await setWorkspace(2, "web");
+  await evaluate(`${workspace}.localDiagnostic=""; ${workspace}.render()`);
   await evaluate(`${workspace}.querySelector('[data-op="start"]').click()`);
   await until(`${workspace}.store.requestAdmission().allowed && ${workspace}.store.pods.length === 2`);
   const hydratedWorkspaceDiagnostics = `Array.from(document.querySelectorAll("markata-k8s-workspace"))

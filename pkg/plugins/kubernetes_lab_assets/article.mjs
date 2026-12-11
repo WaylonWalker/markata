@@ -748,18 +748,51 @@ class LabComponent extends HTMLElement {
 }
 
 function parseWorkspaceYAML(source) {
-  const lines = source.trim().split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-  const expected = [
-    "apiVersion: apps/v1", "kind: Deployment", "metadata: {name: web}", "spec: {replicas: N}", "---",
-    "apiVersion: v1", "kind: Service", "metadata: {name: web}", "spec: {selector: {app: VALUE}}",
-  ];
-  if (lines.length !== expected.length) throw new Error("Unsupported YAML: only the fixed Deployment and Service documents are admitted.");
-  for (let i = 0; i < lines.length; i++) {
-    if (i === 3 || i === 8) continue;
-    if (lines[i] !== expected[i]) throw new Error(`Unsupported YAML at line ${i + 1}: ${lines[i]}`);
-  }
-  const replicas = Number(lines[3].match(/^spec: \{replicas: (.+)\}$/)?.[1]);
-  const selector = lines[8].match(/^spec: \{selector: \{app: (.+)\}\}$/)?.[1];
+  const input = String(source ?? "");
+  if (input.includes("\t")) throw new Error("Unsupported YAML indentation: use spaces, not tabs.");
+  const lines = input.split(/\r?\n/)
+    .map((sourceLine, index) => {
+      const withoutComment = sourceLine.trimStart().startsWith("#") ? "" : sourceLine.replace(/\s+#.*$/, "");
+      return { line: index + 1, text: withoutComment.trimEnd() };
+    })
+    .filter(({ text }) => text.trim().length > 0);
+  const genericError = () => new Error("Unsupported YAML: edit only the fixed Deployment replicas or Service selector in the two-document workspace manifest.");
+  const flow = lines.map(({ text }) => text.trim());
+  const flowReplicas = flow[3]?.match(/^spec: \{replicas: ([^{}]+)\}$/)?.[1];
+  const flowSelector = flow[8]?.match(/^spec: \{selector: \{app: ([^{}]+)\}\}$/)?.[1];
+  const flowShape = flow.length === 9
+    && flow[0] === "apiVersion: apps/v1"
+    && flow[1] === "kind: Deployment"
+    && flow[2] === "metadata: {name: web}"
+    && flowReplicas !== undefined
+    && flow[4] === "---"
+    && flow[5] === "apiVersion: v1"
+    && flow[6] === "kind: Service"
+    && flow[7] === "metadata: {name: web}"
+    && flowSelector !== undefined;
+
+  const block = lines.map(({ text }) => text);
+  const blockReplicas = block[5]?.match(/^  replicas: ([^\s]+)$/)?.[1];
+  const blockSelector = block[13]?.match(/^    app: ([^\s]+)$/)?.[1];
+  const blockShape = block.length === 14
+    && block[0] === "apiVersion: apps/v1"
+    && block[1] === "kind: Deployment"
+    && block[2] === "metadata:"
+    && block[3] === "  name: web"
+    && block[4] === "spec:"
+    && blockReplicas !== undefined
+    && block[6] === "---"
+    && block[7] === "apiVersion: v1"
+    && block[8] === "kind: Service"
+    && block[9] === "metadata:"
+    && block[10] === "  name: web"
+    && block[11] === "spec:"
+    && block[12] === "  selector:"
+    && blockSelector !== undefined;
+
+  if (!flowShape && !blockShape) throw genericError();
+  const replicas = Number(flowShape ? flowReplicas : blockReplicas);
+  const selector = flowShape ? flowSelector : blockSelector;
   if (!Number.isInteger(replicas) || replicas < 1 || replicas > 5) throw new Error("Unsupported Deployment replicas: use an integer from 1 through 5.");
   if (selector !== "web" && selector !== "missing") throw new Error("Unsupported Service selector app: use web or missing.");
   return Object.freeze({ replicas, selector });
@@ -1094,7 +1127,7 @@ class WorkspaceComponent extends HTMLElement {
   set draft(value) { if (this.store) this.store.workspaceDraft = value; }
 
   workspaceYAML(config) {
-    return `apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\nspec: {replicas: ${config.replicas}}\n---\napiVersion: v1\nkind: Service\nmetadata: {name: web}\nspec: {selector: {app: ${config.selector}}}`;
+    return `apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: ${config.replicas}\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  selector:\n    app: ${config.selector}`;
   }
 
   changedFieldCount() {
@@ -1110,8 +1143,9 @@ class WorkspaceComponent extends HTMLElement {
     const cleanupBlocked = Boolean(this.store.cleanupReason || this.store.article.resetReason);
     const canApply = started && !busy && !cleanupBlocked && this.draft && this.changedFieldCount() === 1;
     if (this.editor && document.activeElement !== this.editor && this.draft) {
-      const expected = this.workspaceYAML(this.draft);
-      if (this.editor.value !== expected) this.editor.value = expected;
+      let editorDraft;
+      try { editorDraft = parseWorkspaceYAML(this.editor.value); } catch { /* Preserve invalid drafts until the author fixes or resets them. */ }
+      if (!sameWorkspaceConfig(editorDraft, this.draft)) this.editor.value = this.workspaceYAML(this.draft);
     }
     this.querySelector('[data-op="start"]').hidden = started;
     this.querySelector('[data-op="start"]').disabled = started || busy;
