@@ -7,7 +7,9 @@ import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const article = process.argv.includes("--article");
-const root = fileURLToPath(new URL(article ? "./article/output/" : ".", import.meta.url));
+const root = process.env.ARTICLE_OUTPUT_DIR
+  ? resolve(process.env.ARTICLE_OUTPUT_DIR)
+  : fileURLToPath(new URL(article ? "./article/output/" : ".", import.meta.url));
 const chromium = process.env.CHROMIUM_BIN || "chromium";
 const mime = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".woff2": "font/woff2" };
 const server = createServer(async (request, response) => {
@@ -62,7 +64,8 @@ try {
     } else if (message.method === "Network.requestWillBeSent") {
       requests.push(message.params.request.url);
     } else if (message.method === "Runtime.exceptionThrown") {
-      exceptions.push(message.params.exceptionDetails.text);
+      const details = message.params.exceptionDetails;
+      exceptions.push({ text: details.text, exception: details.exception?.description, stack: details.stackTrace?.callFrames?.slice(0, 3) });
     }
   };
   function command(method, params = {}) {
@@ -74,7 +77,9 @@ try {
   }
   async function evaluate(expression) {
     const result = await command("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
-    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
+    if (result.exceptionDetails) {
+      throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
+    }
     return result.result.value;
   }
   async function until(expression, timeoutMs = 30000) {
@@ -148,7 +153,10 @@ try {
 } finally {
   socket?.close();
   server.close();
-  browser.kill("SIGTERM");
-  await new Promise(resolveClose => browser.once("exit", resolveClose));
+  if (browser.exitCode === null && browser.signalCode === null) {
+    const exited = new Promise(resolveClose => browser.once("exit", resolveClose));
+    browser.kill("SIGTERM");
+    if (browser.exitCode === null && browser.signalCode === null) await exited;
+  }
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }

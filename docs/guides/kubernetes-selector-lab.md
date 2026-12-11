@@ -89,11 +89,11 @@ hooks = ["default", "experimental_kubernetes_labs"]
 ```
 
 Place a view where readers first encounter the Service. Put its actions beside
-the paragraphs that explain them. Both `k8s-view` and `k8s-topology` include a
-start button. Every cluster used by an action needs at least one of these
-start-capable views, so a topology fence can start a cluster used by a separate
-action without a redundant `k8s-view`. A cluster definition that no view or
-action uses is a build error. Definitions can appear after their references.
+the paragraphs that explain them. Each view includes a start button. A cluster
+used by an action needs a start control in a `k8s-view`,
+`k8s-topology`, or `k8s-readiness` fence. A cluster definition that no view,
+topology, action, or readiness comparison uses is a build error. Definitions
+can appear after their references.
 
 ````markdown
 ```k8s-view
@@ -189,3 +189,48 @@ Use `snapshot()` to read Pod identity and readiness. Use `state()` to read
 is a fixture setting. The request result records the latest completed
 NodePort request. Compare Pod UIDs across transitions within each cluster.
 Use distinct seeds if you explicitly set seeds for independent clusters.
+
+## Workspace example
+
+The local article also contains `workspace/`. It defines one cluster with
+`fixture: selector-match`, then places its observed resource map, YAML editor,
+simulated terminal, topology, and request action separately. The `k8s-yaml`
+and `k8s-kubectl` fences each require the same cluster name and
+`fixture: selector-match`. All placements resolve one article-scoped store; a
+fence does not start a second cluster.
+
+Edit only one admitted field per Apply: Deployment replicas (1–5) or Service
+`spec.selector.app` (`web` or `missing`). Apply is complete only after resource
+snapshots report the desired Pods, Service selector, and EndpointSlice state.
+The `k8s-yaml` fence contains the editor and explicit Apply control. The
+separate `k8s-kubectl` fence supports only `kubectl get
+pods|deployments|replicasets|services|endpointslices`, optional `-o
+yaml|json`, and `kubectl describe pod NAME`. Its output comes from the same
+observed resource snapshots as the resource map; list wrappers only format
+those items and are not API-server responses. Unsupported YAML and command
+syntax receive explicit diagnostics. This is a simulated command subset, not
+the official kubectl binary.
+
+The resource map shows observed Deployment → ReplicaSet → Pod cards and a
+Service → EndpointSlice view. Delete sits with each observed Pod; the simulated
+request sits beside the Service. The YAML editor shows draft, submitted, and
+last applied values without merging them with observed state. Original YAML
+starts collapsed beside the editor. Pod list output keeps name, Ready, and
+status visible on narrow screens; `kubectl describe pod NAME` includes the
+observed UID and node. Reset restores every shared placement to its stopped
+baseline and clears command output from the closed cluster.
+
+The editor starts with conventional block-style YAML and also accepts the
+original compact flow-map form. Keep the fixed Deployment and Service documents
+in their declared key order and indentation. Write replicas as unsigned
+base-10 digits (`1` through `5`); fractions, exponents, signs, and alternate
+numeric notation are rejected. Use spaces, not tabs. Blank lines and YAML
+comments are allowed; extra fields, documents, aliases, and unsupported syntax
+are rejected.
+This is a fixed-fixture editor, not a general manifest editor. The map,
+`k8s-yaml` editor, and `k8s-kubectl` terminal can each be placed separately;
+all use the same named article-scoped cluster store.
+The article also places a separate `k8s-topology` and `k8s-action` request
+against that cluster. The request action may run during Apply or Pod deletion
+when current Pod and EndpointSlice snapshots are available. Its result comes
+from the adapter request; it does not indicate that reconciliation is done.
