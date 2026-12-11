@@ -1,5 +1,7 @@
 # Visual Authoring, Diagrams, and Dashboards
 
+Draw.io development note: `drawio` XML fences and local editor assets are experimental (issue #2211). Do not author them for released sites unless the installed renderer explicitly advertises Draw.io and the requested diagram has been verified. Use Mermaid or Excalidraw for released authoring today. Never recommend a remote Draw.io editor as an offline fallback.
+
 Use this topic when the user says **visual**, **visualize**, **visualization**, **visual post**, **visual article**, **visual report**, **diagram**, **dashboard**, **infographic**, **scorecard**, **status board**, **progress tracker**, **roadmap**, **timeline**, **flowchart**, **architecture map**, **comparison**, or **at a glance**. Also consider it for "show progress", "make this scannable", "draw the flow", or "show what remains." These are *intent keywords*, not names of a specific chat interface or visual product.
 
 The goal is expressive, responsive **published Markdown** using Markata's existing

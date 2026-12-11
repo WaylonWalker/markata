@@ -1,0 +1,109 @@
+name: Draw.io embedded renderer experiment
+on:
+  pull_request:
+    paths:
+      - 'tools/drawio-renderer-spike/**'
+      - '.github/workflows/drawio-renderer-spike.yml'
+      - 'pkg/plugins/drawio*.go'
+      - 'pkg/plugins/excalidraw.go'
+      - 'pkg/plugins/code_fence.go'
+      - 'pkg/plugins/registry.go'
+      - 'pkg/plugins/standalone*.go'
+      - 'pkg/visualizations/drawio*'
+      - 'pkg/visualizations/drawio_bundle/**'
+      - 'pkg/workbench/**'
+      - 'scripts/package-drawio-editor.py'
+      - 'tests/editors/test_drawio.py'
+      - 'go.mod'
+      - 'go.sum'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  goja:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: tools/drawio-renderer-spike
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tools/drawio-renderer-spike/go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare pinned renderer
+        run: bash prepare.sh
+      - name: Render fixtures and benchmark
+        run: |
+          go test -v
+          go test -run '^$' -bench BenchmarkRender -benchtime=3x
+      - name: Build and run without network or external executables
+        run: |
+          CGO_ENABLED=0 go build -trimpath -o drawio-spike .
+          wc -c drawio-spike
+          sudo unshare --net -- /usr/bin/env -i PATH=/nonexistent "$PWD/drawio-spike" "$PWD/flow.drawio" > first.svg
+          sudo unshare --net -- /usr/bin/env -i PATH=/nonexistent "$PWD/drawio-spike" "$PWD/flow.drawio" > second.svg
+          cmp first.svg second.svg
+          grep -q Start first.svg
+          grep -q Finish first.svg
+      - name: Exercise experimental Markata integration
+        working-directory: .
+        run: |
+          cmp tools/drawio-renderer-spike/index.cjs pkg/visualizations/drawio_bundle/index.cjs
+          go test -mod=readonly -tags drawio_experimental ./pkg/plugins ./pkg/visualizations -run '^TestDrawioExperimental' -count=1
+          go test -mod=readonly ./pkg/plugins -run 'Test(ReplaceExcalidrawBlocks|InlineExcalidrawFigure)' -count=1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: drawio-spike-evidence
+          path: |
+            tools/drawio-renderer-spike/first.svg
+            tools/drawio-renderer-spike/go.sum
+            tools/drawio-renderer-spike/index.cjs
+            go.mod
+            go.sum
+          if-no-files-found: ignore
+
+  editor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27'
+          cache: true
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Check local editor source and prepare pinned assets
+        run: |
+          node --check pkg/workbench/web/drawio-workbench.js
+          python scripts/package-drawio-editor.py
+          du -sh pkg/workbench/web/drawio-local
+      - name: Build native editor with local diagrams.net
+        run: |
+          go build -mod=readonly -tags drawio_experimental -trimpath -o /tmp/markata-drawio ./cmd/markata-go
+          wc -c /tmp/markata-drawio
+          /tmp/markata-drawio render --capabilities
+      - name: Install browser runner
+        run: |
+          python -m pip install playwright==1.64.1
+          python -m playwright install --with-deps chromium
+      - name: Test isolated editor and real save
+        env:
+          MARKATA_DRAWIO_ARTIFACTS: /tmp/drawio-browser-evidence
+        run: python tests/editors/test_drawio.py --go-binary /tmp/markata-drawio
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: drawio-browser-evidence
+          path: /tmp/drawio-browser-evidence
+          if-no-files-found: ignore

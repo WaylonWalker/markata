@@ -248,6 +248,9 @@ func buildPresentation(root string, workspace workspaceSource, config lsp.Browse
 	// WASM bytes. Bare Go builds must remain fully functional without them.
 	// Editor CSS precedes theme overrides. Site article layout belongs in the iframe.
 	editorHead := fmt.Sprintf(`<script>window.MARKATA_EXCALIDRAW_RENDERER_VERSION=%q;window.MARKATA_EXCALIDRAW_EXPORT_THEME=%q;window.MARKATA_WASM_VERSION=%q;window.MARKATA_PREVIEW_FINGERPRINT=%q;</script><link rel="stylesheet" href="/editor/codemirror/lib/codemirror.css"><link rel="stylesheet" href="/editor/codemirror/addon/hint/show-hint.css"><link rel="stylesheet" href="/editor/codemirror/addon/dialog/dialog.css"><link rel="stylesheet" href="/editor/lsp.css"><script src="/editor/lsp.js"></script>`, excalidrawVersion, excalidrawTheme, wasmVersion, previewFingerprint)
+	if drawioWorkbenchReady() {
+		editorHead += `<script src="/editor/drawio-workbench.js" defer></script><link rel="stylesheet" href="/editor/drawio-workbench.css">`
+	}
 	for _, name := range []string{"lib/codemirror", "mode/xml/xml", "mode/markdown/markdown", "mode/gfm/gfm", "mode/javascript/javascript", "mode/python/python", "mode/css/css", "mode/htmlmixed/htmlmixed", "addon/mode/overlay", "addon/edit/matchbrackets", "addon/hint/show-hint", "addon/search/searchcursor", "addon/dialog/dialog", "keymap/vim", "keymap/emacs", "keymap/sublime"} {
 		editorHead += `<script src="/editor/codemirror/` + name + `.js"></script>`
 	}
@@ -391,6 +394,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 		}
 		serve(w, r, r.URL.Path, data)
+	case strings.HasPrefix(r.URL.Path, "/editor/drawio-local/"):
+		h.serveDrawioEditorAsset(w, r)
 	case strings.HasPrefix(r.URL.Path, "/editor/"):
 		w.Header().Set("Cache-Control", "no-cache")
 		name := strings.TrimPrefix(r.URL.Path, "/editor/")

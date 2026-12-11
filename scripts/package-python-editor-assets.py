@@ -20,6 +20,7 @@ with zipfile.ZipFile(io.BytesIO(base64.b64decode(assignment.value.value))) as ar
         'search-history.js', 'favicon.ico', 'site-tree.js', 'site-tree.css',
         'site-tree.LICENSE', 'excalidraw-workbench.js', 'excalidraw-workbench.css',
         'excalidraw-editor.js', 'excalidraw-editor.css',
+        'drawio-workbench.js', 'drawio-workbench.css',
         'writing-prompt-calendar.js', 'writing-prompt-families.js', 'writing-prompts.js',
     }
     fonts = shared_excalidraw / 'excalidraw-fonts'
