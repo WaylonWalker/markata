@@ -298,6 +298,10 @@ Executable installed wheels can render from read-only site-packages. Preserve
 the executable bit when packaging; prefer the persistent Go server for frequent
 interactive renders. See the Python renderer guide for packaging and size details.
 
+## Searchable tables
+
+Wrap one GFM table in `::: md-table` to opt in to reader-side search and a column selector. Ordinary Markdown tables remain sortable without search controls. Keep all data in the Markdown body for static reading and print. Do not use the component for a two-row table when ordinary prose or a comparison is clearer.
+
 ## Published code diffs
 
 Use a `diff` fence inside `md-diff` for a single-file unified patch with computed addition/deletion counts. Provide actual hunk headers and original patch lines; do not fabricate counts. Use the existing fence title syntax for filenames. This is a static report, not an editor or apply action.

@@ -299,6 +299,21 @@ go install github.com/WaylonWalker/markata/cmd/markata@main
 
 :::
 
+## Searchable service inventory
+
+Try searching for **Passing** in the Status column, then sort by Latency.
+These are illustrative values, not live telemetry.
+
+::: md-table
+
+| Service | Latency | Status |
+| --- | ---: | --- |
+| API | 24 ms | Passing |
+| Database | 12 ms | Passing |
+| Worker | 250 ms | Failing |
+
+:::
+
 ## Published code changes
 
 Illustrative deployment change, with computed patch counts:
