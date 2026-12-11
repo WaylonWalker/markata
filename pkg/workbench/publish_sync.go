@@ -10,12 +10,59 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/WaylonWalker/markata/pkg/editorworkspace"
 )
 
 const publishSyncStatus = "synced"
+
+// publishSyncDraftRefPrefix holds backups of tracked drafts taken before a
+// sync rebase. A ref is removed once the drafts are confirmed back in place.
+const publishSyncDraftRefPrefix = "refs/markata/publish-sync/drafts/"
+
+// publishSyncTimeouts bounds each sync phase on its own, so a slow fetch can
+// never cut short the local rebase or the recovery after it. Zero fields use
+// defaultPublishSyncTimeouts.
+type publishSyncTimeouts struct {
+	fetch    time.Duration
+	inspect  time.Duration
+	apply    time.Duration
+	recovery time.Duration
+}
+
+var defaultPublishSyncTimeouts = publishSyncTimeouts{
+	fetch:    30 * time.Second,
+	inspect:  15 * time.Second,
+	apply:    30 * time.Second,
+	recovery: 15 * time.Second,
+}
+
+func (h *Handler) syncTimeouts() publishSyncTimeouts {
+	limits := h.publishSyncTimeouts
+	for _, limit := range []struct {
+		value    *time.Duration
+		fallback time.Duration
+	}{
+		{&limits.fetch, defaultPublishSyncTimeouts.fetch},
+		{&limits.inspect, defaultPublishSyncTimeouts.inspect},
+		{&limits.apply, defaultPublishSyncTimeouts.apply},
+		{&limits.recovery, defaultPublishSyncTimeouts.recovery},
+	} {
+		if *limit.value <= 0 {
+			*limit.value = limit.fallback
+		}
+	}
+	return limits
+}
+
+// detachedSyncContext starts a fresh budget that a closed browser request
+// cannot cancel. Git must not be stopped halfway through changing the
+// checkout just because the writer navigated away.
+func detachedSyncContext(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), limit)
+}
 
 type publishSyncRequest struct {
 	Path    string `json:"path"`
@@ -55,32 +102,39 @@ func (h *Handler) servePublishSync(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "saved post changed; review the current version before syncing")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
-	defer cancel()
-	head, err := commitGit(ctx, root, "", "rev-parse", "HEAD")
+	limits := h.syncTimeouts()
+	checkCtx, cancelCheck := context.WithTimeout(r.Context(), limits.inspect)
+	defer cancelCheck()
+	head, err := commitGit(checkCtx, root, "", "rev-parse", "HEAD")
 	if err != nil || head != req.Head {
 		fail(w, http.StatusConflict, "repository changed; refresh the review before syncing")
 		return
 	}
-	branch, err := commitGit(ctx, root, "", "symbolic-ref", "-q", "HEAD")
+	branch, err := commitGit(checkCtx, root, "", "symbolic-ref", "-q", "HEAD")
 	if err != nil || !branchPattern.MatchString(branch) {
 		fail(w, http.StatusConflict, "publishing requires a named local branch")
 		return
 	}
-	if err := rejectActiveGitOperation(ctx, root); err != nil {
+	if err := rejectActiveGitOperation(checkCtx, root); err != nil {
 		fail(w, http.StatusConflict, "finish the active Git operation before syncing")
 		return
 	}
-	if _, err := commitGit(ctx, root, "", "remote", "get-url", "--push", "origin"); err != nil {
+	if _, err := commitGit(checkCtx, root, "", "remote", "get-url", "--push", "origin"); err != nil {
 		fail(w, http.StatusUnprocessableEntity, "a Git origin remote is required for publishing")
 		return
 	}
+	cancelCheck()
 
-	remoteHead, err := h.fetchPublishRemote(ctx, root, branch, head)
+	fetchCtx, cancelFetch := context.WithTimeout(r.Context(), limits.fetch)
+	remoteHead, err := h.fetchPublishRemote(fetchCtx, root, branch, head)
+	cancelFetch()
 	if err != nil {
 		fail(w, http.StatusServiceUnavailable, "cannot fetch origin; no local changes were changed")
 		return
 	}
+	// Comparing and applying get budgets the fetch did not spend.
+	ctx, cancel := context.WithTimeout(r.Context(), limits.inspect)
+	defer cancel()
 	staged, err := publishGitOutput(ctx, root, "diff", "--cached", "--name-only", "-z")
 	if err != nil {
 		fail(w, http.StatusServiceUnavailable, "cannot inspect staged Git changes")
@@ -139,12 +193,14 @@ func (h *Handler) servePublishSync(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusConflict, "repository changed during sync; refresh the review")
 			return
 		}
-		if _, err := commitGit(ctx, root, "", "merge", "--ff-only", "--no-overwrite-ignore", "--no-autostash", "--no-edit", remoteHead); err != nil {
+		applyCtx, cancelApply := detachedSyncContext(ctx, limits.apply)
+		defer cancelApply()
+		if err := publishGitMutation(applyCtx, root, "merge", "--ff-only", "--no-overwrite-ignore", "--no-autostash", "--no-edit", remoteHead); err != nil {
 			h.writePublishSyncReview(ctx, w, root, relative, head, remoteHead,
 				"Git could not safely fast-forward this workspace. Your saved version is safe; compare it with origin.")
 			return
 		}
-		newHead, err := commitGit(ctx, root, "", "rev-parse", "HEAD")
+		newHead, err := commitGit(applyCtx, root, "", "rev-parse", "HEAD")
 		if err != nil || newHead != remoteHead {
 			fail(w, http.StatusServiceUnavailable, "sync result could not be confirmed; inspect the local Git state")
 			return
@@ -158,11 +214,13 @@ func (h *Handler) servePublishSync(w http.ResponseWriter, r *http.Request) {
 			"This workspace has unpublished commits. Review them before publishing this post.")
 		return
 	}
-	if err := h.rebaseReviewedPublishCommit(ctx, root, relative, head, base, remoteHead, source); err != nil {
+	if err := h.rebaseReviewedPublishCommit(ctx, limits, root, relative, branch, head, base, remoteHead, source); err != nil {
 		h.writePublishSyncReview(ctx, w, root, relative, head, remoteHead, err.Error())
 		return
 	}
-	newHead, err := commitGit(ctx, root, "", "rev-parse", "HEAD")
+	confirmCtx, cancelConfirm := detachedSyncContext(ctx, limits.recovery)
+	defer cancelConfirm()
+	newHead, err := commitGit(confirmCtx, root, "", "rev-parse", "HEAD")
 	if err != nil || !gitHashPattern.MatchString(newHead) {
 		fail(w, http.StatusServiceUnavailable, "sync result could not be confirmed; inspect the local Git state")
 		return
@@ -188,7 +246,7 @@ func (h *Handler) fetchPublishRemote(ctx context.Context, root, branch, head str
 	return remote, nil
 }
 
-func (h *Handler) rebaseReviewedPublishCommit(ctx context.Context, root, relative, head, base, remoteHead, source string) error {
+func (h *Handler) rebaseReviewedPublishCommit(ctx context.Context, limits publishSyncTimeouts, root, relative, branch, head, base, remoteHead, source string) error {
 	count, err := commitGit(ctx, root, "", "rev-list", "--count", base+".."+head)
 	if err != nil || count != "1" {
 		return errors.New("only this post's single unpublished commit can be synced automatically; review other local commits before publishing")
@@ -216,18 +274,168 @@ func (h *Handler) rebaseReviewedPublishCommit(ctx context.Context, root, relativ
 	if err := verifyPublishRebaseCheckout(ctx, root, relative, head, source, remoteChanges, working); err != nil {
 		return err
 	}
+	tracked, err := publishGitOutput(ctx, root, "diff", "--no-renames", "--name-only", "-z", head)
+	if err != nil {
+		return errors.New("cannot inspect saved workspace changes")
+	}
+	// These paths must hold the same bytes after the sync, whatever happens.
+	keep := gitNULPaths(tracked)
+	keep[filepath.ToSlash(relative)] = true
 	if current, err := commitGit(ctx, root, "", "rev-parse", "HEAD"); err != nil || current != head {
 		return errors.New("repository changed during sync; refresh the review")
 	}
-	if _, err := commitGit(ctx, root, "", "rebase", "--autostash", "--onto", remoteHead, base); err != nil {
-		_, abortErr := commitGit(context.WithoutCancel(ctx), root, "", "rebase", "--abort")
-		if abortErr != nil {
-			return errors.New("git could not complete the safe rebase; inspect the repository before trying again")
-		}
-		return errors.New("git could not safely reapply this post; compare it with origin before trying again")
+	drafts, err := backupPublishDrafts(ctx, root)
+	if err != nil {
+		return errors.New("cannot back up saved workspace changes; review them before syncing")
 	}
-	if current, err := commitGit(ctx, root, "", "rev-parse", "HEAD"); err != nil || current == head {
-		return errors.New("git did not create an updated commit")
+
+	applyCtx, cancelApply := detachedSyncContext(ctx, limits.apply)
+	rebaseErr := publishGitMutation(applyCtx, root, "rebase", "--autostash", "--onto", remoteHead, base)
+	cancelApply()
+	// The rebase may have spent its whole budget, so recovery gets a new one.
+	recoverCtx, cancelRecover := detachedSyncContext(ctx, limits.recovery)
+	defer cancelRecover()
+	if rebaseErr != nil {
+		return recoverPublishRebase(recoverCtx, root, branch, head, drafts, keep)
+	}
+	if current, err := commitGit(recoverCtx, root, "", "rev-parse", "HEAD"); err != nil || current == head {
+		return publishDraftsKeptError("Git did not create an updated commit.", drafts)
+	}
+	if !publishPathsMatch(recoverCtx, root, publishDraftsBase(drafts, head), keep) {
+		return publishDraftsKeptError("Git replayed this post, but your saved files could not be confirmed.", drafts)
+	}
+	releasePublishDrafts(recoverCtx, root, drafts)
+	return nil
+}
+
+// backupPublishDrafts records tracked workspace changes as a stash commit
+// under a private ref before Git's autostash removes them from the worktree.
+// They stay reachable even if Git is killed and its rebase state is lost. It
+// returns "" when there are no tracked changes; untracked files are not
+// touched by the rebase.
+func backupPublishDrafts(ctx context.Context, root string) (string, error) {
+	output, err := publishGitOutput(ctx, root, "stash", "create", "markata-go publish sync: saved drafts")
+	if err != nil {
+		return "", err
+	}
+	drafts := strings.TrimSpace(string(output))
+	if drafts == "" {
+		return "", nil
+	}
+	if !gitHashPattern.MatchString(drafts) {
+		return "", errors.New("unexpected git stash output")
+	}
+	if _, err := commitGit(ctx, root, "", "update-ref", "-m", "markata-go publish sync: saved drafts", publishSyncDraftRefPrefix+drafts, drafts, ""); err != nil {
+		return "", err
+	}
+	return drafts, nil
+}
+
+// releasePublishDrafts drops a backup ref once its drafts are confirmed in
+// the worktree. A failure only leaves a harmless extra ref.
+func releasePublishDrafts(ctx context.Context, root, drafts string) {
+	if drafts == "" {
+		return
+	}
+	if _, err := commitGit(ctx, root, "", "update-ref", "-d", publishSyncDraftRefPrefix+drafts, drafts); err != nil {
+		return
+	}
+}
+
+// publishDraftsBase is the commit whose tree holds the expected saved files.
+func publishDraftsBase(drafts, head string) string {
+	if drafts != "" {
+		return drafts
+	}
+	return head
+}
+
+// publishPathsMatch reports whether every path in keep has the same content in
+// the worktree as in revision.
+func publishPathsMatch(ctx context.Context, root, revision string, keep map[string]bool) bool {
+	output, err := publishGitOutput(ctx, root, "diff", "--no-renames", "--no-ext-diff", "--name-only", "-z", revision)
+	if err != nil {
+		return false
+	}
+	return len(intersectPaths(gitNULPaths(output), keep)) == 0
+}
+
+// recoverPublishRebase undoes a failed or interrupted rebase. It returns an
+// error that says exactly where the writer's work is when Git cannot be
+// returned to the reviewed state.
+func recoverPublishRebase(ctx context.Context, root, branch, head, drafts string, keep map[string]bool) error {
+	if rejectActiveGitOperation(ctx, root) != nil {
+		if err := publishGitMutation(ctx, root, "rebase", "--abort"); err != nil {
+			return publishRebaseStuckError(ctx, root, head, drafts)
+		}
+	}
+	current, headErr := commitGit(ctx, root, "", "rev-parse", "HEAD")
+	ref, refErr := commitGit(ctx, root, "", "symbolic-ref", "-q", "HEAD")
+	if rejectActiveGitOperation(ctx, root) != nil || headErr != nil || refErr != nil || current != head || ref != branch {
+		return publishRebaseStuckError(ctx, root, head, drafts)
+	}
+	if !publishPathsMatch(ctx, root, publishDraftsBase(drafts, head), keep) {
+		return publishDraftsKeptError("Git stopped before it could replay this post and the sync was undone, but your saved files could not be confirmed.", drafts)
+	}
+	releasePublishDrafts(ctx, root, drafts)
+	return errors.New("git could not finish replaying this post, so the sync was undone. Nothing was pushed and your saved files are unchanged; compare with origin before trying again")
+}
+
+func publishDraftsKeptError(problem, drafts string) error {
+	if drafts == "" {
+		return errors.New(problem + " Nothing was pushed; inspect the repository before trying again.")
+	}
+	return fmt.Errorf("%s Nothing was pushed. Your saved drafts are kept in Git commit %s (ref %s%s); run `git stash apply %s` if any are missing",
+		problem, drafts, publishSyncDraftRefPrefix, drafts, drafts)
+}
+
+// publishRebaseStuckError explains how to finish a rebase Git could not abort,
+// typically because a killed Git process left a lock file behind.
+func publishRebaseStuckError(ctx context.Context, root, head, drafts string) error {
+	var message strings.Builder
+	message.WriteString("Sync stopped partway through a Git rebase and could not undo it. Nothing was pushed. ")
+	fmt.Fprintf(&message, "Your reviewed post is in commit %s. ", head)
+	if drafts != "" {
+		fmt.Fprintf(&message, "Your other saved drafts are kept in Git commit %s (ref %s%s). ", drafts, publishSyncDraftRefPrefix, drafts)
+	}
+	message.WriteString("Make sure no other Git command is running in this repository")
+	if lock, err := commitGit(ctx, root, "", "rev-parse", "--git-path", "index.lock"); err == nil {
+		if !filepath.IsAbs(lock) {
+			lock = filepath.Join(root, lock)
+		}
+		if _, err := os.Lstat(lock); err == nil {
+			fmt.Fprintf(&message, ", delete the stale lock file %s", lock)
+		}
+	}
+	message.WriteString(", then run `git rebase --abort`.")
+	if drafts != "" {
+		fmt.Fprintf(&message, " If any drafts are still missing after that, run `git stash apply %s`.", drafts)
+	}
+	return errors.New(message.String())
+}
+
+// terminatePublishGit stops a Git command whose budget expired. A graceful
+// signal lets Git remove its lock files, so `rebase --abort` can recover.
+// Windows supports only Kill. Tests replace it to reproduce a hard kill.
+var terminatePublishGit = func(process *os.Process) error {
+	if err := process.Signal(syscall.SIGTERM); err != nil {
+		return process.Kill()
+	}
+	return nil
+}
+
+// publishGitMutation runs a Git command that changes the checkout. When ctx
+// ends, it asks Git to stop cleanly before forcing it.
+func publishGitMutation(ctx context.Context, root string, args ...string) error {
+	// #nosec G204 G702 -- arguments are fixed Git commands assembled from validated revisions.
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
+	cmd.Cancel = func() error { return terminatePublishGit(cmd.Process) }
+	// Force the kill, and stop waiting on pipes held by orphaned Git
+	// helpers, if Git does not exit soon after the signal.
+	cmd.WaitDelay = 5 * time.Second
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("git %s failed: %w: %s", args[0], err, strings.TrimSpace(string(output)))
 	}
 	return nil
 }
@@ -275,6 +483,9 @@ func verifyPublishRebaseCheckout(ctx context.Context, root, relative, head, sour
 }
 
 func (h *Handler) writePublishSyncReview(ctx context.Context, w http.ResponseWriter, root, relative, head, remoteHead, message string) {
+	// The caller's budget may already be spent by a timed-out Git command.
+	ctx, cancel := detachedSyncContext(ctx, defaultPublishSyncTimeouts.inspect)
+	defer cancel()
 	result := publishSyncResult{
 		Status: "review-required", Head: head, RemoteHead: remoteHead,
 		Message: message,

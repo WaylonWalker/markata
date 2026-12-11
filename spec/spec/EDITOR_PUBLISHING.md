@@ -269,6 +269,29 @@ receive Git credentials or select a remote/refspec. Sync MUST update only the
 current local branch and worktree. It MUST reject an in-progress Git operation
 or staged changes. A successful response identifies the resulting local HEAD.
 
+Each sync phase MUST have its own time budget: the local checks, the remote
+fetch, the Git command that changes the checkout (fast-forward or rebase), and
+recovery. A slow fetch MUST NOT shorten the rebase budget. Once Git starts
+changing the checkout, a closed browser request MUST NOT stop it. When a
+checkout budget expires, the server MUST first ask Git to stop cleanly so it
+removes its lock files. Only if Git does not exit may the server kill it.
+Windows supports only the kill.
+
+Before a rebase, the server MUST record the tracked saved drafts as a stash
+commit under `refs/markata/publish-sync/drafts/<commit>`. Git's autostash
+alone is not enough: a killed Git process can leave the drafts reachable only
+from interrupted rebase state. If the rebase fails or is stopped, recovery
+MUST use a new budget, not the expired one. It MUST run `git rebase --abort`
+and confirm that HEAD, the branch, the saved post, and every tracked draft
+match the state before the sync. When it confirms this, it MUST delete the
+backup ref and report that the sync was undone. When abort fails or the state
+cannot be confirmed, it MUST keep the backup ref and return `review-required`
+with a message that names the reviewed post's commit, the drafts commit and
+its ref, any stale `index.lock` to delete, and the commands to finish:
+`git rebase --abort`, then `git stash apply <commit>` if drafts are still
+missing. A successful sync MUST also confirm the drafts before it deletes the
+backup ref.
+
 Power users MAY opt into Git details and a full Pierre source diff. The default
 experience must be a rendered content review. A rich unified rendered diff must
 respect paragraph, heading, list, table, code, image, container and frontmatter
@@ -291,7 +314,11 @@ Sync coverage MUST verify fast-forward with a saved draft on another path,
 rebase of one reviewed page commit across an unrelated remote commit, and a
 same-page conflict that shows both versions without changing local HEAD or
 working source. Staged changes, multiple local commits, and overlapping saved
-paths MUST remain unchanged and block automatic sync.
+paths MUST remain unchanged and block automatic sync. Interrupted-rebase
+coverage MUST stall a real rebase after the autostash and check three cases:
+a stopped rebase that recovery fully undoes; a hard-killed rebase whose abort
+fails, where the reported steps restore the drafts; and a fetch that spends
+its whole budget without starving the rebase.
 
 
 ## Publishing implementation progress (experimental stack)
