@@ -579,7 +579,9 @@ func TestGitPublisherFetchesAndPushesFromShallowCheckout(t *testing.T) {
 	// Hosted checkouts are depth-limited clones. Give origin history below the
 	// shallow boundary, then advance it after cloning.
 	upstream := filepath.Join(t.TempDir(), "upstream")
-	gitForReviewTest(t, f.checkout, "clone", "-q", f.bare, upstream)
+	// Name the branch: CI Git may default a bare HEAD to a missing master.
+	branch := strings.TrimPrefix(publisherTestBranch, "refs/heads/")
+	gitForReviewTest(t, f.checkout, "clone", "-q", "--branch", branch, f.bare, upstream)
 	gitForReviewTest(t, upstream, "config", "user.name", "Markata Review")
 	gitForReviewTest(t, upstream, "config", "user.email", "markata-review@example.com")
 	gitForReviewTest(t, upstream, "commit", "-q", "--allow-empty", "-m", "second")
@@ -590,7 +592,7 @@ func TestGitPublisherFetchesAndPushesFromShallowCheckout(t *testing.T) {
 	if !strings.HasPrefix(bareURL, "/") {
 		bareURL = "/" + bareURL
 	}
-	gitForReviewTest(t, upstream, "clone", "-q", "--depth=1", "file://"+bareURL, shallow)
+	gitForReviewTest(t, upstream, "clone", "-q", "--depth=1", "--branch", branch, "file://"+bareURL, shallow)
 	gitForReviewTest(t, shallow, "remote", "set-url", "origin", publisherTestOrigin)
 	gitForReviewTest(t, upstream, "commit", "-q", "--allow-empty", "-m", "third")
 	gitForReviewTest(t, upstream, "push", "-q", "origin", "HEAD:"+publisherTestBranch)
