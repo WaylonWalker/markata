@@ -115,7 +115,9 @@ cluster. A mounted view reads the current store and subscribes until removed.
 A request records the real adapter result. Repair updates the existing
 Service and waits for convergence. The last completed request attempt and last
 successful request remain visible as historical results until Reset; current
-selector, Pod and EndpointSlice observations remain separate.
+selector, Pod and EndpointSlice observations remain separate. EndpointSlice
+snapshots include endpoint `targetRef` membership; this identifies Pods in the
+routing set, not the Pod that answered any individual request.
 Each action requires a click. Scrolling and remounting never apply actions.
 Page teardown or same-document article replacement starts closing the old
 adapters and immediately detaches their subscribers. A replacement article

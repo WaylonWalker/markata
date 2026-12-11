@@ -139,6 +139,9 @@ export function openLab({
   let probeFailed = false;
   let probeChanging = false;
   let lastRequest = null;
+  let requestInFlight = false;
+  let requestDispatched = false;
+  let responseEvidence = null;
   const informers = [];
   let closed = false;
   let closeTask;
@@ -399,6 +402,7 @@ export function openLab({
       if (!closed) onEvent(Object.freeze({ type: "request", code: networkCode(event.error), latencyMs: event.latencyMs }));
     });
     cluster.on("response", event => {
+      if (requestDispatched) responseEvidence = event.chain?.find(hop => hop.type === "pod")?.resource ?? null;
       if (!closed) onEvent(Object.freeze({ type: "response", status: event.response?.status ?? null,
         code: networkCode(event.error), latencyMs: event.latencyMs }));
     });
@@ -508,9 +512,13 @@ export function openLab({
     },
     async request(target = "http://192.168.1.1:31003/") {
       ensureOpen();
+      if (requestInFlight) throw new Error("A simulated request is already in flight");
       if (target !== "http://192.168.1.1:31003/") {
         throw new Error("External and caller-supplied network targets are disabled");
       }
+      requestInFlight = true;
+      requestDispatched = false;
+      responseEvidence = null;
       const deadline = Date.now() + requestTimeout;
       try {
         await withDeadline(() => ready, deadline, "Simulated request", requestTimeout);
@@ -518,18 +526,24 @@ export function openLab({
         await waitForRoutingUntil(deadline,
           () => timeoutError("Simulated request", requestTimeout));
         ensureOpen();
-      } catch (error) {
-        if (error.code === "MARKATA_LAB_TIMEOUT") await closeAfterRequestTimeout(error);
-        throw error;
-      }
-      try {
+        requestDispatched = true;
         const response = await withDeadline(() => cluster.fetch(target), deadline,
           "Simulated request", requestTimeout);
-        return captureRequest({ status: response.status, body: response.body, error: null, code: null });
+        const evidence = responseEvidence;
+        const servedBy = evidence?.metadata?.uid
+          ? snapshot().find(pod => pod.uid === evidence.metadata.uid && pod.name === evidence.metadata.name)
+          : null;
+        return captureRequest({ status: response.status, body: response.body, error: null, code: null,
+          servedBy: servedBy ? Object.freeze({ uid: servedBy.uid, name: servedBy.name }) : null });
       } catch (error) {
+        if (!requestDispatched && error.code !== "MARKATA_LAB_TIMEOUT") throw error;
         if (closed) throw new Error("Cluster is closed", { cause: error });
         if (error.code === "MARKATA_LAB_TIMEOUT") await closeAfterRequestTimeout(error);
-        return captureRequest({ status: null, body: "", error: String(error), code: networkCode(error) });
+        return captureRequest({ status: null, body: "", error: String(error), code: networkCode(error), servedBy: null });
+      } finally {
+        requestInFlight = false;
+        requestDispatched = false;
+        responseEvidence = null;
       }
     },
   };

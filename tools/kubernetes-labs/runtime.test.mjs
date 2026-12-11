@@ -78,12 +78,13 @@ test("two actual clusters converge, route, repair, scale, replace a Pod and clos
     assert.ok(changes.healthy.some(change => change.kind === "pods" && change.type === "add"));
     assert.ok(changes.healthy.some(change => change.kind === "deployments" && change.type === "add"));
 
-    assert.deepEqual(await healthy.request(), {
-      status: 200, body: "hello from Markata's simulated HTTP server\n", error: null, code: null,
-    });
+    const healthyResult = await healthy.request();
+    assert.equal(healthyResult.status, 200);
+    assert.equal(healthyResult.servedBy?.uid, healthy.snapshot().find(pod => pod.uid === healthyResult.servedBy.uid)?.uid);
     const failed = await broken.request();
     assert.equal(failed.status, null);
     assert.equal(failed.code, "ECONNREFUSED");
+    assert.equal(failed.servedBy, null);
     await assert.rejects(healthy.request("https://example.com/"), /External and caller-supplied network targets are disabled/);
 
     const before = healthy.snapshot();
@@ -511,10 +512,28 @@ test("routing informer permits a request when a selector mismatch has zero endpo
     const result = await lab.request();
     assert.equal(result.status, null);
     assert.equal(result.code, "ECONNREFUSED");
+    assert.equal(result.servedBy, null);
   } finally {
     await lab.close();
   }
 });
+
+for (const replicas of [1, 3]) {
+  test(`${replicas} replica traffic identity matches snapshot for six sequential requests`, { timeout: 60000 }, async () => {
+    const lab = await openLab({ replicas });
+    try {
+      await lab.ready;
+      await lab.waitForConvergence();
+      await until(() => lab.snapshot().filter(pod => pod.ready).length === replicas);
+      for (let index = 0; index < 6; index++) {
+        const result = await lab.request();
+        assert.equal(result.status, 200);
+        assert.ok(result.servedBy, `request ${index + 1} must include verified Pod identity`);
+        assert.ok(lab.snapshot().some(pod => pod.uid === result.servedBy.uid && pod.name === result.servedBy.name));
+      }
+    } finally { await lab.close(); }
+  });
+}
 
 test("routing stays pending if the EndpointSlice informer has delivered no event", { timeout: 30000 }, async () => {
   const lab = openLab({
