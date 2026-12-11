@@ -682,6 +682,56 @@ test("routing stays pending if the EndpointSlice informer has delivered no event
   }
 });
 
+test("routing initializes when the Service informer reports after EndpointSlice", async () => {
+  const callbacks = new Map();
+  const deliveredKinds = [];
+  const endpointSlice = {
+    metadata: { namespace: "default", name: "web-1", labels: { "kubernetes.io/service-name": "web" } },
+    endpoints: [{ conditions: { ready: true } }],
+  };
+  const service = {
+    metadata: { namespace: "default", name: "web" },
+    spec: { selector: { app: "web" } },
+  };
+  const lab = openLab({
+    clusterFactory: () => ({
+      servers: [],
+      registerImage() {},
+      on() {},
+      async init() {},
+      informer(kind, callback) {
+        callbacks.set(kind, callback);
+        return { stop() {} };
+      },
+      async apply() {
+        // Deliberately deliver the EndpointSlice before the Service. These are
+        // adapter callbacks, so the event order is deterministic and independent
+        // of controller timing inside the real engine.
+        deliveredKinds.push("endpointslices");
+        callbacks.get("endpointslices")("add", endpointSlice);
+        deliveredKinds.push("services");
+        callbacks.get("services")("add", service);
+      },
+      async close() {},
+    }),
+  });
+  try {
+    await lab.ready;
+    assert.ok(deliveredKinds.indexOf("endpointslices") < deliveredKinds.indexOf("services"),
+      "the adapter received EndpointSlice state before the Service state");
+    assert.equal(lab.state().ready, true, "the later Service event recomputes the already-observed route");
+    assert.equal((await lab.waitForConvergence(100)).ready, true);
+    callbacks.get("services")("delete", service);
+    assert.equal(lab.state().ready, false, "deleting the Service invalidates route initialization");
+    callbacks.get("services")("add", service);
+    assert.equal(lab.state().ready, true, "the route initializes again when the Service returns");
+    callbacks.get("endpointslices")("delete", endpointSlice);
+    assert.equal(lab.state().ready, false, "deleting the EndpointSlice invalidates route initialization");
+  } finally {
+    await lab.close();
+  }
+});
+
 test("request preserves startup errors instead of converting them to network results", async () => {
   const startupError = new Error("engine initialization failed");
   const lab = openLab({

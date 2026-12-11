@@ -177,7 +177,7 @@ export function openLab({
     if (operation === "delete") map.delete(key);
     else map.set(key, value);
     if (kind === "services") service = operation === "delete" ? undefined : value;
-    if (kind === "endpointslices") updateRoutingState();
+    if (kind === "services" || kind === "endpointslices") updateRoutingState();
     const change = Object.freeze({ type: operation, kind, resource: cloneAndFreeze(value) });
     for (const listener of subscribers) {
       try { listener(change); }
