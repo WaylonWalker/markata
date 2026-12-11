@@ -94,6 +94,36 @@ func TestPublishSyncFastForwardsAndPreservesUnrelatedDraft(t *testing.T) {
 	}
 }
 
+func TestPublishSyncFastForwardsAcrossEmptyOriginCommit(t *testing.T) {
+	root, handler := initPublishRepository(t)
+	remoteWork, branch := setupPublishSyncRemote(t, root)
+	initial, err := gitOutputForTest(root, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial = strings.TrimSpace(initial)
+	// An empty commit leaves the tree unchanged, so Git's name-status diff
+	// prints nothing at all.
+	gitForReviewTest(t, remoteWork, "commit", "-q", "--allow-empty", "-m", "remote empty commit")
+	gitForReviewTest(t, remoteWork, "push", "origin", strings.TrimPrefix(branch, "refs/heads/"))
+	remote, err := gitOutputForTest(remoteWork, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := os.ReadFile(filepath.Join(root, "posts", "one.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rec, result := publishSyncRequestForTest(t, handler, initial, string(source))
+	if rec.Code != http.StatusOK || result.Status != "synced" {
+		t.Fatalf("sync status=%d result=%+v body=%s", rec.Code, result, rec.Body.String())
+	}
+	if result.Head != strings.TrimSpace(remote) {
+		t.Fatalf("synced head = %s, want origin %s", result.Head, strings.TrimSpace(remote))
+	}
+}
+
 func TestPublishSyncShowsBothVersionsWhenOriginChangedPost(t *testing.T) {
 	root, handler := initPublishRepository(t)
 	remoteWork, branch := setupPublishSyncRemote(t, root)
