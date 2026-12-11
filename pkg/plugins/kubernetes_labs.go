@@ -105,8 +105,8 @@ func (p *kubernetesLabsPlugin) Write(m *lifecycle.Manager) error {
 }
 
 type labFence struct {
-	kind, cluster, fixture, title, operation string
-	baseline, probe                          string
+	kind, cluster, fixture, title, operation, view string
+	baseline, probe                                string
 }
 
 func parseLabFence(kind, body string) (labFence, error) {
@@ -131,9 +131,16 @@ func parseLabFence(kind, body string) (labFence, error) {
 			Cluster string
 			Fixture string
 			Title   string
+			View    string
 		}
 		err = decoder.Decode(&workspace)
-		f = labFence{kind: kind, cluster: workspace.Cluster, fixture: workspace.Fixture, title: workspace.Title}
+		f = labFence{kind: kind, cluster: workspace.Cluster, fixture: workspace.Fixture, title: workspace.Title, view: workspace.View}
+		if f.view == "" {
+			f.view = "combined"
+		}
+		if f.view != "combined" && f.view != "editor" && f.view != "commands" {
+			err = errors.New("workspace view must be combined, editor, or commands")
+		}
 		if err == nil && f.fixture != labSelectorMatchFixture {
 			err = errors.New("workspace supports only the selector-match fixture")
 		}
@@ -207,8 +214,8 @@ func parseLabAction(decoder *yaml.Decoder) (labFence, error) {
 		return labFence{}, err
 	}
 	f := labFence{kind: labActionKind, cluster: action.Cluster, operation: action.Operation}
-	if f.operation != "request" && f.operation != labRepairSelectorOperation {
-		return labFence{}, errors.New("expected request or repair-selector operation")
+	if f.operation != "request" && f.operation != labRepairSelectorOperation && f.operation != "start" && f.operation != "reset" {
+		return labFence{}, errors.New("expected start, reset, request, or repair-selector operation")
 	}
 	return f, nil
 }
@@ -333,7 +340,7 @@ func validateLabReferences(defs map[string]string, fences []labFence) error {
 			if f.kind == labViewKind || f.kind == labActionKind || f.kind == labTrafficKind {
 				readinessInteractiveRefs[f.cluster] = true
 			}
-			if f.kind != labActionKind {
+			if f.kind != labActionKind || f.operation == "start" {
 				startable[f.cluster] = true
 			}
 		case labReadinessKind:
@@ -422,19 +429,25 @@ func renderLabComponents(body string, matches [][]int, defs map[string]string, f
 func (f labFence) component(fixture string) string {
 	attrs := fmt.Sprintf(`data-cluster=%q data-fixture=%q`, f.cluster, fixture)
 	if f.kind == labTrafficKind {
-		return fmt.Sprintf(`<markata-k8s-traffic %s><section class="k8s-traffic" aria-label="%s"><p>Live requests run only when you select a control. A destination is shown only when its UID and name match a current Pod snapshot; otherwise it is Unknown.</p><span data-control data-traffic="one">Send one</span> <span data-control data-traffic="six">Send six</span><p data-traffic-status role="status" aria-live="polite">Recorded examples below are not live values.</p><ol data-traffic-history><li>Recorded example: HTTP 200; answering Pod Unknown (not live).</li><li>Recorded example: Connection refused (ECONNREFUSED); no Pod reached (not live).</li></ol></section></markata-k8s-traffic>`, attrs, html.EscapeString(f.title))
+		return fmt.Sprintf(`<markata-k8s-traffic %s><section class="k8s-traffic" aria-label="%s"><p>Requests run only when selected. A destination requires a matching Pod UID and name in the current snapshot; otherwise it is Unknown.</p><dl><div><dt>Service ready endpoints (count)</dt><dd data-traffic-endpoints>Not observed</dd></div><div><dt>Latest request result</dt><dd data-traffic-status role="status" aria-live="polite">Not sent.</dd></div></dl><p data-traffic-reason>JavaScript is required to send requests. Recorded facts below are not live values.</p><ol data-traffic-history><li>Recorded: HTTP 200; answering Pod Unknown.</li><li>Recorded: Connection refused (ECONNREFUSED); no Pod reached.</li></ol></section></markata-k8s-traffic>`, attrs, html.EscapeString(f.title))
 	}
 	if f.kind == "action" {
 		label := "Send simulated request"
 		fallback := "The simulated request uses the web Service’s NodePort."
-		if f.operation == labRepairSelectorOperation {
+		if f.operation == "start" {
+			label = "Start cluster"
+			fallback = "Start the fixed local simulation."
+		} else if f.operation == "reset" {
+			label = "Reset cluster"
+			fallback = "Close the simulated cluster and clear its observations."
+		} else if f.operation == labRepairSelectorOperation {
 			label = "Repair Service selector"
 			fallback = "The repair sets the Service selector to app: web."
 		}
 		return fmt.Sprintf(`<markata-k8s-action %s data-operation=%q><span data-control=%q aria-disabled="true">%s</span> <span data-reason>Interactive controls require JavaScript.</span> <output></output></markata-k8s-action>`, attrs, f.operation, label, fallback)
 	}
 	if f.kind == labWorkspaceKind {
-		return fmt.Sprintf(`<markata-k8s-workspace %s>
+		return fmt.Sprintf(`<markata-k8s-workspace %s data-view=%q>
 <section class="k8s-workspace" aria-label="Kubernetes workspace">
   <header class="k8s-workspace__header">
     <div><p class="k8s-workspace__eyebrow">Observed cluster / %s</p><h3>%s</h3></div>
@@ -492,7 +505,7 @@ spec: {selector: {app: web}}</textarea>
   <details class="k8s-workspace__tools"><summary>Simulated kubectl</summary><label>Command<input type="text" data-command-input value="kubectl get pods" disabled></label><span data-command-run>Run command</span></details>
   <p class="k8s-workspace__terminal-label" data-command-label hidden>Observed command output</p><pre class="k8s-workspace__terminal" data-command-output hidden tabindex="0" aria-label="Simulated kubectl output from observed cluster resources" aria-live="polite">No simulated command has run.</pre>
   <p class="k8s-workspace__terminal-hint" data-terminal-hint hidden>Scroll horizontally to read the full output.</p>
-  <details><summary>Original YAML / fixed fixture</summary><pre data-original>apiVersion: apps/v1
+  <details class="k8s-workspace__original"><summary>Original YAML / fixed fixture</summary><pre data-original>apiVersion: apps/v1
 kind: Deployment
 metadata: {name: web}
 spec: {replicas: 2}
@@ -502,7 +515,7 @@ kind: Service
 metadata: {name: web}
 spec: {selector: {app: web}}</pre></details>
   <details class="k8s-workspace__tools"><summary>Observed resource inspector</summary><pre data-resource-inspector>No observed resources.</pre></details>
-</section></markata-k8s-workspace>`, attrs, html.EscapeString(f.cluster), html.EscapeString(f.title))
+</section></markata-k8s-workspace>`, attrs, f.view, html.EscapeString(f.cluster), html.EscapeString(f.title))
 	}
 	selector := labPodLabel
 	routeExpectation := "Fixture expectation: app: web matches the web workload. Pod labels and per-Pod EndpointSlice targets are not exposed."
@@ -542,7 +555,7 @@ spec: {selector: {app: web}}</pre></details>
 	if fixture == labReadinessFixture {
 		return fmt.Sprintf(`<markata-k8s-view %s data-readonly><figure class="k8s-readiness-view"><figcaption><small>Simulated cluster · %s</small><strong>%s</strong></figcaption><dl><div><dt>Pod</dt><dd data-pod>Not observed</dd></div><div><dt>Pod phase</dt><dd data-phase>Not observed</dd></div><div><dt>Pod UID (this cluster)</dt><dd data-uid>Not observed</dd></div><div><dt>Container restartCount</dt><dd data-restarts>Not observed</dd></div><div><dt>Configured probe response</dt><dd data-probe>Not observed</dd></div><div><dt>Pod Ready condition</dt><dd data-ready>Not observed</dd></div><div><dt>EndpointSlice ready endpoints</dt><dd data-count>Not observed</dd></div><div><dt>Latest request</dt><dd data-result data-state="unsent">Not sent</dd></div><div><dt>Last successful request</dt><dd data-last-success>Not sent</dd></div></dl><output>Read-only mirror. Start or change this cluster in the readiness comparison above.</output></figure></markata-k8s-view>`, attrs, f.cluster, html.EscapeString(f.title))
 	}
-	return fmt.Sprintf(`<markata-k8s-view %s><figure><figcaption><small>Simulated cluster · %s</small><strong>%s</strong></figcaption><dl><div><dt>Service selector</dt><dd data-selector>app: %s</dd></div><div><dt>Ready endpoints</dt><dd data-count>—</dd></div><div><dt>Latest request</dt><dd data-result data-state="unsent">Unsent</dd></div><div><dt>Last successful request</dt><dd data-last-success>Unsent</dd></div></dl><span data-control="Start cluster"></span> <output>Initial configuration</output></figure></markata-k8s-view>`, attrs, f.cluster, html.EscapeString(f.title), selector)
+	return fmt.Sprintf(`<markata-k8s-view %s><figure><figcaption><small>Simulated cluster · %s</small><strong>%s</strong></figcaption><dl><div><dt>Service selector</dt><dd data-selector>app: %s</dd></div><div><dt>Ready endpoints (count)</dt><dd data-count>—</dd></div><div><dt>Latest request result</dt><dd data-result data-state="unsent">Not sent</dd></div><div><dt>Last successful request</dt><dd data-last-success>Not sent</dd></div></dl><span data-control="Start cluster"></span> <output>Initial configuration</output></figure></markata-k8s-view>`, attrs, f.cluster, html.EscapeString(f.title), selector)
 }
 
 func (f labFence) readinessComponent() string {

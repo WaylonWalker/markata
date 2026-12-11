@@ -10,7 +10,7 @@ tags: [kubernetes]
 A Service can have several ready endpoints and still give us very little
 evidence about an individual request. This lab keeps those facts separate:
 the result belongs to a request; the endpoint count describes the Service.
-The recorded outcomes below are examples, not live values.
+Recorded outcomes in the fallback are examples, not live values.
 
 ```k8s-cluster
 name: traffic

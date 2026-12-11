@@ -232,7 +232,7 @@ func TestKubernetesLab_FenceDiagnostics(t *testing.T) {
 		{"unknown", "```k8s-view\ncluster: other\n```", "fence 1: unknown cluster"},
 		{"unknown topology cluster", "```k8s-topology\ncluster: other\n```", "fence 1: unknown cluster"},
 		{"unresolved action", "```k8s-action\ncluster: other\noperation: request\n```", "fence 1: unknown cluster"},
-		{"unknown operation", cluster + "```k8s-action\ncluster: demo\noperation: exec\n```", "expected request or repair-selector"},
+		{"unknown operation", cluster + "```k8s-action\ncluster: demo\noperation: exec\n```", "expected start, reset, request, or repair-selector"},
 		{"readiness view requires interactive comparison", "```k8s-cluster\nname: demo\nfixture: readiness-probe\n```\n```k8s-view\ncluster: demo\n```", "requires a k8s-readiness fence"},
 		{"readiness action cannot start through read-only mirror", "```k8s-cluster\nname: demo\nfixture: readiness-probe\n```\n```k8s-view\ncluster: demo\n```\n```k8s-action\ncluster: demo\noperation: request\n```", "requires a k8s-readiness fence"},
 		{"repair selector with matching fixture", cluster + "```k8s-view\ncluster: demo\n```\n```k8s-action\ncluster: demo\noperation: repair-selector\n```", "repair-selector requires the selector-mismatch fixture"},
@@ -241,6 +241,7 @@ func TestKubernetesLab_FenceDiagnostics(t *testing.T) {
 		{"definition-only cluster", cluster, "is not referenced by a k8s-view"},
 		{"unknown field", cluster + "```k8s-view\ncluster: demo\nimage: test\n```", "field image not found"},
 		{"unknown topology field", cluster + "```k8s-topology\ncluster: demo\nimage: test\n```", "field image not found"},
+		{"unsupported workspace view", cluster + "```k8s-workspace\ncluster: demo\nfixture: selector-match\nview: shell\n```", "workspace view must be combined, editor, or commands"},
 		{"unknown readiness cluster", "```k8s-readiness\nbaseline: a\nprobe: b\n```", "baseline and probe must reference readiness-probe clusters"},
 		{"same readiness cluster", "```k8s-cluster\nname: demo\nfixture: readiness-probe\n```\n```k8s-readiness\nbaseline: demo\nprobe: demo\n```", "baseline and probe clusters must be independent"},
 		{"conflicting readiness lanes", "```k8s-cluster\nname: healthy\nfixture: readiness-probe\n```\n```k8s-cluster\nname: incident\nfixture: readiness-probe\n```\n```k8s-readiness\nbaseline: healthy\nprobe: incident\n```\n```k8s-readiness\nbaseline: incident\nprobe: healthy\n```", `cluster "incident" is assigned to both probe and baseline readiness lanes`},
@@ -342,9 +343,46 @@ func TestKubernetesLab_TrafficFenceRendersRecordedFallback(t *testing.T) {
 	if err != nil || !live {
 		t.Fatalf("live=%v err=%v", live, err)
 	}
-	for _, want := range []string{"<markata-k8s-traffic data-cluster=\"web\"", "Recorded example", "not live", "data-traffic=\"one\"", "data-traffic=\"six\""} {
+	for _, want := range []string{"<markata-k8s-traffic data-cluster=\"web\"", "Recorded:", "not live", "Not sent."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("traffic fallback missing %q: %s", want, body)
+		}
+	}
+	if strings.Contains(body, "<button") || strings.Contains(body, `data-traffic="one"`) {
+		t.Fatalf("static fallback must not contain controls: %s", body)
+	}
+}
+
+func TestKubernetesLab_WorkspaceViewFencesShareNamedCluster(t *testing.T) {
+	input := "```k8s-cluster\nname: web\nfixture: selector-match\n```\n```k8s-workspace\ncluster: web\nfixture: selector-match\nview: editor\n```\n```k8s-workspace\ncluster: web\nfixture: selector-match\nview: commands\n```"
+	renderer := NewRenderMarkdownPlugin()
+	markdown, err := renderer.doRender(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, live, err := renderLabFences(markdown)
+	if err != nil || !live {
+		t.Fatalf("live=%v err=%v", live, err)
+	}
+	if strings.Count(body, `<markata-k8s-workspace`) != 2 || !strings.Contains(body, `data-view="editor"`) || !strings.Contains(body, `data-view="commands"`) {
+		t.Fatalf("expected two independently placeable views of the named cluster: %s", body)
+	}
+}
+
+func TestKubernetesLab_StandaloneLifecycleActions(t *testing.T) {
+	input := "```k8s-action\ncluster: web\noperation: start\n```\n```k8s-cluster\nname: web\nfixture: selector-match\n```\n```k8s-view\ncluster: web\n```\n```k8s-action\ncluster: web\noperation: reset\n```"
+	renderer := NewRenderMarkdownPlugin()
+	markdown, err := renderer.doRender(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, live, err := renderLabFences(markdown)
+	if err != nil || !live {
+		t.Fatalf("live=%v err=%v", live, err)
+	}
+	for _, want := range []string{`data-operation="start"`, `data-operation="reset"`, "Start the fixed local simulation.", "clear its observations."} {
+		if !strings.Contains(body, want) {
+			t.Errorf("lifecycle fallback missing %q: %s", want, body)
 		}
 	}
 }

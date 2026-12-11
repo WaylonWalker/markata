@@ -155,7 +155,7 @@ markata-k8s-view dl { display: flex; flex-wrap: wrap; gap: .75rem 2rem; margin: 
 markata-k8s-view dt { font-size: .85rem; }
 markata-k8s-view dd { margin: 0; font-family: monospace; }
 
-:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness) button {
+:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness, markata-k8s-traffic) button {
   min-width: 44px;
   min-height: 44px;
   padding: .45rem .9rem;
@@ -170,11 +170,11 @@ markata-k8s-view dd { margin: 0; font-family: monospace; }
   cursor: pointer;
 }
 
-:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness) button:hover:not(:disabled):not([aria-disabled="true"]) {
+:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness, markata-k8s-traffic) button:hover:not(:disabled):not([aria-disabled="true"]) {
   background: color-mix(in srgb, var(--color-primary, currentColor) 12%, var(--color-surface, transparent));
 }
 
-:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness) button[aria-disabled="true"] {
+:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness, markata-k8s-traffic) button[aria-disabled="true"] {
   border: 1px dashed var(--color-border-strong, var(--color-border, currentColor));
   background: color-mix(in srgb, var(--color-border-strong, var(--color-border, currentColor)) 24%, var(--color-surface, transparent));
   color: var(--color-text-muted, currentColor);
@@ -183,22 +183,22 @@ markata-k8s-view dd { margin: 0; font-family: monospace; }
 markata-k8s-readiness button:not([aria-disabled="true"]) {
   background: transparent;
 }
-:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness) button:focus-visible {
+:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness, markata-k8s-traffic) button:focus-visible {
   outline: 3px solid var(--color-primary, currentColor);
   outline-offset: 3px;
 }
 
-:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness) output:focus-visible {
+:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness, markata-k8s-traffic) output:focus-visible {
   outline: 3px solid var(--color-primary, currentColor);
   outline-offset: 3px;
 }
 
-:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness) button:disabled {
+:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness, markata-k8s-traffic) button:disabled {
   opacity: .65;
   cursor: default;
 }
 
-:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness) output {
+:is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness, markata-k8s-traffic) output {
   font-size: .9rem;
 }
 
@@ -688,7 +688,7 @@ markata-k8s-topology .k8s-topology {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness) button { transition: none; }
+  :is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness, markata-k8s-traffic) button { transition: none; }
 }
 
 @media (forced-colors: active) {
@@ -701,7 +701,7 @@ markata-k8s-topology .k8s-topology {
   .k8s-topology__service,
   .k8s-topology__node,
   .k8s-topology__controls [data-control],
-  :is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness) button {
+  :is(markata-k8s-view, markata-k8s-topology, markata-k8s-action, markata-k8s-readiness, markata-k8s-traffic) button {
     border-color: CanvasText;
   }
   markata-k8s-readiness button[aria-disabled="true"] {

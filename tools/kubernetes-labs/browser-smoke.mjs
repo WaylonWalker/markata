@@ -7,7 +7,9 @@ import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const article = process.argv.includes("--article");
-const root = fileURLToPath(new URL(article ? "./article/output/" : ".", import.meta.url));
+const root = article && process.env.MARKATA_ARTICLE_OUTPUT
+  ? resolve(process.env.MARKATA_ARTICLE_OUTPUT)
+  : fileURLToPath(new URL(article ? "./article/output/" : ".", import.meta.url));
 const chromium = process.env.CHROMIUM_BIN || "chromium";
 const mime = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".woff2": "font/woff2" };
 const server = createServer(async (request, response) => {

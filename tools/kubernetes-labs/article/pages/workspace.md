@@ -15,40 +15,78 @@ simulated engine.
 The workspace uses the same article-scoped cluster store as the other
 Kubernetes views. Its command panel is a clearly labelled simulated subset;
 it does not run the `kubectl` binary or contact a real cluster.
-The YAML change surface and simulated command input live in each
-`k8s-workspace` placement; they are not separate fences in this slice.
+The YAML editor, simulated command runner, topology, and request transcript
+are placed beside the explanation they support. Every placement below uses
+the same `workspace` cluster and shares its observations.
 
 ```k8s-cluster
 name: workspace
 fixture: selector-match
 ```
 
+Start the named cluster once. The editor and command placements below do not
+create independent clusters:
+
+```k8s-action
+cluster: workspace
+operation: start
+```
+
 ```k8s-workspace
 cluster: workspace
 fixture: selector-match
+view: editor
+title: Edit and apply one admitted field
 ```
 
-Watch the same workload and routing evidence later in the explanation:
+Edit only the replica count (1–5) or Service selector (`web` or `missing`).
+Apply submits the editor draft; the cluster view and later command output show
+what the simulation actually observed.
+
+```k8s-workspace
+cluster: workspace
+fixture: selector-match
+view: commands
+title: Query observed resources
+```
+
+Watch the same workload and routing evidence between edits:
 
 ```k8s-topology
 cluster: workspace
 title: Pods observed by the same cluster
 ```
 
-The same cluster can be placed again beside a later explanation. Both workspaces
-read and update one article-scoped store.
+The editor can also stand alone when a page does not need the combined
+resource view:
 
 ```k8s-workspace
 cluster: workspace
 fixture: selector-match
-title: Inspect the same cluster here
+view: editor
+title: Apply the next change
 ```
 
-The separate request control also reads this cluster's current state:
+The editor and command runner are independent Markdown placements. Their
+editor draft, applied configuration, and observed resources remain distinct
+states in one article-scoped store. The combined workspace fence remains
+available for articles that prefer a single placement.
+
+The traffic transcript also reads and updates this cluster's same store.
+After changing the selector to `missing`, send a request to observe the real
+engine refusal; then restore `web` and send again.
+
+```k8s-traffic
+cluster: workspace
+title: Send one request or six in sequence
+```
+
+Reset after the walkthrough to close this same cluster and clear its observed
+state:
 
 ```k8s-action
 cluster: workspace
-operation: request
+operation: reset
 ```
 
 The static version above is intentional. JavaScript is required for the

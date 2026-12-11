@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 
 // Run against the site produced by 'markata-go build', including its actual theme.
@@ -96,20 +97,23 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
     const response=await fetch("/workspace/");
     const page=new DOMParser().parseFromString(await response.text(),"text/html");
     const workspaces=Array.from(page.querySelectorAll("markata-k8s-workspace"));
-    return {count:workspaces.length,controls:workspaces.reduce((sum,workspace)=>sum+workspace.querySelectorAll("button").length,0),diagnostics:workspaces.map(workspace=>workspace.querySelector("[data-diagnostic]")?.textContent),topology:page.querySelectorAll("markata-k8s-topology").length,actions:page.querySelectorAll('markata-k8s-action[data-operation="request"]').length,prose:workspaces.map(workspace=>workspace.textContent).join(" ")};
+    return {count:workspaces.length,controls:workspaces.reduce((sum,workspace)=>sum+workspace.querySelectorAll("button").length,0),diagnostics:workspaces.map(workspace=>workspace.querySelector("[data-diagnostic]")?.textContent),topology:page.querySelectorAll("markata-k8s-topology").length,traffic:page.querySelectorAll("markata-k8s-traffic[data-cluster=workspace]").length,starts:page.querySelectorAll('markata-k8s-action[data-operation="start"][data-cluster=workspace]').length,resets:page.querySelectorAll('markata-k8s-action[data-operation="reset"][data-cluster=workspace]').length,prose:workspaces.map(workspace=>workspace.textContent).join(" ")};
   })()`);
-  assert.equal(workspaceFallback.count, 2);
+  assert.equal(workspaceFallback.count, 3);
   assert.equal(workspaceFallback.topology, 1);
-  assert.equal(workspaceFallback.actions, 1);
+  assert.equal(workspaceFallback.traffic, 1);
+  assert.equal(workspaceFallback.starts, 1);
+  assert.equal(workspaceFallback.resets, 1);
   assert.equal(workspaceFallback.controls, 0, "workspace static fallback must not show inactive controls");
   assert.deepEqual(workspaceFallback.diagnostics, [
+    "JavaScript is required. This static article does not start a cluster.",
     "JavaScript is required. This static article does not start a cluster.",
     "JavaScript is required. This static article does not start a cluster.",
   ], "a page fetched without executing scripts retains its explicit no-JavaScript diagnostic");
   assert.match(workspaceFallback.prose, /JavaScript is required/);
   const trafficFallback = await evaluate(`(async()=>{const response=await fetch("/traffic/"),page=new DOMParser().parseFromString(await response.text(),"text/html"),traffic=page.querySelector("markata-k8s-traffic");return {text:traffic?.textContent||"",buttons:traffic?.querySelectorAll("button").length||0,view:page.querySelectorAll("markata-k8s-view").length}})()`);
   assert.equal(trafficFallback.buttons, 0, "static traffic fallback has no inactive controls");
-  assert.match(trafficFallback.text, /Recorded example/);
+  assert.match(trafficFallback.text, /Recorded(?: example)?/);
   assert.match(trafficFallback.text, /not live/);
   assert.equal(trafficFallback.view, 2);
   assert.ok(!requests.some(url => new URL(url).origin !== origin), "traffic article makes no off-site requests");
@@ -117,27 +121,46 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await until(`document.querySelector('markata-k8s-view button')?.disabled === false && document.querySelector('markata-k8s-traffic button[data-traffic="one"]')`);
   const traffic = 'document.querySelector("markata-k8s-traffic")';
   const trafficView = 'document.querySelector("markata-k8s-view")';
+  assert.match(await evaluate(`${traffic}.querySelector('[data-traffic-status]').textContent`), /Not sent\.|Recorded examples below are not live values\./);
+  assert.equal(await evaluate(`${traffic}.querySelector('[data-traffic="one"]').getAttribute("aria-describedby")`), await evaluate(`${traffic}.querySelector("[data-traffic-reason]").id`));
+  assert.match(await evaluate(`${traffic}.querySelector("[data-traffic-reason]").textContent`), /Start the cluster/);
   await evaluate(`${trafficView}.querySelector('button[data-operation="start"]').click()`);
   await until(`${trafficView}.store.lab && ${trafficView}.store.lab.state().endpointCount === 2`);
+  assert.equal(await evaluate(`${traffic}.querySelector(".k8s-traffic").classList.contains("k8s-traffic")`), true, "hydration preserves the authored component class");
   await evaluate(`(()=>{const store=${traffic}.store;store.__requestCount=0;store.__inFlight=0;store.__maxInFlight=0;const request=store.lab.request.bind(store.lab);store.lab.request=async()=>{store.__requestCount++;store.__inFlight++;store.__maxInFlight=Math.max(store.__maxInFlight,store.__inFlight);try{return await request()}finally{store.__inFlight--}}})()`);
   await evaluate(`${traffic}.querySelector('[data-traffic="one"]').click()`);
   await until(`${traffic}.store.__requestCount === 1 && !${traffic}.store.requestPending`);
   assert.equal(await evaluate(`${traffic}.store.requestHistory.length`), 1);
   assert.equal(await evaluate(`${trafficView}.querySelector('[data-result]').textContent`), await evaluate(`${traffic}.store.lastAttempt.result`), "latest request is shared with the separate view");
-  await evaluate(`${traffic}.querySelector('[data-traffic="six"]').click()`);
+  await evaluate(`(()=>{const s=${traffic}.store,perform=s.perform.bind(s);let entered; s.__batchEntered=new Promise(resolve=>entered=resolve);let release;s.__batchRelease=new Promise(resolve=>release=resolve);s.__releaseBatch=release;s.perform=async operation=>{if(operation==="request"&&s.batchRunning&&!s.__batchHeld){s.__batchHeld=true;entered();await s.__batchRelease}return perform(operation)}})()`);
+  await evaluate(`${traffic}.querySelector('[data-traffic="six"]').focus(); ${traffic}.querySelector('[data-traffic="six"]').click()`);
+  await evaluate(`${traffic}.store.__batchEntered`);
+  assert.equal(await evaluate(`${traffic}.store.batchRunning`), true, "batch-running state remains observable while first request is held");
+  assert.equal(await evaluate(`document.activeElement === ${traffic}.querySelector('[data-traffic="six"]')`), true, "batch keeps keyboard focus on its action");
+  await evaluate(`${traffic}.store.__releaseBatch()`);
   await until(`${traffic}.store.__requestCount === 7 && !${traffic}.store.batchRunning`);
   assert.deepEqual(await evaluate(`[${traffic}.store.requestHistory.length,${traffic}.store.__maxInFlight,${traffic}.store.requestHistory.every(row=>row.status===200)]`), [6, 1, true], "six requests run sequentially and retain six actual responses");
   assert.equal(await evaluate(`${traffic}.store.requestHistory.some(row=>row.servedBy && !((${traffic}.store.resourceSnapshots.pods||[]).some(p=>p.metadata?.uid===row.servedBy.uid&&p.metadata?.name===row.servedBy.name)))`), false, "any displayed servedBy evidence matches a current Pod snapshot");
   const trafficShots = new URL("./article/screenshots/", import.meta.url);
   await mkdir(trafficShots, { recursive: true });
+  await evaluate(`${traffic}.scrollIntoView({block:"start",behavior:"instant"})`);
+  const screenshotHashes = new Map();
   for (const viewport of [{ name: "desktop", width: 1280, height: 900, mobile: false }, { name: "mobile", width: 390, height: 844, mobile: true }]) {
     await command("Emulation.setDeviceMetricsOverride", { width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: viewport.mobile });
     for (const scheme of ["light", "dark"]) {
-      await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+      await evaluate(`(()=>{const root=document.documentElement;root.dataset.theme=${JSON.stringify(scheme)};root.dataset.palette=window.__markataThemeDefaults[${JSON.stringify(scheme)}];root.classList.toggle("dark",${JSON.stringify(scheme)}==="dark")})()`);
+      const themeEvidence = await evaluate(`(()=>({theme:document.documentElement.dataset.theme,background:getComputedStyle(document.body).backgroundColor,surface:getComputedStyle(${traffic}.querySelector(".k8s-traffic")).backgroundColor}))()`);
+      assert.equal(themeEvidence.theme, scheme);
       const shot = await command("Page.captureScreenshot", { format: "png", fromSurface: true, captureBeyondViewport: false });
+      const hash = createHash("sha256").update(Buffer.from(shot.data, "base64")).digest("hex");
+      screenshotHashes.set(`${viewport.name}-${scheme}`, hash);
       await writeFile(new URL(`traffic-${viewport.name}-${scheme}.png`, trafficShots), Buffer.from(shot.data, "base64"));
     }
   }
+  for (const viewport of ["desktop", "mobile"]) assert.notEqual(screenshotHashes.get(`${viewport}-light`), screenshotHashes.get(`${viewport}-dark`), `${viewport} light/dark screenshot hashes differ`);
+  await evaluate(`${traffic}.querySelector('[data-traffic="one"]').click()`);
+  await until(`${traffic}.store.requestSequence === 8 && !${traffic}.store.requestPending`);
+  assert.deepEqual(await evaluate(`${traffic}.store.requestHistory.map(entry=>entry.sequence)`), [3, 4, 5, 6, 7, 8], "history cap retains monotonic sequence numbers");
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
   await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await evaluate(`${traffic}.store.perform("reset")`);
@@ -147,6 +170,20 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await evaluate(`document.querySelectorAll("markata-k8s-traffic")[1].querySelector('[data-traffic="one"]').click()`);
   await until(`document.querySelectorAll("markata-k8s-traffic")[1].store.lastAttempt?.result.includes("ECONNREFUSED")`);
   assert.equal(await evaluate(`document.querySelectorAll("markata-k8s-traffic")[1].store.lastAttempt.result`), "Connection refused (ECONNREFUSED)");
+  const mismatchTraffic = 'document.querySelectorAll("markata-k8s-traffic")[1]';
+  for (const viewport of [{ name: "desktop", width: 1280, height: 900, mobile: false }, { name: "mobile", width: 390, height: 844, mobile: true }]) {
+    await command("Emulation.setDeviceMetricsOverride", { width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: viewport.mobile });
+    await evaluate(`${mismatchTraffic}.scrollIntoView({block:"start",behavior:"instant"})`);
+    for (const scheme of ["light", "dark"]) {
+      await evaluate(`(()=>{const root=document.documentElement;root.dataset.theme=${JSON.stringify(scheme)};root.dataset.palette=window.__markataThemeDefaults[${JSON.stringify(scheme)}];root.classList.toggle("dark",${JSON.stringify(scheme)}==="dark")})()`);
+      const evidence = await evaluate(`({theme:document.documentElement.dataset.theme,background:getComputedStyle(document.body).backgroundColor})`);
+      assert.equal(evidence.theme, scheme);
+      const shot = await command("Page.captureScreenshot", { format: "png", fromSurface: true, captureBeyondViewport: false });
+      await writeFile(new URL(`traffic-mismatch-${viewport.name}-${scheme}.png`, trafficShots), Buffer.from(shot.data, "base64"));
+    }
+  }
+  await evaluate(`${traffic}.store.perform("reset")`);
+  await evaluate(`${mismatchTraffic}.store.perform("reset")`);
   const engineRequestsBeforeSelector = requests.filter(url => url.endsWith("/engine.mjs")).length;
   await command("Page.navigate", { url: origin + "/selector/" });
   await until("document.querySelector('markata-k8s-view button')?.disabled === false");
@@ -1249,8 +1286,11 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   await until('document.querySelector("markata-k8s-workspace button[data-op=start]")?.disabled === false');
   const workspace = 'document.querySelector("markata-k8s-workspace")';
   const workspacePeer = 'document.querySelectorAll("markata-k8s-workspace")[1]';
+  const workspaceEditor = 'document.querySelectorAll("markata-k8s-workspace")[2]';
   const workspaceTopology = 'document.querySelector("markata-k8s-topology")';
-  const workspaceAction = 'document.querySelector("markata-k8s-action[data-operation=request]")';
+  const workspaceTraffic = 'document.querySelector("markata-k8s-traffic[data-cluster=workspace]")';
+  const workspaceStartAction = 'document.querySelector("markata-k8s-action[data-cluster=workspace][data-operation=start]")';
+  const workspaceResetAction = 'document.querySelector("markata-k8s-action[data-cluster=workspace][data-operation=reset]")';
   const applyReadyGate = await evaluate(`new Promise(resolve=>{
     const prototype=Object.getPrototypeOf(${workspace});
     let ready=false, settled=false, elapsed=null;
@@ -1270,7 +1310,11 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
     const yaml = `apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\nspec: {replicas: ${replicas}}\n---\napiVersion: v1\nkind: Service\nmetadata: {name: web}\nspec: {selector: {app: ${selector}}}`;
     await evaluate(`${workspace}.editor.value=${JSON.stringify(yaml)}; ${workspace}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
   };
-  await evaluate(`${workspace}.querySelector('[data-op="start"]').click()`);
+  const setLaterEditor = async (replicas, selector) => {
+    const yaml = `apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\nspec: {replicas: ${replicas}}\n---\napiVersion: v1\nkind: Service\nmetadata: {name: web}\nspec: {selector: {app: ${selector}}}`;
+    await evaluate(`${workspaceEditor}.editor.value=${JSON.stringify(yaml)}; ${workspaceEditor}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
+  };
+  await evaluate(`${workspaceStartAction}.querySelector("button").click()`);
   await until(`${workspace}.store.requestAdmission().allowed && ${workspace}.store.pods.length === 2`);
   const hydratedWorkspaceDiagnostics = `Array.from(document.querySelectorAll("markata-k8s-workspace"))
     .filter(view => view instanceof customElements.get("markata-k8s-workspace"))
@@ -1279,7 +1323,7 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
     .filter(view => view instanceof customElements.get("markata-k8s-workspace"))
     .map(view => view.textContent)`;
   const liveDiagnostics = await evaluate(hydratedWorkspaceDiagnostics);
-  assert.equal(liveDiagnostics.length, 2, "both workspace placements are hydrated");
+  assert.equal(liveDiagnostics.length, 3, "all combined and independently placed workspace views are hydrated");
   assert.ok(liveDiagnostics.every(text => text === "Observed state is current."), `each hydrated placement reports a concise shared-state status without repeating map values: ${JSON.stringify(liveDiagnostics)}`);
   assert.ok((await evaluate(hydratedWorkspaceText)).every(text => !/JavaScript is required/i.test(text)), "no upgraded workspace retains JavaScript-required fallback copy");
   await setWorkspace(6, "web");
@@ -1289,7 +1333,10 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   assert.equal(await evaluate(`${workspace}.querySelector('[data-op="apply"]').disabled`), true, "Apply admits one field per operation");
   assert.match(await evaluate(`${workspace}.querySelector('[data-diagnostic]').textContent`), /one admitted field at a time/);
   assert.equal(await evaluate(`${workspacePeer}.store === ${workspace}.store`), true, "placements share one article-scoped store");
-  assert.equal(await evaluate(`${workspaceTopology}.store === ${workspace}.store && ${workspaceAction}.store === ${workspace}.store`), true, "topology and separate action use the same article store");
+  assert.equal(await evaluate(`${workspaceEditor}.store === ${workspace}.store`), true, "second editor placement shares the same article store");
+  assert.deepEqual(await evaluate(`[${workspace}.dataset.view,${workspace}.querySelector(".k8s-workspace__map").hidden,${workspacePeer}.dataset.view,${workspacePeer}.querySelector(".k8s-workspace__editor").hidden,${workspacePeer}.querySelector(".k8s-workspace__tools").hidden,${workspaceEditor}.dataset.view,${workspaceEditor}.querySelector(".k8s-workspace__editor").hidden,${workspaceEditor}.querySelector(".k8s-workspace__tools").hidden]`), ["editor", true, "commands", true, false, "editor", false, true], "editor, command, and topology views are independently placed without duplicate maps or panels");
+  assert.deepEqual(await evaluate(`(()=>{const result={};for(const operation of ["start","reset"]){const article=document.createElement("article"),view=${workspace}.cloneNode(true);view.dataset.cluster="lifecycle-"+operation;view.dataset.view="combined";view.querySelector(".k8s-workspace__lifecycle").hidden=false;for(const control of view.querySelectorAll(".k8s-workspace__lifecycle [data-op]"))control.hidden=false;const action=document.createElement("markata-k8s-action");action.dataset.cluster=view.dataset.cluster;action.dataset.fixture="selector-match";action.dataset.operation=operation;action.innerHTML='<span data-control data-operation="'+operation+'">'+operation+'</span><span data-reason>Static reason</span><output></output>';article.append(action,view);document.body.append(article);result[operation]={start:view.querySelector('.k8s-workspace__lifecycle [data-op="start"]').hidden,reset:view.querySelector('.k8s-workspace__lifecycle [data-op="reset"]').hidden};article.remove()}return result})()`), { start: { start: true, reset: false }, reset: { start: false, reset: true } }, "a standalone lifecycle action hides only its duplicate control");
+  assert.equal(await evaluate(`${workspaceTopology}.store === ${workspace}.store && ${workspaceTraffic}.store === ${workspace}.store`), true, "topology and traffic transcript use the same article store");
   await setWorkspace(3, "web");
   await evaluate(`(()=>{
     const lab=${workspace}.store.lab,store=${workspace}.store;
@@ -1302,7 +1349,7 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
         if(pods.length!==3||pods.every(pod=>pod.status?.conditions?.some(condition=>condition.type==="Ready"&&condition.status==="True")))return;
         window.__transitionEvidence={busy:store.busy,operation:store.activeOperation,podCount:pods.length,readyPods:pods.filter(pod=>pod.status?.conditions?.some(condition=>condition.type==="Ready"&&condition.status==="True")).length,endpoints:lab.state().endpointCount};
         unsubscribe();
-        const request=${workspaceAction}.querySelector("button[data-operation=request]");
+        const request=${workspaceTraffic}.querySelector('button[data-traffic="one"]');
         if(request.getAttribute("aria-disabled")==="true") { clearTimeout(timeout); resolve({evidence:window.__transitionEvidence,rejected:request.title||request.getAttribute("aria-describedby")}); return; }
         request.click();
         const timer=setInterval(()=>{if(!store.requestPending&&store.lastAttempt){clearInterval(timer);clearTimeout(timeout);resolve({evidence:window.__transitionEvidence,result:store.lastAttempt.result})}},20);
@@ -1313,7 +1360,7 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   await until(`${workspace}.store.workspaceApplied?.replicas === 3 && !${workspace}.store.busy`);
   const transitionRequest = await evaluate("window.__transitionRequest");
   assert.equal(transitionRequest.timeout, undefined, "the intermediate request observer fired during real reconciliation");
-  assert.equal(transitionRequest.rejected, undefined, "the separate request action admitted the intermediate request");
+  assert.equal(transitionRequest.rejected, undefined, "the traffic control admitted the intermediate request from the shared store");
   assert.equal(transitionRequest.evidence.busy, true, "the actual request starts while Apply is reconciling");
   assert.equal(transitionRequest.evidence.operation, "apply");
   assert.ok(transitionRequest.evidence.readyPods < 3 || transitionRequest.evidence.endpoints !== 3, "the request was dispatched from a real intermediate Pod or EndpointSlice observation");
@@ -1324,7 +1371,7 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   assert.ok((await evaluate(hydratedWorkspaceText)).every(text => !/JavaScript is required/i.test(text)), "hydrated workspace copy remains free of the static fallback diagnostic after reconciliation");
   assert.equal(await evaluate(`${workspaceTopology}.querySelectorAll('.k8s-topology__pod-name').length`), 3, "separately placed topology observes the scaled Pods");
   assert.equal(await evaluate(`${workspacePeer}.querySelector('[data-config-state]').textContent`), "Applied · 3 replicas, selector app web.", "matching config values appear once with explicit draft/applied status");
-  assert.equal(await evaluate(`${workspace}.querySelectorAll('.k8s-workspace__steps li').length`), 5, "workspace shows the Edit, Apply, Observe, kubectl, Request sequence");
+  assert.deepEqual(await evaluate(`[[...${workspace}.querySelectorAll('.k8s-workspace__steps li')].map(step=>step.textContent.trim()),[...${workspacePeer}.querySelectorAll('.k8s-workspace__steps li')].map(step=>step.textContent.trim())]`), [["Edit", "Apply"], ["kubectl"]], "split editor and command placements show only their own workflow stages");
   assert.equal(await evaluate(`${workspace}.querySelectorAll('[data-observed-pods] .k8s-workspace__pod-name').length`), 3, "workspace renders actual Pods as compact cards");
   assert.equal(await evaluate(`${workspace}.querySelector('[data-endpoint-count]').textContent`), "3 ready endpoints", "Service route displays actual EndpointSlice endpoint count");
   assert.equal(await evaluate(`${workspace}.querySelector('[data-original]').closest('details').open`), false, "original fixture YAML is collapsed by default");
@@ -1408,7 +1455,7 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   assert.deepEqual(await evaluate("({width:innerWidth,height:innerHeight,deviceScaleFactor:devicePixelRatio})"), { width: 390, height: 844, deviceScaleFactor: 1 }, "focused mobile captures use a native 390×844 viewport at 1× scale");
   await evaluate(`(()=>{const note=${workspace}.querySelector(".k8s-workspace__static-note"),first=note.getBoundingClientRect();window.scrollTo({top:window.scrollY+first.top,behavior:"instant"});return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))})()`);
   const mapEvidence = await evaluate(`(()=>{const note=${workspace}.querySelector(".k8s-workspace__static-note"),map=${workspace}.querySelector(".k8s-workspace__map"),summary=${workspace}.querySelector("[data-observed-summary]"),rect=element=>{const box=element.getBoundingClientRect();return{top:box.top,bottom:box.bottom,left:box.left,right:box.right,width:box.width}},cards=["[data-deployment]","[data-replicaset]","[data-observed-pods]","[data-service]","[data-endpoints]"].map(selector=>{const element=map.querySelector(selector);return{selector,...rect(element),text:element.innerText}}),targets=[...map.querySelectorAll("[data-endpoint-targets] .k8s-workspace__endpoint")].map(element=>({text:element.innerText,...rect(element)})),podNames=[...map.querySelectorAll("[data-observed-pods] .k8s-workspace__pod-name")].map(element=>element.textContent.trim());return{note:rect(note),map:rect(map),summary:rect(summary),cards,targets,podNames,podCount:${workspace}.querySelector("[data-pod-count]").textContent,request:${workspace}.querySelector("[data-request-result]").textContent,endpoints:${workspace}.querySelector("[data-endpoint-count]").textContent}})()`);
-  assert.ok(mapEvidence.note.top >= 0 && mapEvidence.note.bottom <= 844, `the full fixed-envelope note is visible above the native mobile map: ${JSON.stringify(mapEvidence.note)}`);
+  assert.ok(mapEvidence.note.top >= -1 && mapEvidence.note.bottom <= 844, `the full fixed-envelope note is visible above the native mobile map (allowing subpixel scroll rounding): ${JSON.stringify(mapEvidence.note)}`);
   assert.ok(mapEvidence.map.top >= 0 && mapEvidence.map.bottom <= 844, `the complete mobile resource map fits inside the native viewport: ${JSON.stringify(mapEvidence.map)}`);
   assert.ok(mapEvidence.summary.top >= 0 && mapEvidence.summary.bottom <= 844, `the observed-state caption fits below the mobile resource map: ${JSON.stringify(mapEvidence.summary)}`);
   assert.ok(mapEvidence.cards.every(card => card.top >= 0 && card.bottom <= 844), `each workload and routing card is visible in the map capture: ${JSON.stringify(mapEvidence.cards)}`);
@@ -1451,22 +1498,26 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   await until(`${workspace}.store.lab.resourceSnapshot("pods").length === 3 && ${workspace}.store.lab.resourceSnapshot("pods").some(p=>!${JSON.stringify(beforeDelete)}.includes(p.metadata.uid)) && !${workspace}.store.busy`);
   assert.equal(await evaluate(`document.activeElement === ${workspace}.querySelector("[data-diagnostic]")`), true, "the live status keeps focus after the replacement Pod is observed");
   assert.equal(await evaluate(`${workspaceTopology}.querySelectorAll('.k8s-topology__pod-name').length`), 3, "topology continues to render the shared Pod set after deletion");
-  await setWorkspace(3, "missing");
-  await evaluate(`${workspace}.querySelector('[data-op="apply"]').click()`);
+  await setLaterEditor(3, "missing");
+  await evaluate(`${workspaceEditor}.querySelector('[data-op="apply"]').click()`);
   await until(`${workspace}.store.workspaceApplied?.selector === "missing" && !${workspace}.store.busy`);
+  assert.equal(await evaluate(`${workspace}.store.workspaceApplied.selector`), "missing", "selector applied from the later editor is shared with the first editor's store");
   assert.equal(await evaluate(`${workspace}.store.lab.resourceSnapshot("endpointslices").flatMap(s=>s.endpoints||[]).filter(e=>e.conditions?.ready!==false).length`), 0);
-  await evaluate(`${workspaceAction}.querySelector('button[data-operation="request"]').click()`);
+  await evaluate(`${workspaceTraffic}.querySelector('[data-traffic="one"]').click()`);
   await until(`${workspace}.store.lastAttempt?.result.includes("ECONNREFUSED")`);
-  assert.match(await evaluate(`${workspaceAction}.querySelector("output").textContent`), /ECONNREFUSED/);
-  await setWorkspace(3, "web");
-  await evaluate(`${workspace}.querySelector('[data-op="apply"]').click()`);
+  assert.match(await evaluate(`${workspaceTraffic}.querySelector("[data-traffic-status]").textContent`), /ECONNREFUSED/);
+  await setLaterEditor(3, "web");
+  await evaluate(`${workspaceEditor}.querySelector('[data-op="apply"]').click()`);
   await until(`${workspace}.store.workspaceApplied?.selector === "web" && !${workspace}.store.busy`);
-  await evaluate(`${workspaceAction}.querySelector('button[data-operation="request"]').click()`);
+  await evaluate(`${workspaceTraffic}.querySelector('[data-traffic="one"]').click()`);
   await until(`${workspace}.store.lastAttempt?.result === "HTTP 200"`);
-  await evaluate(`${workspace}.querySelector('[data-op="reset"]').click()`);
+  await evaluate(`${workspaceResetAction}.querySelector("button").click()`);
   await until(`!${workspace}.store.lab && !${workspace}.store.busy`);
   assert.equal(await evaluate(`${workspace}.store.resourceSnapshots.pods`), undefined, "reset clears current resource observations");
   assert.equal(await evaluate(`${workspacePeer}.querySelector('[data-config-state]').textContent`), "Applied · 2 replicas, selector app web.", "reset updates the shared last-applied fixture at every placement");
+  assert.equal(await evaluate(`${workspaceTraffic}.store.requestHistory.length`), 0, "standalone reset action clears shared traffic history");
+  assert.equal(await evaluate(`${workspaceEditor}.querySelector('[data-config-state]').textContent`), "Applied · 2 replicas, selector app web.", "standalone reset restores the later editor placement baseline");
+  assert.deepEqual(await evaluate(`(${workspaceEditor}.store.workspaceDraft) && [${workspaceEditor}.store.workspaceDraft.replicas,${workspaceEditor}.store.workspaceDraft.selector,${workspaceEditor}.store.workspaceApplied.replicas,${workspaceEditor}.store.workspaceApplied.selector]`), [2, "web", 2, "web"], "standalone reset restores equal draft and applied values");
   const resetDiagnostics = await evaluate(hydratedWorkspaceDiagnostics);
   assert.ok(resetDiagnostics.every(text => /Cluster stopped/.test(text)), "both placements report that the shared cluster has reset");
   assert.ok(resetDiagnostics.every(text => !/JavaScript is required/i.test(text)), "no upgraded workspace reverts to the static JavaScript fallback diagnostic after reset");

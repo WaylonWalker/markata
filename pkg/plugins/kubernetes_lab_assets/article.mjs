@@ -69,6 +69,7 @@ class ClusterStore {
     this.requestPending = false;
     this.lastAttempt = null;
     this.requestHistory = [];
+    this.requestSequence = 0;
     this.batchRunning = false;
     this.batchRequestActive = false;
     this.message = "Initial configuration";
@@ -294,6 +295,11 @@ class ClusterStore {
       } else if (operation === "reset") {
         await this.closeLab();
         if (this.closed) return;
+        if (this.workspaceApplied) {
+          this.workspaceApplied = Object.freeze({ replicas: 2, selector: "web" });
+          this.workspaceDraft = this.workspaceApplied;
+          this.workspaceSubmitted = null;
+        }
         this.message = "Cluster reset";
       }
     } catch (error) {
@@ -419,6 +425,12 @@ function storeFor(element) {
   return storeForCluster(articleStoreFor(element), cluster, fixture);
 }
 
+function hasStandaloneAction(element, operation) {
+  const article = element.closest("article") || document;
+  return [...article.querySelectorAll("markata-k8s-action[data-cluster]")]
+    .some(action => action.getAttribute("data-cluster") === element.dataset.cluster && action.getAttribute("data-operation") === operation);
+}
+
 function articleStoreFor(element) {
   const article = element.closest("article") || document;
   if (!articles.has(article)) articles.set(article, new ArticleStore(article));
@@ -492,7 +504,9 @@ class LabComponent extends HTMLElement {
     if (operation) {
       const unavailable = operation === "request"
         ? !requestAdmission.allowed
-        : !state?.ready || (operation === "repair-selector" && state.selectorApp !== "missing");
+        : operation === "start" ? Boolean(lab) || Boolean(startReason)
+          : operation === "reset" ? !lab || busy
+            : !state?.ready || (operation === "repair-selector" && state.selectorApp !== "missing");
       const buttonHadFocus = document.activeElement === this.button;
       this.button.disabled = unavailable && !busy;
       const requestCanOverlap = operation === "request" && busy && ["apply", "delete"].includes(this.store.activeOperation) && requestAdmission.allowed && !this.store.requestPending;
@@ -501,6 +515,8 @@ class LabComponent extends HTMLElement {
       if (this.reason) {
         const reasonText = operation === "request"
           ? requestAdmission.reason
+          : operation === "start" ? startReason || (lab ? "The cluster is already started." : "Start the fixed simulation.")
+          : operation === "reset" ? (lab ? "Reset closes this simulated cluster and clears its observations." : "Start the cluster before resetting it.")
           : cleanupReason || (!lab ? "Start the cluster before using this action."
             : operation === "repair-selector" && state?.selectorApp !== "missing" ? "The Service selector already matches the web workload."
               : busy ? message : "");
@@ -895,6 +911,40 @@ class WorkspaceComponent extends HTMLElement {
       button.textContent = placeholder.textContent;
       placeholder.replaceWith(button);
     }
+    const workspaceView = this.dataset.view || "combined";
+    const lifecyclePanel = this.querySelector(".k8s-workspace__lifecycle");
+    for (const operation of ["start", "reset"]) {
+      if (hasStandaloneAction(this, operation)) lifecyclePanel?.querySelector(`[data-op="${operation}"]`)?.setAttribute("hidden", "");
+    }
+    const editorPanel = this.querySelector(".k8s-workspace__editor");
+    const commandPanel = this.querySelector(".k8s-workspace__tools");
+    const mapPanel = this.querySelector(".k8s-workspace__map");
+    const originalPanel = this.querySelector(".k8s-workspace__original");
+    const observedSummary = this.querySelector("[data-observed-summary]");
+    const steps = this.querySelector(".k8s-workspace__steps");
+    if (workspaceView === "editor") {
+      if (commandPanel) commandPanel.hidden = true;
+      if (mapPanel) mapPanel.hidden = true;
+      if (originalPanel) originalPanel.hidden = true;
+      if (observedSummary) observedSummary.hidden = true;
+      this.querySelector(".k8s-workspace__lifecycle")?.setAttribute("hidden", "");
+      if (steps) {
+        steps.setAttribute("aria-label", "Edit and apply");
+        for (const item of [...steps.children]) if (!["Edit", "Apply"].includes(item.textContent.trim())) item.remove();
+        steps.style.gridTemplateColumns = `repeat(${steps.children.length}, minmax(0, 1fr))`;
+      }
+    } else if (workspaceView === "commands") {
+      if (editorPanel) editorPanel.hidden = true;
+      if (mapPanel) mapPanel.hidden = true;
+      if (originalPanel) originalPanel.hidden = true;
+      if (observedSummary) observedSummary.hidden = true;
+      this.querySelector(".k8s-workspace__lifecycle")?.setAttribute("hidden", "");
+      if (steps) {
+        steps.setAttribute("aria-label", "Query observed resources");
+        for (const item of [...steps.children]) if (item.textContent.trim() !== "kubectl") item.remove();
+        steps.style.gridTemplateColumns = `repeat(${steps.children.length}, minmax(0, 1fr))`;
+      }
+    }
     this.editor = this.querySelector("[data-editor]");
     this.diagnostic = this.querySelector("[data-diagnostic]");
     this.commandOutput = this.querySelector("[data-command-output]");
@@ -1122,7 +1172,8 @@ class WorkspaceComponent extends HTMLElement {
       const expected = this.workspaceYAML(this.draft);
       if (this.editor.value !== expected) this.editor.value = expected;
     }
-    this.querySelector('[data-op="start"]').hidden = started;
+    this.querySelector('[data-op="start"]').hidden = started || hasStandaloneAction(this, "start");
+    this.querySelector('[data-op="reset"]').hidden = hasStandaloneAction(this, "reset");
     this.querySelector('[data-op="start"]').disabled = started || busy;
     this.querySelector('[data-op="apply"]').disabled = !canApply;
     this.querySelector('[data-op="reset"]').disabled = !started || busy || Boolean(this.store.article.resetReason);
@@ -1520,7 +1571,21 @@ class TrafficComponent extends LabComponent {
   connectedCallback() {
     this.store = storeFor(this);
     this.store.views.add(this);
-    this.innerHTML = `<section aria-label="Simulated request transcript"><p>One explicit request, or six sequential requests. Destinations are shown only when their identity matches a current Pod snapshot.</p><button type="button" data-traffic="one">Send one</button> <button type="button" data-traffic="six">Send six</button><p data-traffic-status role="status" aria-live="polite">No traffic sent.</p><ol data-traffic-history></ol></section>`;
+    const section = this.querySelector(".k8s-traffic");
+    let controls = section.querySelector("[data-traffic-controls]");
+    if (!controls) {
+      controls = document.createElement("div");
+      controls.dataset.trafficControls = "";
+      const one = document.createElement("button");
+      one.type = "button"; one.dataset.traffic = "one"; one.textContent = "Send 1 request";
+      const six = document.createElement("button");
+      six.type = "button"; six.dataset.traffic = "six"; six.textContent = "Send 6 requests one after another";
+      controls.append(one, six);
+      section.prepend(controls);
+    }
+    const reason = section.querySelector("[data-traffic-reason]");
+    if (!reason.id) reason.id = `markata-k8s-traffic-reason-${++nextReasonId}`;
+    for (const button of section.querySelectorAll("button[data-traffic]")) button.setAttribute("aria-describedby", reason.id);
     this.oneButton = this.querySelector('[data-traffic="one"]');
     this.sixButton = this.querySelector('[data-traffic="six"]');
     this.oneButton.addEventListener("click", this);
@@ -1535,16 +1600,16 @@ class TrafficComponent extends LabComponent {
   }
 
   handleEvent(event) {
-    if (event.currentTarget.disabled) return;
+    if (event.currentTarget.getAttribute("aria-disabled") === "true") return;
     if (event.currentTarget === this.oneButton) void this.sendOne();
     else void this.sendSix();
   }
 
   async sendOne() {
-    if (!this.store.requestAdmission().allowed) return;
+    if (!this.store.requestAdmission({ allowDuringMutation: true }).allowed) return;
     await this.store.perform("request");
     if (this.store.lastAttempt && !this.store.closed) {
-      this.store.requestHistory = [...this.store.requestHistory.slice(-5), { ...this.store.lastAttempt }];
+      this.store.requestHistory = [...this.store.requestHistory.slice(-5), { ...this.store.lastAttempt, sequence: ++this.store.requestSequence }];
     }
     this.store.notify();
     this.render();
@@ -1565,7 +1630,7 @@ class TrafficComponent extends LabComponent {
         if (store.closed || !store.article.connected || store.article.resetPhase || store.cleanup || store.cleanupError !== null) break;
         const attempt = store.lastAttempt;
         if (!attempt) break;
-        store.requestHistory = [...store.requestHistory.slice(-5), { ...attempt }];
+        store.requestHistory = [...store.requestHistory.slice(-5), { ...attempt, sequence: ++store.requestSequence }];
         store.notify();
         if (attempt.state === "error") break;
       }
@@ -1579,18 +1644,23 @@ class TrafficComponent extends LabComponent {
   render() {
     if (!this.isConnected || !this.store) return;
     const store = this.store;
-    this.oneButton.disabled = store.batchRunning || !store.requestAdmission().allowed;
-    this.sixButton.disabled = store.batchRunning || !store.requestAdmission().allowed;
+    const admission = store.requestAdmission({ allowDuringMutation: true });
+    const unavailable = store.batchRunning || !admission.allowed;
+    for (const button of [this.oneButton, this.sixButton]) button.setAttribute("aria-disabled", String(unavailable));
+    const reason = this.querySelector("[data-traffic-reason]");
+    reason.textContent = store.batchRunning ? "Six requests are running sequentially." : admission.allowed ? "Ready to send a simulated request." : admission.reason;
     const currentAttempt = store.lastAttempt;
+    const state = store.observedState;
+    this.querySelector("[data-traffic-endpoints]").textContent = state?.endpointSliceObserved ? String(state.endpointCount) : "Not observed";
     this.querySelector('[data-traffic-status]').textContent = store.batchRunning
-      ? `Sending request ${Math.min(store.requestHistory.length + 1, 6)} of 6…`
-      : currentAttempt ? `Latest result: ${currentAttempt.result}` : "No request sent.";
+      ? `Sending request ${store.requestSequence + 1} of 6…`
+      : currentAttempt ? `Latest request result: ${currentAttempt.result}` : "Not sent.";
     const list = this.querySelector('[data-traffic-history]');
     list.replaceChildren(...store.requestHistory.map((entry, index) => {
       const row = document.createElement("li");
       const snapshot = store.resourceSnapshots.pods || [];
       const identity = entry.servedBy && snapshot.find(pod => pod.metadata?.uid === entry.servedBy.uid && pod.metadata?.name === entry.servedBy.name);
-      row.textContent = `Request ${index + 1}: ${entry.result}; answered by ${identity ? identity.metadata.name : "Unknown"}`;
+      row.textContent = `Request ${entry.sequence}: ${entry.result}; answered by ${identity ? identity.metadata.name : "Unknown"}`;
       return row;
     }));
   }

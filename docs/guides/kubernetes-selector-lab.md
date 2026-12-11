@@ -218,9 +218,18 @@ request result stays beside Service. A concise editor status avoids repeating
 the resource map's observed values. After hydration, each placement replaces
 its JavaScript-required fallback diagnostic with concise status from the shared
 cluster.
-The YAML editor and command input share the `k8s-workspace` fence in this
-slice. Separate editor and terminal fences are not yet supported.
-The article also places a separate `k8s-topology` and `k8s-action` request
-against that cluster. The request action may run during Apply or Pod deletion
+Use `view: editor` or `view: commands` to place the admitted YAML editor and
+simulated command runner at separate points in an article. Omit `view`, or
+use `view: combined`, to keep the original combined workspace. Add separate
+`k8s-topology` and `k8s-traffic` fences for resource and request observations.
+Every fence with the same cluster name reads the same article-scoped store.
+The editor rail shows Edit and Apply; the command rail shows only `kubectl`.
+Keep the full workflow order in the surrounding prose when placements are split.
+Use standalone `k8s-action` fences with `operation: start` and `operation:
+reset` to control that store from the prose. Start before Apply or commands;
+Reset closes the cluster and clears observations and request history. Static
+HTML has no active controls and labels request examples as recorded.
+
+The request action may run during Apply or Pod deletion
 when current Pod and EndpointSlice snapshots are available. Its result comes
 from the adapter request; it does not indicate that reconciliation is done.

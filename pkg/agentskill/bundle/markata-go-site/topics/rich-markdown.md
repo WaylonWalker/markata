@@ -347,11 +347,15 @@ runs, keep its observed output visible at that workspace placement, outside
 the collapsed command disclosure. Show the horizontal scroll hint only when
 output overflows. Keep editor status concise because the map already shows
 observed counts and requests. Keep the request result visible beside the
-Service. The YAML editor and command input share one `k8s-workspace` fence in
-this slice; separate editor and terminal fences are not supported yet.
-The static HTML retains its JavaScript-required diagnostic. After hydration,
-each placement reports concise shared-operation status; the map and editor
-already show observed resources and applied configuration.
+Service. Use `k8s-workspace` with `view: editor` or `view: commands` to place
+the admitted YAML editor and simulated command runner separately. The default
+`combined` view preserves the original combined workspace. Put `k8s-topology`
+and `k8s-traffic` in separate prose locations for resource and request
+observations. Same-name cluster fences share one article-scoped store. Standalone
+`k8s-action` fences accept `start` and `reset`; start before using the editor,
+command runner, topology, or traffic. Reset closes the shared cluster and
+clears observed state and request history. Static output has no active controls
+and labels request examples as recorded.
 
 For the fixed readiness lesson, define two clusters with
 `fixture: readiness-probe`, then reference them once with a `k8s-readiness`

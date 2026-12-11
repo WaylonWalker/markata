@@ -393,6 +393,24 @@ informer snapshots through `resourceSnapshot(kind)` and
 integration must use this contract and typed adapter operations, never a
 second simulated resource store.
 
+The `view` field is optional and accepts `combined`, `editor`, or `commands`.
+Omitting it preserves the combined workspace for existing articles. The
+`editor` view contains the admitted YAML and Apply surface; `commands` contains
+the simulated command runner and optional resource inspector. Neither view
+duplicates the resource map. Place `k8s-topology` for that map and
+`k8s-traffic` for request outcomes. All placements with the same cluster name
+share one article-scoped store. Other `view` values fail fence validation.
+The compact workflow rail on `editor` shows only Edit and Apply; the `commands`
+rail shows only `kubectl`. The article prose carries the full cross-view
+sequence so split placements do not repeat unrelated stages.
+
+Standalone `k8s-action` fences accept `start` and `reset` as well as the
+existing request and selector-repair operations. Start is required before
+Apply, command execution, observation, or requests. Reset closes that cluster,
+clears observed state and request history, and returns workspace draft/applied
+values to their fixed baseline. Static output presents recorded explanation
+and no functional-looking controls.
+
 The admitted edit surface is limited to Deployment `spec.replicas` (1–5) and
 Service `spec.selector.app` (`web` or `missing`). Original YAML, edited YAML,
 last applied configuration, desired configuration, and observed engine state

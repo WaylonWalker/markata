@@ -65,6 +65,24 @@ func TestRenderStandalone_AdjacentPluginFencesAreBothRendered(t *testing.T) {
 	}
 }
 
+func TestMarkdownPluginFencesRemainUnwrappedForKubernetesRenderer(t *testing.T) {
+	for _, language := range []string{"k8s-workspace", "k8s-traffic"} {
+		t.Run(language, func(t *testing.T) {
+			renderer := NewRenderMarkdownPlugin()
+			rendered, err := renderer.doRender("```" + language + "\ncluster: web\n```")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(rendered, `class="language-`+language+`"`) {
+				t.Fatalf("plugin fence markup missing for %s: %s", language, rendered)
+			}
+			if strings.Contains(rendered, `class="code-block"`) {
+				t.Fatalf("plugin fence %s was wrapped as a highlighted code block: %s", language, rendered)
+			}
+		})
+	}
+}
+
 func TestRenderStandalone_PlainAndLinked(t *testing.T) {
 	r, err := RenderStandalone("# Hello", StandaloneOptions{AssetBase: "/static/md"})
 	if err != nil {
