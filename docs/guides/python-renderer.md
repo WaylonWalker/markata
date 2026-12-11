@@ -114,8 +114,11 @@ admonitions, Mermaid, Chart.js, roads, sortable tables, and opt-in checklists. R
 site-dependent link resolution, embeds, image transforms, and other lifecycle
 plugins are outside this API.
 
-Raw authored HTML is disabled by default. Set `unsafe=True` only for trusted
-content. Rich Markdown output is **not an HTML sanitizer**; sanitize untrusted
+Raw authored HTML is disabled by default. In that mode, container attribute
+blocks also drop event handlers, `style`, and script URLs (see
+[Markdown containers](markdown-containers.md#classes-and-attributes)). Set
+`unsafe=True` only for trusted content. Rich Markdown output is **not an HTML
+sanitizer**; sanitize untrusted
 content using your application's policy. Inline styles and scripts also require
 a compatible Content Security Policy. Applications with strict CSP should serve
 assets themselves and apply their own nonce/hash policy to initialization scripts.
