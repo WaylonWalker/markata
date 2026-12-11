@@ -329,7 +329,10 @@ recovery. A slow fetch MUST NOT shorten the rebase budget. Once Git starts
 changing the checkout, a closed browser request MUST NOT stop it. When a
 checkout budget expires, the server MUST first ask Git to stop cleanly so it
 removes its lock files. Only if Git does not exit may the server kill it.
-Windows supports only the kill.
+Windows supports only the kill, and there `git.exe` is often a launcher that
+runs the real Git as a child. The server MUST stop the whole process tree,
+because killing only the launcher leaves the real Git changing the checkout
+while recovery runs.
 
 Before a rebase, the server MUST record the tracked saved drafts as a stash
 commit under `refs/markata/publish-sync/drafts/<commit>`. Git's autostash
