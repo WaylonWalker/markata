@@ -617,6 +617,45 @@ test("unrelated probe responses cannot claim identity and competing same-target 
   } finally { releaseSecondFetch(); await ambiguousLab.close(); }
 });
 
+test("real readiness probe traffic cannot be attributed to a pending user fetch", { timeout: 60000 }, async () => {
+  let releaseFetch;
+  let fetchStarted;
+  const started = new Promise(resolve => { fetchStarted = resolve; });
+  const gate = new Promise(resolve => { releaseFetch = resolve; });
+  const events = [];
+  let cluster;
+  const lab = openLab({ readinessProbe: true, onEvent: event => events.push(event), clusterFactory: options => {
+    cluster = new Cluster(options);
+    cluster.on("request", event => events.push({ raw: "request", event }));
+    cluster.on("response", event => events.push({ raw: "response", event }));
+    const fetch = cluster.fetch.bind(cluster);
+    cluster.fetch = async (...args) => { fetchStarted(); await gate; return fetch(...args); };
+    return cluster;
+  } });
+  try {
+    await lab.ready;
+    await lab.waitForConvergence();
+    const request = lab.request();
+    await started;
+    const before = events.length;
+    await lab.setProbeFailed(false);
+    await until(() => events.slice(before).some(entry => entry.raw === "response"
+      && entry.event.request.url.pathname === "/readyz"));
+    const probe = events.slice(before).find(entry => entry.raw === "response" && entry.event.request.url.pathname === "/readyz").event;
+    releaseFetch();
+    const result = await request;
+    await until(() => events.some(entry => entry.raw === "response"
+      && entry.event.request.url.href === "http://192.168.1.1:31003/"));
+    const userResponse = events.find(entry => entry.raw === "response"
+      && entry.event.request.url.href === "http://192.168.1.1:31003/").event;
+    const idOf = event => event.request.header["X-Webernetes-Request-Id"]?.[0];
+    assert.notEqual(probe.request.url.href, userResponse.request.url.href);
+    assert.notEqual(idOf(probe), idOf(userResponse));
+    assert.ok(result.servedBy === null || lab.snapshot().some(pod => pod.uid === result.servedBy.uid
+      && pod.name === result.servedBy.name));
+  } finally { releaseFetch(); await lab.close(); }
+});
+
 test("routing stays pending if the EndpointSlice informer has delivered no event", { timeout: 30000 }, async () => {
   const lab = openLab({
     replicas: 0,
