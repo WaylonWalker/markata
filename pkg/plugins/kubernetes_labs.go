@@ -500,7 +500,7 @@ metadata: {name: web}
 spec: {selector: {app: web}}</textarea>
     </label>
     <p class="k8s-workspace__config-state" data-config-state>Draft and last applied values match: 2 replicas, selector app web.</p>
-    <div class="k8s-workspace__editor-actions"><span data-control data-op="apply">Apply YAML</span><span id="k8s-workspace-diagnostic" data-diagnostic role="status" aria-live="polite" tabindex="-1">JavaScript is required. This static article does not start a cluster.</span></div>
+    <div class="k8s-workspace__editor-actions"><span data-control data-op="apply">Apply YAML</span><span data-control data-op="delete" hidden>Delete one observed Pod</span><span id="k8s-workspace-diagnostic" data-diagnostic role="status" aria-live="polite" tabindex="-1">JavaScript is required. This static article does not start a cluster.</span></div>
   </details>
   <details class="k8s-workspace__tools"><summary>Simulated kubectl</summary><label>Command<input type="text" data-command-input value="kubectl get pods" disabled></label><span data-command-run>Run command</span></details>
   <p class="k8s-workspace__terminal-label" data-command-label hidden>Observed command output</p><pre class="k8s-workspace__terminal" data-command-output hidden tabindex="0" aria-label="Simulated kubectl output from observed cluster resources" aria-live="polite">No simulated command has run.</pre>

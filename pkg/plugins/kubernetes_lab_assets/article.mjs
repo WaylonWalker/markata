@@ -72,6 +72,7 @@ class ClusterStore {
     this.requestSequence = 0;
     this.batchRunning = false;
     this.batchRequestActive = false;
+    this.batchProgress = 0;
     this.message = "Initial configuration";
     this.operationError = null;
     this.pods = [];
@@ -365,6 +366,7 @@ class ClusterStore {
     this.requestHistory = [];
     this.batchRunning = false;
     this.batchRequestActive = false;
+    this.batchProgress = 0;
   }
 
   releaseLab(lab) {
@@ -907,6 +909,7 @@ class WorkspaceComponent extends HTMLElement {
       const button = document.createElement("button");
       button.type = "button";
       if (placeholder.dataset.op) button.dataset.op = placeholder.dataset.op;
+      if (placeholder.dataset.podName) button.dataset.podName = placeholder.dataset.podName;
       if (placeholder.hasAttribute("data-command-run")) button.dataset.commandRun = "";
       button.textContent = placeholder.textContent;
       placeholder.replaceWith(button);
@@ -1167,6 +1170,7 @@ class WorkspaceComponent extends HTMLElement {
     const busy = this.store.busy;
     const started = Boolean(lab);
     const cleanupBlocked = Boolean(this.store.cleanupReason || this.store.article.resetReason);
+    const workspaceView = this.dataset.view || "combined";
     const canApply = started && !busy && !cleanupBlocked && this.draft && this.changedFieldCount() === 1;
     if (this.editor && document.activeElement !== this.editor && this.draft) {
       const expected = this.workspaceYAML(this.draft);
@@ -1174,6 +1178,15 @@ class WorkspaceComponent extends HTMLElement {
     }
     this.querySelector('[data-op="start"]').hidden = started || hasStandaloneAction(this, "start");
     this.querySelector('[data-op="reset"]').hidden = hasStandaloneAction(this, "reset");
+    const editorDelete = this.querySelector('.k8s-workspace__editor-actions button[data-op="delete"]');
+    const observedVictim = (this.store.resourceSnapshots.pods || []).find(pod => pod.metadata?.name && pod.metadata?.uid);
+    if (editorDelete) {
+      editorDelete.hidden = workspaceView !== "editor" || !observedVictim;
+      editorDelete.dataset.podName = observedVictim?.metadata?.name || "";
+      editorDelete.setAttribute("aria-label", observedVictim ? `Delete observed Pod ${observedVictim.metadata.name}` : "Delete one observed Pod");
+      editorDelete.disabled = !observedVictim || busy || !started;
+      editorDelete.setAttribute("aria-disabled", String(editorDelete.disabled));
+    }
     this.querySelector('[data-op="start"]').disabled = started || busy;
     this.querySelector('[data-op="apply"]').disabled = !canApply;
     this.querySelector('[data-op="reset"]').disabled = !started || busy || Boolean(this.store.article.resetReason);
@@ -1619,11 +1632,14 @@ class TrafficComponent extends LabComponent {
     const store = this.store;
     if (store.batchRunning || !store.requestAdmission().allowed) return;
     store.requestHistory = [];
+    store.batchProgress = 0;
     store.batchRunning = true;
     store.notify();
     try {
       for (let i = 0; i < 6; i++) {
         if (store.closed || !store.article.connected || store.article.resetPhase || store.cleanup || store.cleanupError !== null || !store.lab) break;
+        store.batchProgress = i + 1;
+        store.notify();
         store.batchRequestActive = true;
         await store.perform("request");
         store.batchRequestActive = false;
@@ -1637,6 +1653,7 @@ class TrafficComponent extends LabComponent {
     } finally {
       store.batchRequestActive = false;
       store.batchRunning = false;
+      store.batchProgress = 0;
       store.notify();
     }
   }
@@ -1644,16 +1661,20 @@ class TrafficComponent extends LabComponent {
   render() {
     if (!this.isConnected || !this.store) return;
     const store = this.store;
-    const admission = store.requestAdmission({ allowDuringMutation: true });
-    const unavailable = store.batchRunning || !admission.allowed;
-    for (const button of [this.oneButton, this.sixButton]) button.setAttribute("aria-disabled", String(unavailable));
+    const oneAdmission = store.requestAdmission({ allowDuringMutation: true });
+    const batchAdmission = store.requestAdmission();
+    this.oneButton.setAttribute("aria-disabled", String(store.batchRunning || !oneAdmission.allowed));
+    this.sixButton.setAttribute("aria-disabled", String(store.batchRunning || !batchAdmission.allowed));
     const reason = this.querySelector("[data-traffic-reason]");
-    reason.textContent = store.batchRunning ? "Six requests are running sequentially." : admission.allowed ? "Ready to send a simulated request." : admission.reason;
+    reason.textContent = store.batchRunning ? "Six requests are running sequentially."
+      : !batchAdmission.allowed ? batchAdmission.reason
+        : !oneAdmission.allowed ? oneAdmission.reason
+          : "Ready to send a simulated request.";
     const currentAttempt = store.lastAttempt;
     const state = store.observedState;
     this.querySelector("[data-traffic-endpoints]").textContent = state?.endpointSliceObserved ? String(state.endpointCount) : "Not observed";
     this.querySelector('[data-traffic-status]').textContent = store.batchRunning
-      ? `Sending request ${store.requestSequence + 1} of 6…`
+      ? `Sending request ${store.batchProgress} of 6…`
       : currentAttempt ? `Latest request result: ${currentAttempt.result}` : "Not sent.";
     const list = this.querySelector('[data-traffic-history]');
     list.replaceChildren(...store.requestHistory.map((entry, index) => {

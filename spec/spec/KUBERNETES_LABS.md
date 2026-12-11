@@ -11,7 +11,11 @@ shares its article-scoped store with other placements. Mounting, scrolling,
 and replacing a view do not send requests. Readers explicitly select Send
 one or Send six. Six requests run sequentially under a shared lock; each
 settled result is retained in a maximum-six-entry history until reset/close.
-Reset clears the history. A displayed answering Pod requires adapter
+The batch control is unavailable during an Apply or Pod-delete mutation and
+exposes that reason to assistive technology; a single request may overlap only
+when current Pod and EndpointSlice snapshots exist. Batch progress is local to
+each batch, while transcript sequence numbers remain monotonic for the article
+store across resets. Reset clears the history. A displayed answering Pod requires adapter
 `servedBy` UID and name to match one current Pod snapshot exactly. Missing or
 ambiguous identity is rendered as Unknown. Endpoint membership and ordering
 are not request destination evidence. Static HTML uses visibly recorded,
@@ -402,7 +406,9 @@ duplicates the resource map. Place `k8s-topology` for that map and
 share one article-scoped store. Other `view` values fail fence validation.
 The compact workflow rail on `editor` shows only Edit and Apply; the `commands`
 rail shows only `kubectl`. The article prose carries the full cross-view
-sequence so split placements do not repeat unrelated stages.
+sequence so split placements do not repeat unrelated stages. The editor view
+also exposes a single-Pod delete action that targets a Pod from the current
+observed snapshot; its replacement must be verified in later shared views.
 
 Standalone `k8s-action` fences accept `start` and `reset` as well as the
 existing request and selector-repair operations. Start is required before
@@ -451,7 +457,10 @@ observes zero endpoints and request refusal, repairs the selector, verifies
 HTTP 200, then resets the same store. Multiple workspace placements share
 the same article store. Request dispatch is unavailable while another store
 operation is reconciling, except that the fixed simulated request may overlap
-an Apply or observed Pod deletion. That request requires current Pod and
+an Apply or observed Pod deletion only when current Pod and EndpointSlice
+snapshots exist. The six-request batch remains unavailable during those
+mutations and exposes its disabled reason. The single request requires current
+Pod and EndpointSlice snapshots and
 EndpointSlice snapshots and reports the actual engine response while those
 resources change. It does not claim a settled route. Other operations remain
 serialized. When a focused Pod-delete control is replaced during rendering,

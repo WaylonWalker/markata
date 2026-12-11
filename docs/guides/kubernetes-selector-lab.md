@@ -225,6 +225,9 @@ use `view: combined`, to keep the original combined workspace. Add separate
 Every fence with the same cluster name reads the same article-scoped store.
 The editor rail shows Edit and Apply; the command rail shows only `kubectl`.
 Keep the full workflow order in the surrounding prose when placements are split.
+The editor view can delete one Pod from the current observed snapshot so the
+article can explain and verify its replacement in the shared topology and
+command views.
 Use standalone `k8s-action` fences with `operation: start` and `operation:
 reset` to control that store from the prose. Start before Apply or commands;
 Reset closes the cluster and clears observations and request history. Static
@@ -233,3 +236,6 @@ HTML has no active controls and labels request examples as recorded.
 The request action may run during Apply or Pod deletion
 when current Pod and EndpointSlice snapshots are available. Its result comes
 from the adapter request; it does not indicate that reconciliation is done.
+The six-request batch remains unavailable during those mutations and announces
+why. Use the single-request action to inspect a current route during
+reconciliation.

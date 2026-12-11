@@ -57,6 +57,10 @@ cluster: workspace
 title: Pods observed by the same cluster
 ```
 
+The editor placement can delete one Pod from the current observed snapshot.
+The engine then creates a replacement, which appears in the command and
+topology views with a new observed identity.
+
 The editor can also stand alone when a page does not need the combined
 resource view:
 

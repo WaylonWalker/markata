@@ -30,6 +30,7 @@ markata-k8s-workspace { display: block; margin-block: 1.5rem; }
 .k8s-workspace__lifecycle { display: flex; flex-wrap: wrap; gap: .4rem; }
 .k8s-workspace__static-note { margin-block: .4rem .8rem !important; font-size: .88rem; }
 .k8s-workspace__map { display: grid; gap: .6rem; }
+markata-k8s-workspace [hidden] { display: none !important; }
 .k8s-workspace__workload,
 .k8s-workspace__routing { display: grid; align-items: stretch; gap: .45rem; }
 .k8s-workspace__workload { grid-template-columns: minmax(7rem, .7fr) auto minmax(8rem, .8fr) auto minmax(14rem, 2fr); }

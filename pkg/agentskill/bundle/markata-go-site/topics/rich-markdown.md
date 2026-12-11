@@ -332,30 +332,23 @@ simulated subset; supported `get` and `describe pod` commands must read the
 same observed resource snapshots shown by the inspector. Restrict output
 formats and command grammar explicitly. Reject every unsupported YAML field,
 command, verb, resource, and flag with a diagnostic. Never imply real kubectl
-or a real cluster. Separate `k8s-topology` and `k8s-action` request fences may
-share the workspace's cluster name. A fixed request may overlap Apply or
-observed Pod deletion only when current Pod and EndpointSlice snapshots exist;
-label its result as an actual simulated engine response during reconciliation.
-Lead the workspace with a compact observed resource map: Deployment →
-ReplicaSet → Pod cards, then Service → EndpointSlice endpoints and request
-result. Place deletion beside its observed Pod and the request beside Service.
-Keep the YAML editor as the visible change surface, collapse Original YAML by
-default, and put resource/command details in disclosures. Show draft,
-submitted, and last-applied status without repeating equal values. Show the
-Edit → Apply → Observe → `kubectl` → Request order. After a simulated command
-runs, keep its observed output visible at that workspace placement, outside
-the collapsed command disclosure. Show the horizontal scroll hint only when
-output overflows. Keep editor status concise because the map already shows
-observed counts and requests. Keep the request result visible beside the
-Service. Use `k8s-workspace` with `view: editor` or `view: commands` to place
-the admitted YAML editor and simulated command runner separately. The default
-`combined` view preserves the original combined workspace. Put `k8s-topology`
-and `k8s-traffic` in separate prose locations for resource and request
-observations. Same-name cluster fences share one article-scoped store. Standalone
-`k8s-action` fences accept `start` and `reset`; start before using the editor,
-command runner, topology, or traffic. Reset closes the shared cluster and
-clears observed state and request history. Static output has no active controls
-and labels request examples as recorded.
+or a real cluster. Use `view: editor` and `view: commands` for independently
+placed controls. Editor views show only Edit and Apply in the workflow rail and
+provide a delete action for one Pod from the current observed snapshot. Command
+views show only `kubectl`. Neither split view renders the resource map; put
+that visual in `k8s-topology` and request outcomes in `k8s-traffic`. Keep the
+complete Edit → Apply → Observe → `kubectl` → Request sequence in prose across
+those placements. Same-name cluster fences share one article-scoped store. A
+fixed request may overlap Apply or observed Pod deletion only when current Pod
+and EndpointSlice snapshots exist; the six-request batch stays unavailable
+during mutations and exposes its reason. Label a single request result as a
+simulated engine response during reconciliation. Keep command output visible after the command
+runs and outside its disclosure. Show the horizontal scroll hint only when
+output overflows. The default `combined` view preserves the original
+single-placement workspace. Standalone `k8s-action` fences accept `start` and
+`reset`; start before using editor, command, topology, or traffic views. Reset
+closes the shared cluster and clears observed state and request history. Static
+output has no active controls and labels request examples as recorded.
 
 For the fixed readiness lesson, define two clusters with
 `fixture: readiness-probe`, then reference them once with a `k8s-readiness`
