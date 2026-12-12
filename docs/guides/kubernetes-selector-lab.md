@@ -89,6 +89,9 @@ reports them; the component summarizes how many node names appear in snapshots.
 It does not report Deployment ownership, probes, events, logs, latency, production
 metrics, or real cluster state.
 
+For one-request and six-sequential-request histories with correlated responder
+identity, see the [Kubernetes traffic transcript guide](/docs/guides/kubernetes-traffic-lab/).
+
 ## Place controls in Markdown
 
 Enable the experimental hook in the local site's configuration.
@@ -100,9 +103,9 @@ hooks = ["default", "experimental_kubernetes_labs"]
 
 Place a view where readers first encounter the Service. Put its actions beside
 the paragraphs that explain them. Each view includes a start button. A cluster
-used by an action needs a start control in a `k8s-view`,
-`k8s-topology`, or `k8s-readiness` fence. A cluster definition that no view,
-topology, action, or readiness comparison uses is a build error. Definitions
+used by an action needs a start control in a `k8s-view`, `k8s-topology`,
+`k8s-workspace`, or `k8s-readiness` fence. A cluster definition that no view,
+topology, action, traffic transcript, workspace, or readiness comparison uses is a build error. Definitions
 can appear after their references.
 
 ````markdown
@@ -142,6 +145,7 @@ fixture: selector-mismatch
 | `k8s-view` | `cluster` and optional plain-text `title`. Shows the latest request state and last successful request. |
 | `k8s-topology` | `cluster` and optional plain-text `title`. Includes Start and Send controls. |
 | `k8s-action` | `cluster` and `operation`. Use `request` or `repair-selector`. |
+| `k8s-traffic` | `cluster` and optional plain-text `title`. Requires a start-capable view, topology, workspace, or readiness component and records bounded request history. |
 
 Define up to two clusters per article. Start each name with a lowercase letter.
 Use up to 32 lowercase ASCII letters, digits and hyphens. A definition can
@@ -229,9 +233,9 @@ A fence error includes the article path and fence number. Correct the reference
 or definition there and rebuild. The browser loads the local engine on the
 first start. A request shows pending and error states separately from the last
 successful request. Scrolling between views preserves the cluster and its
-state. Reload the article to reset its clusters; an in-article reset control is
-not part of this slice. The article's prose and initial configuration remain
-readable with JavaScript off.
+state. The traffic transcript offers a reset that closes the article's cluster
+instances; reloading also clears the article state. The article's prose and
+initial configuration remain readable with JavaScript off.
 
 The initial templates use root-relative `/assets/kubernetes-lab/` URLs. This
 integration supports the default post template at a site served from its origin

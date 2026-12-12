@@ -22,6 +22,7 @@ const (
 	labViewKind                = "view"
 	labTopologyKind            = "topology"
 	labActionKind              = "action"
+	labTrafficKind             = "traffic"
 	labReadinessKind           = "readiness"
 	labWorkspaceKind           = "workspace"
 	labYAMLKind                = "yaml"
@@ -35,7 +36,7 @@ const (
 )
 
 var (
-	labBlockPattern = regexp.MustCompile(`(?s)<pre><code class="language-k8s-(cluster|view|topology|action|readiness|workspace|yaml|kubectl)">(.*?)</code></pre>`)
+	labBlockPattern = regexp.MustCompile(`(?s)<pre><code class="language-k8s-(cluster|view|topology|action|traffic|readiness|workspace|yaml|kubectl)">(.*?)</code></pre>`)
 	labClusterName  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 	//go:embed kubernetes_lab_assets
@@ -132,6 +133,13 @@ func parseLabFence(kind, body, articleDir, cacheDir string) (labFence, error) {
 		f, err = parseLabView(kind, decoder)
 	case labActionKind:
 		f, err = parseLabAction(decoder)
+	case labTrafficKind:
+		var traffic struct{ Cluster, Title string }
+		err = decoder.Decode(&traffic)
+		f = labFence{kind: kind, cluster: traffic.Cluster, title: traffic.Title}
+		if f.title == "" {
+			f.title = "Request traffic transcript"
+		}
 	case labReadinessKind:
 		f, err = parseLabReadiness(decoder)
 	case labWorkspaceKind:
@@ -376,15 +384,15 @@ func validateLabReferences(defs map[string]string, fences []labFence) error {
 	for i := range fences {
 		f := &fences[i]
 		switch f.kind {
-		case labViewKind, labTopologyKind, labActionKind, labWorkspaceKind, labYAMLKind, labKubectlKind:
+		case labViewKind, labTopologyKind, labActionKind, labTrafficKind, labWorkspaceKind, labYAMLKind, labKubectlKind:
 			if _, ok := defs[f.cluster]; !ok {
 				return fmt.Errorf("k8s-%s fence %d: unknown cluster %q", f.kind, i+1, f.cluster)
 			}
 			referenced[f.cluster] = true
-			if f.kind == labViewKind || f.kind == labActionKind {
+			if f.kind == labViewKind || f.kind == labActionKind || f.kind == labTrafficKind {
 				readinessInteractiveRefs[f.cluster] = true
 			}
-			if f.kind != labActionKind && f.kind != labYAMLKind && f.kind != labKubectlKind {
+			if f.kind == labViewKind || f.kind == labTopologyKind || f.kind == labWorkspaceKind {
 				startable[f.cluster] = true
 			}
 		case labReadinessKind:
@@ -401,7 +409,7 @@ func validateLabReferences(defs map[string]string, fences []labFence) error {
 	if err := validateClusterReferences(referenced, fences); err != nil {
 		return err
 	}
-	return validateStartableActionReferences(startable, fences)
+	return validateStartableReferences(startable, fences)
 }
 
 func validateReadinessReferences(defs map[string]string, readinessManaged, readinessInteractiveRefs map[string]bool) error {
@@ -417,17 +425,20 @@ func validateClusterReferences(referenced map[string]bool, fences []labFence) er
 	for i := range fences {
 		f := &fences[i]
 		if f.kind == labClusterKind && !referenced[f.cluster] {
-			return fmt.Errorf("cluster definition fence %d: cluster %q is not referenced by a k8s-view, k8s-topology, k8s-action, k8s-workspace, k8s-yaml, k8s-kubectl, or k8s-readiness fence", i+1, f.cluster)
+			return fmt.Errorf("cluster definition fence %d: cluster %q is not referenced by a k8s-view, k8s-topology, k8s-action, k8s-workspace, k8s-yaml, k8s-kubectl, k8s-traffic, or k8s-readiness fence", i+1, f.cluster)
 		}
 	}
 	return nil
 }
 
-func validateStartableActionReferences(startable map[string]bool, fences []labFence) error {
+func validateStartableReferences(startable map[string]bool, fences []labFence) error {
 	for i := range fences {
 		f := &fences[i]
 		if f.kind == labActionKind && !startable[f.cluster] {
-			return fmt.Errorf("k8s-action fence %d: cluster %q has no start-capable k8s-view, k8s-topology, or k8s-readiness fence", i+1, f.cluster)
+			return fmt.Errorf("k8s-action fence %d: cluster %q has no start-capable k8s-view, k8s-topology, k8s-workspace, or k8s-readiness fence", i+1, f.cluster)
+		}
+		if f.kind == labTrafficKind && !startable[f.cluster] {
+			return fmt.Errorf("k8s-traffic fence %d: cluster %q has no start-capable k8s-view, k8s-topology, k8s-workspace, or k8s-readiness fence", i+1, f.cluster)
 		}
 	}
 	return nil
@@ -494,6 +505,29 @@ func renderLabComponents(body string, matches [][]int, defs map[string]string, f
 
 func (f labFence) component(fixture string) string {
 	attrs := fmt.Sprintf(`data-cluster=%q data-fixture=%q`, f.cluster, fixture)
+	if f.kind == labTrafficKind {
+		return fmt.Sprintf(`<markata-k8s-traffic %s>
+<section class="k8s-traffic" aria-label="Simulated request transcript">
+  <header class="k8s-traffic__header"><small>Request trace / %s</small><h3>%s</h3></header>
+  <p class="k8s-traffic__intro">Each row records one settled request. A Pod is named only when the response identity matches an observed Pod by UID and name.</p>
+  <div class="k8s-traffic__controls" data-traffic-controls>
+    <span data-control data-traffic="one" aria-disabled="true">Send one request</span>
+    <span data-control data-traffic="six" aria-disabled="true">Send six sequential requests</span>
+    <span data-control data-traffic="reset" aria-disabled="true">Reset cluster</span>
+  </div>
+  <p class="k8s-traffic__reason" data-traffic-reason role="status" aria-live="polite">Interactive controls require JavaScript. The examples below are recorded, not live.</p>
+  <output class="k8s-traffic__status" data-traffic-status role="status" aria-live="polite">No live requests sent.</output>
+  <ol class="k8s-traffic__history" data-traffic-history aria-label="Live request history" hidden></ol>
+  <div class="k8s-traffic__fallback" data-traffic-fallback>
+    <p>Recorded examples · not live</p>
+    <ol>
+      <li><span>Request 1</span><span>HTTP 200</span><span>Answering Pod unknown</span></li>
+      <li><span>Request 2</span><span>Connection refused (ECONNREFUSED)</span><span>Answering Pod unknown</span></li>
+    </ol>
+  </div>
+</section>
+</markata-k8s-traffic>`, attrs, html.EscapeString(f.cluster), html.EscapeString(f.title))
+	}
 	if f.kind == "action" {
 		label := "Send simulated request"
 		fallback := "The simulated request uses the web Service’s NodePort."

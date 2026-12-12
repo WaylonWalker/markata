@@ -46,6 +46,7 @@ var pluginFenceLanguages = map[string]bool{
 	"k8s-view":     true,
 	"k8s-topology": true,
 	"k8s-action":   true,
+	"k8s-traffic":  true,
 	"csv":          true,
 	"chartjs":      true,
 	"mermaid":      true,
