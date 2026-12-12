@@ -106,16 +106,102 @@ title: Probe lane - read-only mirror
 ```
 ````
 
-The cluster must also be referenced by a `k8s-readiness` fence. Multiple
-`k8s-view` placements for that name share the same state and remain read-only.
-The readiness comparison is the only supported way to start or change a
-readiness fixture in an article.
+The cluster must also be referenced by a `k8s-readiness` or `k8s-scene`
+fence. Multiple `k8s-view` placements for that name share the same state and
+remain read-only.
+
+## Tell the story with motion scenes
+
+A `k8s-scene` fence places one small animated experiment next to the
+paragraph that explains it. Scenes use the two-Pod `readiness-pair` fixture.
+Use one cluster for the whole story, plus a second one for the comparison:
+
+````markdown
+```k8s-scene
+cluster: opening
+moment: lifecycle
+```
+
+```k8s-scene
+cluster: opening
+moment: traffic
+```
+
+```k8s-scene
+cluster: opening
+moment: probe
+```
+
+```k8s-scene
+cluster: opening
+baseline: steady
+moment: compare
+```
+
+```k8s-cluster
+name: opening
+fixture: readiness-pair
+```
+
+```k8s-cluster
+name: steady
+fixture: readiness-pair
+```
+````
+
+Each `moment` answers one question:
+
+| Moment | Shows | Controls |
+| --- | --- | --- |
+| `lifecycle` | Pod A and Pod B move to the node lanes the scheduler chose, through `Pending` and `Running`. An amber chip counts the three seconds before the first probe passes, then the Ready lamp turns green | Start the cluster, Start over |
+| `traffic` | Request packets travel from the client to the Service and on to the Pod that answered. The chart gives each Pod its own row | Send traffic, Pause traffic |
+| `probe` | Fail one Pod's probe: its endpoint wire unplugs and traffic shifts to the other Pod while requests keep flowing | Fail probe or Restore probe on each Pod, Send traffic, Scrub recording |
+| `compare` | The same traffic schedule runs in two clusters, drawn on one chart. Fail Pod B's probe on the right and compare who answered | Start both clusters, Send the same traffic to both, Fail Pod B's probe (right) |
+
+Add an optional plain-text `title` to replace the default question. Only
+`compare` accepts `baseline`, and that cluster must be a different
+`readiness-pair` cluster. Each scene shows the matching excerpt of the fixture
+YAML beside it. `readiness-pair` clusters work only with `k8s-scene`.
+
+Every animated step comes from the engine:
+
+- Pod steps appear only after the Pod informer reports them.
+- Node lanes are the simulated cluster's own nodes.
+- Each probe pulse is a real kubelet readiness result.
+- A packet reaches a Pod only when the response names that Pod. Otherwise it
+  stops at the Service, labeled **Pod unknown**.
+- A result is counted, and its chart tick fills in, only when its packet
+  lands.
+- Refused requests drop below the Service.
+
+**Send traffic** sends up to 40 requests, about three each second, then
+pauses. A cluster sends at most 240 traffic requests before you start over.
+Pausing traffic stops new requests; it does not pause the simulated cluster.
+Failing or restoring a probe starts traffic if it is not running, so you can
+watch the change. While a probe change is in progress, the scene keeps
+sending: one request at a time, at least 350 ms apart. Other lab components
+keep their stricter rules.
+
+In the probe scene, **Scrub recording** freezes the picture. You can then drag the
+slider back through the recorded evidence, for example to the moment the
+probe failed but the Pod was still listed. The cluster keeps running while
+you look. **Back to live** returns to the present.
+
+The Pods are shown as Pod A and Pod B, with one colour each. Their generated
+names are in **Observed evidence**. Each scene shows a short YAML excerpt
+beside it; **Full manifest** shows the whole document, and the reader can
+close the YAML drawer.
+
+All scenes that name a cluster share it. **Start over** restarts only the
+clusters that scene uses. With reduced motion, packets and probe pulses do
+not travel; the Pod that answered last stays highlighted instead.
 
 ## Scope and fallback
 
 With JavaScript disabled, the article retains its prose and a recorded
 fixed-fixture sequence table. The table is not a live run, and its controls are
-not interactive.
+not interactive. Motion scenes keep their diagram, YAML, and a recorded
+sequence list, and hide their controls.
 
 This fixture supports only the fixed HTTP readiness transition. It does not
 provide arbitrary probes, manifests, images, commands, liveness restarts,

@@ -14,7 +14,9 @@ for (const name of ["@ngrok/webernetes", "base64-js", "buffer", "events", "ieee7
   if (name === "@ngrok/webernetes") licenses += await readFile(`node_modules/${name}/NOTICE`, "utf8") + "\n";
 }
 await writeFile(new URL("LICENSES.txt", assets), licenses.trimEnd() + "\n");
-// The Go renderer compares normalized manifests against the adapter's actual fixtures.
+// The Go renderer compares normalized manifests and scene YAML against the adapter's actual fixtures.
 await writeFile(new URL("../kubernetes_lab_fixtures.json", assets), JSON.stringify({
   "selector-match": fixture(), "selector-mismatch": fixture({ broken: true }),
+  "readiness-probe": fixture({ readinessProbe: true }),
+  "readiness-pair": fixture({ readinessProbe: true, readinessReplicas: 2 }),
 }, null, 2) + "\n");

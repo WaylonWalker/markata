@@ -218,6 +218,21 @@ current 8 KiB fence-body parser limit remains a separate implemented limit.
 | CPU and memory | Target at most 5 CPU-seconds and 96 MiB peak additional resident memory for the maximum two-cluster workload over a 30 s foreground run. These are benchmark gates, not portable hard quotas. |
 | Disposal | Target settlement or termination of all owned work within 1 s of cancellation in foreground Chromium. Invalidate handles synchronously, reject late messages by generation, and release subscriptions and timers. This is a proposed target; current adapter cleanup has a 5 s deadline and page-store close is not awaited. |
 
+**Specified exception: scene traffic during a readiness change (#2306).**
+Owner-approved and limited to `k8s-scene` traffic. While a readiness change
+(`fail-readiness` or `restore-readiness`) is in progress on a scene cluster,
+that scene may still dispatch the fixed simulated request. At most one scene
+request may be in flight, and dispatches must be at least 350 ms apart. The
+window exists to show the real interval in which a failing Pod has not yet left
+the EndpointSlice. Outside a readiness change, scene traffic uses the strict
+request admission predicate. The exception never applies to other cluster
+operations or to non-scene components: `k8s-traffic`, `k8s-action`,
+`k8s-view`, `k8s-topology`, `k8s-readiness`, and `k8s-workspace` keep strict
+admission and stay blocked while a scene stream runs. Streams stop after 40
+requests, and a cluster generation stops at 240. The adapter's own route
+evidence check still runs before every dispatch. See
+[Motion scenes](KUBERNETES_LABS.md#motion-scenes-2306).
+
 Browsers do not provide portable hard per-cluster CPU or heap quotas. Bound
 input, live objects, operation counts, retained bytes, and time independently;
 use a terminable execution context with a watchdog outside it. A blocked or

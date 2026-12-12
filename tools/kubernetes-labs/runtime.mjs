@@ -66,8 +66,11 @@ class HttpImage extends BaseImage {
 
   async exec(ctx, argv) {
     if (argv[0] !== "server") return super.exec(ctx, argv);
+    // The sandbox names the Pod that owns this container, so a per-Pod
+    // readiness response never depends on guessing from addresses.
+    const podName = ctx.pod?.config?.metadata?.name ?? null;
     ctx.listenHttp(8080, async (_ctx, request) => ({
-      status: this.status(request),
+      status: this.status(request, podName),
       body: "hello from Markata's simulated HTTP server\n",
     }));
     return ctx.waitUntilKilled();
@@ -76,18 +79,22 @@ class HttpImage extends BaseImage {
   status() { return 200; }
 }
 
-export function fixture({ broken = false, replicas = 2, readinessProbe = false } = {}) {
+export function fixture({ broken = false, replicas = 2, readinessProbe = false, readinessReplicas = 1 } = {}) {
   const container = { name: "web", image: "markata/http:1.0" };
   if (readinessProbe) {
     container.readinessProbe = {
-      httpGet: { path: "/readyz", port: 8080 }, periodSeconds: 1, failureThreshold: 1,
+      httpGet: { path: "/readyz", port: 8080 },
+      // The two-Pod story waits before its first probe, so the Running but
+      // not Ready interval is long enough to watch.
+      ...(readinessReplicas === 2 && { initialDelaySeconds: 3 }),
+      periodSeconds: 1, failureThreshold: 1,
     };
   }
   return [
     {
       apiVersion: "apps/v1", kind: "Deployment", metadata: { name: "web" },
       spec: {
-        replicas: readinessProbe ? 1 : replicas, selector: { matchLabels: { app: "web" } },
+        replicas: readinessProbe ? readinessReplicas : replicas, selector: { matchLabels: { app: "web" } },
         template: { metadata: { labels: { app: "web" } },
           spec: { containers: [container] } },
       },
@@ -140,12 +147,15 @@ function throwWithCleanup(primaryError, cleanupError, message) {
   throw new AggregateError([primaryError, cleanupError], message, { cause: primaryError });
 }
 
-function validateDefinition({ broken, replicas, readinessProbe, seed }, unsupported) {
+function validateDefinition({ broken, replicas, readinessProbe, readinessReplicas, seed }, unsupported) {
   const [option] = Object.keys(unsupported);
   if (option !== undefined) throw new TypeError(`Unsupported Kubernetes lab option: ${option}`);
   if (typeof readinessProbe !== "boolean") throw new TypeError("readinessProbe must be a boolean");
   if (typeof broken !== "boolean") throw new TypeError("broken must be a boolean");
   if (seed !== undefined && !Number.isSafeInteger(seed)) throw new TypeError("seed must be a safe integer");
+  if (readinessReplicas !== undefined && (!readinessProbe || (readinessReplicas !== 1 && readinessReplicas !== 2))) {
+    throw new TypeError("readinessReplicas must be 1 or 2 with readinessProbe");
+  }
   if (readinessProbe) {
     if (broken) throw new TypeError("The readiness-probe fixture does not support broken");
     if (replicas !== undefined) throw new TypeError("The readiness-probe fixture does not support replicas");
@@ -158,6 +168,7 @@ export function openLab({
   broken = false,
   replicas,
   readinessProbe = false,
+  readinessReplicas,
   seed,
   onChange = () => {},
   onEvent = () => {},
@@ -171,8 +182,9 @@ export function openLab({
   cleanupTimeout = cleanupTimeoutMs,
   ...unsupported
 } = {}) {
-  validateDefinition({ broken, replicas, readinessProbe, seed }, unsupported);
+  validateDefinition({ broken, replicas, readinessProbe, readinessReplicas, seed }, unsupported);
   if (!readinessProbe) replicas ??= 2;
+  readinessReplicas ??= 1;
   seed ??= readinessProbe ? nextReadinessSeed++ : 42;
   const cluster = clusterFactory({ seed, ...clusterOptions });
   const resources = Object.fromEntries(resourceKinds.map(kind => [kind, new Map()]));
@@ -188,6 +200,8 @@ export function openLab({
   let routingInitialized = false;
   let isBroken = broken;
   let probeFailed = false;
+  const failingProbePods = new Set();
+  const probeSubscribers = new Set();
   let probeChanging = false;
   let lastRequest = null;
   let requestInFlight = false;
@@ -336,7 +350,8 @@ export function openLab({
       ready: !closed && routingInitialized && Boolean(service),
       nodeCount: cluster.servers.length,
       ...(readinessProbe && {
-        probeResponseStatus: probeFailed ? 503 : 200,
+        probeResponseStatus: probeFailed || failingProbePods.size ? 503 : 200,
+        failingProbePods: Object.freeze([...failingProbePods].sort()),
         lastRequest,
       }),
     });
@@ -392,6 +407,20 @@ export function openLab({
   function updateEndpointSlice(event, value) {
     observe("endpointslices", event, value);
   }
+  // A kubelet readiness probe result for an observed fixed-workload Pod.
+  // The Pod comes from the response chain and must match the Pod informer.
+  function notifyProbeResult(event) {
+    const hops = event.chain?.filter(hop => hop.type === "pod") ?? [];
+    const metadata = hops[hops.length - 1]?.resource?.metadata;
+    const pod = metadata?.uid && snapshot().find(item => item.uid === metadata.uid && item.name === metadata.name);
+    if (!pod) return;
+    const result = Object.freeze({ pod: Object.freeze({ uid: pod.uid, name: pod.name }), status: event.response?.status ?? null,
+      code: networkCode(event.error) });
+    for (const listener of probeSubscribers) {
+      try { listener(result); }
+      catch (error) { onError(error); }
+    }
+  }
   function observedPodUIDs() {
     return new Set([...resources.pods.values()].map(pod => pod.metadata?.uid ?? resourceKey(pod)));
   }
@@ -418,6 +447,7 @@ export function openLab({
     if (startingClose) {
       closed = true;
       subscribers.clear();
+      probeSubscribers.clear();
       for (const wait of [...pendingWaits]) wait.close();
       // In 0.6.1 Cluster.close() cancels its context, then closes servers and
       // clears the clock. It does not await init(), so public teardown must wait
@@ -531,8 +561,8 @@ export function openLab({
   async function start() {
     if (readinessProbe) {
       cluster.registerImage(class extends HttpImage {
-        status(request) {
-          return request.url.pathname === "/readyz" && probeFailed ? 503 : 200;
+        status(request, podName) {
+          return request.url.pathname === "/readyz" && (probeFailed || failingProbePods.has(podName)) ? 503 : 200;
         }
       });
     } else {
@@ -554,6 +584,7 @@ export function openLab({
         if (matchingResponses !== 1 || pods.length !== 1) responseEvidenceAmbiguous = true;
         responseEvidence = cloneAndFreeze(pods[0]?.resource?.metadata ?? null);
       }
+      if (!closed && readinessProbe && event.request?.url?.pathname === "/readyz") notifyProbeResult(event);
       if (!closed) onEvent(Object.freeze({ type: "response", status: event.response?.status ?? null,
         code: networkCode(event.error), latencyMs: event.latencyMs }));
     });
@@ -567,7 +598,7 @@ export function openLab({
       informers.push(informer);
     }
     ensureOpen();
-    await cluster.apply(fixture({ broken, replicas, readinessProbe }));
+    await cluster.apply(fixture({ broken, replicas, readinessProbe, readinessReplicas }));
     ensureOpen();
     ensureOpen();
   }
@@ -604,29 +635,54 @@ export function openLab({
     close,
     cleanupCompletion: () => closeTask,
     waitForConvergence,
-    async setProbeFailed(failed) {
+    // Without a Pod name, every Pod's readiness response changes. With one,
+    // only that observed Pod's response changes.
+    async setProbeFailed(failed, podName) {
       ensureOpen();
       if (!readinessProbe || typeof failed !== "boolean") {
         throw new Error("Expected a boolean probe state in the readiness fixture");
+      }
+      if (podName !== undefined && (typeof podName !== "string" || !podName)) {
+        throw new TypeError("Expected an observed fixed-workload Pod name");
       }
       if (probeChanging) throw new Error("A readiness probe transition is in progress");
       probeChanging = true;
       try {
         await ready;
         ensureOpen();
-        probeFailed = failed;
+        if (podName !== undefined && !snapshot().some(pod => pod.name === podName)) {
+          throw new Error("Pod is not part of the currently observed fixed workload");
+        }
+        if (podName === undefined) {
+          probeFailed = failed;
+          failingProbePods.clear();
+        } else if (failed) failingProbePods.add(podName);
+        else failingProbePods.delete(podName);
         const deadline = Date.now() + convergenceTimeout;
-        const expectedReady = !failed;
         await waitForObserved(() => {
-          const [pod] = snapshot();
-          return pod?.phase === "Running" && pod.ready === expectedReady
-              && [...endpointSlices.values()].some(slice => slice.endpoints?.some(endpoint =>
-                endpoint.targetRef?.uid === pod.uid && endpoint.conditions?.ready === expectedReady));
+          const pods = snapshot();
+          const targets = podName === undefined ? pods : pods.filter(pod => pod.name === podName);
+          return targets.length > 0 && (podName !== undefined || targets.length === readinessReplicas)
+            && targets.every(pod => {
+              const expectedReady = !(probeFailed || failingProbePods.has(pod.name));
+              return pod.phase === "Running" && pod.ready === expectedReady
+                && [...endpointSlices.values()].some(slice => slice.endpoints?.some(endpoint =>
+                  endpoint.targetRef?.uid === pod.uid && endpoint.conditions?.ready === expectedReady));
+            });
         }, deadline, () => timeoutError("Readiness probe transition", convergenceTimeout));
         return state();
       } finally {
         probeChanging = false;
       }
+    },
+    subscribeProbeResults(listener) {
+      if (typeof listener !== "function") throw new TypeError("Expected a probe result listener");
+      if (closed || !readinessProbe) return () => {};
+      probeSubscribers.add(listener);
+      return () => probeSubscribers.delete(listener);
+    },
+    nodeNames() {
+      return Object.freeze(cluster.servers.map(server => server.name).filter(Boolean).sort());
     },
     async scale(replicas) {
       ensureOpen();

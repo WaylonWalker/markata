@@ -1109,11 +1109,20 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await until(`${trafficStore}.requestAdmission().allowed && ${trafficStore}.lab.state().endpointCount === 2`);
   assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, enginesBeforeTraffic + 1,
     "traffic uses the article's bundled engine only after the reader starts the cluster");
-  const firstTrafficPod = await evaluate(`${trafficStore}.resourceSnapshots.pods[0].metadata.name`);
+  // Round-robin order follows endpoint addresses, not names, so compare the
+  // transcript with the identity the adapter actually returned.
+  await evaluate(`(()=>{
+    const lab=${trafficStore}.lab;
+    const request=lab.request.bind(lab);
+    lab.request=async()=>{const result=await request();window.__adapterServedBy=result.servedBy;return result};
+  })()`);
   await evaluate(`${traffic}.querySelector('[data-traffic="one"]').click()`);
   await until(`${trafficStore}.requestHistory.length === 1 && !${trafficStore}.busy`);
   assert.match(await evaluate(`${traffic}.querySelector(".k8s-traffic__destination").textContent`), /^Answered by /);
-  assert.equal(await evaluate(`${trafficStore}.requestHistory[0].servedBy.name`), firstTrafficPod,
+  const adapterServedBy = await evaluate("window.__adapterServedBy?.name");
+  assert.ok(await evaluate(`${trafficStore}.resourceSnapshots.pods.some(pod=>pod.metadata.name===${JSON.stringify(adapterServedBy)})`),
+    "the adapter names an observed Pod");
+  assert.equal(await evaluate(`${trafficStore}.requestHistory[0].servedBy.name`), adapterServedBy,
     "the transcript retains the response identity returned by the adapter");
 
   await evaluate(`(()=>{
@@ -1197,10 +1206,234 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await command("Emulation.clearDeviceMetricsOverride");
 
   assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, enginesBeforeTraffic + 1);
+  await checkRunningNotReady({ command, evaluate, until, requests, origin });
   const externalRequests = requests.filter(url => /^https?:/.test(url) && !url.startsWith(origin + "/"));
   assert.deepEqual(externalRequests, []);
   assert.deepEqual(exceptions, []);
-  console.log("Article passed: selector/topology, shared workspace Apply/get/delete/repair/reset, readiness recovery, bounded traffic transcript, preview teardown, offline fallback, mobile layout, and zero off-site requests.");
+  console.log("Article passed: selector/topology, shared workspace Apply/get/delete/repair/reset, readiness recovery, bounded traffic transcript, motion scenes, preview teardown, offline fallback, mobile layout, and zero off-site requests.");
+}
+
+// Motion scenes: every animated state must come from engine evidence.
+async function checkRunningNotReady({ command, evaluate, until, requests, origin }) {
+  await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
+  const before = requests.filter(url => url.endsWith("/engine.mjs")).length;
+  await command("Page.navigate", { url: origin + "/running-not-ready/" });
+  const scene = moment => `document.querySelector('markata-k8s-scene[data-moment=${moment}]')`;
+  const store = `${scene("lifecycle")}.store`;
+  const steady = `${scene("compare")}.baseline`;
+  const settled = target => `${target}.lab && ${target}.pods.length===2 && ${target}.pods.every(p=>p.ready) && ${target}.lab.state().endpointCount===2 && !${target}.busy`;
+  await until(`${scene("compare")}?.querySelector('[data-controls] button[data-operation="fail-readiness"]')`);
+  assert.equal(await evaluate(`document.querySelectorAll('markata-k8s-scene').length`), 4);
+  assert.equal(await evaluate(`new Set(['lifecycle','traffic','probe'].map(m=>document.querySelector('markata-k8s-scene[data-moment='+m+']').store)).size`), 1, "the first three scenes share one cluster store");
+  assert.equal(await evaluate(`${scene("compare")}.store === ${store} && ${steady} !== ${store}`), true, "compare pairs the shared cluster with an independent baseline");
+  assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, before, "mounting scenes must not load the engine");
+  assert.equal(await evaluate(`${scene("traffic")}.querySelector('button[data-operation="traffic"]').hidden`), true, "traffic control waits for Start");
+
+  // Keyboard activation starts the cluster; focus stays in the scene.
+  await evaluate(`${scene("lifecycle")}.querySelector('button[data-operation=start]').focus()`);
+  await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", unmodifiedText: "\r", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  await until(settled(store));
+  assert.ok(await evaluate(`${scene("lifecycle")}.contains(document.activeElement)`), "focus stays inside the scene after Start hides");
+
+  // Lifecycle: per-Pod order, real node placement, and probe-before-Ready.
+  const evidence = await evaluate(`(()=>{const s=${store};return {nodes:s.lab.nodeNames(),pods:s.pods.map(p=>({uid:p.uid,node:p.node})),
+    samples:s.timeline.filter(e=>e.type==="observed").map(e=>({time:e.time,pods:e.pods,listed:e.endpointUIDs})),
+    probes:s.probes.map(p=>({uid:p.pod.uid,status:p.status,time:p.time}))}})()`);
+  assert.equal(evidence.pods.length, 2);
+  await until(`${scene("lifecycle")}.querySelectorAll('.k8s-pod[data-ready="true"]').length===2`);
+  for (const pod of evidence.pods) {
+    const steps = evidence.samples.map(sample => ({ time: sample.time, pod: sample.pods.find(item => item.uid === pod.uid), listed: sample.listed?.includes(pod.uid) })).filter(step => step.pod);
+    const pending = steps.findIndex(step => step.pod.phase === "Pending");
+    const running = steps.findIndex(step => step.pod.phase === "Running");
+    const ready = steps.findIndex(step => step.pod.ready);
+    assert.ok(pending >= 0 && running > pending && ready > running, `Pending, Running, then Ready are observed for ${pod.uid}`);
+    assert.equal(steps[running].pod.ready, false, "a Pod is Running before it is Ready");
+    assert.ok(steps.findIndex(step => step.listed) >= ready, "the endpoint is listed only after Ready");
+    const firstPass = evidence.probes.find(probe => probe.uid === pod.uid && probe.status === 200);
+    assert.ok(firstPass && firstPass.time <= steps[ready].time + 50, "a passing kubelet probe is observed before Ready");
+    assert.ok(evidence.nodes.includes(pod.node), "the Pod runs on a reported node");
+    assert.equal(await evaluate(`${scene("lifecycle")}.querySelector('[data-pod-uid="${pod.uid}"]').closest('[data-node-slot]').dataset.node`), pod.node, "the Pod card sits in its scheduled node lane");
+  }
+  assert.deepEqual(await evaluate(`[...${scene("lifecycle")}.querySelectorAll('[data-node-slot]')].filter(l=>!l.hidden).map(l=>l.dataset.node)`), evidence.nodes, "lanes are the reported nodes");
+  assert.equal(await evaluate(`[...${scene("lifecycle")}.querySelectorAll('[data-node-slot][data-empty]')].length`), evidence.nodes.length - new Set(evidence.pods.map(p => p.node)).size, "nodes without Pods collapse");
+  await new Promise(resolve => setTimeout(resolve, 900));
+  const anchors = await evaluate(`(()=>{const stage=${scene("lifecycle")}.stages[0];const box=stage.stage.getBoundingClientRect();
+    return [...stage.pods].map(([uid,card])=>{const r=card.querySelector('.k8s-pod__lamp').getBoundingClientRect();const g=stage.geometry.pods.get(uid).lamp;return Math.hypot(g.cx-((r.left+r.right)/2-box.left),g.cy-((r.top+r.bottom)/2-box.top))})})()`);
+  assert.ok(anchors.every(distance => distance < 1.5), `probe pulses target the measured lamp (${anchors})`);
+  assert.deepEqual(await evaluate(`[...${scene("lifecycle")}.querySelectorAll('.k8s-pod')].map(c=>c.dataset.podLabel).sort()`), ["A", "B"], "Pods have stable reader-facing identities");
+
+  // Traffic: answers name observed Pods, and both Pods answer.
+  await evaluate(`${scene("traffic")}.querySelector('button[data-operation="traffic"]').click()`);
+  await until(`${store}.traffic.records.filter(r=>r.outcome).length>=6`);
+  const podUIDs = evidence.pods.map(pod => pod.uid).sort();
+  const answered = await evaluate(`${store}.traffic.records.filter(r=>r.outcome).map(r=>({status:r.outcome.status,uid:r.outcome.servedBy?.uid}))`);
+  assert.ok(answered.every(record => record.status === 200 && podUIDs.includes(record.uid)), "answered requests come from observed Pods");
+  assert.deepEqual([...new Set(answered.map(record => record.uid))].sort(), podUIDs, "both Ready Pods answer");
+  assert.equal(await evaluate(`${store}.requestAdmission().code`), "traffic-running", "single requests stay blocked while scene traffic owns correlation");
+
+  // Probe: fail one Pod; traffic shifts to the other, nothing is refused.
+  const victim = await evaluate(`[...${store}.pods].sort((a,b)=>a.name.localeCompare(b.name))[1]`);
+  const healthy = evidence.pods.find(pod => pod.uid !== victim.uid).uid;
+  const probeButton = `${scene("probe")}.querySelector('.k8s-pod__probe[data-pod="${victim.name}"]')`;
+  await until(`${probeButton}?.getAttribute('aria-disabled')==='false'`);
+  let exceptions = 0;
+  for (let attempt = 0; attempt < 5 && exceptions === 0; attempt++) {
+    await until(`${probeButton}.getAttribute('aria-disabled')==='false'`);
+    const duringChange = await evaluate(`(()=>{${probeButton}.click();return {busy:${store}.busy,strict:${store}.requestAdmission().allowed,code:${store}.requestAdmission().code}})()`);
+    assert.equal(duringChange.busy, true);
+    assert.equal(duringChange.strict, false, "non-scene requests stay blocked during a readiness change");
+    await until(`!${store}.busy && ${store}.pods.find(p=>p.uid===${JSON.stringify(victim.uid)})?.ready===(${store}.lab.state().failingProbePods.length===0)`);
+    exceptions = await evaluate(`${store}.traffic.records.filter(r=>r.exception).length`);
+    if (exceptions === 0) await new Promise(resolve => setTimeout(resolve, 400));
+  }
+  assert.ok(exceptions > 0, "scene traffic sent at least one request during a readiness change");
+  if (await evaluate(`${store}.lab.state().failingProbePods.length===0`)) {
+    await until(`${probeButton}.getAttribute('aria-disabled')==='false'`);
+    await evaluate(`${probeButton}.click()`);
+    await until(`!${store}.busy`);
+  }
+  const shiftedAt = await evaluate("performance.now()");
+  await until(`${store}.traffic.records.filter(r=>r.dispatchedAt>${shiftedAt}&&r.outcome).length>=4`);
+  const shifted = await evaluate(`${store}.traffic.records.filter(r=>r.dispatchedAt>${shiftedAt}&&r.outcome).map(r=>({status:r.outcome.status,uid:r.outcome.servedBy?.uid}))`);
+  assert.ok(shifted.every(record => record.status === 200 && record.uid === healthy), "only the Ready Pod answers while the other probe fails");
+  assert.equal(await evaluate(`${scene("probe")}.querySelector('[data-pod-uid="${victim.uid}"]').dataset.endpoint`), "false");
+  const lampsDesktop = await evaluate(`(()=>{const out=[];const within=(a,b)=>a.left>=b.left-.5&&a.right<=b.right+.5&&a.top>=b.top-.5&&a.bottom<=b.bottom+.5;for(const c of document.querySelectorAll('markata-k8s-scene .k8s-pod')){const l=c.querySelector('.k8s-pod__lamp');const t=c.querySelector('.k8s-pod__timer');if(!t||t.hidden)continue;const lr=l.getBoundingClientRect(),cr=c.getBoundingClientRect();const parts=[...l.children].filter(e=>!e.hidden).every(e=>within(e.getBoundingClientRect(),lr));out.push({inside:within(lr,cr),unclipped:parts&&l.scrollWidth<=l.clientWidth+1,lamp:Math.round(lr.width),card:Math.round(cr.width)})}return out})()`);
+  assert.ok(lampsDesktop.length && lampsDesktop.every(lamp => lamp.inside && lamp.unclipped), `the Not Ready timer stays inside its card, unclipped (${JSON.stringify(lampsDesktop)})`);
+  const pillsApart = await evaluate(`[...document.querySelectorAll('markata-k8s-scene')].every(e=>(e.tapePills??[]).every(row=>row.every(([a,b],i)=>row.every(([c,d],j)=>i===j||b+6<=c||d+6<=a))))`);
+  assert.ok(pillsApart, "chart marker pills do not overlap");
+  const detour = await evaluate(`(()=>{const st=${scene("probe")}.stages[0];const s=st.geometry.service;return st.serviceDetour().slice(1,-1).every(p=>p.x<s.left||p.x>s.right||p.y<s.top||p.y>s.bottom)})()`);
+  assert.ok(detour, "returning packets travel outside the Service card, not across its caption");
+  assert.ok(await evaluate(`${store}.probes.some(p=>p.pod.uid===${JSON.stringify(victim.uid)}&&p.status===503)`), "the failing kubelet probe result is observed");
+  // Admission bounds: one in flight, at least 350 ms apart, exceptions only inside readiness changes.
+  const bounds = await evaluate(`(()=>{const s=${store};const r=s.traffic.records;const gaps=r.slice(1).map((x,i)=>x.dispatchedAt-r[i].dispatchedAt);
+    const inWindow=x=>s.readinessWindows.some(w=>x.dispatchedAt>=w.start&&x.dispatchedAt<=(w.end??Infinity));
+    return {minGap:Math.min(...gaps),maxInFlight:s.traffic.maxInFlight,outside:r.filter(x=>x.exception&&!inWindow(x)).length}})()`);
+  assert.ok(bounds.minGap >= 349.5, `scene requests stay at least 350 ms apart (${bounds.minGap})`);
+  assert.equal(bounds.maxInFlight, 1, "at most one scene request is in flight");
+  assert.equal(bounds.outside, 0, "exception requests occur only during a readiness change");
+  // Pause and scrub: the view replays recorded evidence while the engine keeps running.
+  await evaluate(`${scene("probe")}.querySelector('[data-view="pause"]').click()`);
+  assert.equal(await evaluate("document.activeElement.type"), "range", "pausing moves focus to the scrubber");
+  const sentWhilePaused = await evaluate(`${store}.traffic.sent`);
+  const failStart = await evaluate(`${store}.readinessWindows.find(w=>w.pod===${JSON.stringify(victim.name)}).start - ${store}.startedAt`);
+  await evaluate(`(()=>{const r=${scene("probe")}.querySelector('.k8s-scene__scrub input');r.value=String(Math.round(${failStart}-200));r.dispatchEvent(new Event('input'))})()`);
+  assert.deepEqual(await evaluate(`(()=>{const c=${scene("probe")}.querySelector('[data-pod-uid="${victim.uid}"]');return [c.dataset.ready,c.dataset.endpoint]})()`), ["true", "true"], "scrubbing back shows the Pod as it was observed before the failure");
+  assert.match(await evaluate(`${scene("probe")}.querySelector('[data-status]').textContent`), /Scrubbing the recording at .* The cluster keeps running/);
+  // Results are revealed when their packet lands: scrub between dispatch and landing.
+  const reveal = await evaluate(`(()=>{const s=${store};const r=s.traffic.records.find(x=>x.outcome?.status===200&&x.outcome.servedBy&&x.id>s.traffic.streamStartID);
+    return {id:r.id,before:r.dispatchedAt+200-s.startedAt,landed:r.dispatchedAt+Math.max(520,r.resolvedAt-r.dispatchedAt)+300+20-s.startedAt,stream:s.traffic.streamStartID,label:s.podLabels.get(r.outcome.servedBy.uid)}})()`);
+  const tallyAt = async time => evaluate(`(()=>{const r=${scene("probe")}.querySelector('.k8s-scene__scrub input');r.value=String(Math.round(${time}));r.dispatchEvent(new Event('input'));
+    const s=${store};const t=s.startedAt+Number(r.value);return {shown:[...${scene("probe")}.querySelectorAll('[data-tally] [data-pod-label]')].reduce((n,e)=>n+Number(e.textContent.split(" ").pop()),0),
+    resolved:s.traffic.records.filter(x=>x.id>s.traffic.streamStartID&&x.outcome?.status===200&&x.resolvedAt<=t).length}})()`);
+  const early = await tallyAt(reveal.before);
+  const late = await tallyAt(reveal.landed);
+  assert.ok(early.shown < early.resolved, `a resolved result is not counted before its packet lands (${JSON.stringify({ early, late })})`);
+  assert.ok(late.shown >= early.shown + 1, "the result is counted once its packet lands");
+  await until(`${store}.traffic.sent > ${sentWhilePaused} || !${store}.traffic.running`);
+  await evaluate(`${scene("probe")}.querySelector('[data-view="live"]').click()`);
+  await until(`${scene("probe")}.querySelector('[data-pod-uid="${victim.uid}"]').dataset.ready==='false'`);
+  const blockedDuringOther = await evaluate(`(()=>{const s=${store};s.busy=true;s.activeOperation="repair-selector";const result=s.sceneRequestAdmission(performance.now()+1000);s.busy=false;s.activeOperation=null;return result})()`);
+  assert.equal(blockedDuringOther.allowed, false, "the exception never covers other cluster operations");
+  await until(`${probeButton}.getAttribute('aria-disabled')==='false' && ${probeButton}.dataset.operation==='restore-readiness'`);
+  await evaluate(`${probeButton}.click()`);
+  await until(settled(store));
+  // After failure and restore, scrubbing reads only the recording: Pod state,
+  // probe input, endpoints, and the evidence ledger all match the chosen time.
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  await evaluate(`${scene("probe")}.querySelector('[data-view="pause"]').click()`);
+  const failWindow = await evaluate(`(()=>{const s=${store};const mine=s.readinessWindows.filter(x=>x.pod===${JSON.stringify(victim.name)});const fail=mine.findLast(x=>x.operation==="fail-readiness");const restore=mine.find(x=>x.start>fail.start);return {start:mine[0].start-s.startedAt,end:fail.end-s.startedAt,restore:restore.start-s.startedAt}})()`);
+  assert.ok(failWindow.restore - failWindow.end > 900, "the recorded failure lasted long enough to scrub into");
+  const scrubTo = async offset => evaluate(`(()=>{const e=${scene("probe")};const r=e.querySelector('.k8s-scene__scrub input');r.value=String(Math.round(${offset}));r.dispatchEvent(new Event('input'));
+    const view=e.view.time;const c=e.querySelector('[data-pod-uid="${victim.uid}"]');
+    const late=[...e.querySelectorAll('[data-ledger] li')].filter(li=>Number(li.dataset.observedAt)>view||Number(li.dataset.revealedAt)>view).map(li=>li.textContent);
+    return {probeInput:c.dataset.probeInput,ready:c.dataset.ready,endpoint:c.dataset.endpoint,button:c.querySelector('.k8s-pod__probe').textContent,late,ledger:e.querySelectorAll('[data-ledger] li').length}})()`);
+  const beforeFailure = await scrubTo(failWindow.start - 300);
+  assert.deepEqual([beforeFailure.probeInput, beforeFailure.ready, beforeFailure.endpoint], ["200", "true", "true"], `scrubbing before the failure shows the pre-failure Pod (${JSON.stringify(beforeFailure)})`);
+  assert.equal(beforeFailure.button, "Fail probe", "the recorded probe input, not the live one, drives the Pod controls");
+  assert.deepEqual(beforeFailure.late, [], "the ledger lists nothing observed or revealed after the scrubbed time");
+  assert.ok(beforeFailure.ledger > 0, "the ledger still lists earlier evidence");
+  const duringFailure = await scrubTo(failWindow.end + 900);
+  assert.deepEqual([duringFailure.probeInput, duringFailure.ready, duringFailure.endpoint], ["503", "false", "false"], `scrubbing into the failure shows the failing Pod (${JSON.stringify(duringFailure)})`);
+  assert.deepEqual(duringFailure.late, [], "the ledger at a later scrubbed time still stops at that time");
+  await evaluate(`${scene("probe")}.querySelector('[data-view="live"]').click()`);
+  await until(`${scene("probe")}.querySelector('[data-pod-uid="${victim.uid}"]').dataset.probeInput==='200' && ${scene("probe")}.querySelector('[data-pod-uid="${victim.uid}"]').dataset.ready==='true'`);
+  // Bounded history: after more start/stop cycles than the stream history
+  // keeps, the scrub range starts at the oldest stream start still recorded,
+  // so a scrubbed tally never borrows a later stream's provenance.
+  const cycles = await evaluate(`(()=>{const s=${store};const before=s.traffic.streams.length;for(let i=0;i<70;i++){s.startTraffic();s.stopTraffic("paused")}return {before,after:s.traffic.streams.length,dropped:s.traffic.streamsDropped,records:s.traffic.records.length}})()`);
+  assert.ok(cycles.dropped > 0 && cycles.after <= 64, `the stream history is bounded (${JSON.stringify(cycles)})`);
+  await evaluate(`${scene("probe")}.querySelector('[data-view="pause"]').click()`);
+  const floor = await evaluate(`(()=>{const e=${scene("probe")};const s=${store};const r=e.querySelector('.k8s-scene__scrub input');r.value=r.min;r.dispatchEvent(new Event('input'));r.value="0";r.dispatchEvent(new Event('input'));
+    const view=e.view.time;return {min:Number(r.min),oldestStream:s.traffic.streams[0].time-s.startedAt,view:view-s.startedAt,covered:s.traffic.streams.some(st=>st.time<=view),
+      tally:[...e.querySelectorAll('[data-tally] [data-pod-label]')].reduce((n,x)=>n+Number(x.textContent.split(" ").pop()),0),
+      expected:(()=>{const id=s.traffic.streams.findLast(st=>st.time<=view).startID;return s.traffic.records.filter(x=>x.id>id&&x.outcome?.status===200&&x.resolvedAt+1000<=view).length})()}})()`);
+  assert.ok(floor.min >= Math.floor(floor.oldestStream) && floor.view >= floor.oldestStream - 1, `the scrub range starts at the oldest recorded stream (${JSON.stringify(floor)})`);
+  assert.ok(floor.covered, "every scrubbable time has a recorded stream start");
+  assert.ok(floor.tally >= floor.expected, `the scrubbed tally counts the recorded stream, not a later one (${JSON.stringify(floor)})`);
+  await evaluate(`${scene("probe")}.querySelector('[data-view="live"]').click()`);
+  assert.deepEqual(await evaluate(`${store}.pods.map(p=>({uid:p.uid,restartCount:p.restartCount})).sort((a,b)=>a.uid.localeCompare(b.uid))`),
+    podUIDs.map(uid => ({ uid, restartCount: 0 })), "the same Pods rejoin with zero restarts");
+  await evaluate(`${store}.stopTraffic("paused")`);
+
+  // Compare: the same traffic schedule in two clusters, one probe failing.
+  await evaluate(`${scene("compare")}.querySelector('[data-controls] button[data-operation="start"]').click()`);
+  await until(`${settled(steady)} && ${settled(store)}`);
+  await evaluate(`${scene("compare")}.querySelector('[data-controls] button[data-operation="traffic"]').click()`);
+  await until(`${steady}.traffic.records.length>=2 && ${store}.traffic.running`);
+  const offset = await evaluate(`Math.abs(${steady}.traffic.records.find(r=>r.id>${steady}.traffic.streamStartID).dispatchedAt-${store}.traffic.records.find(r=>r.id>${store}.traffic.streamStartID).dispatchedAt)`);
+  assert.ok(offset < 60, `paired streams share a schedule (${offset} ms apart)`);
+  await until(`${scene("compare")}.querySelector('[data-controls] button[data-operation="fail-readiness"]').getAttribute('aria-disabled')==='false'`);
+  await evaluate(`${scene("compare")}.querySelector('[data-controls] button[data-operation="fail-readiness"]').click()`);
+  await until(`!${store}.busy && ${store}.pods.filter(p=>p.ready).length===1`);
+  const compareAt = await evaluate("performance.now()");
+  await until(`${store}.traffic.records.filter(r=>r.dispatchedAt>${compareAt}&&r.outcome).length>=4 && ${steady}.traffic.records.filter(r=>r.dispatchedAt>${compareAt}&&r.outcome).length>=4`);
+  const sides = await evaluate(`[${steady},${store}].map(s=>s.traffic.records.filter(r=>r.dispatchedAt>${compareAt}&&r.outcome).map(r=>r.outcome.servedBy?.uid??r.outcome.code))`);
+  assert.equal(new Set(sides[0]).size, 2, "the baseline keeps both Pods answering");
+  assert.equal(new Set(sides[1]).size, 1, "the failing side sends everything to one Pod");
+  assert.ok(![...sides[0], ...sides[1]].includes("ECONNREFUSED"), "neither side refuses requests");
+  assert.match(await evaluate(`${scene("compare")}.querySelector('[data-tally]').textContent`), /Left: .*Refused 0.*Right: .*Pod A answered \d+.*Refused 0/);
+  assert.equal(await evaluate(`${scene("compare")}.querySelectorAll('[data-tape-track]').length`), 1, "compare draws one shared tape");
+  await evaluate(`${scene("compare")}.querySelector('[data-controls] button[data-operation="traffic"]').click()`);
+  await until(`!${steady}.traffic.running && !${store}.traffic.running`);
+
+  // Mobile and reduced motion keep the layout inside the viewport.
+  await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "scenes fit a 390px viewport");
+  assert.ok(await evaluate(`${scene("probe")}.querySelector('.k8s-scene__yaml').getBoundingClientRect().top > ${scene("probe")}.querySelector('[data-stage]').getBoundingClientRect().bottom`), "YAML stacks below the stage on mobile");
+  assert.ok(await evaluate(`[...document.querySelectorAll('.k8s-pod__probe')].every(b=>b.getBoundingClientRect().height>=36)`), "per-Pod probe controls stay touch-sized");
+  await evaluate(`${store}.perform("fail-readiness", { pod: ${JSON.stringify(victim.name)} })`);
+  await until(`!${store}.busy && ${store}.pods.find(p=>p.uid===${JSON.stringify(victim.uid)})?.ready===false`);
+  await until(`[...document.querySelectorAll('.k8s-pod__timer')].some(t=>!t.hidden)`);
+  const lampsMobile = await evaluate(`(()=>{const out=[];const within=(a,b)=>a.left>=b.left-.5&&a.right<=b.right+.5&&a.top>=b.top-.5&&a.bottom<=b.bottom+.5;for(const c of document.querySelectorAll('markata-k8s-scene .k8s-pod')){const l=c.querySelector('.k8s-pod__lamp');const t=c.querySelector('.k8s-pod__timer');if(!t||t.hidden)continue;const lr=l.getBoundingClientRect(),cr=c.getBoundingClientRect();const parts=[...l.children].filter(e=>!e.hidden).every(e=>within(e.getBoundingClientRect(),lr));out.push({inside:within(lr,cr),unclipped:parts&&l.scrollWidth<=l.clientWidth+1,lamp:Math.round(lr.width),card:Math.round(cr.width)})}return out})()`);
+  assert.ok(lampsMobile.length && lampsMobile.every(lamp => lamp.inside && lamp.unclipped), `at 390px the Not Ready timer stays inside its card, unclipped (${JSON.stringify(lampsMobile)})`);
+  // CI fonts can be wider: force a wide test-only font and check again.
+  await evaluate(`(()=>{const style=document.createElement('style');style.id='wide-font-check';style.textContent='.k8s-scene{--scene-sans:"DejaVu Sans",Verdana,sans-serif;letter-spacing:.02em}';document.head.append(style)})()`);
+  await evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+  const lampsWide = await evaluate(`(()=>{const out=[];const within=(a,b)=>a.left>=b.left-.5&&a.right<=b.right+.5&&a.top>=b.top-.5&&a.bottom<=b.bottom+.5;for(const c of document.querySelectorAll('markata-k8s-scene .k8s-pod')){const l=c.querySelector('.k8s-pod__lamp');const t=c.querySelector('.k8s-pod__timer');if(!t||t.hidden)continue;const lr=l.getBoundingClientRect(),cr=c.getBoundingClientRect();const parts=[...l.children].filter(e=>!e.hidden).every(e=>within(e.getBoundingClientRect(),lr));out.push({inside:within(lr,cr),unclipped:parts&&l.scrollWidth<=l.clientWidth+1,lamp:Math.round(lr.width),card:Math.round(cr.width)})}return out})()`);
+  assert.ok(lampsWide.length && lampsWide.every(lamp => lamp.inside && lamp.unclipped), `with a wide font the Not Ready timer stays inside its card, unclipped (${JSON.stringify(lampsWide)})`);
+  assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "a wide font does not overflow the 390px viewport");
+  await evaluate("document.getElementById('wide-font-check').remove()");
+  // The compare step left one probe failing; restoring without a name clears every Pod.
+  await evaluate(`${store}.perform("restore-readiness")`);
+  await until(settled(store));
+  await evaluate(`${store}.startTraffic()`);
+  await until(`${store}.traffic.records.filter(r=>r.outcome).length>=2`);
+  await until(`(()=>{const r=${store}.traffic.records.findLast(x=>x.outcome);const c=${scene("traffic")}.querySelector('.k8s-pod[data-served="true"]');return r&&c&&c.dataset.podUid===r.outcome.servedBy?.uid})()`);
+  await evaluate(`${store}.stopTraffic("paused")`);
+
+  // Start over closes only this view's clusters and starts fresh generations.
+  const generation = await evaluate(`${store}.startedAt`);
+  const steadyGeneration = await evaluate(`${steady}.startedAt`);
+  const duringReset = await evaluate(`(()=>{${scene("probe")}.querySelector('[data-controls] button[data-operation="restart"]').click();return ${store}.sceneRequestAdmission(performance.now()+1000).allowed})()`);
+  assert.equal(duringReset, false, "scene traffic cannot send during reset");
+  await until(`${store}.startedAt!==${generation} && ${store}.startConverged && !${store}.traffic.running && ${store}.traffic.records.length===0`);
+  assert.equal(await evaluate(`${steady}.startedAt`), steadyGeneration, "Start over leaves an unrelated cluster running");
+  await evaluate(`Promise.all([${store}.perform("reset"), ${steady}.perform("reset")])`);
+  await until(`!${store}.lab && !${steady}.lab`);
 }
 
 async function checkPreviewCleanup({ command, evaluate, until, origin }) {
