@@ -281,6 +281,12 @@ class ClusterStore {
         this.unsubscribeResources = lab.subscribeResourceChanges(change => {
           if (this.closed || !this.article.connected || this.cleanup || this.cleanupError !== null) return;
           this.resourceSnapshots[change.kind] = lab.resourceSnapshot(change.kind);
+          if (change.kind === "services") {
+            // A Service UID transition can make a previously observed
+            // replacement-owned EndpointSlice current without a new slice
+            // callback. Refresh both sides of the route from the adapter.
+            this.resourceSnapshots.endpointslices = lab.resourceSnapshot("endpointslices");
+          }
           this.notify();
         });
         notifyArticles();

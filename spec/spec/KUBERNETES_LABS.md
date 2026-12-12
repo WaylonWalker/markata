@@ -59,7 +59,18 @@ Service add or update that reports a different UID also starts a new lifecycle:
 it invalidates EndpointSlice observations from the previous UID immediately,
 even if that UID's delete event has not arrived yet. After any Service
 lifecycle change, requests remain unavailable until a fresh EndpointSlice
-observation establishes the current route.
+observation establishes the current route. An EndpointSlice is current only
+when its Service owner reference UID matches the currently observed Service
+UID; a delayed slice callback from an older owner cannot restore routing even
+if its resource version is newer. A slice for a replacement Service may be
+observed before that Service event. When the Service transition arrives, the
+adapter reevaluates cached slices against the new owner UID and accepts an
+eligible newer revision, so informer delivery order does not strand a valid
+route. Immediately before dispatching a request, the adapter rechecks that the
+Service and EndpointSlice evidence is still current in the same synchronous
+turn as the engine fetch. If routing changed while the request was waiting, it
+waits again under the original request deadline instead of dispatching against
+stale state.
 
 The typed `deletePod(name)` operation only accepts a Pod name in the current
 observed fixed workload. It waits for the informer delete before resolving;

@@ -4,6 +4,7 @@ const convergenceTimeoutMs = 15000;
 const startupTimeoutMs = 30000;
 const requestTimeoutMs = 15000;
 const cleanupTimeoutMs = 5000;
+const routeInvalidatedBeforeDispatch = Symbol("route-invalidated-before-dispatch");
 let nextReadinessSeed = 42;
 const resourceKinds = Object.freeze(["pods", "deployments", "replicasets", "services", "endpointslices"]);
 
@@ -49,6 +50,13 @@ function isFixedResource(kind, value) {
     case "endpointslices": return value.metadata?.labels?.["kubernetes.io/service-name"] === "web";
     default: return false;
   }
+}
+
+function endpointSliceOwnedByService(slice, targetService) {
+  const serviceUID = targetService?.metadata?.uid;
+  const serviceName = targetService?.metadata?.name;
+  return Boolean(serviceUID && serviceName && slice?.metadata?.ownerReferences?.some(owner =>
+    owner.kind === "Service" && owner.name === serviceName && owner.uid === serviceUID));
 }
 
 class HttpImage extends BaseImage {
@@ -151,13 +159,9 @@ export function openLab({
   let service;
   let routingGeneration = 0;
   let serviceGeneration = -1;
-  let observationSequence = 0;
-  let serviceObservationSequence = -1;
-  let serviceResourceVersionFloor = null;
   let awaitingFreshEndpointSlice = false;
   const endpointSliceGenerations = new Map();
   const endpointSliceObservationVersions = new Map();
-  const endpointSliceObservationSequences = new Map();
   let routingInitialized = false;
   let isBroken = broken;
   let probeFailed = false;
@@ -193,7 +197,6 @@ export function openLab({
     if (!["add", "update", "delete"].includes(operation)) return;
     if (kind === "services" && operation === "delete" && !sameResourceIdentity(service, value)) return;
     const key = kind === "services" ? serviceKey(value) : resourceKey(value);
-    const sequence = ++observationSequence;
     const map = resources[kind];
     if (operation === "delete") map.delete(key);
     else map.set(key, value);
@@ -203,34 +206,28 @@ export function openLab({
         serviceGeneration = -1;
         routingGeneration++;
         awaitingFreshEndpointSlice = true;
-        serviceResourceVersionFloor = null;
-        serviceObservationSequence = -1;
       } else {
-        const replacedServiceIdentity = service && !sameResourceIdentity(service, value);
+        const previousService = service;
+        const replacedServiceIdentity = previousService && !sameResourceIdentity(previousService, value);
+        const returningService = !previousService && awaitingFreshEndpointSlice;
         if (replacedServiceIdentity) {
           routingGeneration++;
           awaitingFreshEndpointSlice = true;
-          serviceResourceVersionFloor = numericResourceVersion(value.metadata?.resourceVersion);
-          serviceObservationSequence = sequence;
-        } else if (!service && awaitingFreshEndpointSlice) {
-          serviceResourceVersionFloor = numericResourceVersion(value.metadata?.resourceVersion);
-          serviceObservationSequence = sequence;
         }
         service = value;
         serviceGeneration = routingGeneration;
+        if (replacedServiceIdentity || returningService) rebindEndpointSlicesForService(value);
       }
     }
     if (kind === "endpointslices") {
       if (operation === "delete") {
         endpointSliceGenerations.delete(key);
         endpointSliceObservationVersions.delete(key);
-        endpointSliceObservationSequences.delete(key);
       } else {
         const version = endpointSliceObservationVersion(value);
         const previousVersion = endpointSliceObservationVersions.get(key);
         if (previousVersion !== version || !endpointSliceGenerations.has(key)) {
           endpointSliceGenerations.set(key, routingGeneration);
-          endpointSliceObservationSequences.set(key, sequence);
         }
         endpointSliceObservationVersions.set(key, version);
       }
@@ -250,16 +247,28 @@ export function openLab({
   function currentEndpointSliceEntries() {
     return [...endpointSlices.entries()].filter(([key]) => isCurrentEndpointSliceObservation(key));
   }
+  function sliceRevisionIsAfterService(slice, targetService) {
+    const floor = numericResourceVersion(targetService?.metadata?.resourceVersion);
+    const sliceVersion = numericResourceVersion(slice?.metadata?.resourceVersion);
+    if (floor === null || sliceVersion === null) return true;
+    return compareNumericResourceVersions(sliceVersion, floor) > 0;
+  }
+  function rebindEndpointSlicesForService(targetService) {
+    for (const [key, slice] of endpointSlices) {
+      if (!endpointSliceOwnedByService(slice, targetService)
+          || !sliceRevisionIsAfterService(slice, targetService)) continue;
+      // A replacement slice can arrive before its Service informer event. Its
+      // owner UID plus newer revision lets the Service transition safely bind it
+      // to the new routing generation.
+      endpointSliceGenerations.set(key, routingGeneration);
+    }
+  }
   function isCurrentEndpointSliceObservation(key) {
+    const slice = endpointSlices.get(key);
+    if (!service || !endpointSliceOwnedByService(slice, service)) return false;
     if (endpointSliceGenerations.get(key) !== routingGeneration) return false;
     if (!awaitingFreshEndpointSlice) return true;
-    const sliceVersion = numericResourceVersion(endpointSlices.get(key)?.metadata?.resourceVersion);
-    // Informers can deliver a queued slice callback after Service recreation.
-    // Compare revisions when available; otherwise fail closed to callback order.
-    if (serviceResourceVersionFloor !== null && sliceVersion !== null) {
-      return compareNumericResourceVersions(sliceVersion, serviceResourceVersionFloor) > 0;
-    }
-    return endpointSliceObservationSequences.get(key) > serviceObservationSequence;
+    return sliceRevisionIsAfterService(slice, service);
   }
   function endpointSliceObservationVersion(slice) {
     return JSON.stringify({
@@ -614,22 +623,36 @@ export function openLab({
       const deadline = Date.now() + requestTimeout;
       try {
         await withDeadline(() => ready, deadline, "Simulated request", requestTimeout);
-        ensureOpen();
-        await waitForRoutingUntil(deadline,
-          () => timeoutError("Simulated request", requestTimeout));
-        ensureOpen();
       } catch (error) {
         if (error.code === "MARKATA_LAB_TIMEOUT") await closeAfterRequestTimeout(error);
         throw error;
       }
-      try {
-        const response = await withDeadline(() => cluster.fetch(target), deadline,
-          "Simulated request", requestTimeout);
+      while (true) {
+        try {
+          await waitForRoutingUntil(deadline,
+            () => timeoutError("Simulated request", requestTimeout));
+          ensureOpen();
+        } catch (error) {
+          if (error.code === "MARKATA_LAB_TIMEOUT") await closeAfterRequestTimeout(error);
+          throw error;
+        }
+        let response;
+        try {
+          response = await withDeadline(() => {
+            ensureOpen();
+            // Informer callbacks run on the same JavaScript thread. Check route
+            // evidence and dispatch synchronously so a Service change cannot
+            // slip between the guard and the engine request.
+            if (!state().ready) return routeInvalidatedBeforeDispatch;
+            return cluster.fetch(target);
+          }, deadline, "Simulated request", requestTimeout);
+        } catch (error) {
+          if (closed) throw new Error("Cluster is closed", { cause: error });
+          if (error.code === "MARKATA_LAB_TIMEOUT") await closeAfterRequestTimeout(error);
+          return captureRequest({ status: null, body: "", error: String(error), code: networkCode(error) });
+        }
+        if (response === routeInvalidatedBeforeDispatch) continue;
         return captureRequest({ status: response.status, body: response.body, error: null, code: null });
-      } catch (error) {
-        if (closed) throw new Error("Cluster is closed", { cause: error });
-        if (error.code === "MARKATA_LAB_TIMEOUT") await closeAfterRequestTimeout(error);
-        return captureRequest({ status: null, body: "", error: String(error), code: networkCode(error) });
       }
     },
   };

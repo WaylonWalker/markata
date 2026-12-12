@@ -542,13 +542,14 @@ test("Service and EndpointSlice observations must belong to the current Service 
   const callbacks = new Map();
   const deliveredKinds = [];
   let fetchCalls = 0;
-  const endpointSlice = {
+  const endpointSliceA = {
     metadata: {
       namespace: "default",
-      name: "web-1",
-      uid: "slice-uid-1",
+      name: "web-a",
+      uid: "slice-uid-a",
       resourceVersion: "11",
       labels: { "kubernetes.io/service-name": "web" },
+      ownerReferences: [{ kind: "Service", name: "web", uid: "service-uid-1" }],
     },
     endpoints: [{ conditions: { ready: true } }],
   };
@@ -568,7 +569,7 @@ test("Service and EndpointSlice observations must belong to the current Service 
       },
       async apply() {
         deliveredKinds.push("endpointslices");
-        callbacks.get("endpointslices")("add", endpointSlice);
+        callbacks.get("endpointslices")("add", endpointSliceA);
         deliveredKinds.push("services");
         callbacks.get("services")("add", service);
       },
@@ -599,14 +600,27 @@ test("Service and EndpointSlice observations must belong to the current Service 
     assert.equal(lab.state().ready, false, "a delayed old-UID delete leaves the new Service awaiting a slice");
     assert.deepEqual(lab.resourceSnapshot("services").map(current => current.metadata.uid), ["service-uid-2"]);
 
-    callbacks.get("endpointslices")("update", endpointSlice);
-    assert.equal(lab.state().ready, false, "an identical delayed event is not fresh evidence");
-    const staleQueuedSlice = { ...endpointSlice, metadata: { ...endpointSlice.metadata, resourceVersion: "19" } };
+    callbacks.get("endpointslices")("update", endpointSliceA);
+    assert.equal(lab.state().ready, false, "an identical delayed old-owner event is not current evidence");
+    const staleQueuedSlice = {
+      ...endpointSliceA,
+      metadata: { ...endpointSliceA.metadata, resourceVersion: "21" },
+    };
     callbacks.get("endpointslices")("update", staleQueuedSlice);
-    assert.equal(lab.state().ready, false, "a pre-recreation resource version remains stale");
+    assert.equal(lab.state().ready, false, "a newer revision with the old Service owner cannot reopen routing");
+    assert.equal(lab.state().endpointCount, 0);
 
-    const freshSlice = { ...endpointSlice, metadata: { ...endpointSlice.metadata, resourceVersion: "21" } };
-    callbacks.get("endpointslices")("update", freshSlice);
+    const endpointSliceB = {
+      ...endpointSliceA,
+      metadata: {
+        ...endpointSliceA.metadata,
+        name: "web-b",
+        uid: "slice-uid-b",
+        resourceVersion: "22",
+        ownerReferences: [{ kind: "Service", name: "web", uid: "service-uid-2" }],
+      },
+    };
+    callbacks.get("endpointslices")("add", endpointSliceB);
     assert.equal(lab.state().ready, true, "a fresh EndpointSlice observation restores route readiness");
     assert.equal(lab.state().endpointCount, 1);
     assert.deepEqual(await pendingRequest, { status: 200, body: "ok", error: null, code: null });
@@ -615,18 +629,110 @@ test("Service and EndpointSlice observations must belong to the current Service 
     assert.equal(lab.state().selectorApp, "web");
     assert.equal(lab.state().endpointCount, 1);
     assert.deepEqual(lab.resourceSnapshot("services").map(current => current.metadata.uid), ["service-uid-2"], "the Service snapshot keeps only the current same-name identity");
+    assert.deepEqual(lab.resourceSnapshot("endpointslices").map(current => current.metadata.uid), ["slice-uid-b"], "only slices owned by the current Service appear in snapshots");
+
+    const nextService = { ...service, metadata: { ...service.metadata, uid: "service-uid-3", resourceVersion: "30" } };
+    const endpointSliceC = {
+      ...endpointSliceA,
+      metadata: {
+        ...endpointSliceA.metadata,
+        name: "web-c",
+        uid: "slice-uid-c",
+        resourceVersion: "31",
+        ownerReferences: [{ kind: "Service", name: "web", uid: "service-uid-3" }],
+      },
+    };
+    callbacks.get("endpointslices")("add", endpointSliceC);
+    assert.equal(lab.state().ready, true, "a slice for a not-yet-observed replacement does not change the current route");
+    assert.equal(lab.state().endpointCount, 1);
+    callbacks.get("services")("update", nextService);
+    assert.equal(lab.state().ready, true, "a cached newer slice owned by the replacement Service is reevaluated on its Service event");
+    assert.equal(lab.state().endpointCount, 1);
+    assert.deepEqual(lab.resourceSnapshot("endpointslices").map(current => current.metadata.uid), ["slice-uid-c"], "the snapshot refreshes to the replacement Service's cached slice");
 
     callbacks.get("services")("delete", recreatedService);
-    const sliceWhileServiceAbsent = { ...freshSlice, metadata: { ...freshSlice.metadata, resourceVersion: "23" } };
-    callbacks.get("endpointslices")("update", sliceWhileServiceAbsent);
-    assert.equal(lab.state().ready, false, "a new slice cannot make an absent Service ready");
-    const nextService = { ...service, metadata: { ...service.metadata, uid: "service-uid-3", resourceVersion: "22" } };
-    callbacks.get("services")("add", nextService);
-    assert.equal(lab.state().ready, true, "a fresh slice observed after deletion may pair with the returning Service");
-
-    callbacks.get("endpointslices")("delete", sliceWhileServiceAbsent);
+    assert.equal(lab.state().ready, true, "a delayed delete for the previous Service still leaves the current route available");
+    callbacks.get("services")("delete", nextService);
+    assert.equal(lab.state().ready, false, "deleting the current Service invalidates routing");
+    callbacks.get("endpointslices")("delete", endpointSliceC);
     assert.equal(lab.state().ready, false, "deleting the current EndpointSlice invalidates routing");
   } finally {
+    await lab.close();
+  }
+});
+
+test("request rechecks route evidence immediately before dispatch", async () => {
+  const callbacks = new Map();
+  const serviceA = {
+    metadata: { namespace: "default", name: "web", uid: "service-uid-a", resourceVersion: "10" },
+    spec: { selector: { app: "web" } },
+  };
+  const serviceB = {
+    ...serviceA,
+    metadata: { ...serviceA.metadata, uid: "service-uid-b", resourceVersion: "20" },
+  };
+  const sliceA = {
+    metadata: {
+      namespace: "default", name: "web-a", uid: "slice-uid-a", resourceVersion: "11",
+      labels: { "kubernetes.io/service-name": "web" },
+      ownerReferences: [{ kind: "Service", name: "web", uid: "service-uid-a" }],
+    },
+    endpoints: [{ conditions: { ready: true } }],
+  };
+  const sliceB = {
+    ...sliceA,
+    metadata: {
+      ...sliceA.metadata, name: "web-b", uid: "slice-uid-b", resourceVersion: "21",
+      ownerReferences: [{ kind: "Service", name: "web", uid: "service-uid-b" }],
+    },
+  };
+  let fetchCalls = 0;
+  let injected = false;
+  let lab;
+  const realSetTimeout = globalThis.setTimeout;
+  lab = openLab({
+    requestTimeout: 2000,
+    clusterFactory: () => ({
+      servers: [],
+      registerImage() {},
+      on() {},
+      async init() {},
+      informer(kind, callback) {
+        callbacks.set(kind, callback);
+        return { stop() {} };
+      },
+      async apply() { callbacks.get("services")("add", serviceA); },
+      async fetch() {
+        fetchCalls++;
+        assert.equal(lab.resourceSnapshot("services")[0]?.metadata.uid, "service-uid-b");
+        assert.equal(lab.state().ready, true, "dispatch requires current route evidence");
+        return { status: 200, body: "ok" };
+      },
+      async close() {},
+    }),
+  });
+  try {
+    await lab.ready;
+    globalThis.setTimeout = (callback, delay, ...args) => {
+      if (!injected && delay === 100) {
+        injected = true;
+        return realSetTimeout(() => {
+          callbacks.get("endpointslices")("add", sliceA);
+          callback();
+          queueMicrotask(() => callbacks.get("services")("update", serviceB));
+        }, 0, ...args);
+      }
+      return realSetTimeout(callback, delay, ...args);
+    };
+
+    const pendingRequest = lab.request();
+    await until(() => injected && lab.resourceSnapshot("services")[0]?.metadata.uid === "service-uid-b");
+    assert.equal(fetchCalls, 0, "the request continuation observes the invalidated route before dispatch");
+    callbacks.get("endpointslices")("add", sliceB);
+    assert.deepEqual(await pendingRequest, { status: 200, body: "ok", error: null, code: null });
+    assert.equal(fetchCalls, 1, "the request dispatches once after replacement route evidence arrives");
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
     await lab.close();
   }
 });
