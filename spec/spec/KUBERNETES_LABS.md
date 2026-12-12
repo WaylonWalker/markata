@@ -10,6 +10,61 @@ not claim the proposed security gate is implemented.
 
 ## Engine boundary
 
+### Experimental teaching-controller seam, version 1
+
+The separate `tools/kubernetes-labs/teaching.mjs` adapter MAY interpret a closed,
+versioned teaching profile with explicit `experimental: true`. Version 1 admits
+only `marker-v1`, a maintainer test fixture, not an article profile. Unknown
+profiles, versions, fields, and arbitrary manifests MUST be rejected before
+constructing an engine. Existing articles and `openLab` remain unchanged.
+
+`teaching.markata.dev/v1alpha1` resources live in a separate Markata registry,
+never in the native Kubernetes API. Every model and its derived status MUST
+carry `provenance: "markata-model"` and `label: "Markata teaching model"`.
+Observed engine objects MUST carry `provenance: "native-engine"` in views:
+model-generated Pods remain native engine Pods, not native Jobs or operators.
+This seam supplies no native Job, CronJob, PVC/PV, StatefulSet, CRD, CNPG,
+Longhorn, persistent mount, or headless-Service support.
+
+The fixture admits only typed `createMarkers([{name, delayMs}])` operations.
+Names are generic DNS labels of at most 32 ASCII characters; delays are integer
+engine milliseconds from 1 through 120000. Duplicate identities, unknown fields
+and unsupported operations MUST reject the entire batch before registry or
+engine mutation. A trusted controller reconstructs fixed Pods; authors cannot
+supply images, commands, Secrets, URLs, namespaces, patches, or callbacks.
+
+The generation-scoped coordinator watches native Pods through the engine
+informer API and applies reconstructed objects through typed native API creation. It uses
+the engine clock for due times and one coalescing timer, not UI timers or polling.
+`step(ms)` pauses and advances the engine clock, then awaits the coordinator's
+async reconciliation barrier; clock stepping alone is not an API barrier.
+Repeated observations MUST NOT duplicate successful creates. Model status
+becomes `Observed` only from a native informer observation, not an apply return.
+Observations during creation MUST be staged privately until the entire native
+batch succeeds; concurrent snapshots and listeners cannot see partial status.
+Native ownership MUST come from UIDs returned by successful typed Pod creation,
+not mutable labels, names, or adoption through `Cluster.apply`. The coordinator creates
+the admitted Pods through `createNamespacedPod`; name conflicts invalidate
+the generation. Early informer observations during creation remain private
+until their UID matches the create result. Events for any tracked name or UID
+consume work before provenance checks, including label-stripped events.
+Label loss, UID/name/namespace mismatch, or an uncreated UID for a tracked name
+MUST invalidate the generation and clear stale native/model status.
+
+All generated objects in a reconciliation batch MUST pass identity, creation,
+serialized-byte and work admission before any native mutation. Since `Cluster.apply` and sequential typed creation
+can mutate earlier objects before rejecting a later one, any native batch rejection
+MUST synchronously invalidate the generation, clear view state, cancel owned
+work and initiate engine teardown. It MUST NOT publish successful-looking
+partial state or retry that generation. Cancellation likewise invalidates
+handles before awaiting teardown; pending timers, informers, subscriptions and
+late continuations MUST be removed or ignored. Cleanup errors MUST propagate.
+
+Snapshots MUST be deeply frozen, projected (no raw engine objects), byte-bounded,
+and include explicit model/status/native provenance and budget usage. The
+enforced logical budgets and their measured boundary tests are specified in
+`KUBERNETES_LABS_SECURITY.md`. These are not an S7/browser CPU-isolation pass.
+
 Pin `@ngrok/webernetes` 0.6.1 (Apache-2.0; preserve LICENSE and NOTICE on redistribution). The published tarball and installed package metadata were checked at 0.6.1; the tarball contains `LICENSE` and `NOTICE`, and the committed npm lockfile pins the resolved dependency graph. Keep the engine behind a Markata-owned adapter. No engine import on ordinary pages. No Node.js requirement for site authors or readers, no CDN, no real Kubernetes credentials.
 
 The documented engine supports Deployment/ReplicaSet, Pod, Service (ClusterIP/NodePort), EndpointSlice, Namespace, Node, and Event resources; HTTP/DNS and container health behavior are modeled. OCI image execution, storage, resource limits, full TCP/UDP, external load balancers and Ingress are not part of the initial contract. Unsupported resources must be diagnosed rather than silently emulated.

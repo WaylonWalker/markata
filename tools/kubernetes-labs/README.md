@@ -59,6 +59,14 @@ or Kubernetes conformance.
 
 ## Article acceptance and limits
 
+The separate `teaching.mjs` seam is a maintainer-only experiment, requiring
+`experimental: true`, `profile: "marker-v1"`, and `version: 1`. It has its own
+bounded, model-labeled registry/controller and does not change `runtime.mjs`
+or article admission. See
+[teaching models](../../docs/guides/kubernetes-teaching-models.md) for typed
+operations, enforced logical budgets, cancellation and provenance. No new
+article or native Kubernetes kind support is included.
+
 The article site now exercises fixed-fixture selector and topology views. Keep
 these constraints visible as the authoring and runtime work expands:
 
