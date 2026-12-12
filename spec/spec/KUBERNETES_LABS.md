@@ -1106,6 +1106,13 @@ fixtures to `kubernetes_lab_fixtures.json` for this comparison only; inline
   time. The slider covers only evidence still retained. The engine and any
   traffic keep running, and the status says so. Back to live resumes the
   clock. Start over returns the view to live.
+- **Scrub fidelity.** Everything shown at a view time comes from the
+  recording at that time. That includes Pod state, lamps, the probe input
+  (each recorded input keeps the state before and after it), wires, the
+  endpoint count, the stream in progress for tallies, chart ticks, and the
+  **Observed evidence** ledger. The ledger lists an entry only once the stage
+  has shown it. A request outcome appears when its packet lands and is
+  stamped with the engine time the result was returned.
 
 ### Bounded traffic and the scene admission exception
 

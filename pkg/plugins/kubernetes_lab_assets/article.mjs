@@ -103,7 +103,9 @@ class ClusterStore {
     this.timeline = [];
     this.timelineDropped = 0;
     this.lastObservationKey = "";
-    this.traffic = { running: false, inFlight: false, maxInFlight: 0, sent: 0, batch: 0, nextID: 0, records: [], dropped: 0, stopReason: "", lastDispatchAt: -Infinity, streamStartID: 0 };
+    this.traffic = { running: false, inFlight: false, maxInFlight: 0, sent: 0, batch: 0, nextID: 0, records: [], dropped: 0, stopReason: "", lastDispatchAt: -Infinity, streamStartID: 0, streams: [] };
+    // The readiness input in force: every Pod (all) or the named Pods.
+    this.probeInput = Object.freeze({ all: false, pods: Object.freeze([]) });
     this.probes = [];
     this.nodeNames = [];
     // Stable reader-facing identities: Pod A, Pod B in order of first observation.
@@ -120,6 +122,20 @@ class ClusterStore {
     const time = performance.now();
     this.probes.push(Object.freeze({ ...result, time, at: time - this.startedAt }));
     if (this.probes.length > probeRecordLimit) this.probes.shift();
+  }
+
+  // Each input keeps the state before and after it, so a scrubbed view can
+  // read the input in force at any recorded time.
+  recordProbeInput(status, pod) {
+    const before = this.probeInput;
+    const failed = status === 503;
+    const pods = new Set(before.pods);
+    if (pod === undefined) pods.clear();
+    else if (failed) pods.add(pod);
+    else pods.delete(pod);
+    const after = Object.freeze({ all: pod === undefined ? failed : before.all, pods: Object.freeze([...pods].sort()) });
+    this.probeInput = after;
+    this.pushTimeline({ type: "input", probeResponseStatus: status, pod: pod ?? null, before, after });
   }
 
   pushTimeline(entry) {
@@ -198,6 +214,8 @@ class ClusterStore {
   startTraffic() {
     if (this.traffic.running || this.trafficStartReason) return false;
     Object.assign(this.traffic, { running: true, batch: 0, stopReason: "", streamStartID: this.traffic.nextID });
+    this.traffic.streams.push(Object.freeze({ time: performance.now(), startID: this.traffic.nextID }));
+    if (this.traffic.streams.length > trafficRecordLimit) this.traffic.streams.shift();
     void this.runTraffic(this.lab).catch(console.error);
     this.notify();
     return true;
@@ -440,7 +458,7 @@ class ClusterStore {
     this.operationError = null;
     if (operation === "request") this.requestPending = true;
     const readinessWindow = this.readinessProbe && (operation === "fail-readiness" || operation === "restore-readiness")
-      ? { start: performance.now(), end: null, pod: pod ?? null } : null;
+      ? { start: performance.now(), end: null, pod: pod ?? null, operation } : null;
     if (readinessWindow) {
       this.readinessWindows.push(readinessWindow);
       if (this.readinessWindows.length > timelineLimit) this.readinessWindows.shift();
@@ -525,7 +543,7 @@ class ClusterStore {
       } else if (operation === "fail-readiness" && this.lab && this.readinessProbe) {
         this.message = "Failing readiness probe…";
         const failing = pod === undefined ? this.lab.setProbeFailed(true) : this.lab.setProbeFailed(true, pod);
-        this.pushTimeline({ type: "input", probeResponseStatus: 503, pod: pod ?? null });
+        this.recordProbeInput(503, pod);
         this.notify();
         await failing;
         if (this.closed) return;
@@ -535,7 +553,7 @@ class ClusterStore {
       } else if (operation === "restore-readiness" && this.lab && this.readinessProbe) {
         this.message = "Restoring readiness probe…";
         const restoring = pod === undefined ? this.lab.setProbeFailed(false) : this.lab.setProbeFailed(false, pod);
-        this.pushTimeline({ type: "input", probeResponseStatus: 200, pod: pod ?? null });
+        this.recordProbeInput(200, pod);
         this.notify();
         await restoring;
         if (this.closed) return;
@@ -2410,7 +2428,8 @@ class SceneStage {
       if (pods.some(pod => !pod.node)) delete this.dockLane.dataset.empty;
       else this.dockLane.dataset.empty = "";
     }
-    const failing = store.observedState?.failingProbePods ?? [];
+    const input = this.host.probeInputAt(store, now);
+    const failing = pods.filter(pod => input.all || input.pods.includes(pod.name)).map(pod => pod.name);
     const served = !this.motion ? this.lastServed(now) : null;
     const seen = new Set();
     let moved = false;
@@ -2901,6 +2920,13 @@ class SceneComponent extends HTMLElement {
 
   viewNow() { return this.view.paused ? this.view.time : performance.now(); }
 
+  // The readiness input in force at a view time, read from recorded inputs.
+  probeInputAt(store, now) {
+    const inputs = store.timeline.filter(entry => entry.type === "input");
+    const last = inputs.findLast(entry => entry.time <= now);
+    return last?.after ?? inputs[0]?.before ?? store.probeInput;
+  }
+
   evidenceStart(store) {
     const times = [store.timeline[0]?.time, store.traffic.records[0]?.dispatchedAt, store.probes[0]?.time].filter(time => time !== undefined);
     return times.length ? Math.min(...times) : store.startedAt ?? 0;
@@ -3031,7 +3057,7 @@ class SceneComponent extends HTMLElement {
     this.renderTally(now);
     this.renderControls(store);
     this.renderStatus(store, now);
-    this.renderLedger();
+    this.renderLedger(now);
     this.requestFrame();
   }
 
@@ -3049,7 +3075,8 @@ class SceneComponent extends HTMLElement {
     if (!this.tally) return;
     const lines = this.stages.map(stage => {
       const traffic = stage.store.traffic;
-      const records = traffic.records.filter(record => record.id > traffic.streamStartID && revealTime(record, stage.motion) <= now);
+      const startID = traffic.streams.findLast(stream => stream.time <= now)?.startID ?? traffic.streamStartID;
+      const records = traffic.records.filter(record => record.id > startID && revealTime(record, stage.motion) <= now);
       const counts = new Map();
       let refused = 0;
       for (const record of records) {
@@ -3143,7 +3170,8 @@ class SceneComponent extends HTMLElement {
     const stage = this.stages.at(-1);
     const pods = stage.sample?.pods ?? [];
     const sample = stage.sample;
-    const failing = store.observedState?.failingProbePods ?? [];
+    const input = this.probeInputAt(store, now);
+    const failing = pods.filter(pod => input.all || input.pods.includes(pod.name)).map(pod => pod.name);
     const cleanup = this.stores.map(item => item.cleanupReason).find(Boolean);
     const error = this.stores.map(item => item.operationError).find(Boolean);
     if (cleanup) text = cleanup;
@@ -3181,21 +3209,25 @@ class SceneComponent extends HTMLElement {
     }
   }
 
-  renderLedger() {
-    const parts = this.stores.map(store => `${store.startedAt}:${store.timeline.length}:${store.timelineDropped}:${store.traffic.records.length}:${store.traffic.records.findLast(record => record.outcome)?.id}:${store.probes.filter(probe => probe.status !== 200).length}`);
-    const key = `${parts.join("|")}:${this.stages.map(stage => stage.displayed).join(",")}`;
-    if (key === this.ledgerKey) return;
-    this.ledgerKey = key;
+  // The ledger lists only what the stage has shown by the view time. Each entry
+  // keeps its engine time; request outcomes appear when their packet lands and
+  // carry the time the engine returned them.
+  renderLedger(now) {
     if (this.stores.every(store => store.startedAt === null)) {
-      this.ledgerNote.textContent = "Nothing observed yet. Start the cluster to record evidence.";
-      this.ledger.replaceChildren();
+      if (this.ledgerKey !== "empty") {
+        this.ledgerKey = "empty";
+        this.ledgerNote.textContent = "Nothing observed yet. Start the cluster to record evidence.";
+        this.ledger.replaceChildren();
+      }
       return;
     }
     const items = [];
     let omitted = 0;
     for (const stage of this.stages) {
       const store = stage.store;
+      const origin = store.startedAt ?? 0;
       const prefix = stage.side ? `${stage.side}: ` : "";
+      const lag = stage.route ? stage.lag : 0;
       const names = new Map();
       for (const entry of store.timeline) for (const pod of entry.pods ?? []) names.set(pod.name, pod.uid);
       const name = pod => `Pod ${stage.label(pod.uid)} (${pod.name})`;
@@ -3203,36 +3235,47 @@ class SceneComponent extends HTMLElement {
       const samples = stage.samples();
       for (const entry of store.timeline) {
         if (entry.type === "input") {
+          if (entry.time > now) continue;
           const target = entry.pod ? name({ uid: names.get(entry.pod), name: entry.pod }) : "all Pods";
-          items.push({ time: entry.time, at: entry.at, kind: "input", text: `${prefix}Readiness input for ${target} set to HTTP ${entry.probeResponseStatus}` });
+          items.push({ time: entry.time, revealed: entry.time, at: entry.at, kind: "input", text: `${prefix}Readiness input for ${target} set to HTTP ${entry.probeResponseStatus}` });
           continue;
         }
         if (samples.indexOf(entry) > stage.displayed) continue;
-        for (const change of observedChanges(previous, entry, name)) items.push({ time: entry.time, at: entry.at, kind: "observed", text: prefix + change.text });
+        for (const change of observedChanges(previous, entry, name)) {
+          items.push({ time: entry.time, revealed: entry.time + lag, at: entry.at, kind: "observed", text: prefix + change.text });
+        }
         previous = entry;
       }
       // Passing probes repeat every second; record the first and every failure.
       const firstPass = new Set();
       for (const probe of store.probes) {
+        if (probe.time + lag > now) continue;
         if (probe.status === 200 && firstPass.has(probe.pod.uid)) continue;
         firstPass.add(probe.pod.uid);
-        items.push({ time: probe.time, at: probe.at, kind: probe.status === 200 ? "probe" : "refused", text: `${prefix}kubelet probe of ${name(probe.pod)} → HTTP ${probe.status ?? probe.code}` });
+        items.push({ time: probe.time, revealed: probe.time + lag, at: probe.at, kind: probe.status === 200 ? "probe" : "refused", text: `${prefix}kubelet probe of ${name(probe.pod)} → HTTP ${probe.status ?? probe.code}` });
       }
       if (stage.route) {
-        for (const record of store.traffic.records.filter(item => item.outcome)) {
+        for (const record of store.traffic.records) {
+          const revealed = revealTime(record, stage.motion);
+          if (!record.outcome || revealed > now) continue;
           const outcome = record.outcome;
           const result = outcome.status ? `HTTP ${outcome.status} from ${outcome.servedBy ? name(outcome.servedBy) : "Pod unknown"}` : outcome.code === "ECONNREFUSED" ? "Refused (ECONNREFUSED)" : `Failed (${outcome.code})`;
-          items.push({ time: record.dispatchedAt, at: record.at, kind: outcome.status ? "request" : "refused",
-            text: `${prefix}Request ${record.id}: ${result}; sent with ${plural(record.context.endpoints, "ready endpoint")}${record.exception ? ", during a readiness change" : ""}` });
+          items.push({ time: record.resolvedAt, revealed, at: record.resolvedAt - origin, kind: outcome.status ? "request" : "refused",
+            text: `${prefix}Request ${record.id} (sent ${seconds(record.at)}): ${result}; ${plural(record.context.endpoints, "ready endpoint")} at dispatch${record.exception ? ", during a readiness change" : ""}` });
         }
       }
       omitted += store.timelineDropped + (stage.route ? store.traffic.dropped : 0);
     }
     items.sort((a, b) => a.time - b.time);
     const shown = items.slice(-24);
+    const key = `${this.stores.map(store => store.startedAt).join("|")}:${items.length}:${shown.at(-1)?.time}:${shown[0]?.time}:${omitted}`;
+    if (key === this.ledgerKey) return;
+    this.ledgerKey = key;
     this.ledger.replaceChildren(...shown.map(item => {
       const li = document.createElement("li");
       li.dataset.kind = item.kind;
+      li.dataset.observedAt = String(item.time);
+      li.dataset.revealedAt = String(item.revealed);
       const time = document.createElement("span");
       time.className = "k8s-scene__time";
       time.textContent = seconds(item.at);
@@ -3241,7 +3284,7 @@ class SceneComponent extends HTMLElement {
     }));
     this.ledger.scrollTop = this.ledger.scrollHeight;
     omitted += items.length - shown.length;
-    this.ledgerNote.textContent = `Engine times from Start. The stage is paced for reading and can trail these by a moment${omitted ? `; ${omitted} older entries omitted` : ""}.`;
+    this.ledgerNote.textContent = `Engine times from Start, listed once the stage has shown them. The stage is paced for reading and can trail these by a moment${omitted ? `; ${omitted} older entries omitted` : ""}.`;
   }
 
   layoutTape() {
@@ -3385,6 +3428,7 @@ class SceneComponent extends HTMLElement {
       for (const stage of this.stages) active = stage.draw(now) || active;
       if (this.tape) active = this.drawTape(now) || active;
       if (this.moment !== "lifecycle" || active) this.renderTally(now);
+      if (active) this.renderLedger(now);
       if (active && this.visible && this.motion && !this.view.paused) this.requestFrame();
     });
   }

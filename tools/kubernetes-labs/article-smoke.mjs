@@ -1299,8 +1299,8 @@ async function checkRunningNotReady({ command, evaluate, until, requests, origin
   const shifted = await evaluate(`${store}.traffic.records.filter(r=>r.dispatchedAt>${shiftedAt}&&r.outcome).map(r=>({status:r.outcome.status,uid:r.outcome.servedBy?.uid}))`);
   assert.ok(shifted.every(record => record.status === 200 && record.uid === healthy), "only the Ready Pod answers while the other probe fails");
   assert.equal(await evaluate(`${scene("probe")}.querySelector('[data-pod-uid="${victim.uid}"]').dataset.endpoint`), "false");
-  const lampsDesktop = await evaluate(`(()=>{const out=[];for(const c of document.querySelectorAll('markata-k8s-scene .k8s-pod')){const l=c.querySelector('.k8s-pod__lamp');const t=c.querySelector('.k8s-pod__timer');if(!t||t.hidden)continue;const lr=l.getBoundingClientRect(),cr=c.getBoundingClientRect();out.push({single:lr.height<32,inside:lr.right<=cr.right+.5&&lr.left>=cr.left-.5,lamp:Math.round(lr.width),card:Math.round(cr.width)})}return out})()`);
-  assert.ok(lampsDesktop.length && lampsDesktop.every(lamp => lamp.single && lamp.inside), `the Not Ready timer stays on one line inside its card (${JSON.stringify(lampsDesktop)})`);
+  const lampsDesktop = await evaluate(`(()=>{const out=[];const within=(a,b)=>a.left>=b.left-.5&&a.right<=b.right+.5&&a.top>=b.top-.5&&a.bottom<=b.bottom+.5;for(const c of document.querySelectorAll('markata-k8s-scene .k8s-pod')){const l=c.querySelector('.k8s-pod__lamp');const t=c.querySelector('.k8s-pod__timer');if(!t||t.hidden)continue;const lr=l.getBoundingClientRect(),cr=c.getBoundingClientRect();const parts=[...l.children].filter(e=>!e.hidden).every(e=>within(e.getBoundingClientRect(),lr));out.push({inside:within(lr,cr),unclipped:parts&&l.scrollWidth<=l.clientWidth+1,lamp:Math.round(lr.width),card:Math.round(cr.width)})}return out})()`);
+  assert.ok(lampsDesktop.length && lampsDesktop.every(lamp => lamp.inside && lamp.unclipped), `the Not Ready timer stays inside its card, unclipped (${JSON.stringify(lampsDesktop)})`);
   const pillsApart = await evaluate(`[...document.querySelectorAll('markata-k8s-scene')].every(e=>(e.tapePills??[]).every(row=>row.every(([a,b],i)=>row.every(([c,d],j)=>i===j||b+6<=c||d+6<=a))))`);
   assert.ok(pillsApart, "chart marker pills do not overlap");
   const detour = await evaluate(`(()=>{const st=${scene("probe")}.stages[0];const s=st.geometry.service;return st.serviceDetour().slice(1,-1).every(p=>p.x<s.left||p.x>s.right||p.y<s.top||p.y>s.bottom)})()`);
@@ -1339,6 +1339,26 @@ async function checkRunningNotReady({ command, evaluate, until, requests, origin
   await until(`${probeButton}.getAttribute('aria-disabled')==='false' && ${probeButton}.dataset.operation==='restore-readiness'`);
   await evaluate(`${probeButton}.click()`);
   await until(settled(store));
+  // After failure and restore, scrubbing reads only the recording: Pod state,
+  // probe input, endpoints, and the evidence ledger all match the chosen time.
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  await evaluate(`${scene("probe")}.querySelector('[data-view="pause"]').click()`);
+  const failWindow = await evaluate(`(()=>{const s=${store};const mine=s.readinessWindows.filter(x=>x.pod===${JSON.stringify(victim.name)});const fail=mine.findLast(x=>x.operation==="fail-readiness");const restore=mine.find(x=>x.start>fail.start);return {start:mine[0].start-s.startedAt,end:fail.end-s.startedAt,restore:restore.start-s.startedAt}})()`);
+  assert.ok(failWindow.restore - failWindow.end > 900, "the recorded failure lasted long enough to scrub into");
+  const scrubTo = async offset => evaluate(`(()=>{const e=${scene("probe")};const r=e.querySelector('.k8s-scene__scrub input');r.value=String(Math.round(${offset}));r.dispatchEvent(new Event('input'));
+    const view=e.view.time;const c=e.querySelector('[data-pod-uid="${victim.uid}"]');
+    const late=[...e.querySelectorAll('[data-ledger] li')].filter(li=>Number(li.dataset.observedAt)>view||Number(li.dataset.revealedAt)>view).map(li=>li.textContent);
+    return {probeInput:c.dataset.probeInput,ready:c.dataset.ready,endpoint:c.dataset.endpoint,button:c.querySelector('.k8s-pod__probe').textContent,late,ledger:e.querySelectorAll('[data-ledger] li').length}})()`);
+  const beforeFailure = await scrubTo(failWindow.start - 300);
+  assert.deepEqual([beforeFailure.probeInput, beforeFailure.ready, beforeFailure.endpoint], ["200", "true", "true"], `scrubbing before the failure shows the pre-failure Pod (${JSON.stringify(beforeFailure)})`);
+  assert.equal(beforeFailure.button, "Fail probe", "the recorded probe input, not the live one, drives the Pod controls");
+  assert.deepEqual(beforeFailure.late, [], "the ledger lists nothing observed or revealed after the scrubbed time");
+  assert.ok(beforeFailure.ledger > 0, "the ledger still lists earlier evidence");
+  const duringFailure = await scrubTo(failWindow.end + 900);
+  assert.deepEqual([duringFailure.probeInput, duringFailure.ready, duringFailure.endpoint], ["503", "false", "false"], `scrubbing into the failure shows the failing Pod (${JSON.stringify(duringFailure)})`);
+  assert.deepEqual(duringFailure.late, [], "the ledger at a later scrubbed time still stops at that time");
+  await evaluate(`${scene("probe")}.querySelector('[data-view="live"]').click()`);
+  await until(`${scene("probe")}.querySelector('[data-pod-uid="${victim.uid}"]').dataset.probeInput==='200' && ${scene("probe")}.querySelector('[data-pod-uid="${victim.uid}"]').dataset.ready==='true'`);
   assert.deepEqual(await evaluate(`${store}.pods.map(p=>({uid:p.uid,restartCount:p.restartCount})).sort((a,b)=>a.uid.localeCompare(b.uid))`),
     podUIDs.map(uid => ({ uid, restartCount: 0 })), "the same Pods rejoin with zero restarts");
   await evaluate(`${store}.stopTraffic("paused")`);
@@ -1374,8 +1394,15 @@ async function checkRunningNotReady({ command, evaluate, until, requests, origin
   await evaluate(`${store}.perform("fail-readiness", { pod: ${JSON.stringify(victim.name)} })`);
   await until(`!${store}.busy && ${store}.pods.find(p=>p.uid===${JSON.stringify(victim.uid)})?.ready===false`);
   await until(`[...document.querySelectorAll('.k8s-pod__timer')].some(t=>!t.hidden)`);
-  const lampsMobile = await evaluate(`(()=>{const out=[];for(const c of document.querySelectorAll('markata-k8s-scene .k8s-pod')){const l=c.querySelector('.k8s-pod__lamp');const t=c.querySelector('.k8s-pod__timer');if(!t||t.hidden)continue;const lr=l.getBoundingClientRect(),cr=c.getBoundingClientRect();out.push({single:lr.height<32,inside:lr.right<=cr.right+.5&&lr.left>=cr.left-.5,lamp:Math.round(lr.width),card:Math.round(cr.width)})}return out})()`);
-  assert.ok(lampsMobile.length && lampsMobile.every(lamp => lamp.single && lamp.inside), `at 390px the Not Ready timer stays on one line inside its card (${JSON.stringify(lampsMobile)})`);
+  const lampsMobile = await evaluate(`(()=>{const out=[];const within=(a,b)=>a.left>=b.left-.5&&a.right<=b.right+.5&&a.top>=b.top-.5&&a.bottom<=b.bottom+.5;for(const c of document.querySelectorAll('markata-k8s-scene .k8s-pod')){const l=c.querySelector('.k8s-pod__lamp');const t=c.querySelector('.k8s-pod__timer');if(!t||t.hidden)continue;const lr=l.getBoundingClientRect(),cr=c.getBoundingClientRect();const parts=[...l.children].filter(e=>!e.hidden).every(e=>within(e.getBoundingClientRect(),lr));out.push({inside:within(lr,cr),unclipped:parts&&l.scrollWidth<=l.clientWidth+1,lamp:Math.round(lr.width),card:Math.round(cr.width)})}return out})()`);
+  assert.ok(lampsMobile.length && lampsMobile.every(lamp => lamp.inside && lamp.unclipped), `at 390px the Not Ready timer stays inside its card, unclipped (${JSON.stringify(lampsMobile)})`);
+  // CI fonts can be wider: force a wide test-only font and check again.
+  await evaluate(`(()=>{const style=document.createElement('style');style.id='wide-font-check';style.textContent='.k8s-scene{--scene-sans:"DejaVu Sans",Verdana,sans-serif;letter-spacing:.02em}';document.head.append(style)})()`);
+  await evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+  const lampsWide = await evaluate(`(()=>{const out=[];const within=(a,b)=>a.left>=b.left-.5&&a.right<=b.right+.5&&a.top>=b.top-.5&&a.bottom<=b.bottom+.5;for(const c of document.querySelectorAll('markata-k8s-scene .k8s-pod')){const l=c.querySelector('.k8s-pod__lamp');const t=c.querySelector('.k8s-pod__timer');if(!t||t.hidden)continue;const lr=l.getBoundingClientRect(),cr=c.getBoundingClientRect();const parts=[...l.children].filter(e=>!e.hidden).every(e=>within(e.getBoundingClientRect(),lr));out.push({inside:within(lr,cr),unclipped:parts&&l.scrollWidth<=l.clientWidth+1,lamp:Math.round(lr.width),card:Math.round(cr.width)})}return out})()`);
+  assert.ok(lampsWide.length && lampsWide.every(lamp => lamp.inside && lamp.unclipped), `with a wide font the Not Ready timer stays inside its card, unclipped (${JSON.stringify(lampsWide)})`);
+  assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "a wide font does not overflow the 390px viewport");
+  await evaluate("document.getElementById('wide-font-check').remove()");
   // The compare step left one probe failing; restoring without a name clears every Pod.
   await evaluate(`${store}.perform("restore-readiness")`);
   await until(settled(store));

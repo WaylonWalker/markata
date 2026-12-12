@@ -933,7 +933,9 @@ markata-k8s-scene { display: block; margin-block: 1.75rem 2.25rem; container-typ
 .k8s-pod--compact .k8s-pod__lamp { margin-inline-start: auto; }
 .k8s-pod__phase { padding: .18rem .5rem; border: 1px solid var(--scene-line); border-radius: 999px; color: var(--scene-ink); font-size: .75rem; font-weight: 650; }
 .k8s-pod__phase[hidden] { display: none; }
-.k8s-pod__lamp { display: inline-flex; align-items: center; gap: .35rem; padding: .22rem .6rem; border-radius: 999px; color: var(--scene-ink); background: color-mix(in srgb, var(--scene-ink) 10%, transparent); font-size: .78rem; font-weight: 750; white-space: nowrap; font-variant-numeric: tabular-nums; transition: background-color .3s, color .3s; }
+/* The lamp may shrink and wrap its timer under the label, but never clips. */
+.k8s-pod__lamp { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .1rem .35rem; min-width: 0; max-width: 100%; padding: .22rem .6rem; border-radius: .8rem; color: var(--scene-ink); background: color-mix(in srgb, var(--scene-ink) 10%, transparent); font-size: .78rem; font-weight: 750; font-variant-numeric: tabular-nums; transition: background-color .3s, color .3s; }
+.k8s-pod__lamp-text, .k8s-pod__timer { white-space: nowrap; }
 .k8s-pod__timer { min-inline-size: 3.4ch; text-align: end; font-variant-numeric: tabular-nums; }
 .k8s-pod__timer[hidden] { display: none; }
 .k8s-pod__timer::before { content: "· "; }
