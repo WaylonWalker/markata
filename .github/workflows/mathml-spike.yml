@@ -1,0 +1,42 @@
+name: Native MathML feasibility
+on:
+  pull_request:
+    paths:
+      - 'tools/mathml-spike/**'
+      - '.github/workflows/mathml-spike.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tools/mathml-spike
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Resolve pinned experimental dependency
+        run: |
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+          go mod verify
+          cat go.sum
+          go list -m all
+      - name: Test conversion and record allocations
+        run: go test -v -bench=. -benchmem -timeout=60s
+      - name: Build native and WASM probes
+        run: |
+          go build -trimpath -ldflags="-s -w" -o "${RUNNER_TEMP}/mathml-spike" .
+          GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o "${RUNNER_TEMP}/mathml-spike.wasm" .
+          wc -c "${RUNNER_TEMP}/mathml-spike" "${RUNNER_TEMP}/mathml-spike.wasm"
+          "${RUNNER_TEMP}/mathml-spike" '\frac{1}{2}'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mathml-spike-checksums
+          path: tools/mathml-spike/go.sum
+          if-no-files-found: error
