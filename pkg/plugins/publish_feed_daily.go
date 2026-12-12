@@ -74,8 +74,20 @@ func pruneDailyActivity(dir string, previous, current dailyOutputManifest) error
 		if err := os.Remove(path); err != nil {
 			return err
 		}
+		removeEmptyDailyDirs(dir, filepath.Dir(path))
 	}
 	return nil
+}
+
+// removeEmptyDailyDirs removes now-empty day and page directories below dir.
+// os.Remove refuses non-empty directories, so foreign files are kept.
+func removeEmptyDailyDirs(dir, path string) {
+	for path != dir && strings.HasPrefix(path, dir+string(filepath.Separator)) {
+		if os.Remove(path) != nil {
+			return
+		}
+		path = filepath.Dir(path)
+	}
 }
 
 func cleanupDailyActivity(dir string) error {
@@ -207,7 +219,7 @@ func (p *PublishFeedsPlugin) publishDailyActivity(fc *models.FeedConfig, config 
 	base := dailyBaseURL(fc)
 	links := dailyActivityLinks(days, base)
 	if len(days) == 0 {
-		if err := p.writeDailyActivityPage(engine, fc, modelsConfig, dir, "", nil, links, 0, 0, "", "", dir, previous, manifest); err != nil {
+		if err := p.writeDailyActivityPage(engine, fc, modelsConfig, dir, "", nil, false, links, 0, 0, "", "", dir, previous, manifest); err != nil {
 			return err
 		}
 		return p.finishDailyActivity(dir, previous, manifest)
@@ -222,7 +234,7 @@ func (p *PublishFeedsPlugin) publishDailyActivity(fc *models.FeedConfig, config 
 		}
 		for j, posts := range day.Pages {
 			pageDir := filepath.Join(dir, dailyPagePath(day.Date, j+1))
-			if err := p.writeDailyActivityPage(engine, fc, modelsConfig, pageDir, day.Date, posts, links, j+1, len(day.Pages), newer, older, dir, previous, manifest); err != nil {
+			if err := p.writeDailyActivityPage(engine, fc, modelsConfig, pageDir, day.Date, posts, day.MixedOffsets, links, j+1, len(day.Pages), newer, older, dir, previous, manifest); err != nil {
 				return err
 			}
 		}
@@ -232,13 +244,13 @@ func (p *PublishFeedsPlugin) publishDailyActivity(fc *models.FeedConfig, config 
 	if len(links) > 1 {
 		older = links[1].URL
 	}
-	if err := p.writeDailyActivityPage(engine, fc, modelsConfig, dir, latest.Date, latest.Pages[0], links, 1, len(latest.Pages), "", older, dir, previous, manifest); err != nil {
+	if err := p.writeDailyActivityPage(engine, fc, modelsConfig, dir, latest.Date, latest.Pages[0], latest.MixedOffsets, links, 1, len(latest.Pages), "", older, dir, previous, manifest); err != nil {
 		return err
 	}
 	return p.finishDailyActivity(dir, previous, manifest)
 }
 
-func (p *PublishFeedsPlugin) writeDailyActivityPage(engine *templates.Engine, fc *models.FeedConfig, config *models.Config, dir, date string, posts []*models.Post, links []dailyDayLink, number, total int, newer, older, root string, previous, manifest dailyOutputManifest) error {
+func (p *PublishFeedsPlugin) writeDailyActivityPage(engine *templates.Engine, fc *models.FeedConfig, config *models.Config, dir, date string, posts []*models.Post, mixedOffsets bool, links []dailyDayLink, number, total int, newer, older, root string, previous, manifest dailyOutputManifest) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -259,7 +271,7 @@ func (p *PublishFeedsPlugin) writeDailyActivityPage(engine *templates.Engine, fc
 	ctx.Set("feed_robots", fc.Robots)
 	ctx.Set("needs_cards_css", true)
 	ctx.Set("daily_date", date)
-	ctx.Set("daily_hour_groups", groupDailyHours(posts))
+	ctx.Set("daily_hour_groups", groupDailyHours(posts, mixedOffsets))
 	ctx.Set("daily_links", links)
 	ctx.Set("daily_newer", newer)
 	ctx.Set("daily_older", older)
@@ -291,6 +303,80 @@ func (p *PublishFeedsPlugin) writeDailyActivityPage(engine *templates.Engine, fc
 		return err
 	}
 	manifest[name] = dailyOutputHash(data)
+	return nil
+}
+
+// snapshotDailyOwnership runs after every feed has published and before
+// later Write and Cleanup steps (final CSS links, critical CSS, resource
+// hints) rewrite HTML in place. Only files that still match their manifest
+// here are ours; refreshDailyOwnership re-hashes just those at build end.
+func (p *PublishFeedsPlugin) snapshotDailyOwnership(output string, feeds []models.FeedConfig) error {
+	owned := make(map[string][]string)
+	for i := range feeds {
+		if !dailyViewEnabled(&feeds[i]) {
+			continue
+		}
+		dir := filepath.Join(p.determineFeedDir(output, feeds[i].Slug), dailyActivityDir)
+		manifest, err := readDailyManifest(dir)
+		if err != nil {
+			return err
+		}
+		for name, hash := range manifest {
+			data, err := os.ReadFile(filepath.Join(dir, name))
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if dailyOutputHash(data) == hash {
+				owned[dir] = append(owned[dir], name)
+			}
+		}
+	}
+	p.dailyOwned = owned
+	return nil
+}
+
+// refreshDailyOwnership records the final on-disk hashes of owned daily
+// pages so the next build recognizes post-processed output.
+func (p *PublishFeedsPlugin) refreshDailyOwnership() error {
+	owned := p.dailyOwned
+	p.dailyOwned = nil
+	for dir, names := range owned {
+		manifest, err := readDailyManifest(dir)
+		if err != nil {
+			return err
+		}
+		changed := false
+		for _, name := range names {
+			hash, ok := manifest[name]
+			if !ok {
+				continue
+			}
+			data, err := os.ReadFile(filepath.Join(dir, name))
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if final := dailyOutputHash(data); final != hash {
+				manifest[name] = final
+				changed = true
+			}
+		}
+		if !changed {
+			continue
+		}
+		data, err := json.Marshal(manifest)
+		if err != nil {
+			return err
+		}
+		if err := p.safeWriteFile(filepath.Join(dir, dailyActivityMarker), data); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

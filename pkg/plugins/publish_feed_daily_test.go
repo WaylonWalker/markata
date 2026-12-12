@@ -188,3 +188,53 @@ func TestDailyRouteReconciliationRemovesDeletedFeed(t *testing.T) {
 		t.Fatalf("deleted feed's daily page remains: %v", err)
 	}
 }
+
+func TestDailyOwnershipRefreshAdoptsOnlyOwnedRewrites(t *testing.T) {
+	output := t.TempDir()
+	dir := filepath.Join(output, "activity", dailyActivityDir)
+	dayDir := filepath.Join(dir, "2026-12-05")
+	if err := os.MkdirAll(dayDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ours := []byte("rendered daily")
+	foreign := []byte("someone else's page")
+	if err := os.WriteFile(filepath.Join(dir, dailyIndexFile), ours, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dayDir, dailyIndexFile), foreign, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	day := filepath.Join("2026-12-05", dailyIndexFile)
+	manifest, err := json.Marshal(dailyOutputManifest{dailyIndexFile: dailyOutputHash(ours), day: dailyOutputHash(ours)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, dailyActivityMarker), manifest, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	feeds := []models.FeedConfig{{Slug: "activity", Views: []string{models.FeedViewDaily}, Formats: models.FeedFormats{HTML: true}}}
+	p := NewPublishFeedsPlugin()
+	if err := p.snapshotDailyOwnership(output, feeds); err != nil {
+		t.Fatal(err)
+	}
+	rewritten := []byte("rendered daily with final CSS link")
+	if err := os.WriteFile(filepath.Join(dir, dailyIndexFile), rewritten, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dayDir, dailyIndexFile), []byte("rewritten foreign"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.refreshDailyOwnership(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readDailyManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[dailyIndexFile] != dailyOutputHash(rewritten) {
+		t.Error("owned page was not re-hashed after post-processing")
+	}
+	if got[day] != dailyOutputHash(ours) {
+		t.Error("foreign page must never be adopted into the manifest")
+	}
+}

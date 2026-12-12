@@ -33,6 +33,8 @@ fs.mkdirSync(output,{recursive:true});
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1));
         await page.screenshot({path:path.join(output,'relative-'+mode+'.png')});
         const first=time(expected[0][0]);
+        assert.equal(await first.getAttribute('title'),null,'native title must not stack on the hover card');
+        assert.ok(await first.getAttribute('data-hover-native-title'));
         await first.focus();
         await page.locator('.hover-card').waitFor({state:'visible'});
         assert.match(await page.locator('.hover-card').innerText(),/Published/);
@@ -48,6 +50,7 @@ fs.mkdirSync(output,{recursive:true});
     await page.goto(base+'/activity/');
     const first=page.locator('.card').filter({has:page.getByRole('link',{name:expected[0][0],exact:true})}).locator('time.dt-published');
     assert.match(await first.innerText(),/Dec.*6.*2026/);
+    assert.match(await first.getAttribute('title'),/^2026-12-06T17:59:30/);
     await context.close();
   } finally {await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});
