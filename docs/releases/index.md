@@ -13,8 +13,8 @@ readers, and links to the original source and downloadable release.
 ## Recent releases
 
 - [v0.16.0 — Interactive Markdown and Safer Embedding](/docs/releases/v0-16-0/)
-  — interactive Kubernetes lessons, embeddable rendering, clearer publishing
-  boundaries.
+  — experimental Kubernetes lessons, native Mermaid SVG, warm renderer pools,
+  and isolated editor publishing.
 - [v0.15.0 — Markdown That Travels from Site to App](/docs/releases/v0-15-0/) —
   Python rendering, Go and browser workbenches, richer Markdown.
 - [v0.14.0 — The Markata Name, A More Editorial Web](/docs/releases/v0-14-0/) —
