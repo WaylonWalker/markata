@@ -1,0 +1,67 @@
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("./article/output/", import.meta.url));
+const out = fileURLToPath(new URL("./article/screenshots/", import.meta.url));
+await mkdir(out, { recursive: true });
+const mime = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".png": "image/png", ".svg": "image/svg+xml" };
+const server = createServer(async (request, response) => {
+  try {
+    const path = resolve(root, `.${new URL(request.url, "http://localhost").pathname}`);
+    const file = (await stat(path)).isDirectory() ? join(path, "index.html") : path;
+    if (!file.startsWith(`${resolve(root)}/`)) throw new Error("invalid path");
+    response.writeHead(200, { "content-type": mime[extname(file)] || "application/octet-stream" });
+    response.end(await readFile(file));
+  } catch { response.writeHead(404); response.end("Not found"); }
+});
+await new Promise(resolveListen => server.listen(0, "127.0.0.1", resolveListen));
+const profile = await import("node:fs/promises").then(fs => fs.mkdtemp(join("/tmp", "self-healing-")));
+const browser = spawn(process.env.CHROMIUM_BIN || "chromium", ["--headless=new", "--no-sandbox", "--disable-gpu", "--no-proxy-server", "--window-size=1440,1100", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: "ignore" });
+let socket;
+const sleep = ms => new Promise(resolveSleep => setTimeout(resolveSleep, ms));
+const frames = [];
+try {
+  const endpoint = join(profile, "DevToolsActivePort"); let port;
+  for (let i=0; i<100 && !port; i++) { try { [port] = (await readFile(endpoint,"utf8")).trim().split("\n"); } catch { await sleep(100); } }
+  const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, {method:"PUT"})).json();
+  socket = new WebSocket(target.webSocketDebuggerUrl); await new Promise((ok,fail)=>{socket.onopen=ok;socket.onerror=fail;});
+  let id=0; const pending=new Map(); socket.onmessage=e=>{const m=JSON.parse(e.data);if(m.id&&pending.has(m.id)){pending.get(m.id)(m);pending.delete(m.id);}};
+  const cmd=(method,params={})=>new Promise((ok,fail)=>{const n=++id;pending.set(n,m=>m.error?fail(new Error(JSON.stringify(m.error))):ok(m.result));socket.send(JSON.stringify({id:n,method,params}));});
+  const evaluate=async expression=>{const r=await cmd("Runtime.evaluate",{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw new Error(r.exceptionDetails.text);return r.result.value;};
+  const until=async expression=>{for(let i=0;i<300;i++){if(await evaluate(expression))return;await sleep(100);}throw new Error(`timeout: ${expression}`);};
+  await cmd("Page.enable"); await cmd("Runtime.enable");
+  const setTheme=async mode=>{await cmd("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:mode},{name:"prefers-reduced-motion",value:"reduce"}]});await evaluate(`(()=>{const r=document.documentElement;const token=${JSON.stringify(mode==="light"?"--palette-light":"--palette-dark")};const p=getComputedStyle(r).getPropertyValue(token).replace(/["']/g,'').trim();if(window.markata?.paletteSwitcher?.setColorMode)window.markata.paletteSwitcher.setColorMode(${JSON.stringify(mode)});else{r.dataset.theme=${JSON.stringify(mode)};r.classList.toggle('dark',${JSON.stringify(mode)}==='dark');r.dataset.palette=p}})()`);await until(`document.documentElement.dataset.theme===${JSON.stringify(mode)}`)};
+  const capture=async (view,mode,state)=>{await setTheme(mode);await evaluate(`${h}.querySelector('details.k8s-workspace__inspector').open=false`);await sleep(250);const size=await evaluate("({width:document.documentElement.clientWidth,height:document.documentElement.scrollHeight})");const shot=await cmd("Page.captureScreenshot",{format:"png",captureBeyondViewport:true,clip:{x:0,y:0,width:size.width,height:size.height,scale:1}});await writeFile(join(out,`self-healing-${state}-${view}-${mode}.png`),Buffer.from(shot.data,"base64"));};
+  await cmd("Page.navigate",{url:`http://localhost:${server.address().port}/self-healing/`});
+  await until("document.querySelector('markata-k8s-workspace[data-cluster=healing] button[data-op=start]')");
+  const h='document.querySelector("markata-k8s-workspace[data-cluster=healing]")';
+  await evaluate(`${h}.scrollIntoView({behavior:'instant',block:'start'})`);
+  for(const [width,view] of [[1440,"desktop"],[390,"mobile"]]){
+    await cmd("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:width===390});
+    await capture(view,"light","initial"); await capture(view,"dark","initial");
+  }
+  await evaluate(`${h}.querySelector('[data-op=start]').click()`); await until(`${h}.store.lab?.state()?.ready`);
+  const r='document.querySelector("markata-k8s-topology[data-cluster=reference]")';
+  await evaluate(`${r}.querySelector('button[data-operation=start]').click()`); await until(`${r}.store.lab?.state()?.ready`);
+  await evaluate(`${h}.querySelector('details.k8s-workspace__inspector').open=true`);
+  for(const [width,view] of [[1440,"desktop"],[390,"mobile"]]){
+    await cmd("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:width===390});
+    await capture(view,"light","before-delete"); await capture(view,"dark","before-delete");
+  }
+  const uids=await evaluate(`${h}.store.lab.resourceSnapshot('pods').map(p=>p.metadata.uid)`); const victim=uids[0];
+  const frameDir=join(profile,"frames");await mkdir(frameDir);let recording=true;let i=0;
+  const record=(async()=>{while(recording){const s=await cmd("Page.captureScreenshot",{format:"jpeg",quality:82,captureBeyondViewport:false});await writeFile(join(frameDir,`f${String(i++).padStart(5,'0')}.jpg`),Buffer.from(s.data,"base64"));await sleep(100);}})();
+  await evaluate(`${h}.querySelector('[data-observed-pods] button[data-op=delete]').click()`);
+  await until(`!${h}.store.busy && !${h}.store.lab.resourceSnapshot('pods').some(p=>p.metadata.uid===${JSON.stringify(victim)}) && ${h}.store.lab.resourceSnapshot('pods').some(p=>!${JSON.stringify(uids)}.includes(p.metadata.uid))`);
+  recording=false;await record;
+  for(const [width,view] of [[1440,"desktop"],[390,"mobile"]]){
+    await cmd("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:width===390});
+    await capture(view,"light","replacement"); await capture(view,"dark","replacement");
+  }
+  const ff=spawn("ffmpeg",["-y","-framerate","10","-i",join(frameDir,"f%05d.jpg"),"-pix_fmt","yuv420p",join(out,"self-healing-delete-replacement.mp4")],{stdio:"inherit"});
+  await new Promise((ok,fail)=>ff.on("exit",code=>code===0?ok():fail(new Error(`ffmpeg exited ${code}`))));
+  console.log(`Captured self-healing evidence in ${out}`);
+} finally { socket?.close(); browser.kill("SIGTERM"); server.close(); }
