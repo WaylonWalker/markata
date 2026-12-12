@@ -1287,7 +1287,7 @@ h4:hover .heading-anchor {
 
 **Name:** `md_video`  
 **Stage:** Render (post_render)  
-**Purpose:** Converts Markdown video images to native video elements. It also turns trusted Dropper STL images into poster links for the interactive viewer.
+**Purpose:** Converts Markdown video images to native video elements. It also turns trusted Dropper STL images into posters that load an interactive browser viewer.
 
 **Configuration (TOML):**
 ```toml
@@ -1341,9 +1341,17 @@ Use an image link for a Dropper-hosted STL file:
 ```
 
 Markata requests a 768 by 576 WebP poster from Dropper's `/fmt/file/` route.
-The poster links to `/view/` and opens the interactive model in a new tab.
-This works in site builds and editor previews. Local STL files and files on
-untrusted hosts stay as ordinary image links.
+Selecting it fetches the STL from `/file/` and opens the interactive model in
+the page. Drag to tumble freely without pole locking. Use the view cube to snap
+to six faces or eight isometric corners. Dragging the cursor down tilts the
+camera upward; dragging up tilts it downward, following CAD conventions. Press
+**0** for isometric, **1** for front, **2** for
+top, or **3** for right. Select **Fit view** or press **F** to frame the model.
+Choose one of the five mouse navigation layouts in the footer; it highlights
+the active chord. Select **Full screen** to expand the viewer. Scroll or press
+**+**/**−** to zoom. Dropper must allow the
+page origin through CORS. This works in site builds and editor previews. Local
+STL files and files on untrusted hosts stay as ordinary image links.
 
 **Behavior:**
 1. Scans `ArticleHTML` for `<img>` tags after markdown rendering
@@ -1352,7 +1360,8 @@ untrusted hosts stay as ordinary image links.
 4. Preserves the `alt` text as fallback content
 5. Automatically detects MIME type from file extension
 6. Derives a `.webp` poster for trusted video URLs on every supported video format
-7. Converts trusted Dropper STL images to WebP posters that link to the Dropper viewer
+7. Converts trusted Dropper STL images to WebP posters with a click-to-load browser viewer
+8. Provides free CAD-style tumble, a clickable view cube, and fit-to-model controls in the STL viewer
 
 **HTML output:**
 ```html
@@ -4874,3 +4883,17 @@ plugins.RegisterPluginConstructor("my_plugin", func() lifecycle.Plugin {
 ```
 
 See [[plugin-development|Plugin Development Guide]] for complete instructions.
+
+### Experimental Kubernetes labs
+
+The optional `experimental_kubernetes_labs` hook resolves named clusters in a
+single Markdown article and publishes the fixed selector simulation assets.
+Enable it for local fixture work. See the [selector lab guide](/docs/guides/kubernetes-selector-lab/).
+
+`k8s-topology` accepts `cluster` and optional plain-text `title`. It renders
+the adapter's observed Pod snapshots, reported node names, Service selector,
+ready endpoint count, and simulated request result. It shares state with other
+views and actions that use the same cluster name. Endpoint counts do not
+identify target Pods, and selector matching is labelled as expected. This
+fixed-fixture component does not display Deployment ownership, probes, Events,
+logs, latency, or real cluster state.

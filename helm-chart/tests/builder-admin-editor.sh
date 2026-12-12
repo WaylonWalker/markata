@@ -44,6 +44,13 @@ grep -q -- 'markata-editor:admin' "$tmp_dir/all.yaml" || fail "editor writer sco
 publisher_container="$(sed -n '/^[[:space:]]*- name: "editor-test-notes-editor-git-publisher"$/,/readinessProbe:/p' "$tmp_dir/all.yaml")"
 editor_container="$(sed -n '/^[[:space:]]*- name: "editor-test-notes-editor"$/,/readinessProbe:/p' "$tmp_dir/all.yaml")"
 key_initializer="$(sed -n '/^[[:space:]]*- name: prepare-editor-git-key$/,/^[[:space:]]*- name: editor-git-publish-key$/p' "$tmp_dir/all.yaml")"
+checkout_initializer="$(sed -n '/^[[:space:]]*- name: prepare-editor-git-checkout$/,/^[[:space:]]*- name: prepare-editor-git-key$/p' "$tmp_dir/all.yaml")"
+grep -q 'core.sharedRepository group' <<<"$checkout_initializer" || fail "checkout init must share new Git objects"
+grep -Fq 'find "$objects" "$sync_refs" -xdev -type d -exec chmod g+rwxs {} +' <<<"$checkout_initializer" || fail "checkout init must repair existing Git directories"
+grep -q 'mountPath: /data/source' <<<"$checkout_initializer" || fail "checkout init does not mount the shared source"
+if grep -Eq 'editor-git-publish(-key)?$|/run/markata-git' <<<"$checkout_initializer"; then
+  fail "checkout init has access to the Git deploy key"
+fi
 grep -q 'editor-git-publish-key' <<<"$publisher_container" || fail "publisher does not mount the private-key copy"
 grep -q 'editor-ssh-known-hosts' <<<"$publisher_container" || fail "publisher does not mount verified known_hosts"
 grep -q -- 'https://github.com/example/site' <<<"$publisher_container" || fail "publisher origin allowlist is missing"
@@ -147,5 +154,7 @@ helm template editor-test "$chart" "${common[@]}" \
   >"$tmp_dir/source-git-defaults.yaml"
 grep -q -- 'https://github.com/example/source' "$tmp_dir/source-git-defaults.yaml" || fail "publisher did not default to sourceGit.repository"
 grep -q 'refs/heads/main' "$tmp_dir/source-git-defaults.yaml" || fail "publisher did not default to sourceGit.branch"
+source_git_initializer="$(sed -n '/^[[:space:]]*- name: prepare-editor-git-checkout$/,/^[[:space:]]*- name: prepare-editor-git-key$/p' "$tmp_dir/source-git-defaults.yaml")"
+grep -q 'subPath: checkout' <<<"$source_git_initializer" || fail "checkout init must mount the sourceGit checkout subpath"
 
 printf 'Builder Admin hosted editor Helm tests passed.\n'

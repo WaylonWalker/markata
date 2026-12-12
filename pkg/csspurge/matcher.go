@@ -391,5 +391,9 @@ func DefaultPreserveAttributes() []string {
 		// Road styles are selected by roads.js at runtime
 		"data-road",
 		"data-road-ready",
+
+		// Search controls and hidden rows are added after Markdown rendering.
+		"data-markata-table-search",
+		"data-markata-search-hidden",
 	}
 }

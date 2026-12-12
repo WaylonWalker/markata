@@ -470,6 +470,8 @@ Post templates render individual content pages. They receive the `post` and `bod
 
 **Default template:** `post.html`
 
+Add `data-post-surface` to a custom post template’s article wrapper to use the default theme’s palette surface and border.
+
 For an image collection, use the built-in `gallery.html` template and `gallery` frontmatter. See the [photo galleries guide](/docs/guides/galleries/).
 
 ```html
@@ -479,7 +481,7 @@ For an image collection, use the built-in `gallery.html` template and `gallery` 
 {% block title %}{{ post.Title }} | {{ config.Title }}{% endblock %}
 
 {% block content %}
-<article class="post">
+<article class="post" data-post-surface>
     <header>
         <h1>{{ post.Title }}</h1>
         {% if post.Date %}

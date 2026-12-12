@@ -12,7 +12,7 @@ tags:
 
 Every normal Markata-Go HTML feed includes a **Calendar** view by default. You do not need a second feed, a template override, or special calendar configuration.
 
-The interaction is inspired by [Jim Nielsen's calendar archive](https://blog.jim-nielsen.com/2026/blog-calendar-view/): the normal archive and its calendar are peer views of the same collection, and dates with posts are visibly marked. Select a marked date to reveal the title or titles published that day.
+The interaction is inspired by [Jim Nielsen's calendar archive](https://blog.jim-nielsen.com/2026/blog-calendar-view/): the normal archive and its calendar are peer views of the same collection, and dates with posts are visibly marked. Hover, focus, or tap a marked date to reveal the posts published that day. Select an article directly from its preview; no extra date click is needed. The preview fits the viewport, opens upward when space below is limited, and scrolls internally on busy days in browsers supporting the Popover API. A preview revealed by hover closes when the pointer moves away from the date and the preview. A preview opened by click, tap, or keyboard stays open until you press Escape or click outside it, including on header controls such as the theme picker or sidebar toggle.
 
 ## Open Calendar
 

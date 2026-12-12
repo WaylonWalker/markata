@@ -342,3 +342,10 @@ Results are limited to 60 at a time. Refine the query to search the full catalog
 Site-dependent commands state their plugin, content-index, or runtime requirements.
 Web Awesome commands insert site Markdown. The standalone preview does not load its runtime.
 Use `examples/command-palette-showcase.md` to inspect working standalone examples.
+
+When a writer needs an idea, search for `writing prompt` or `writer block`.
+The palette offers three date-aware questions and a **More writing prompts**
+action. A selected question is inserted as a blockquote with a hidden
+`<!-- #prompt -->` marker; the caret moves below it so the writer can answer.
+The picker uses local assets and stores only recent prompt questions and dates
+in this browser. It does not store draft text or send content to a service.

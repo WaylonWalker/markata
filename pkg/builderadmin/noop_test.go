@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,6 +22,14 @@ import (
 	"github.com/WaylonWalker/markata/pkg/buildcache"
 	"github.com/WaylonWalker/markata/pkg/models"
 )
+
+func TestNoOpSnapshotChangesReportsOnlyComponentNames(t *testing.T) {
+	before := noOpSnapshot{SourceFingerprint: "source-before", InputFingerprint: "inputs-before"}
+	after := noOpSnapshot{SourceFingerprint: "source-after", InputFingerprint: "inputs-after", ConfigFingerprint: "config-after"}
+	if got := noOpSnapshotChanges(before, after); got != "source,inputs,config" {
+		t.Fatalf("snapshot changes = %q", got)
+	}
+}
 
 func TestNoOpCompletionRejectsExpiredOrCanceledVerification(t *testing.T) {
 	now := time.Unix(1700000000, 0)
@@ -586,6 +595,127 @@ func TestNoOpRejectsDisabledBuildCacheAndMissingExternalEmbedTransform(t *testin
 	}
 }
 
+func TestForEachNoOpContentFileConcurrentMatchesSequentialScan(t *testing.T) {
+	svc, root := newNoOpFixture(t)
+	siteConfig, _, err := svc.loadNoOpSiteConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"posts/scan-a.md": "First file.\n",
+		"posts/scan-b.md": "Second file.\n",
+		"posts/scan-c.md": "Third file.\n",
+	}
+	for name, content := range want {
+		writeNoOpFile(t, filepath.Join(root, filepath.FromSlash(name)), content)
+	}
+
+	sequential := make(map[string]string)
+	if err := forEachNoOpContentFile(context.Background(), root, siteConfig, func(name string, data []byte) (bool, error) {
+		if _, ok := want[name]; ok {
+			sequential[name] = string(data)
+		}
+		return false, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	concurrent := make(map[string]string)
+	var mu sync.Mutex
+	if err := forEachNoOpContentFileConcurrent(context.Background(), root, siteConfig, 4, func(name string, data []byte) error {
+		if _, ok := want[name]; ok {
+			mu.Lock()
+			concurrent[name] = string(data)
+			mu.Unlock()
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(sequential) != len(want) || len(concurrent) != len(want) {
+		t.Fatalf("matched paths: sequential=%v concurrent=%v, want %v", sequential, concurrent, want)
+	}
+	for name, content := range want {
+		if sequential[name] != content || concurrent[name] != content {
+			t.Errorf("%s: sequential=%q concurrent=%q, want %q", name, sequential[name], concurrent[name], content)
+		}
+	}
+}
+
+func TestNoOpBuildCacheSnapshotReusesOnlyStableFile(t *testing.T) {
+	if !fileidentity.Available {
+		t.Skip("verified no-op requires Linux file identity")
+	}
+	svc, root := newNoOpFixture(t)
+	siteConfig, _, err := svc.loadNoOpSiteConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cacheDir := noOpBuildCacheDir(root, "", siteConfig)
+	cache, err := buildcache.Load(cacheDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache.CacheEmbedsContent("posts/embed.md", "source-config-hash", "cached")
+	if err := cache.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := svc.loadNoOpBuildCache(cacheDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := svc.loadNoOpBuildCache(cacheDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != second {
+		t.Fatal("stable build-cache file was parsed more than once")
+	}
+
+	cache.CacheEmbedsContent("posts/changed.md", "another-hash", strings.Repeat("x", 1024))
+	if err := cache.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.verifyNoOpBuildCacheStable(cacheDir); err == nil {
+		t.Fatal("changed build-cache file remained valid during baseline validation")
+	}
+	third, err := svc.loadNoOpBuildCache(cacheDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if third == first {
+		t.Fatal("changed build-cache file reused a stale parsed snapshot")
+	}
+	if err := svc.verifyNoOpBuildCacheStable(cacheDir); err != nil {
+		t.Fatalf("reloaded stable build-cache file failed its identity check: %v", err)
+	}
+}
+
+func TestNoOpBuildCacheSnapshotAllowsMissingCacheAsEmpty(t *testing.T) {
+	svc, root := newNoOpFixture(t)
+	siteConfig, _, err := svc.loadNoOpSiteConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err := svc.loadNoOpBuildCache(noOpBuildCacheDir(root, "", siteConfig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cache.GetCachedPost("posts/missing.md") != nil {
+		t.Fatal("missing build-cache file produced a cached post")
+	}
+	if err := svc.verifyNoOpBuildCacheStable(noOpBuildCacheDir(root, "", siteConfig)); err != nil {
+		t.Fatalf("unchanged missing cache file failed stability check: %v", err)
+	}
+	cache.CacheEmbedsContent("posts/appeared.md", "new-cache", "cached")
+	if err := cache.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.verifyNoOpBuildCacheStable(noOpBuildCacheDir(root, "", siteConfig)); err == nil {
+		t.Fatal("cache file created during baseline validation was accepted")
+	}
+}
+
 func TestNoOpRequiresTailwindBuildDisabled(t *testing.T) {
 	config := newNoOpValidationConfig()
 	config.Search.Backend = "bleve"
@@ -687,6 +817,73 @@ func TestNoOpRequiresBuildTimeLinkAvatarCacheCoverage(t *testing.T) {
 	}
 	if err := checkNoOpLinkAvatarCache(context.Background(), root, "", siteConfig); err != nil {
 		t.Fatalf("complete link-avatar transform cache rejected: %v", err)
+	}
+}
+
+func TestNoOpAcceptsCachedEmptyLinkAvatarInput(t *testing.T) {
+	if !fileidentity.Available {
+		t.Skip("verified no-op requires Linux file identity")
+	}
+	svc, root := newNoOpFixture(t)
+	siteConfig, _, err := svc.loadNoOpSiteConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	siteConfig.Extra["link_avatars"] = map[string]any{"enabled": true, "mode": "local"}
+	writeNoOpFile(t, filepath.Join(root, "pages", "archive", "year.md"), "A template-only shadow page.\n")
+
+	cache, err := buildcache.Load(noOpBuildCacheDir(root, "", siteConfig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache.CacheLinkAvatarsHTML("pages/archive/year.md", buildcache.ContentHash(""), "")
+	if err := cache.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkNoOpLinkAvatarCache(context.Background(), root, "", siteConfig); err != nil {
+		t.Fatalf("cached empty link-avatar input rejected: %v", err)
+	}
+}
+
+func TestNoOpRejectsInconsistentEmptyLinkAvatarMarker(t *testing.T) {
+	cache := buildcache.New(t.TempDir())
+	const name = "posts/avatar.md"
+	if err := checkNoOpLinkAvatarCacheEntry(name, cache); err == nil {
+		t.Fatal("missing link-avatar cache entry was accepted")
+	}
+	cache.CacheLinkAvatarsHTML(name, buildcache.ContentHash(""), "<p>unexpected output</p>")
+	if err := checkNoOpLinkAvatarCacheEntry(name, cache); err == nil {
+		t.Fatal("empty-input hash with non-empty output was accepted")
+	}
+	cache.CacheLinkAvatarsHTML(name, buildcache.ContentHash("non-empty input"), "")
+	if err := checkNoOpLinkAvatarCacheEntry(name, cache); err == nil {
+		t.Fatal("non-empty-input hash with empty output was accepted")
+	}
+}
+
+func TestNoOpLinkAvatarCoverageDoesNotParseMarkdown(t *testing.T) {
+	if !fileidentity.Available {
+		t.Skip("verified no-op requires Linux file identity")
+	}
+	svc, root := newNoOpFixture(t)
+	siteConfig, _, err := svc.loadNoOpSiteConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	siteConfig.Extra["link_avatars"] = map[string]any{"enabled": true, "mode": "local"}
+	name := "posts/malformed-frontmatter.md"
+	writeNoOpFile(t, filepath.Join(root, filepath.FromSlash(name)), "---\n: invalid yaml [\n---\n")
+
+	cache, err := buildcache.Load(noOpBuildCacheDir(root, "", siteConfig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache.CacheLinkAvatarsHTML(name, "source-fingerprint-certified-input", "<p>cached</p>")
+	if err := cache.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkNoOpLinkAvatarCache(context.Background(), root, "", siteConfig); err != nil {
+		t.Fatalf("path-only link-avatar coverage check parsed Markdown or rejected its cache entry: %v", err)
 	}
 }
 

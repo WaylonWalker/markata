@@ -1,0 +1,38 @@
+name: Generative UI benchmark smoke
+
+on:
+  pull_request:
+    paths:
+      - "benchmarks/generative-ui/**"
+      - "python/benchmark_generative_ui.py"
+      - "python/test_benchmark_generative_ui.py"
+      - ".github/workflows/generative-ui-benchmark.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Test benchmark runner
+        run: python3 -m unittest discover -s python -p test_benchmark_generative_ui.py
+      - name: Build Markata
+        run: go build -o "${RUNNER_TEMP}/markata" ./cmd/markata
+      - name: Run six native renderer fixtures
+        run: |
+          python3 python/benchmark_generative_ui.py \
+            --binary "${RUNNER_TEMP}/markata" \
+            --samples 3 --warmups 1 --output test-results/generative-ui/report.json
+      - name: Upload benchmark evidence
+        uses: actions/upload-artifact@v7
+        with:
+          name: generative-ui-benchmark
+          path: test-results/generative-ui/report.json
+          if-no-files-found: error

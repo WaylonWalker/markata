@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/WaylonWalker/markata/pkg/diagnostics"
+	"github.com/WaylonWalker/markata/pkg/runtimeenv"
 	"github.com/WaylonWalker/markata/pkg/servecontrol"
 	"github.com/WaylonWalker/markata/pkg/sourcegit"
 	"github.com/fsnotify/fsnotify"
@@ -230,6 +231,8 @@ type Service struct {
 	noOpBuilderMu        sync.Mutex
 	noOpBuilderDigest    string
 	noOpBuilderIdentity  string
+	noOpBuildCacheMu     sync.Mutex
+	noOpBuildCache       *noOpBuildCacheState
 	releaseMu            sync.Mutex
 	pruneScheduleMu      sync.Mutex
 	pruneRunning         bool
@@ -558,7 +561,7 @@ func (s *Service) enqueueStartupRevisionBuild() {
 	if !needed {
 		return
 	}
-	if err := s.enqueueBuild("startup-revision", reason, nil); err != nil {
+	if _, err := s.enqueueBuildAsForce("startup-revision", reason, nil, "", true); err != nil {
 		fmt.Fprintf(os.Stderr, "builder-admin: enqueue startup revision build: %v\n", err)
 		return
 	}
@@ -1251,7 +1254,10 @@ func (s *Service) runBuild(ctx context.Context, req queueRequest) {
 		return
 	}
 	record.PrepareMS = time.Since(phaseStart).Milliseconds()
+	phaseStart = time.Now()
 	inputBefore, inputBeforeErr := s.noOpInputSnapshot(ctx)
+	_, _ = fmt.Fprintf(logFile, "no_op_baseline phase=before_snapshot duration_ms=%d source_ms=%d inputs_ms=%d input_entries=%d\n",
+		time.Since(phaseStart).Milliseconds(), inputBefore.SourceMS, inputBefore.InputsMS, inputBefore.InputEntries)
 	if sourceCommit, gitErr := sourcegit.Head(ctx, s.cfg.SourceDir); gitErr == nil {
 		record.SourceCommit = reliableBuilderRevision(sourceCommit)
 	}
@@ -1259,7 +1265,7 @@ func (s *Service) runBuild(ctx context.Context, req queueRequest) {
 	buildWork := s.cfg.WorkDir
 	phaseStart = time.Now()
 	s.updateRunningPhase("build")
-	cmdArgs, cleanup, err := s.buildCommandArgs(req.ID, buildWork)
+	cmdArgs, cleanup, err := s.buildCommandArgs(req.ID, buildWork, req.Force)
 	if err != nil {
 		record.Status = "failed"
 		record.Error = err.Error()
@@ -1271,7 +1277,7 @@ func (s *Service) runBuild(ctx context.Context, req queueRequest) {
 		return
 	}
 	defer cleanup()
-	if err := s.runLoggedCommand(ctx, logFile, s.cfg.SourceDir, nil, cmdArgs...); err != nil {
+	if err := s.runLoggedCommand(ctx, logFile, s.cfg.SourceDir, s.buildCommandEnv(req.Force), cmdArgs...); err != nil {
 		record.Status = "failed"
 		record.Error = err.Error()
 		record.BuildMS = time.Since(phaseStart).Milliseconds()
@@ -1302,32 +1308,8 @@ func (s *Service) runBuild(ctx context.Context, req queueRequest) {
 	record.BecameLive = true
 	if err := markReusableWorkspace(buildWork, releaseID); err != nil {
 		_, _ = fmt.Fprintln(logFile, "workspace reuse unavailable:", err)
-	} else {
-		if err := logFile.Sync(); err != nil {
-			_, _ = fmt.Fprintln(logFile, "verified no-op baseline unavailable: build log could not be synced")
-		} else if cacheSaveFailed, logErr := buildCacheSaveFailed(filepath.Join(s.logDir, logPath)); logErr != nil {
-			_, _ = fmt.Fprintln(logFile, "verified no-op baseline unavailable: build cache save status could not be verified")
-		} else if cacheSaveFailed {
-			_, _ = fmt.Fprintln(logFile, "verified no-op baseline unavailable: build cache save failed")
-		} else {
-			inputAfter, inputAfterErr := s.noOpInputSnapshot(ctx)
-			if inputBeforeErr == nil && inputAfterErr == nil && inputBefore.Fingerprint == inputAfter.Fingerprint {
-				if externalExpiresAt, err := s.validateNoOpSemantics(ctx); err != nil {
-					_, _ = fmt.Fprintln(logFile, "verified no-op baseline unavailable:", err)
-				} else {
-					inputAfter.ExternalExpiresAt = externalExpiresAt
-					if err := s.saveNoOpBaseline(ctx, inputAfter, releaseID, time.Now()); err != nil {
-						_, _ = fmt.Fprintln(logFile, "verified no-op baseline unavailable:", err)
-					}
-				}
-			} else if inputBeforeErr != nil {
-				_, _ = fmt.Fprintf(logFile, "verified no-op baseline unavailable: inputs could not be fingerprinted before build: %v\n", inputBeforeErr)
-			} else if inputAfterErr != nil {
-				_, _ = fmt.Fprintf(logFile, "verified no-op baseline unavailable: inputs could not be fingerprinted after build: %v\n", inputAfterErr)
-			} else {
-				_, _ = fmt.Fprintln(logFile, "verified no-op baseline unavailable: inputs changed during build")
-			}
-		}
+	} else if err := s.recordNoOpBaseline(ctx, logFile, inputBefore, inputBeforeErr, releaseID); err != nil {
+		_, _ = fmt.Fprintln(logFile, "verified no-op baseline unavailable:", err)
 	}
 
 	record.Status = "success"
@@ -1337,6 +1319,45 @@ func (s *Service) runBuild(ctx context.Context, req queueRequest) {
 	record.PerfSummary = extractPerfSummaryFromFile(filepath.Join(s.logDir, logPath))
 	s.finishBuild(record)
 	s.schedulePrune(leaderCtx, record.ID)
+}
+
+func (s *Service) recordNoOpBaseline(ctx context.Context, logFile *os.File, before noOpSnapshot, beforeErr error, releaseID string) error {
+	if beforeErr != nil {
+		return fmt.Errorf("inputs could not be fingerprinted before build: %w", beforeErr)
+	}
+	if err := logFile.Sync(); err != nil {
+		return errors.New("build log could not be synced")
+	}
+	cacheSaveFailed, err := buildCacheSaveFailed(logFile.Name())
+	if err != nil {
+		return errors.New("build cache save status could not be verified")
+	}
+	if cacheSaveFailed {
+		return errors.New("build cache save failed")
+	}
+
+	start := time.Now()
+	after, err := s.noOpInputSnapshot(ctx)
+	_, _ = fmt.Fprintf(logFile, "no_op_baseline phase=after_snapshot duration_ms=%d source_ms=%d inputs_ms=%d input_entries=%d\n",
+		time.Since(start).Milliseconds(), after.SourceMS, after.InputsMS, after.InputEntries)
+	if err != nil {
+		return fmt.Errorf("inputs could not be fingerprinted after build: %w", err)
+	}
+	if before.Fingerprint != after.Fingerprint {
+		return fmt.Errorf("inputs changed during build changes=%s", noOpSnapshotChanges(before, after))
+	}
+
+	start = time.Now()
+	externalExpiresAt, err := s.validateNoOpSemantics(ctx)
+	_, _ = fmt.Fprintf(logFile, "no_op_baseline phase=semantic_validation duration_ms=%d\n", time.Since(start).Milliseconds())
+	if err != nil {
+		return err
+	}
+	after.ExternalExpiresAt = externalExpiresAt
+	start = time.Now()
+	err = s.saveNoOpBaseline(ctx, after, releaseID, start)
+	_, _ = fmt.Fprintf(logFile, "no_op_baseline phase=release_baseline_save duration_ms=%d saved=%t\n", time.Since(start).Milliseconds(), err == nil)
+	return err
 }
 
 func (s *Service) runRefresh(ctx context.Context, req queueRequest) {
@@ -1502,7 +1523,7 @@ func (s *Service) prepareBuild(log io.Writer) error {
 	return nil
 }
 
-func (s *Service) buildCommandArgs(id, buildWork string) ([]string, func(), error) {
+func (s *Service) buildCommandArgs(id, buildWork string, force bool) ([]string, func(), error) {
 	args := make([]string, 0, 10)
 	if s.cfg.ConfigPath != "" {
 		args = append(args, "--config", s.cfg.ConfigPath)
@@ -1519,6 +1540,9 @@ func (s *Service) buildCommandArgs(id, buildWork string) ([]string, func(), erro
 	}
 	args = append(args, "-m", overridePath)
 	args = append(args, "build")
+	if force {
+		args = append(args, "--clean")
+	}
 	if s.cfg.Fast {
 		args = append(args, "--fast")
 	}
@@ -1527,6 +1551,20 @@ func (s *Service) buildCommandArgs(id, buildWork string) ([]string, func(), erro
 	}
 	args = append(args, "--output", buildWork)
 	return args, cleanup, nil
+}
+
+func (s *Service) buildCommandEnv(force bool) []string {
+	if !force {
+		return nil
+	}
+	return []string{runtimeenv.EnvBuilderCleanCacheDir + "=" + s.buildCacheDir()}
+}
+
+func (s *Service) buildCacheDir() string {
+	if s.cfg.CacheMount != "" {
+		return filepath.Join(s.cfg.CacheMount, "build")
+	}
+	return filepath.Join(s.cfg.SourceDir, ".markata")
 }
 
 func (s *Service) promoteBuild(buildWork string) (string, string, error) {
@@ -2695,6 +2733,7 @@ const indexHTML = `<!doctype html>
     .support-panel {
       min-width: 0;
     }
+    .active-work-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
     .hero strong, .support-panel strong, .muted-label {
       display: block;
       font-size: 0.72rem;
@@ -2872,7 +2911,9 @@ const indexHTML = `<!doctype html>
       main { padding: 18px 14px 36px; }
       .topbar, .hero, .section-grid { grid-template-columns: 1fr; display: grid; }
       .revision-comparison { grid-template-columns: 1fr; }
+      .active-work-grid { grid-template-columns: 1fr; }
       .topbar { gap: 14px; }
+      button, .record-link, .tabs a, .build-details summary { min-height: 2.75rem; }
       .operator-identity { justify-content: flex-start; text-align: left; }
       .operator-profile { text-align: left; }
       .actions { justify-content: flex-start; }
@@ -2880,7 +2921,11 @@ const indexHTML = `<!doctype html>
       .responsive-table thead { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
       .responsive-table, .responsive-table tbody, .responsive-table tr, .responsive-table td { display: block; width: 100%; }
       .responsive-table tr { padding: 12px 0; border-top: 1px solid var(--line-soft); }
-      .responsive-table td { border: 0; padding: 5px 0; display: grid; grid-template-columns: minmax(7rem, 35%) 1fr; gap: 12px; }
+      .responsive-table tr.detail-row { display: none; }
+      .responsive-table .work-row > td:first-child { padding-left: 0; }
+      .responsive-table td { border: 0; padding: 5px 0; display: grid; grid-template-columns: minmax(7rem, 35%) minmax(0, 1fr); gap: 12px; }
+      .responsive-table td code { white-space: normal; overflow-wrap: anywhere; }
+      .build-details { min-width: 0; }
       .responsive-table td::before { content: attr(data-label); color: var(--muted); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; }
       .responsive-table td:empty { display: none; }
       .responsive-table td:empty::before { content: none; }
@@ -2888,7 +2933,7 @@ const indexHTML = `<!doctype html>
       .work-row.is-expanded + .detail-row { display: block; padding: 0; }
       .detail-row td { display: block; padding: 0 0 14px; }
       .detail-row td::before { content: none; }
-      .row-detail { grid-template-columns: 1fr; }
+      .row-detail { grid-template-columns: minmax(0, 1fr); }
     }
   </style>
 </head>
@@ -2922,7 +2967,7 @@ const indexHTML = `<!doctype html>
   <div class="hero" aria-labelledby="live-work-heading">
     <section>
       <div class="panel-head"><h2 id="live-work-heading">Active work</h2><span>one operation runs at a time</span></div>
-      <div style="display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px;">
+      <div class="active-work-grid">
         <div>
           <strong>Queued</strong>
           <div class="value" id="queue-overview">{{ len .State.Queue }}</div>
@@ -2993,7 +3038,7 @@ const indexHTML = `<!doctype html>
         <tbody id="releases-body">
         {{ range .Releases }}
         <tr class="work-row" data-expandable tabindex="0" aria-expanded="false">
-          <td data-label="Release"><span class="release-name">{{ releaseLabel .CreatedAt }}</span><span class="release-ref">release record</span></td>
+          <td data-label="Release"><div><span class="release-name">{{ releaseLabel .CreatedAt }}</span><span class="release-ref">release record</span></div></td>
           <td data-label="Current">{{ if .Current }}<span class="pill {{ statusClass "live" }}">live</span>{{ end }}</td>
           <td data-label="Created" class="time-stamp">{{ since .CreatedAt }}</td>
           <td data-label="Build">{{ if .BuildID }}<a class="record-link" href="/builds/{{ .BuildID }}">View build record →</a>{{ end }}</td>
@@ -3296,7 +3341,7 @@ const indexHTML = `<!doctype html>
       return '<tr class="work-row" data-expandable tabindex="0" aria-expanded="false" data-finished="' + escapeHtml(item.finished_at) + '">' +
         '<td data-label="Status">' + statusPill(item.result === 'unchanged' ? 'unchanged' : item.status) + '</td>' +
         '<td data-label="Job"><a class="record-link" href="/builds/' + encodeURIComponent(item.id) + '">' + (item.rollback_release ? 'View promotion record →' : 'View build record →') + '</a></td>' +
-        '<td data-label="Source">' + escapeHtml(item.trigger_type) + (item.builder_commit ? '<br><code title="Builder ' + escapeHtml(item.builder_commit) + '">' + escapeHtml(revisionAbbrev(item.builder_commit)) + '</code>' : '') + '</td>' +
+        '<td data-label="Source"><div>' + escapeHtml(item.trigger_type) + (item.builder_commit ? '<br><code title="Builder ' + escapeHtml(item.builder_commit) + '">' + escapeHtml(revisionAbbrev(item.builder_commit)) + '</code>' : '') + '</div></td>' +
         '<td data-label="When" class="time-stamp">' + escapeHtml(fmtTime(item.finished_at)) + '</td>' +
         '<td data-label="Wait">' + escapeHtml(fmtSeconds(item.queue_wait_ms)) + '</td>' +
         '<td data-label="Run">' + (item.result === 'unchanged' ? escapeHtml(fmtSeconds(item.no_op_ms)) : item.status === 'success' ? buildTimeCell(item.build_ms, baseline) : escapeHtml(fmtSeconds(item.build_ms))) + '</td>' +
@@ -3372,7 +3417,7 @@ const indexHTML = `<!doctype html>
       const label = Number.isNaN(created.getTime()) ? 'Release' : created.toLocaleString(undefined, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
       const detail = '<tr class="detail-row"><td colspan="6"><div class="row-detail"><div class="row-detail-meta"><span>Created ' + escapeHtml(fmtTime(item.created_at)) + '</span><code>' + escapeHtml(item.id) + '</code>' + (item.build_id ? '<code>' + escapeHtml(item.build_id) + '</code>' : '') + (item.builder_commit ? '<code title="Builder revision ' + escapeHtml(item.builder_commit) + '">' + escapeHtml(revisionAbbrev(item.builder_commit)) + '</code>' : '') + (item.source_commit ? '<code title="Source revision ' + escapeHtml(item.source_commit) + '">' + escapeHtml(revisionAbbrev(item.source_commit)) + '</code>' : '') + '</div>' + (item.build_id ? '<a class="record-link" href="/builds/' + encodeURIComponent(item.build_id) + '">Open full build details →</a>' : '') + '</div></td></tr>';
       return '<tr class="work-row" data-expandable tabindex="0" aria-expanded="false">' +
-        '<td data-label="Release"><span class="release-name">' + escapeHtml(label) + '</span><span class="release-ref">release record</span></td>' +
+        '<td data-label="Release"><div><span class="release-name">' + escapeHtml(label) + '</span><span class="release-ref">release record</span></div></td>' +
         '<td data-label="Current">' + (item.current ? statusPill('live') : '') + '</td>' +
         '<td data-label="Created" class="time-stamp">' + escapeHtml(fmtTime(item.created_at)) + '</td>' +
         '<td data-label="Build">' + (item.build_id ? '<a class="record-link" href="/builds/' + encodeURIComponent(item.build_id) + '">View build record →</a>' : '') + '</td>' +

@@ -69,6 +69,8 @@ All editors MUST:
    `templateKey` values so a site can filter it separately from `note`,
    `photo`, or `inline` while using the corresponding card layout.
    Ping MUST use `pages/ping` by default, separate from Note's `pages/note`.
+   The built-in Ping starter MUST write the title entered at creation into
+   `title` frontmatter, including when its filename is numbered.
 2. Resolve CLI/TUI selections by canonical name or alias. In the web workbench,
    show aliases as searchable terms and select by the visible canonical starter.
 3. Ask for or accept a title when the starter requires one.
@@ -79,6 +81,12 @@ All editors MUST:
 8. Serialize only fields already present in the selected starter or values
    explicitly overridden during creation, except for the CLI creation defaults below.
 9. Reject paths that escape the site root and report invalid starter metadata.
+
+After the web workbench creates a file, it MUST add that file to the current
+file tree and picker and open it without reloading the page. The previous
+document's recovery state MUST be preserved as with any other file switch.
+If creation succeeds but opening the new file fails, the workbench MUST keep
+the created file and report the open failure without submitting creation again.
 
 The built-in Link starter MUST include a title variable, the current date,
 `published: false`, `url`, and `image` fields. The web workbench MUST require a

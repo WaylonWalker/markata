@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -115,6 +116,17 @@ func TestHandler_CMSShellAssetsServed(t *testing.T) {
 		if rec.Code != http.StatusOK || rec.Body.Len() == 0 {
 			t.Fatalf("GET %s returned %d (%d bytes)", asset, rec.Code, rec.Body.Len())
 		}
+	}
+	version := regexp.MustCompile(`/editor/publish-review\.js\?v=([0-9a-f]{16})`).FindStringSubmatch(body)
+	if len(version) != 2 {
+		t.Fatal("editor index has no versioned publish script")
+	}
+	head := httptest.NewRecorder()
+	h.ServeHTTP(head, httptest.NewRequestWithContext(context.Background(), http.MethodHead, "http://localhost/editor/publish-review.js", http.NoBody))
+	if head.Code != http.StatusOK || head.Body.Len() != 0 ||
+		!strings.HasPrefix(strings.Trim(head.Header().Get("ETag"), `"`), version[1]) {
+		t.Fatalf("editor script HEAD does not match loaded version: status=%d etag=%q version=%q",
+			head.Code, head.Header().Get("ETag"), version[1])
 	}
 }
 
@@ -403,13 +415,21 @@ func TestHandler_RenderDropperSTLImageInPreviewAndDocument(t *testing.T) {
 	for _, rendered := range []string{result.HTML, dereferenceDocument(result.Document)} {
 		for _, want := range []string{
 			`class="md-3d-model"`,
-			`href="https://dropper.waylonwalker.com/view/part.stl?token=secret"`,
+			`data-model-url="https://dropper.waylonwalker.com/file/part.stl?token=secret"`,
 			`src="https://dropper.waylonwalker.com/fmt/file/part.stl.webp?height=576&amp;token=secret&amp;width=768"`,
 		} {
 			if !strings.Contains(rendered, want) {
 				t.Errorf("editor rendering is missing %q: %s", want, rendered)
 			}
 		}
+	}
+	if !strings.Contains(result.BodyEndHTML, `/appearance/js/md-3d-model.js`) {
+		t.Fatalf("editor preview did not include the STL viewer asset: %s", result.BodyEndHTML)
+	}
+	asset := httptest.NewRecorder()
+	h.ServeHTTP(asset, httptest.NewRequestWithContext(context.Background(), "GET", "/appearance/assets/vendor/three-r128/three.min.js", http.NoBody))
+	if asset.Code != http.StatusOK || !strings.Contains(asset.Body.String(), "REVISION=") {
+		t.Fatalf("editor preview did not serve the Three.js runtime: status=%d", asset.Code)
 	}
 }
 

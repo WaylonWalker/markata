@@ -13,6 +13,7 @@ let siteAutosave = false;
 const aliases = {}, feedAliases = {};
 const baselines = {}, versions = {}, restored = {};
 let workspaceCounts = {files:0,feeds:0,tags:0};
+const createdMetadata = new Map();
 const saveTimers = {}, saveQueues = {}, saveRevisions = {}, saveEpochs = {}, saveConflicts = {};
 function saveToSite(path, source) {
   if (saveConflicts[path]) return;
@@ -93,8 +94,8 @@ function remember() {
   catch { warning(); }
 }
 async function open(path) {
-  if (syncing) return;
-  if (!Object.hasOwn(files,path) && path !== scratchPath) return;
+  if (syncing) return false;
+  if (!Object.hasOwn(files,path) && path !== scratchPath) return false;
   const openedAt = performance.now();
   const request = ++selection;
   let disk = null;
@@ -103,10 +104,10 @@ async function open(path) {
       const response = await fetch('/workspace/file?path=' + encodeURIComponent(path));
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || data.detail || 'Cannot open source');
-      if (request !== selection) return;
+      if (request !== selection) return false;
       disk = data;
     } catch (error) {
-      const box = document.querySelector('#error'); box.textContent = error.message; box.hidden = false; return;
+      const box = document.querySelector('#error'); box.textContent = error.message; box.hidden = false; return false;
     }
   }
   remember();
@@ -170,6 +171,7 @@ async function open(path) {
   window.MarkataDiagnostics?.record('file_open',performance.now()-openedAt);
   document.querySelector('#download').textContent = editable(path) ? 'Download .md' : 'Download .toml';
   if (diskChanged) document.querySelector('#saved').textContent = 'File changed on disk · keeping your browser draft';
+  return true;
 }
 window.MarkataSiteTree = {
   openPicker() { picker?.open(); },
@@ -266,6 +268,26 @@ window.MarkataSiteTree = {
   isReady: () => Boolean(fileTree),
   files: () => metadata.map(file => ({...file})),
   openFile(path) { if (Object.hasOwn(files, path)) return open(path); },
+  async openCreatedFile(path, title) {
+    if (!currentEditor || !fileTree || !editable(path)) return false;
+    if (!Object.hasOwn(files, path)) {
+      let entry = metadata.find(file => file.path === path);
+      if (!entry) {
+        entry = {path, title:String(title || '')};
+        metadata.push(entry);
+        createdMetadata.set(path, entry);
+      } else if (!entry.title) entry.title = String(title || '');
+      files[path] = null;
+      metadataByPath.set(path, entry);
+      fileTree.add(path);
+      picker.update([{path:scratchPath}, ...metadata]);
+      workspaceCounts.files = metadata.length;
+      document.querySelector('#site-view option[value="files"]').textContent = `Files (${metadata.length})`;
+    }
+    const opened = await open(path);
+    if (opened) document.querySelector('#saved').textContent = 'Saved to site';
+    return opened;
+  },
   activeFile: () => active,
   isSiteFile: path => Object.hasOwn(files, path),
   workspaceId: () => workspaceKey,
@@ -370,6 +392,10 @@ window.MarkataSiteTree = {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || data.detail || 'Metadata unavailable');
         metadata = data.files;
+        for (const [path, entry] of createdMetadata) {
+          if (metadata.some(file => file.path === path)) createdMetadata.delete(path);
+          else metadata.push(entry);
+        }
         picker.update([{path:scratchPath}, ...metadata]);
         metadataByPath = new Map(metadata.map(file => [file.path,file]));
         label.title = metadataByPath.get(active)?.title || active;

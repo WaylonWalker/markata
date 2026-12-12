@@ -38,6 +38,9 @@ func initPublishRepository(t *testing.T) (string, *Handler) {
 	}
 	root := t.TempDir()
 	gitForReviewTest(t, root, "init", "-q")
+	// The default fixtures assert exact LF bytes, independent of system Git
+	// settings. Checkout conversion is exercised explicitly by the sync test.
+	gitForReviewTest(t, root, "config", "core.autocrlf", "false")
 	gitForReviewTest(t, root, "config", "user.name", "Markata Review")
 	gitForReviewTest(t, root, "config", "user.email", "markata-review@example.com")
 	if err := os.MkdirAll(filepath.Join(root, "posts"), 0o755); err != nil {
@@ -207,6 +210,46 @@ func TestPublishCommitMustHaveSameOrigin(t *testing.T) {
 	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusForbidden {
 		t.Fatalf("missing Origin must be rejected: %d", recorder.Code)
+	}
+}
+
+func TestPublishPushReportsLocalRemoteBranchRace(t *testing.T) {
+	root, handler := initPublishRepository(t)
+	remoteWork, branch := setupPublishSyncRemote(t, root)
+	localSource := "---\npublished: true\n---\n\n# Local post\n"
+	if err := os.WriteFile(filepath.Join(root, "posts", "one.md"), []byte(localSource), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitForReviewTest(t, root, "add", "posts/one.md")
+	gitForReviewTest(t, root, "commit", "-qm", "local post")
+	localHead, err := gitOutputForTest(root, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	localHead = strings.TrimSpace(localHead)
+	if err := os.WriteFile(filepath.Join(remoteWork, "unrelated.md"), []byte("# Remote change\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitForReviewTest(t, remoteWork, "add", "unrelated.md")
+	gitForReviewTest(t, remoteWork, "commit", "-qm", "remote unrelated change")
+	gitForReviewTest(t, remoteWork, "push", "origin", strings.TrimPrefix(branch, "refs/heads/"))
+
+	body, err := json.Marshal(pushRequest{Commit: localHead, Branch: branch})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "http://localhost:8766/workspace/publish/push?path=posts%2Fone.md", bytes.NewReader(body))
+	request.RemoteAddr = "127.0.0.1:55555"
+	request.Host = "localhost:8766"
+	request.Header.Set("Origin", "http://localhost:8766")
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), "remote branch changed") {
+		t.Fatalf("remote race status %d: %s", recorder.Code, recorder.Body.String())
+	}
+	if got, err := gitOutputForTest(root, "rev-parse", "HEAD"); err != nil || strings.TrimSpace(got) != localHead {
+		t.Fatalf("local commit changed after push race: %q %v", got, err)
 	}
 }
 

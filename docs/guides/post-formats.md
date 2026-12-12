@@ -193,11 +193,24 @@ If no post-specific OG template exists, `og-card.html` is used as a fallback.
 OG cards, feed cards, and embed cards now share a media pipeline so the same image/video looks identical in every context. All three templates should:
 
 - Call `with_size(width, height)` on photo/video URLs so the generated media query string carries precise `w` and `h` values that align with the pixel dimensions the template renders. Accurate sizing prevents visual drift when downstream screenshot tools or clients ingest the card. Trusted media URLs are normalized to `https` first to avoid mixed-content warnings.
+- Sizing replaces existing `w`/`width` and `h`/`height` aliases instead of adding conflicting values. Width-only responsive candidates scale the height when the source aspect ratio is known; otherwise, they omit fixed height and let the media service infer it.
 - Use `media_url` for raw image metadata fields such as search thumbnails when you need the URL without sizing query parameters.
 - Use the query/fragment-safe `is_video` filter when deciding whether to render a `<video>` tag, and let the `poster_url` helper resolve the poster image.
 - Respect the poster alias precedence: `poster_image`, `poster`, `video_poster`, `video_thumbnail`, `thumbnail`, `thumb`. `poster_url` checks those values first, and only when none are defined does it fall back to deriving a `.webp` thumbnail from the video URL on allowlisted hosts.
 
 Only relative URLs and media hosted on the safe domain allowlist receive the sizing/presenter treatment. The default allowlist includes `dropper.wayl.one`, `dropper.waylonwalker.com`, and `dropper-dev.wayl.one`, but you can add or override entries via `[markata-go.templates.media]` in your `markata-go.toml`. Untrusted hosts skip the extra query params and auto-generated posters so you stay in control of which domains get the richer metadata. Custom templates can still opt out entirely by using their own helpers instead of `with_size`/`poster_url`.
+
+### Dropper STL Models
+
+Use a Dropper file URL as a Markdown image to show a lightweight poster. The reader can select the poster to load an interactive 3D view in the page:
+
+```markdown
+![Bracket](https://dropper.waylonwalker.com/file/bracket.stl)
+```
+
+The browser downloads the STL only after the reader selects **Load interactive 3D view**. Drag to tumble freely without pole locking, or use the arrow keys to rotate. The view cube snaps to six faces and eight isometric corners. Dragging the cursor down tilts the camera upward; dragging up tilts it downward, following CAD conventions. Choose SolidWorks, Fusion, Blender, Tinkercad, or Web / Three.js navigation in the footer; it highlights the active mouse chord. Select **Full screen** to expand the viewer. Select **Fit view** or press **F** to frame the model. Scroll or press **+**/**−** to zoom; press **0** for isometric, **1** for front, **2** for top, or **3** for right. The viewer uses orthographic projection by default. The `projection=perspective` and `rx`, `ry`, and `rz` query parameters set the initial camera view. Keep access query parameters on the file URL when the model requires them.
+
+Dropper must allow the page's origin through CORS so the browser can fetch the STL bytes. The same viewer works in editor previews when the editor can reach both the page assets and the Dropper file URL.
 
 ## Standard Web Txt Files
 

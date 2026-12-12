@@ -77,8 +77,12 @@ impact, compare Builder Admin build times on the same warm source revision.
 Helm enables `builderAdmin.buildOnStartupRevisionChange: true` by default.
 When the replacement Builder Admin pod acquires leadership, it compares the
 running binary's embedded Git commit against the **last successful real build**.
-If the revisions differ, it immediately enqueues a normal full build with
-trigger `startup-revision` and records the comparison in build history.
+If the revisions differ, it immediately enqueues a clean full build with
+trigger `startup-revision` and records the comparison in build history. The
+clean build clears generated output and Markata's managed build cache, while
+keeping external plugin caches. With a cache mount, it clears
+`<cache-mount>/build`; otherwise it clears `<source>/.markata`. This makes
+rendering changes in the new executable apply to unchanged source pages.
 Publication remains atomic: a failed build keeps the last live release.
 
 An unchanged restart does not enqueue another build. Existing pending normal
@@ -401,7 +405,10 @@ The default **Jobs** workspace is the primary operational view. It puts running 
 work, and completed builds, refreshes, and rollbacks in one list. Use **Build if changed** for a
 manual build. Builder Admin can record it as unchanged when a recent successful release still
 matches the verified source, configuration, and external cache inputs. Use **Force full build** to
-bypass this check. An unchanged result does not prepare a workspace or create a release.
+bypass this check and clear generated output and Markata's managed build cache before rendering.
+External plugin caches stay warm. The forced build uses the same configuration
+override as the next ordinary build, so the override alone does not reset the
+warm cache. An unchanged result does not prepare a workspace or create a release.
 
 The unchanged check applies to manual UI and API requests and builds automatically queued after the
 successful `reader-update` refresh task. Other refresh tasks use a full build. A reader update that
@@ -432,6 +439,11 @@ prevent the no-op shortcut.
 The [unchanged-build benchmark report](/docs/reports/builder-admin-noop-benchmark/) records the local
 performance method and its limits. Production storage still needs a separate measurement.
 
+If the build log reports that inputs changed during the build, read the
+listed components. For example, `changes=source,inputs` means that Git source
+state and the input file identities changed. The full-build log also records
+how long the service spent on the snapshots, semantic checks, and baseline save.
+
 If Markdown contains mention candidates, the service runs a full build. It cannot use the unchanged
 result until it can prove fresh cache coverage for every referenced external domain. A nonempty cache
 does not prove that the cache contains every domain. Other time based inputs need a matching freshness
@@ -459,9 +471,12 @@ release pointer, every release entry's file identity, and the running builder ex
 records an unchanged result. Builder Admin treats published releases as immutable between atomic
 promotions; concurrent edits by other writers are outside this guarantee.
 
-For local or hosted link avatars, each renderable Markdown post must also have a persisted transform
-result. Self-hosted CDN assets must be present in the verified asset cache. If either cache is
-incomplete, Builder Admin runs a full build so remote data or assets can be retried.
+For local or hosted link avatars, every Markdown path selected by the site's content globs must
+have a persisted transform result. Builder Admin checks the paths and cache entries without
+re-parsing Markdown; its source snapshot verifies source file identities and changed paths. Skipped posts and
+posts with empty article HTML have an explicit empty-input result. Missing or invalid cache entries
+make Builder Admin run a full build so remote favicon data can be retried.
+Self-hosted CDN assets must be present in the verified asset cache.
 
 Then inspect the build row for status, queue wait, build duration, trigger, and release.
 
@@ -470,7 +485,8 @@ the raw log. Release pruning runs asynchronously after publication, so a complet
 before old release files finish deleting; the recorded prune timing updates when cleanup completes.
 Raw IDs and filesystem paths are detail data rather than dashboard metrics. On narrow screens,
 each build and release reflows into a labeled record so operators do not need to read a clipped
-desktop table.
+desktop table. Release rows keep their raw IDs collapsed until you tap the row, and opened details
+wrap long IDs instead of scrolling the page sideways.
 
 ## Protected Release Previews
 
