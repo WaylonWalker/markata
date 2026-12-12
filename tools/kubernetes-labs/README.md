@@ -60,7 +60,7 @@ or Kubernetes conformance.
 ## Article acceptance and limits
 
 The separate `teaching.mjs` seam is a maintainer-only experiment, requiring
-`experimental: true`, `profile: "marker-v1"` or `"job-v1"`, and `version: 1`. It has its own
+`experimental: true`, `profile: "marker-v1"`, `"job-v1"` or `"cronjob-v1"`, and `version: 1`. It has its own
 bounded, model-labeled registry/controller and does not change `runtime.mjs`
 native fixture behavior. See
 [teaching models](../../docs/guides/kubernetes-teaching-models.md) for typed
@@ -70,6 +70,15 @@ finite image exits and Markata Job conditions through the self-contained
 `k8s-job` fence. See [Job labs](../../docs/guides/kubernetes-job-lab.md).
 Set `JOB_CAPTURE_DIR` on `npm run test:article` to retain desktop/mobile,
 light/dark and static evidence captures outside the repository.
+The `cronjobs/` article exercises UTC minute boundaries, Forbid overlap and
+history trimming through three separately scoped `k8s-cronjob` scenes.
+Its engine starts at the next `:30` UTC anchor before the teaching generation;
+minute intervals are never accelerated. Set `CRONJOB_CAPTURE_DIR` to capture
+desktop/mobile, light/dark, skipped and trimmed states outside the repository.
+For focused iteration run `node browser-smoke.mjs --article --cronjobs`.
+See [CronJob labs](../../docs/guides/kubernetes-cronjob-lab.md). Reservations,
+clock math, missed-run/deadline handling, UID provenance, dedupe and teardown
+are covered by `cronjobs.test.mjs` within the unchanged teaching budgets.
 
 The article site now exercises fixed-fixture selector and topology views. Keep
 these constraints visible as the authoring and runtime work expands:

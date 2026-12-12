@@ -9,7 +9,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const labJobSuccess = "success"
+const (
+	labJobSuccess = "success"
+	labJobFailure = "failure"
+)
 
 type labJobSpec struct {
 	Name         string `yaml:"name"`
@@ -28,12 +31,12 @@ func parseLabJob(decoder *yaml.Decoder) (labFence, error) {
 	if !labClusterName.MatchString(job.Name) || strings.HasSuffix(job.Name, "-") || job.Completions < 1 || job.Completions > 4 ||
 		job.Parallelism < 1 || job.Parallelism > 2 || job.Parallelism > job.Completions ||
 		job.BackoffLimit < 0 || job.BackoffLimit > 5 || job.Completions+job.BackoffLimit > 6 ||
-		(job.Outcome != labJobSuccess && job.Outcome != "failure") {
+		(job.Outcome != labJobSuccess && job.Outcome != labJobFailure) {
 		return labFence{}, errors.New("job teaching fields exceed the supported subset")
 	}
 	if job.Title == "" {
 		job.Title = "When is the Job complete?"
-		if job.Outcome == "failure" {
+		if job.Outcome == labJobFailure {
 			job.Title = "When does the Job stop retrying?"
 		}
 	}

@@ -105,3 +105,64 @@ export function jobStatus(model, records) {
     conditions: ["Complete", "Failed"].includes(phase)
       ? [{ ...modelProvenance, type: phase, status: "True" }] : [] };
 }
+
+export function cronMinutes(schedule) {
+  if (typeof schedule !== "string" || !/^(\*|\*\/[1-9][0-9]?|(?:0|[1-9][0-9]?)(?:,(?:0|[1-9][0-9]?))*) \* \* \* \*$/.test(schedule)) {
+    throw new TypeError("Unsupported UTC minute schedule");
+  }
+  const minute = schedule.split(" ")[0];
+  if (minute === "*") return Array.from({ length: 60 }, (_, i) => i);
+  if (minute.startsWith("*/")) {
+    const step = Number(minute.slice(2));
+    if (step > 59) throw new RangeError("Unsupported UTC minute schedule");
+    return Array.from({ length: Math.ceil(60 / step) }, (_, i) => i * step);
+  }
+  const minutes = minute.split(",").map(Number);
+  if (minutes.some((value, i) => value > 59 || (i > 0 && value <= minutes[i - 1]))) {
+    throw new RangeError("Unsupported UTC minute schedule");
+  }
+  return minutes;
+}
+
+export function nextCronBoundary(minutes, now) {
+  const nextMinute = Math.floor(now / 60000) + 1;
+  const minuteOfHour = ((nextMinute % 60) + 60) % 60;
+  const selected = minutes.find(minute => minute >= minuteOfHour);
+  return (nextMinute + (selected === undefined ? 60 - minuteOfHour + minutes[0] : selected - minuteOfHour)) * 60000;
+}
+
+export function cronBatch(inputs, existing, now) {
+  if (!Array.isArray(inputs) || !inputs.length) throw new TypeError("Expected a nonempty CronJob batch");
+  const names = new Set(existing.keys());
+  const batch = inputs.map(input => {
+    const keys = ["name", "schedule", "suspend", "concurrencyPolicy", "startingDeadlineSeconds",
+      "maxMissedRuns", "maxRuns", "successfulJobsHistoryLimit", "failedJobsHistoryLimit", "job"];
+    if (!input || Object.getPrototypeOf(input) !== Object.prototype
+        || Object.keys(input).some(key => !keys.includes(key))) throw new TypeError("Unsupported CronJob fields");
+    const { name, schedule, suspend, concurrencyPolicy, job, ...limits } = input;
+    cronMinutes(schedule);
+    if (typeof suspend !== "boolean" || concurrencyPolicy !== "Forbid") throw new TypeError("Unsupported CronJob policy");
+    if (!job || Object.getPrototypeOf(job) !== Object.prototype || Object.hasOwn(job, "name")) {
+      throw new TypeError("Unsupported CronJob Job template");
+    }
+    const template = jobBatch([{ ...job, name }], new Map())[0];
+    if (names.has(name)) throw new TypeError("Duplicate teaching identity");
+    names.add(name);
+    for (const [key, min, max] of [["startingDeadlineSeconds", 0, 120], ["maxMissedRuns", 1, 2],
+      ["maxRuns", 1, 5], ["successfulJobsHistoryLimit", 0, 5], ["failedJobsHistoryLimit", 0, 5]]) {
+      if (!Number.isInteger(limits[key]) || limits[key] < min || limits[key] > max) {
+        throw new RangeError(`CronJob ${key} exceeds the teaching budget`);
+      }
+    }
+    return { apiVersion: teachingVersion, kind: "CronJob", name, schedule, suspend, concurrencyPolicy,
+      ...limits, job: { completions: template.completions, parallelism: template.parallelism,
+        backoffLimit: template.backoffLimit, outcome: template.outcome },
+      ...modelProvenance, processedThroughMs: now, decisions: [],
+      status: { ...modelProvenance, created: 0, skipped: 0, missed: 0, expired: 0, trimmed: 0 } };
+  });
+  const all = [...existing.values(), ...batch];
+  if (all.reduce((sum, model) => sum + 1 + model.maxRuns, 0) > teachingLimits.models
+      || all.reduce((sum, model) => sum + model.maxRuns * (model.job.completions + model.job.backoffLimit), 0)
+        > teachingLimits.creations) throw new RangeError("CronJob reservation budget exceeded");
+  return batch;
+}

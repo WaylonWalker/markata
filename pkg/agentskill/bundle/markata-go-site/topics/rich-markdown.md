@@ -518,3 +518,20 @@ step boundaries, not exact kubelet times; do not add an authored engine seed.
 Use one short model label per demo and keep reduced-motion/static evidence;
 never describe this as native Kubernetes Job or OCI execution. Reset owns
 terminal history cleanup. See `docs/guides/kubernetes-job-lab.md`.
+
+For scheduling, use the self-contained experimental `k8s-cronjob` fence:
+generic name, schedule `* * * * *`, `*/N * * * *` (N 1–59), or ascending
+unique minute list `0,15,30,45 * * * *`. Only Forbid is supported; no arbitrary
+templates, timezones, ranges or authored seed. Start anchors the engine at the
+next `:30` UTC before its 120-second generation. Advance to next minute crosses
+the visible UTC marker; Advance 1 second awaits actual Pod progress. A large
+step is not proof of completion. Label skipped boundaries honestly and retain
+model/native provenance; never call this native Kubernetes CronJob status.
+Successful/failed history limits are 0–5, maxRuns 1–5, and maxMissedRuns 1–2;
+the deadline is 0–120 seconds. Slots are reserved before creation and not
+refunded by trimming. Native Pods remain until Reset. Each scene has its own
+explicit single-lab scope, capped at three per article; the shared article
+scope's two-lab limit is unchanged. Containing-scope disposal closes nested
+scenes. Keep one question per scene, observed Job cards, bounded evidence,
+mobile/light/dark, reduced motion and predicted static fallback. See
+`docs/guides/kubernetes-cronjob-lab.md`.

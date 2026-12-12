@@ -51,7 +51,8 @@ from native Pod/endpoint evidence and shows the lost lane until restore.
 
 The separate `tools/kubernetes-labs/teaching.mjs` adapter MAY interpret a closed,
 versioned teaching profile with explicit `experimental: true`. Version 1 admits
-`marker-v1`, a maintainer test fixture, and `job-v1`, a finite-work article profile. Unknown
+`marker-v1`, a maintainer test fixture, `job-v1`, a finite-work article profile,
+and `cronjob-v1`, a UTC minute scheduling profile. Unknown
 profiles, versions, fields, and arbitrary manifests MUST be rejected before
 constructing an engine. Existing articles and `openLab` remain unchanged.
 
@@ -101,6 +102,72 @@ Snapshots MUST be deeply frozen, projected (no raw engine objects), byte-bounded
 and include explicit model/status/native provenance and budget usage. The
 enforced logical budgets and their measured boundary tests are specified in
 `KUBERNETES_LABS_SECURITY.md`. These are not an S7/browser CPU-isolation pass.
+
+### CronJob teaching subset (slice 2b)
+
+`cronjob-v1` admits typed `createCronJobs([{name, schedule, suspend,
+concurrencyPolicy, startingDeadlineSeconds, maxMissedRuns, maxRuns,
+successfulJobsHistoryLimit, failedJobsHistoryLimit, job}])` and
+`setSuspended(name, boolean)`. All fields are required. The nested `job` has
+the job-v1 fields except name. No arbitrary templates or native CronJob API
+submission is supported. Every CronJob, schedule decision and status is a
+**Markata teaching model**, never native Kubernetes evidence.
+
+The strict five-field schedule subset is `* * * * *`, `*/N * * * *`
+(N = 1–59), or a comma-separated ascending unique list of minutes 0–59
+followed by `* * * *`. No aliases, ranges, seconds, timezones, day/hour
+filters or leading zeros are accepted. Boundaries are UTC minute timestamps
+on `cluster.clock.nowMs()`, not elapsed time since Start and not Date.now().
+Admission starts strictly after the current clock timestamp; there is no
+initial historical catch-up. `step(ms)` uses the existing engine barrier,
+not wall-clock timers. A next-run marker is the next strictly future boundary.
+
+Only `Forbid` is supported. At reconciliation, a retained Job whose derived
+phase is neither Complete nor Failed blocks a due run; it is recorded as
+SkippedForbid, not queued or reported successful. Suspended boundaries are
+recorded as Suspended and are not replayed on resume. Deadline is an integer
+0–120 seconds (inclusive age boundary). On a jump, only the newest
+`maxMissedRuns` (1–2) eligible boundaries are considered. Older boundaries
+are counted as missed, not silently created; expired boundaries are counted
+separately. Each considered boundary has identity `<cron-name>-<UTC minute
+index>` and can create at most one registry Job. A monotonic processed-through
+watermark prevents duplicate events, zero steps and history eviction from
+recreating it. Work on a jump is bounded by the 120-second generation lifetime.
+
+`maxRuns` is 1–5 total created Jobs per generation. Admission reserves
+`maxRuns` registry Job slots plus the CronJob itself, and
+`maxRuns * (job.completions + job.backoffLimit)` native attempt slots.
+Reservations across CronJobs must fit the existing six-model/six-creation
+ceilings. Slots are never refunded by history trimming. Runs after the cap
+are recorded as RunLimit, not successful. Successful/failed history limits
+are independent integers 0–5. Only terminal Jobs are trimmed, oldest scheduled
+timestamp first. Trimming removes registry Job and native projections, not
+engine Pods or sticky ownership/terminal UID evidence: native Pods remain
+until whole-engine teardown. Late events for trimmed owned Pods still pass
+provenance checks and cannot restore trimmed Jobs. Status derives active,
+successful and failed retained counts from registry Jobs and exposes total
+created, trimmed, missed, expired and skipped counters plus at most two recent
+schedule decisions. Byte admission includes reservations and all ledgers.
+
+The self-contained `k8s-cronjob` fence supports name, title, schedule, suspend,
+startingDeadlineSeconds, maxMissedRuns, maxRuns, both history limits, and
+outcome. Defaults are every minute, false, 120, 1, 2, 1, 1 and success;
+Forbid and the single-attempt job-v1 template are fixed. Three separate scenes
+ask one question each: firing, Forbid overlap, terminal history trimming.
+Each scope retains the existing two-lab maximum. The renderer places each
+CronJob fence in its own explicit single-lab scope, capped at three such scenes
+per article, independently of the shared two-cluster article scope. Disposal
+of the containing scope MUST also dispose these nested scopes. Page-wide CPU
+and memory targets remain provisional, not enforced guarantees.
+Start allocates a distinct seeded engine and advances its clock to the next
+`:30` UTC anchor before starting the teaching generation; this leaves room
+to observe two runs within 120 seconds without rewriting minute schedules.
+Advance to next minute crosses exactly the displayed UTC boundary;
+Advance 1 second awaits Pod progress without crossing an invented schedule.
+The visible clock and next-run marker are model clock data. Job cards and
+completion counts require registry/owned native evidence. Static fallback
+retains YAML and the predicted explanation, with no live-looking empty chart.
+Mobile/light/dark and reduced-motion behavior uses the shared scene surface.
 
 ### Job teaching subset (slice 2a)
 

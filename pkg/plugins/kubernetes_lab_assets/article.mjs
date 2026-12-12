@@ -800,8 +800,8 @@ function articleStoreFor(element) {
 
 function storeForCluster(article, cluster, fixture = "readiness-probe") {
   const { stores } = article;
-  if (!stores.has(cluster)) stores.set(cluster, fixture === "job-v1"
-    ? new JobStore(article, fixture) : new ClusterStore(article, fixture));
+  if (!stores.has(cluster)) stores.set(cluster, fixture === "cronjob-v1" ? new CronJobStore(article, fixture)
+    : fixture === "job-v1" ? new JobStore(article, fixture) : new ClusterStore(article, fixture));
   return stores.get(cluster);
 }
 
@@ -858,12 +858,22 @@ class JobStore extends ClusterStore {
     }
   }
 
+  createInput(lab, view) {
+    lab.createJobs([{ name: view.dataset.cluster, outcome: view.dataset.outcome,
+      completions: Number(view.dataset.completions), parallelism: Number(view.dataset.parallelism),
+      backoffLimit: Number(view.dataset.backoffLimit) }]);
+  }
+
+  stepSize() { return 250; }
+
   async perform(operation) {
     if (operation === "reset") return super.perform(operation);
-    if (!["start", "advance"].includes(operation) || this.closed || this.busy
+    const operations = this.fixture === "cronjob-v1"
+      ? ["start", "advance-minute", "advance-second", "suspend"] : ["start", "advance"];
+    if (!operations.includes(operation) || this.closed || this.busy
         || !this.article.connected || this.cleanupReason || this.article.resetReason) return;
     if (operation === "start" && (this.lab || this.startBlockReason())) return;
-    if (operation === "advance" && !this.lab) return;
+    if (operation !== "start" && !this.lab) return;
     this.busy = true;
     if (operation === "start") this.article.ownership.ownedLabs.add(this);
     this.notify();
@@ -872,7 +882,7 @@ class JobStore extends ClusterStore {
         const engine = await resolveEngine();
         if (this.closed || !this.article.connected) return;
         if (typeof engine.openTeachingLab !== "function") throw new Error("Job teaching runtime is unavailable.");
-        const lab = engine.openTeachingLab({ experimental: true, profile: "job-v1", version: 1, seed: nextJobSeed++ });
+        const lab = engine.openTeachingLab({ experimental: true, profile: this.fixture, version: 1, seed: nextJobSeed++ });
         this.lab = lab;
         await lab.ready;
         if (this.closed || this.lab !== lab) return;
@@ -883,14 +893,16 @@ class JobStore extends ClusterStore {
           this.notify();
         });
         const view = [...this.views][0];
-        lab.createJobs([{ name: view.dataset.cluster, outcome: view.dataset.outcome,
-          completions: Number(view.dataset.completions), parallelism: Number(view.dataset.parallelism),
-          backoffLimit: Number(view.dataset.backoffLimit) }]);
+        this.createInput(lab, view);
         this.recordJob(await lab.step(0));
         this.startConverged = true;
+      } else if (operation === "suspend") {
+        const cron = this.jobSnapshot.cronJobs[0];
+        this.recordJob(this.lab.setSuspended(cron.name, !cron.suspend));
       } else {
-        this.jobTime += 250;
-        this.recordJob(await this.lab.step(250));
+        const ms = this.stepSize(operation);
+        this.jobTime += ms;
+        this.recordJob(await this.lab.step(ms));
       }
       this.message = "";
     } catch (error) {
@@ -903,6 +915,44 @@ class JobStore extends ClusterStore {
       this.notify();
       notifyArticles();
     }
+  }
+}
+
+class CronJobStore extends JobStore {
+  resetJobEvidence() {
+    super.resetJobEvidence();
+    this.cronLastKey = "";
+  }
+
+  createInput(lab, view) {
+    lab.createCronJobs([{ name: view.dataset.cluster, schedule: view.dataset.schedule,
+      suspend: view.dataset.suspend === "true", concurrencyPolicy: "Forbid",
+      startingDeadlineSeconds: Number(view.dataset.deadline), maxMissedRuns: Number(view.dataset.missed),
+      maxRuns: Number(view.dataset.runs), successfulJobsHistoryLimit: Number(view.dataset.successHistory),
+      failedJobsHistoryLimit: Number(view.dataset.failureHistory),
+      job: { completions: 1, parallelism: 1, backoffLimit: 0, outcome: view.dataset.outcome } }]);
+  }
+
+  stepSize(operation) {
+    return operation === "advance-second" ? 1000
+      : this.jobSnapshot.cronJobs[0].nextRunMs - this.jobSnapshot.clockMs;
+  }
+
+  recordJob(value) {
+    this.jobSnapshot = value;
+    const cron = value.cronJobs[0];
+    if (!cron) return;
+    const key = JSON.stringify([cron.status, cron.suspend, cron.decisions, value.models, value.native]);
+    if (key === this.cronLastKey) return;
+    this.cronLastKey = key;
+    const decision = cron.decisions.at(-1);
+    const time = new Date(value.clockMs).toISOString().slice(11, 19);
+    this.jobHistory.push(`${time} UTC · Markata model: ${cron.status.created} created, ${cron.status.active} active, `
+      + `${cron.status.trimmed} trimmed, ${cron.status.missed} missed, ${cron.status.expired} expired`
+      + `${decision ? ` · ${decision.identity}: ${decision.reason}` : ""}`
+      + value.native.map(pod => ` · native Pod ${pod.name} UID ${pod.uid}: ${pod.phase}`
+        + `${pod.exitCode === null ? "" : ` exit ${pod.exitCode}`}`).join(""));
+    if (this.jobHistory.length > 16) this.jobHistory.shift();
   }
 }
 
@@ -1579,6 +1629,102 @@ class JobComponent extends LabComponent {
       const item = document.createElement("li");
       item.textContent = text;
       return item;
+    }));
+  }
+}
+
+class CronJobComponent extends JobComponent {
+  setText(node, text) {
+    if (node.textContent !== text) node.textContent = text;
+  }
+
+  render() {
+    if (this.disposed) return;
+    const store = this.store;
+    const value = store.jobSnapshot;
+    const cron = value?.cronJobs[0];
+    if (!cron || reducedMotion.matches) {
+      for (const animation of this.getAnimations({ subtree: true })) animation.cancel();
+    }
+    const remaining = 120000 - (value?.elapsedMs ?? 0);
+    for (const button of this.buttons) {
+      const operation = button.dataset.operation;
+      const step = operation === "advance-minute" ? (cron ? cron.nextRunMs - value.clockMs : Infinity) : 1000;
+      button.disabled = store.busy || !!store.cleanupReason || !store.article.connected
+        || (operation === "start" && (!!store.lab || !!store.startBlockReason()))
+        || (operation !== "start" && operation !== "reset" && !store.lab)
+        || (operation.startsWith("advance-") && step > remaining);
+      button.setAttribute("aria-disabled", String(button.disabled));
+      if (operation === "suspend") button.textContent = cron?.suspend ? "Resume" : "Suspend";
+    }
+    this.reason.textContent = store.cleanupReason || (store.lab ? "" : store.startBlockReason()) || store.message
+      || (cron && remaining < 1000 ? "The 120-second simulated lifetime is used. Reset to begin again." : "");
+    this.reason.hidden = !this.reason.textContent;
+    const time = ms => new Date(ms).toISOString().slice(11, 19) + " UTC";
+    this.setText(this.querySelector("[data-cron-clock]"), cron ? time(value.clockMs) : "Start to see the clock");
+    this.setText(this.querySelector("[data-cron-next]"), cron ? time(cron.nextRunMs) : "Not started");
+    const decision = cron?.decisions.at(-1);
+    const caption = !cron ? "Start, then advance the engine clock."
+      : cron.suspend ? "Markata model suspended. Due boundaries will not create Jobs."
+      : decision ? `${time(decision.scheduledAtMs)} · ${decision.reason === "Created" ? "Markata Job created"
+        : decision.reason === "SkippedForbid" ? "Skipped: a Markata Job is still active"
+          : decision.reason === "RunLimit" ? "Skipped: generation run limit reached" : "Skipped while suspended"}.`
+        : "Waiting for the first UTC minute boundary.";
+    this.setText(this.output, caption);
+    this.output.setAttribute("aria-label", "Markata CronJob model status");
+    const count = this.querySelector("[data-cron-count]");
+    const score = cron ? `${cron.status.created} created · ${cron.status.active} active · ${cron.status.successful} successful retained · `
+      + `${cron.status.failed} failed retained · ${cron.status.skipped} skipped · ${cron.status.trimmed} trimmed`
+      : "Start to observe registry Jobs.";
+    if (count.textContent !== score) {
+      this.setText(count, score);
+      if (cron) this.react(count, "exit");
+    }
+    const tape = this.querySelector("[data-cron-schedule]");
+    tape.hidden = !cron;
+    tape.replaceChildren(...(cron?.decisions ?? []).map(item => {
+      const mark = document.createElement("span");
+      mark.dataset.reason = item.reason;
+      mark.textContent = `${time(item.scheduledAtMs)} · ${item.reason === "SkippedForbid" ? "Skipped · Forbid" : item.reason}`;
+      return mark;
+    }));
+    const container = this.querySelector("[data-cron-jobs]");
+    const jobs = value?.models ?? [];
+    const names = new Set(jobs.map(job => job.name));
+    for (const card of container.querySelectorAll("[data-cron-job]")) if (!names.has(card.dataset.cronJob)) card.remove();
+    if (!jobs.length) container.textContent = cron ? "No retained Markata Jobs." : "No live Jobs before Start.";
+    for (const job of jobs) {
+      let card = [...container.children].find(child => child.dataset.cronJob === job.name);
+      if (!card) {
+        if (!container.querySelector("[data-cron-job]")) container.replaceChildren();
+        card = document.createElement("div");
+        card.className = "k8s-pod k8s-job__pod k8s-cronjob__job";
+        card.dataset.cronJob = job.name;
+        const title = document.createElement("strong");
+        title.textContent = `Job · ${time(job.scheduledAtMs)}`;
+        const chip = document.createElement("span");
+        chip.className = "k8s-pod__lamp k8s-job__chip";
+        chip.dataset.cronPhase = "";
+        const detail = document.createElement("span");
+        detail.dataset.cronPod = "";
+        card.append(title, chip, detail);
+        container.append(card);
+        this.react(card, "enter");
+      }
+      const phase = job.status.phase === "Complete" ? "Succeeded" : job.status.phase;
+      const changed = card.dataset.phase !== phase;
+      card.dataset.phase = phase;
+      this.setText(card.querySelector("[data-cron-phase]"), `Markata Job · ${job.status.phase}`);
+      const pods = value.native.filter(pod => pod.name.startsWith(`teaching-${job.name}-`));
+      this.setText(card.querySelector("[data-cron-pod]"), pods.length
+        ? pods.map(pod => `Native Pod · ${pod.phase}${pod.exitCode === null ? "" : ` · exit ${pod.exitCode}`}`).join("; ")
+        : "Native Pod not observed yet.");
+      if (changed && ["Complete", "Failed"].includes(job.status.phase)) this.react(card, "exit");
+    }
+    this.querySelector("[data-cron-history]").replaceChildren(...store.jobHistory.map(text => {
+      const row = document.createElement("li");
+      row.textContent = text;
+      return row;
     }));
   }
 }
@@ -3871,6 +4017,12 @@ function dispose(root) {
   if (!(root instanceof Element) || !root.hasAttribute("data-markata-k8s-scope")) {
     return Promise.reject(new TypeError("Expected an explicit Kubernetes lab scope root."));
   }
+  const scopes = [...root.querySelectorAll("[data-markata-k8s-scope]")];
+  if (scopes.length) return Promise.all([disposeScope(root), ...scopes.map(disposeScope)]).then(() => {});
+  return disposeScope(root);
+}
+
+function disposeScope(root) {
   const article = articles.get(root);
   if (article) closeArticle(article);
   const ownership = scopeOwnership.get(root);
@@ -3927,6 +4079,7 @@ for (const [name, component] of [
   ["markata-k8s-workspace", WorkspaceComponent],
   ["markata-k8s-scene", SceneComponent],
   ["markata-k8s-job", JobComponent],
+  ["markata-k8s-cronjob", CronJobComponent],
 ]) {
   if (!customElements.get(name)) customElements.define(name, component);
 }
