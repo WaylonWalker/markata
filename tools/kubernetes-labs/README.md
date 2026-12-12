@@ -71,7 +71,10 @@ finite image exits and Markata Job conditions through the self-contained
 Set `JOB_CAPTURE_DIR` on `npm run test:article` to retain desktop/mobile,
 light/dark and static evidence captures outside the repository.
 The `cronjobs/` article exercises UTC minute boundaries, Forbid overlap and
-history trimming through three separately scoped `k8s-cronjob` scenes.
+history trimming through three `k8s-cronjob` question views in one scope.
+The existing two-live-engine cap applies across all lab kinds, including
+completed and draining engines. Reset a finished scene before starting the
+third. Components emit no nested roots; disposal remains non-recursive.
 Its engine starts at the next `:30` UTC anchor before the teaching generation;
 minute intervals are never accelerated. Set `CRONJOB_CAPTURE_DIR` to capture
 desktop/mobile, light/dark, skipped and trimmed states outside the repository.

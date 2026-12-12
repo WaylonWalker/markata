@@ -13,6 +13,10 @@ A CronJob decides **when to start work**. A Job decides whether that work
 finished. These scenes use a **Markata teaching model**, not native Kubernetes
 CronJobs. The Jobs reuse the [finite Job model](kubernetes-job-lab.md);
 their Pods and exit codes come from the simulated engine.
+All three questions share one article scope with room for **two live engines**.
+A completed Job still occupies its engine slot. If Start reports that two
+cluster instances already exist, Reset a finished scene and wait for cleanup
+before starting another.
 
 ## When does the clock fire a Job?
 
@@ -96,10 +100,13 @@ can never create twice, even after history trimming or repeated clock steps.
 `maxRuns` accepts 1–5; each reserves one single-attempt Job and Pod before
 starting. The CronJob plus all its possible Jobs must fit six model objects;
 all native attempts must fit six creations. Both history limits accept 0–5.
-Each fence gets a separate explicit single-lab scope, with at most three
-CronJob scenes per article. The shared article scope still allows two named
-native/Job labs. Containing-scope disposal closes the nested scenes as well.
-This is not a page-wide CPU or memory guarantee.
+At most three CronJob question views may be declared per article, but they
+share its single scope and the same two-live-engine cap as native/Job labs.
+Starting, running and draining engines all consume slots; declarations alone
+do not allocate an engine. No fence creates a nested scope. Dispose the one
+article root to retire all its scenes, without recursive disposal. Hosts with
+multiple independent roots must dispose each explicitly and may impose a
+stricter aggregate limit; this is not a page-wide CPU or memory guarantee.
 
 The 64-unit work, eight-unit step and 120-second generation budgets remain
 unchanged. Too many tiny steps or repeated events explicitly close the

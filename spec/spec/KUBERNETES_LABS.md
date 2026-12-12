@@ -154,11 +154,16 @@ startingDeadlineSeconds, maxMissedRuns, maxRuns, both history limits, and
 outcome. Defaults are every minute, false, 120, 1, 2, 1, 1 and success;
 Forbid and the single-attempt job-v1 template are fixed. Three separate scenes
 ask one question each: firing, Forbid overlap, terminal history trimming.
-Each scope retains the existing two-lab maximum. The renderer places each
-CronJob fence in its own explicit single-lab scope, capped at three such scenes
-per article, independently of the shared two-cluster article scope. Disposal
-of the containing scope MUST also dispose these nested scopes. Page-wide CPU
-and memory targets remain provisional, not enforced guarantees.
+All three CronJob questions share the article's single explicit scope and its
+existing two-live-lab maximum, including starting, running and draining engines.
+Up to three CronJob scenes may be declared; declarations do not allocate engines.
+A third Start MUST remain blocked with the existing honest capacity message
+until a previously started scene is Reset and cleanup is confirmed. Completing
+a Job does not free its engine slot. Native and Job scenes share the same cap.
+No fence emits a child scope root, and disposal MUST remain non-recursive:
+dispose the article's one root to retire every view and owned engine in it.
+Independent host roots still have independent caps; page-wide CPU and memory
+targets remain provisional, not enforced guarantees.
 Start allocates a distinct seeded engine and advances its clock to the next
 `:30` UTC anchor before starting the teaching generation; this leaves room
 to observe two runs within 120 seconds without rewriting minute schedules.
@@ -693,8 +698,8 @@ Hosts sanitizing interactive renderer output MUST preserve this contract:
 
 | Surface | Elements / attributes |
 | --- | --- |
-| Components | `markata-k8s-view`, `markata-k8s-topology`, `markata-k8s-action`, `markata-k8s-readiness`, `markata-k8s-workspace`. YAML and kubectl fences use workspace components with `data-part="editor"` / `"terminal"`; map/all use `"map"` / `"all"`. Reserve `markata-k8s-traffic` with `data-cluster` / `data-fixture` for the planned `k8s-traffic` fence; this reservation does not advertise traffic support at the reference commit. |
-| Component configuration | `data-cluster`, `data-fixture`, `data-operation`; readiness uses `data-baseline`, `data-probe`; workspace uses `data-part`. Preserve `data-markata-k8s-scope`, not URL-override attributes. Definitions are resolved by Go, not embedded as raw YAML/JSON configuration scripts. |
+| Components | `markata-k8s-view`, `markata-k8s-topology`, `markata-k8s-action`, `markata-k8s-readiness`, `markata-k8s-workspace`, `markata-k8s-scene`, `markata-k8s-job`, `markata-k8s-cronjob`. YAML and kubectl fences use workspace components with `data-part="editor"` / `"terminal"`; map/all use `"map"` / `"all"`. Reserve `markata-k8s-traffic` with `data-cluster` / `data-fixture` for the planned `k8s-traffic` fence; this reservation does not advertise traffic support at the reference commit. Preserving a component is not a claim that every renderer adapter supports its fence; unsupported adapters retain their diagnostic behavior. |
+| Component configuration | `data-cluster`, `data-fixture`, `data-operation`; readiness uses `data-baseline`, `data-probe`; workspace uses `data-part`; scene uses `data-moment`, `data-baseline`. Job uses `data-outcome`, `data-completions`, `data-parallelism`, `data-backoff-limit`. CronJob uses `data-schedule`, `data-suspend`, `data-deadline`, `data-missed`, `data-runs`, `data-success-history`, `data-failure-history`, `data-outcome`. Preserve `data-markata-k8s-scope` only on the one outer root, not child components or URL-override attributes. Definitions are resolved by Go, not embedded as raw YAML/JSON configuration scripts. |
 | Fallback and hydrated content | `div`, `figure`, `figcaption`, `section`, `header`, `article`, `details`, `summary`, `dl`, `dt`, `dd`, `ol`, `ul`, `li`, `table`, `caption`, `thead`, `tbody`, `tr`, `th`, `td`, `output`, `textarea`, `input` (text only), `button`, `pre`, `code`, `label`, `small`, `strong`, `span`, `p`, `h3`, `h4` |
 | Runtime and accessibility attributes | Renderer-owned state/configuration/control/observation `data-*` attributes, never URL overrides; `aria-*`, `role`, `tabindex`, `hidden`, `inert`, `disabled`, `open`, `class`, `id`, `type`, `for`, `value`, `rows`, `cols`, `readonly`, `spellcheck`, `scope`, `colspan`. Preserve text and labels; do not allow authored event-handler attributes. |
 

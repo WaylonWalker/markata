@@ -529,9 +529,10 @@ step is not proof of completion. Label skipped boundaries honestly and retain
 model/native provenance; never call this native Kubernetes CronJob status.
 Successful/failed history limits are 0–5, maxRuns 1–5, and maxMissedRuns 1–2;
 the deadline is 0–120 seconds. Slots are reserved before creation and not
-refunded by trimming. Native Pods remain until Reset. Each scene has its own
-explicit single-lab scope, capped at three per article; the shared article
-scope's two-lab limit is unchanged. Containing-scope disposal closes nested
-scenes. Keep one question per scene, observed Job cards, bounded evidence,
+refunded by trimming. Native Pods remain until Reset. All questions share one
+article scope: up to three question views, but only two live engines shared
+with native/Job labs. A completed Job keeps its slot until Reset confirms
+cleanup. Never add nested scope roots or recursive disposal; dispose each
+explicit host root separately. Keep one question per scene, observed Job cards, bounded evidence,
 mobile/light/dark, reduced motion and predicted static fallback. See
 `docs/guides/kubernetes-cronjob-lab.md`.

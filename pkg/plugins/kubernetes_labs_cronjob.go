@@ -88,8 +88,7 @@ job:
   backoffLimit: 0
   outcome: %s`, c.Name, c.Schedule, c.Suspend, c.StartingDeadlineSeconds, c.MaxMissedRuns,
 		c.MaxRuns, c.SuccessfulJobsHistoryLimit, c.FailedJobsHistoryLimit, c.Outcome)
-	return fmt.Sprintf(`<section data-markata-k8s-scope>
-<markata-k8s-cronjob data-cluster=%q data-fixture="cronjob-v1" data-schedule=%q data-suspend="%t" data-deadline="%d" data-missed="%d" data-runs="%d" data-success-history="%d" data-failure-history="%d" data-outcome=%q>
+	return fmt.Sprintf(`<markata-k8s-cronjob data-cluster=%q data-fixture="cronjob-v1" data-schedule=%q data-suspend="%t" data-deadline="%d" data-missed="%d" data-runs="%d" data-success-history="%d" data-failure-history="%d" data-outcome=%q>
 <figure class="k8s-scene k8s-job k8s-cronjob">
 <div class="k8s-scene__main">
 <figcaption class="k8s-scene__head"><h3 class="k8s-scene__question">%s</h3>
@@ -106,7 +105,7 @@ job:
 <details class="k8s-scene__evidence"><summary>Observed evidence (latest 16 changes)</summary><ol class="k8s-scene__ledger" data-cron-history></ol></details>
 </div>
 <details class="k8s-scene__yaml" open><summary>YAML <span class="k8s-scene__yaml-label">Teaching registry</span></summary><pre tabindex="0"><code>%s</code></pre></details>
-</figure></markata-k8s-cronjob></section>`, c.Name, html.EscapeString(c.Schedule), c.Suspend,
+</figure></markata-k8s-cronjob>`, c.Name, html.EscapeString(c.Schedule), c.Suspend,
 		c.StartingDeadlineSeconds, c.MaxMissedRuns, c.MaxRuns, c.SuccessfulJobsHistoryLimit,
 		c.FailedJobsHistoryLimit, c.Outcome, html.EscapeString(c.Title), html.EscapeString(registryYAML))
 }

@@ -287,7 +287,12 @@ two model objects and one projected native Pod. These are per-generation
 logical JSON measurements, not page-wide heap/RSS or CPU guarantees.
 All scenes fit the same six-model/six-creation, 16 KiB snapshot and 32 KiB
 retention ceilings. Desktop/mobile light/dark and static captures are exercised
-by the article smoke test; containing-scope disposal closes all three engines.
+by the article smoke test. The three question views now share one scope:
+at most two engines can be live, including completed Jobs whose engines have
+not been Reset. The third Start shows the capacity reason until confirmed
+cleanup releases a slot. Non-recursive disposal of that one root retires all
+three views and the at-most-two owned engines. No nested scope roots or
+unmeasured five-live-lab article are admitted.
 
 The broader S7 gate
 and all targets below remain provisional.

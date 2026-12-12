@@ -4896,9 +4896,11 @@ For finite scheduled work, the self-contained `k8s-cronjob` fence accepts
 `name`, optional `title`, UTC minute `schedule`, `suspend`,
 `startingDeadlineSeconds` (0–120), `maxMissedRuns` (1–2), `maxRuns` (1–5),
 both successful/failed Jobs history limits (0–5), and `outcome` success/failure.
-It fixes Forbid concurrency and a single-attempt job-v1 template. Each scene
-owns an isolated scope, at most three scenes per article, without raising
-the shared scope's two-lab limit or the six-model/six-Pod generation budgets.
+It fixes Forbid concurrency and a single-attempt job-v1 template. Up to three
+question views share one article scope; at most two engines can be live across
+CronJob, Job and native labs. Reset a finished scene to release a slot after
+confirmed cleanup. No nested scope roots or recursive disposal are supported.
+The six-model/six-Pod generation budgets are unchanged.
 Visible clocks, schedule decisions and Job status are **Markata models**;
 Pod phases and exit codes are observed native engine evidence. No native
 CronJob, full cron/timezone, arbitrary image or garbage-collection claim.

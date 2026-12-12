@@ -199,6 +199,26 @@ Also load the new result's ordered asset tags; `innerHTML` alone does not
 execute scripts. Handle a rejected replacement promise with the host's visible
 error UI. `appearance_bridge=True` performs disposal before its own replacements.
 
+Keep scope roots flat: never wrap one renderer scope inside another or add a
+scope marker to an individual scene. `dispose(root)` retires only that exact
+root; it never recurses into descendants. Starting, running and draining labs
+share the two-live-engine limit in a root. Three question views can share that
+root, but the third Start reports capacity until Reset confirms cleanup of
+another engine; a completed Job alone does not release its slot.
+
+Sanitizers used with published interactive article fragments must preserve
+`markata-k8s-job` and `markata-k8s-cronjob` alongside the other lab components.
+Both need `data-cluster`, `data-fixture`, `data-operation`, renderer-owned
+control/evidence markers, classes, text and accessibility attributes. Job also
+uses `data-outcome`, `data-completions`, `data-parallelism`, `data-backoff-limit`.
+CronJob uses `data-schedule`, `data-suspend`, `data-deadline`, `data-missed`,
+`data-runs`, `data-success-history`, `data-failure-history`, `data-outcome`.
+Preserve `data-markata-k8s-scope` on the one outer root only. This allowlist
+does not enable a fence that an adapter does not support; its unsupported-fence
+diagnostic remains authoritative. Never allow authored event handlers or
+`data-engine-url`. See the [host contract](../../spec/spec/KUBERNETES_LABS.md)
+for the complete interactive and separate static sanitizer surfaces.
+
 The linked example uses `script-src 'self'` for module/engine loads and
 `connect-src 'none'` for the simulation. For `inline_assets=True`, hash each
 lab asset's **exact decoded `content` bytes**, or apply a nonce to every emitted

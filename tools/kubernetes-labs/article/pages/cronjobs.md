@@ -10,6 +10,9 @@ tags:
 
 A schedule starts work; an observed exit completes it. These are **Markata
 teaching models**, not native Kubernetes CronJobs. Each scene owns its engine.
+The three questions share one scope with at most **two live engines**.
+Completing a Job does not free a slot. Reset a finished scene before starting
+the third; Start explains when capacity is full and waits for confirmed cleanup.
 
 ## When does the clock fire a Job?
 

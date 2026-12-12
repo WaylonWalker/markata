@@ -16,9 +16,12 @@ successfulJobsHistoryLimit: 0
 	}
 	for _, text := range []string{"markata-k8s-cronjob", "Markata CronJob model", "data-cron-clock",
 		"data-cron-next", "data-cron-jobs", "data-cron-history", "JavaScript is required",
-		"k8s-scene__stage", "concurrencyPolicy: Forbid", `data-markata-k8s-scope`, "Teaching registry"} {
+		"k8s-scene__stage", "concurrencyPolicy: Forbid", "Teaching registry"} {
 		if !strings.Contains(rendered, text) {
 			t.Errorf("missing %q", text)
+		}
+		if strings.Contains(rendered, "data-markata-k8s-scope") {
+			t.Fatal("a CronJob component must not emit a nested scope root")
 		}
 	}
 	for _, fields := range []string{"image: bad", "concurrencyPolicy: Replace", "maxRuns: 6",
@@ -38,8 +41,9 @@ successfulJobsHistoryLimit: 0
 	three := body + strings.ReplaceAll(body, "name: schedule", "name: overlap") +
 		strings.ReplaceAll(body, "name: schedule", "name: history")
 	rendered, _, err = renderLabFences(three)
-	if err != nil || strings.Count(rendered, `data-markata-k8s-scope`) != 3 {
-		t.Fatalf("three separate single-lab scopes: %v", err)
+	if err != nil || strings.Count(rendered, "<markata-k8s-cronjob ") != 3 ||
+		strings.Contains(rendered, "data-markata-k8s-scope") {
+		t.Fatalf("three questions share the containing scope without nested roots: %v", err)
 	}
 	_, _, err = renderLabFences(three + strings.ReplaceAll(body, "name: schedule", "name: fourth"))
 	if err == nil {

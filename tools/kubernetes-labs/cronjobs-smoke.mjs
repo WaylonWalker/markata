@@ -40,6 +40,8 @@ export async function checkCronJobs({ command, evaluate, until, origin, requests
   await command("Page.navigate", { url: `${origin}/cronjobs/` });
   await until(`${host("schedule")}?.querySelector('button[data-operation=start]')`);
   assert.equal(await evaluate("document.querySelectorAll('markata-k8s-cronjob').length"), 3);
+  assert.equal(await evaluate("document.querySelectorAll('[data-markata-k8s-scope]').length"), 1, "all questions use the one emitted article scope");
+  assert.ok(await evaluate("(()=>{const views=[...document.querySelectorAll('markata-k8s-cronjob')];return views.every(h=>h.store.article===views[0].store.article)})()"), "three stores share one scope's admission");
   assert.ok(await evaluate("Array.from(document.querySelectorAll('markata-k8s-cronjob')).every(h=>!h.store.lab)"), "mount allocates no engines");
   assert.equal(await evaluate(`${host("schedule")}.querySelectorAll('[data-cron-job]').length`), 0);
   assert.ok(await evaluate(`${host("schedule")}.querySelector('[data-cron-schedule]').hidden`));
@@ -78,6 +80,15 @@ export async function checkCronJobs({ command, evaluate, until, origin, requests
   assert.notEqual(skipped.native[0].uid, success.native[0].uid, "distinct trusted seeds");
   await capture("forbid-skipped", "overlap");
   await complete("overlap");
+  assert.equal(await evaluate(`${host("history")}.querySelector('button[data-operation=start]').disabled`), true, "third live engine is blocked");
+  await evaluate(`${host("history")}.store.perform("start")`);
+  assert.equal(await evaluate(`${host("history")}.store.lab`), null, "direct Start cannot bypass the two-live-lab cap");
+  assert.match(await evaluate(`${host("history")}.querySelector('[data-reason]').textContent`), /two cluster instances/);
+  assert.equal(await evaluate("Array.from(document.querySelectorAll('markata-k8s-cronjob')).filter(h=>h.store.lab).length"), 2);
+  await capture("capacity-blocked", "history");
+  await click("schedule", "reset");
+  assert.equal(await evaluate(`${host("schedule")}.querySelectorAll('[data-cron-job]').length`), 0);
+  assert.equal(await evaluate(`${host("schedule")}.store.jobHistory.length`), 0);
   await click("history", "start");
   await click("history", "advance-minute");
   await complete("history");
@@ -100,11 +111,8 @@ export async function checkCronJobs({ command, evaluate, until, origin, requests
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await until("Array.from(document.querySelectorAll('markata-k8s-cronjob')).every(h=>h.getAnimations({subtree:true}).length===0)");
   assert.ok([success, skipped, history].every(value => value.usage.work <= 64 && value.usage.creations <= 6 && value.usage.models <= 6));
-  await click("schedule", "reset");
-  assert.equal(await evaluate(`${host("schedule")}.querySelectorAll('[data-cron-job]').length`), 0);
-  assert.equal(await evaluate(`${host("schedule")}.store.jobHistory.length`), 0);
   await evaluate(`globalThis.oldCronViews=Array.from(document.querySelectorAll('markata-k8s-cronjob'));markataKubernetesLabs.dispose(document.querySelector('[data-markata-k8s-scope]'))`);
-  assert.ok(await evaluate("oldCronViews.every(h=>h.disposed&&!h.store.lab&&h.store.jobHistory.length===0&&h.getAnimations({subtree:true}).length===0)"), "containing scope disposes all three nested engines and listeners");
+  assert.ok(await evaluate("oldCronViews.every(h=>h.disposed&&!h.store.lab&&h.store.jobHistory.length===0&&h.getAnimations({subtree:true}).length===0)"), "the single scope disposes its two live engines and all three question views");
   await command("Emulation.setScriptExecutionDisabled", { value: true });
   try {
     await command("Page.navigate", { url: `${origin}/cronjobs/` });

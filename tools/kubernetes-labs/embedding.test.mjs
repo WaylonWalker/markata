@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { openTeachingLab } from "./teaching.mjs";
 
 let moduleID = 0;
 class ElementStub {
@@ -17,6 +18,7 @@ class ElementStub {
   querySelector() { return null; }
   setAttribute() {}
   append() {}
+  getAnimations() { return []; }
 }
 
 async function runtime() {
@@ -40,9 +42,13 @@ async function runtime() {
   globalThis.MutationObserver = class { observe() {} disconnect() {} };
   await import(`../../pkg/plugins/kubernetes_lab_assets/article.mjs?embedding=${++moduleID}`);
   const root = () => { const element = new ElementStub(); element.root = element; return element; };
-  const view = (scope, cluster) => {
-    const component = new (definitions.get("markata-k8s-view"))(scope);
-    component.dataset = { cluster, fixture: "selector-match" };
+  const view = (scope, cluster, fixture = "selector-match") => {
+    const name = fixture === "cronjob-v1" ? "markata-k8s-cronjob"
+      : fixture === "job-v1" ? "markata-k8s-job" : "markata-k8s-view";
+    const component = new (definitions.get(name))(scope);
+    component.dataset = { cluster, fixture, schedule: "* * * * *", suspend: "false",
+      deadline: "120", missed: "1", runs: "2", successHistory: "1", failureHistory: "1",
+      outcome: "success", completions: "1", parallelism: "1", backoffLimit: "0" };
     component.render = () => {};
     component.connectedCallback();
     return component;
@@ -50,7 +56,7 @@ async function runtime() {
   return { root, view, definitions };
 }
 
-function engine({ close = async () => {}, ready = Promise.resolve() } = {}) {
+function engine({ close = async () => {}, ready = Promise.resolve(), teaching = false } = {}) {
   let opened = 0;
   globalThis.markataKubernetesEngine = {
     version: 1,
@@ -62,6 +68,7 @@ function engine({ close = async () => {}, ready = Promise.resolve() } = {}) {
         resourceSnapshot: () => [], waitForConvergence: async () => {},
       };
     },
+    ...(teaching && { openTeachingLab(options) { opened++; return openTeachingLab(options); } }),
   };
   return () => opened;
 }
@@ -79,6 +86,45 @@ test("explicit scopes isolate same-name stores and each admit two labs", async (
   assert.equal(opened(), 4);
   assert.equal(c.store.lab, null);
   await Promise.all([markataKubernetesLabs.dispose(first), markataKubernetesLabs.dispose(second)]);
+});
+
+test("CronJob, Job and native scenes share the two-live-lab scope cap and reset releases one slot", async () => {
+  const { root, view } = await runtime();
+  const scope = root();
+  const first = view(scope, "schedule", "cronjob-v1"), second = view(scope, "overlap", "cronjob-v1");
+  const third = view(scope, "batch", "job-v1"), fourth = view(scope, "native");
+  const opened = engine({ teaching: true });
+  try {
+    await Promise.all([first, second, third, fourth].map(item => item.store.perform("start")));
+    assert.equal(opened(), 2);
+    assert.ok(first.store.lab && second.store.lab);
+    assert.equal(third.store.lab, null);
+    assert.equal(fourth.store.lab, null);
+    assert.match(third.store.startBlockReason(), /two cluster instances/);
+    assert.match(fourth.store.startBlockReason(), /two cluster instances/);
+    await first.store.perform("reset");
+    await third.store.perform("start");
+    assert.equal(opened(), 3);
+    assert.ok(third.store.lab);
+    assert.equal(fourth.store.lab, null);
+    assert.match(fourth.store.startBlockReason(), /two cluster instances/);
+  } finally { await markataKubernetesLabs.dispose(scope); }
+});
+
+test("disposing a scope never recursively retires descendant scope roots", async () => {
+  const { root, view } = await runtime();
+  const parent = root(), child = root();
+  const a = view(parent, "a"), b = view(child, "b");
+  engine();
+  await Promise.all([a.store.perform("start"), b.store.perform("start")]);
+  // Malformed host nesting cannot turn root disposal into recursive teardown.
+  parent.querySelectorAll = () => [child];
+  try {
+    await markataKubernetesLabs.dispose(parent);
+    assert.equal(a.store.closed, true);
+    assert.equal(b.store.closed, false);
+    assert.ok(b.store.lab);
+  } finally { await markataKubernetesLabs.dispose(child); }
 });
 
 test("global engine wins, invalid global reports only safe text, repeated registration reuses registry", async () => {

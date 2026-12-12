@@ -881,6 +881,8 @@ class JobStore extends ClusterStore {
       if (operation === "start") {
         const engine = await resolveEngine();
         if (this.closed || !this.article.connected) return;
+        const reason = this.startBlockReason();
+        if (reason) { this.message = reason; return; }
         if (typeof engine.openTeachingLab !== "function") throw new Error("Job teaching runtime is unavailable.");
         const lab = engine.openTeachingLab({ experimental: true, profile: this.fixture, version: 1, seed: nextJobSeed++ });
         this.lab = lab;
@@ -4017,12 +4019,6 @@ function dispose(root) {
   if (!(root instanceof Element) || !root.hasAttribute("data-markata-k8s-scope")) {
     return Promise.reject(new TypeError("Expected an explicit Kubernetes lab scope root."));
   }
-  const scopes = [...root.querySelectorAll("[data-markata-k8s-scope]")];
-  if (scopes.length) return Promise.all([disposeScope(root), ...scopes.map(disposeScope)]).then(() => {});
-  return disposeScope(root);
-}
-
-function disposeScope(root) {
   const article = articles.get(root);
   if (article) closeArticle(article);
   const ownership = scopeOwnership.get(root);
