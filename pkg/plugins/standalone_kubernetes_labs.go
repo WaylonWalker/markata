@@ -105,8 +105,9 @@ func (r *StandaloneResult) renderStandaloneLabs(body, mode string) string {
 			component = strings.ReplaceAll(component, "JavaScript is required to start this fixed simulation.", "Interactive lab unavailable in this view.")
 			component = strings.ReplaceAll(component, "JavaScript is required.", "Interactive lab unavailable in this view.")
 			out.WriteString(component)
+		} else if mode == labModeStatic {
+			out.WriteString(f.staticComponent(defs))
 		}
-		out.WriteString(f.staticComponent(defs))
 	}
 	out.WriteString(body[last:])
 	out.WriteString("</div>\n")

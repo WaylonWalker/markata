@@ -82,7 +82,7 @@ func TestStandaloneKubernetesLabs_Modes(t *testing.T) {
 				}
 				return
 			}
-			for _, want := range []string{`<div data-markata-k8s-scope>`, `class="k8s-static"`, "Recorded selector evidence, not live", "&lt;safe &amp; title&gt; :lucide-heart:"} {
+			for _, want := range []string{`<div data-markata-k8s-scope>`, "&lt;safe &amp; title&gt; :lucide-heart:"} {
 				if !strings.Contains(r.HTML, want) {
 					t.Fatalf("missing %q in %s", want, r.HTML)
 				}
@@ -92,6 +92,9 @@ func TestStandaloneKubernetesLabs_Modes(t *testing.T) {
 			}
 			if mode == "static" {
 				assertStaticLabAllowlist(t, r.HTML)
+				if !strings.Contains(r.HTML, "Recorded selector evidence, not live") {
+					t.Fatal("static fallback must label recorded evidence")
+				}
 				if r.BodyEndHTML != "" {
 					t.Fatal("static labs must not request scripts")
 				}
@@ -108,6 +111,28 @@ func TestStandaloneKubernetesLabs_Modes(t *testing.T) {
 		if err != nil || r.Features["kubernetes_labs"] || r.Features["kubernetes_labs_error"] || strings.Contains(r.HTML, "data-markata-k8s-scope") {
 			t.Fatalf("empty lab group changed output: %v, %v", r, err)
 		}
+	}
+}
+
+func TestStandaloneKubernetesLabs_OneFallbackPerFence(t *testing.T) {
+	source := standaloneLabExample() + labMarkdown("topology", "cluster: demo\ntitle: Topology fallback")
+	for _, mode := range []string{"static", "interactive"} {
+		t.Run(mode, func(t *testing.T) {
+			r, err := RenderStandalone(source, StandaloneOptions{KubernetesLabs: mode})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Count(r.HTML, "<figure") != 2 || strings.Count(r.HTML, "&lt;safe &amp; title&gt;") != 1 || strings.Count(r.HTML, "Topology fallback") != 1 {
+				t.Fatalf("each visible fence must emit exactly one fallback: %s", r.HTML)
+			}
+			if mode == "interactive" {
+				if strings.Contains(r.HTML, `class="k8s-static"`) || strings.Count(r.HTML, "<markata-k8s-") != 2 {
+					t.Fatalf("interactive components must not have duplicate static figures: %s", r.HTML)
+				}
+			} else if strings.Count(r.HTML, `class="k8s-static"`) != 2 || strings.Contains(r.HTML, "<markata-k8s-") {
+				t.Fatalf("static mode must emit only its read-only fallback: %s", r.HTML)
+			}
+		})
 	}
 }
 
