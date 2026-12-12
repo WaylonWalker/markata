@@ -2,6 +2,12 @@
 
 Status: experimental. Issue #2264 tracks the runtime and #2265 tracks the local fixed-fixture article. The syntax is provisional. See #2263 for the roadmap.
 
+The current security baseline and the proposed isolation, input, resource, and
+disposal gate are documented in
+[KUBERNETES_LABS_SECURITY.md](KUBERNETES_LABS_SECURITY.md). That spec
+distinguishes behavior present on main from proposed S7 requirements; it does
+not claim the proposed security gate is implemented.
+
 ## Engine boundary
 
 Pin `@ngrok/webernetes` 0.6.1 (Apache-2.0; preserve LICENSE and NOTICE on redistribution). The published tarball and installed package metadata were checked at 0.6.1; the tarball contains `LICENSE` and `NOTICE`, and the committed npm lockfile pins the resolved dependency graph. Keep the engine behind a Markata-owned adapter. No engine import on ordinary pages. No Node.js requirement for site authors or readers, no CDN, no real Kubernetes credentials.

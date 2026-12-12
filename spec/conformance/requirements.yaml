@@ -73,3 +73,30 @@ requirements:
     tests: []
     status: partial
     notes: markata-go exposes dynamic Extra fields rather than the runtime schema-composition API described by the portable spec.
+  - id: LAB-SEC-001
+    level: MUST
+    scope: markata-go
+    summary: Kubernetes lab simulation traffic is isolated from ambient browser networking, including redirects and workload-originated requests.
+    spec: spec/spec/KUBERNETES_LABS_SECURITY.md
+    implementation: []
+    tests: []
+    status: planned
+    notes: Proposed S7 gate; current main rejects caller-selected request targets but does not establish this broader boundary.
+  - id: LAB-SEC-002
+    level: MUST
+    scope: markata-go
+    summary: Kubernetes lab authoring and reader inputs use a closed, bounded schema and rejected data cannot reach public output or storage.
+    spec: spec/spec/KUBERNETES_LABS_SECURITY.md
+    implementation: []
+    tests: []
+    status: planned
+    notes: Proposed S7 gate. If PR #2349 lands, this includes its editable YAML, simulated kubectl input, and command output; #2349 is not in the reference main commit.
+  - id: LAB-SEC-003
+    level: MUST
+    scope: markata-go
+    summary: Kubernetes lab execution enforces measured resource/output limits and disposes owned work within a verified cancellation boundary.
+    spec: spec/spec/KUBERNETES_LABS_SECURITY.md
+    implementation: []
+    tests: []
+    status: planned
+    notes: Proposed S7 gate; CPU, memory, object, action, output, and disposal ceilings in the spec are provisional and are not current main guarantees.
