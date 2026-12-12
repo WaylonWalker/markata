@@ -51,6 +51,24 @@ commit, push, and sync endpoints MUST be rejected, even from a stale browser
 tab. Local editors MAY retain those advanced Git actions. Isolated publication
 MUST NOT change the builder's checked-out branch.
 
+The hosted editor and Git publisher MUST use a persistent authoring checkout
+separate from Builder Admin's source checkout when isolated workspace mode is
+enabled. The editor MAY leave unsent drafts and local Git history in its own
+checkout. Builder Admin MUST build only from its source checkout. Publication
+MUST create an origin commit for the reviewed post without changing either
+checkout's branch or index. A new authoring volume MAY be bootstrapped from a
+legacy shared checkout once. Bootstrap MUST retain a complete copy of its Git
+history and working files, then start the active checkout at the configured
+origin branch with any local-only posts and unsent drafts overlaid as workspace
+changes. Repeated pod starts MUST use the already bootstrapped authoring
+checkout instead of copying over it.
+When enabled, hosted origin sync MUST fetch the configured branch through the
+credential-isolated publisher, fast-forward the authoring branch only when its
+HEAD is an ancestor of origin, and preserve working drafts. An overlapping
+draft or divergent local history MUST leave the checkout unchanged and record
+an error for the operator. Sync MUST NOT create a local publication commit or
+push any content.
+
 ## Workspace-wide Changes review queue
 
 The workbench MUST enumerate all Git worktree changes independently of which

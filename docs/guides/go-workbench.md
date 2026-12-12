@@ -105,13 +105,17 @@ they do not need a separate Hlab login handoff.
 Do not expose the listener directly to the internet. Non-loopback binding is
 rejected unless all hosted authentication settings are valid.
 
-The Markata Helm chart can run the editor as a sidecar beside Builder Admin. It
-shares the site's source checkout, but uses a separate authenticated ingress:
+The Markata Helm chart can run the editor as a sidecar beside Builder Admin.
+Give the hosted editor its own persistent checkout so saved drafts cannot
+block the builder's Git pull:
 
 ```yaml
 builderAdmin:
   editor:
     enabled: true
+    workspace:
+      mode: separate
+      bootstrap: clone
     requiredScope: markata-editor:admin
     ingress:
       host: edit.example.com
@@ -125,7 +129,26 @@ builderAdmin:
       privateKeyKey: ssh-privatekey
       knownHosts: |
         github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+  sourceGit:
+    enabled: true
+    repository: https://github.com/owner/site
+    branch: main
 ```
+
+The chart creates an editor PVC and clones the public repository into it once.
+Builder Admin uses a different checkout on the source PVC. For a migration
+from a shared checkout, set `bootstrap: copy-legacy` for the first rollout.
+The chart keeps a full copy of the old checkout on the editor PVC, then clones
+origin as the active editor checkout and overlays local-only posts and unsent
+drafts. Back up the old source root before enabling this mode. Later starts
+keep the editor PVC as-is.
+Private repositories need a preseeded editor PVC because the bootstrap init
+container has no Git publish credential.
+The hosted editor fetches origin through its publisher sidecar every five
+minutes by default. It fast-forwards the editor checkout when incoming paths
+do not overlap saved drafts. An overlap or old local commit leaves the draft
+and branch unchanged and logs the reason for operator review. The builder's
+checkout and publication continue independently.
 
 The chart reuses the Builder Admin ForwardAuth service URL and trusted proxy
 CIDRs. It creates a separate middleware, service, ingress, and NetworkPolicy

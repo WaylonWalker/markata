@@ -157,4 +157,78 @@ grep -q 'refs/heads/main' "$tmp_dir/source-git-defaults.yaml" || fail "publisher
 source_git_initializer="$(sed -n '/^[[:space:]]*- name: prepare-editor-git-checkout$/,/^[[:space:]]*- name: prepare-editor-git-key$/p' "$tmp_dir/source-git-defaults.yaml")"
 grep -q 'subPath: checkout' <<<"$source_git_initializer" || fail "checkout init must mount the sourceGit checkout subpath"
 
+helm template editor-test "$chart" "${common[@]}" \
+  --set builderAdmin.sourceGit.enabled=true \
+  --set-string builderAdmin.sourceGit.repository=https://github.com/example/site \
+  --set-string builderAdmin.editor.workspace.mode=separate \
+  --set-string builderAdmin.editor.workspace.bootstrap=copy-legacy \
+  >"$tmp_dir/separate.yaml"
+grep -q 'name: "editor-test-notes-editor-pvc"' "$tmp_dir/separate.yaml" || fail "separate editor PVC missing"
+builder_container="$(sed -n '/^[[:space:]]*- name: "editor-test-notes-builder-admin"$/,/startupProbe:/p' "$tmp_dir/separate.yaml")"
+publisher_container="$(sed -n '/^[[:space:]]*- name: "editor-test-notes-editor-git-publisher"$/,/readinessProbe:/p' "$tmp_dir/separate.yaml")"
+editor_container="$(sed -n '/^[[:space:]]*- name: "editor-test-notes-editor"$/,/readinessProbe:/p' "$tmp_dir/separate.yaml")"
+checkout_initializer="$(sed -n '/^[[:space:]]*- name: prepare-editor-git-checkout$/,/^[[:space:]]*- name: prepare-editor-git-key$/p' "$tmp_dir/separate.yaml")"
+grep -q 'name: source$' <<<"$builder_container" || fail "builder source mount changed"
+for container in "$publisher_container" "$editor_container" "$checkout_initializer"; do
+  grep -q 'name: editor-source$' <<<"$container" || fail "authoring container does not use its own volume"
+  grep -q 'subPath: checkout' <<<"$container" || fail "authoring checkout subpath missing"
+done
+if grep -q 'name: editor-source$' <<<"$builder_container"; then
+  fail "builder can see the authoring volume"
+fi
+grep -q 'name: initialize-editor-checkout' "$tmp_dir/separate.yaml" || fail "authoring bootstrap is missing"
+grep -q 'git -C "$checkout" merge --ff-only' "$tmp_dir/separate.yaml" || fail "builder init must fast-forward"
+if grep -q 'git -C "$checkout" reset --hard' "$tmp_dir/separate.yaml"; then
+  fail "builder init would overwrite local source"
+fi
+
+legacy="$tmp_dir/legacy"
+editor_volume="$tmp_dir/editor-volume"
+mkdir -p "$legacy" "$editor_volume"
+git -C "$legacy" init -q
+git -C "$legacy" config user.name "Editor Test"
+git -C "$legacy" config user.email "editor@example.com"
+printf 'published\n' >"$legacy/published.md"
+git -C "$legacy" add published.md
+git -C "$legacy" commit -qm 'remote baseline'
+branch="$(git -C "$legacy" branch --show-current)"
+remote="$tmp_dir/remote.git"
+git clone --bare -q "$legacy" "$remote"
+printf 'local only post\n' >"$legacy/local.md"
+git -C "$legacy" add local.md
+git -C "$legacy" commit -qm 'local editor publication'
+printf 'unpublished draft\n' >"$legacy/draft.md"
+updater="$tmp_dir/updater"
+git clone -q --branch "$branch" "$remote" "$updater"
+git -C "$updater" config user.name "Remote Test"
+git -C "$updater" config user.email "remote@example.com"
+printf 'new remote version\n' >"$updater/published.md"
+git -C "$updater" commit -qam 'remote update'
+git -C "$updater" push -q
+printf 'new remote version\n' >"$legacy/published.md"
+sh "$chart/files/initialize-editor-checkout.sh" copy-legacy '' "$remote" "$branch" 0 "$editor_volume" "$legacy"
+cmp "$legacy/draft.md" "$editor_volume/checkout/draft.md" || fail "draft was not migrated"
+cmp "$legacy/local.md" "$editor_volume/checkout/local.md" || fail "local-only post was not migrated"
+test "$(git -C "$legacy" rev-parse HEAD)" = "$(git -C "$editor_volume/legacy-checkout" rev-parse HEAD)" || fail "local commits were not backed up"
+test "$(git --git-dir="$remote" rev-parse "refs/heads/$branch")" = "$(git -C "$editor_volume/checkout" rev-parse HEAD)" || fail "active editor checkout is not on origin"
+if git -C "$editor_volume/checkout" status --short | grep -q 'published.md'; then
+  fail "a workspace file already on origin was incorrectly retained as a draft"
+fi
+printf 'new source draft\n' >"$legacy/draft.md"
+sh "$chart/files/initialize-editor-checkout.sh" copy-legacy '' "$remote" "$branch" 0 "$editor_volume" "$legacy"
+grep -q '^unpublished draft$' "$editor_volume/checkout/draft.md" || fail "later bootstrap overwrote the editor draft"
+clone_volume="$tmp_dir/clone-volume"
+mkdir "$clone_volume"
+sh "$chart/files/initialize-editor-checkout.sh" clone '' "$remote" "$branch" 0 "$clone_volume" "$legacy"
+test -d "$clone_volume/checkout/.git" || fail "fresh editor clone is not a Git checkout"
+cmp "$legacy/published.md" "$clone_volume/checkout/published.md" || fail "fresh editor clone has the wrong source"
+if test -e "$clone_volume/checkout/draft.md"; then
+  fail "fresh editor clone copied an unpublished local draft"
+fi
+
+if helm template editor-test "$chart" "${common[@]}" \
+  --set-string builderAdmin.editor.workspace.mode=separate >/dev/null 2>&1; then
+  fail "separate editor workspace rendered without a clean builder source"
+fi
+
 printf 'Builder Admin hosted editor Helm tests passed.\n'
