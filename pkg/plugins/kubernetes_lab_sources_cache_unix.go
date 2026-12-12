@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 )
 
@@ -70,6 +71,11 @@ func trustedLabCacheSymlinkTargets(link string, info os.FileInfo, lstat func(str
 	target, err := os.Readlink(link)
 	if err != nil {
 		return nil, false
+	}
+	for _, part := range strings.Split(target, string(filepath.Separator)) {
+		if part == ".." {
+			return nil, false
+		}
 	}
 	if !filepath.IsAbs(target) {
 		target = filepath.Join(parent, target)

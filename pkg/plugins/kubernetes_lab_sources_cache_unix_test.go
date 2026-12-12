@@ -9,6 +9,49 @@ import (
 	"testing"
 )
 
+func TestKubernetesLabSource_RejectsRootAliasTargetTraversal(t *testing.T) {
+	for _, absolute := range []bool{false, true} {
+		name := "relative"
+		if absolute {
+			name = "absolute"
+		}
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writable := filepath.Join(root, "writable")
+			trusted := filepath.Join(root, "trusted")
+			if err := os.Mkdir(writable, 0o777); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(writable, 0o777); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(trusted, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			target := "writable/../trusted"
+			if absolute {
+				target = writable + "/../trusted"
+			}
+			alias := filepath.Join(root, "root-owned-alias")
+			if err := os.Symlink(target, alias); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			wantResolved, err := filepath.EvalSymlinks(trusted)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resolved, err := filepath.EvalSymlinks(alias)
+			if err != nil || resolved != wantResolved {
+				t.Fatalf("probe must resolve to trusted directory: resolved=%q err=%v", resolved, err)
+			}
+			lstat := testLabCacheLstatOwners(t, map[string]uint32{alias: 0})
+			if labSourceCacheAncestorsWithLstat(alias, lstat) {
+				t.Fatal("root-owned alias hid a writable directory before ..")
+			}
+		})
+	}
+}
+
 func TestKubernetesLabSource_RootOwnedSymlinkAncestor(t *testing.T) {
 	for _, tc := range []struct {
 		name                         string

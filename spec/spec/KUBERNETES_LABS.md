@@ -131,8 +131,11 @@ write permission except sticky directories that protect owned children (such
 as `/tmp`). An ancestor symlink is allowed only when root owns the link, its
 containing directory is trusted, and both its target path and resolved
 canonical path satisfy the same ancestor rules. This admits system aliases
-such as macOS `/var` to `/private/var`. Cache roots, source-cache directories
-and records themselves still must not be symlinks. Reject other symlinks and
+such as macOS `/var` to `/private/var`. Reject any raw symlink target with a
+`..` path component before joining or resolving it, even if its canonical
+target is trusted, so normalization cannot hide an untrusted traversed
+directory. Cache roots, source-cache directories and records themselves still
+must not be symlinks. Reject other symlinks and
 invalid/oversized/stale records.
 Do not tighten an untrusted directory's permissions and then trust its old
 records: ignore them and fetch the pinned archive. Skip cache writes when no
