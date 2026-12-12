@@ -218,6 +218,12 @@ current 8 KiB fence-body parser limit remains a separate implemented limit.
 | CPU and memory | Target at most 5 CPU-seconds and 96 MiB peak additional resident memory for the maximum two-cluster workload over a 30 s foreground run. These are benchmark gates, not portable hard quotas. |
 | Disposal | Target settlement or termination of all owned work within 1 s of cancellation in foreground Chromium. Invalidate handles synchronously, reject late messages by generation, and release subscriptions and timers. This is a proposed target; current adapter cleanup has a 5 s deadline and page-store close is not awaited. |
 
+The `k8s-scene` prototype (#2306) sends bounded traffic while a readiness
+mutation converges: up to one request and one mutation at once, 40 requests
+per stream, and 240 per generation. That does not meet the provisional action
+and concurrency targets above. Reconcile it before adopting those targets. See
+[Motion scenes](KUBERNETES_LABS.md#motion-scenes-2306).
+
 Browsers do not provide portable hard per-cluster CPU or heap quotas. Bound
 input, live objects, operation counts, retained bytes, and time independently;
 use a terminable execution context with a watchdog outside it. A blocked or

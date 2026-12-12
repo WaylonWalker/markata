@@ -986,3 +986,86 @@ later retry. Reset closes the article's clusters and clears their transcript.
 The static fallback contains only labeled, non-live examples and no active
 controls. The article must not claim round-robin behavior, percentages,
 latency, production telemetry, or a real traffic path.
+
+## Motion scenes (#2306)
+
+Status: prototype. The `k8s-scene` fence renders one focused, animated
+experiment for the prose-first readiness essay. It accepts `cluster`,
+`moment`, and optional plain-text `title`; unknown fields are rejected. The
+cluster must use the `readiness-probe` fixture. A scene cluster cannot also be
+a `k8s-readiness` lane. Scenes and read-only `k8s-view` mirrors for one
+cluster share its article-scoped store.
+
+| Moment | Question | Reader controls |
+| --- | --- | --- |
+| `lifecycle` | What happens between Running and Ready? | Start, Start over |
+| `traffic` | Which Pod answers each request? | Start, Send/Pause traffic, Start over |
+| `probe` | What happens to traffic when readiness fails? | Start, Send/Pause traffic, Fail/Restore readiness probe, Start over |
+
+Each scene shows an exact excerpt of the adapter fixture: the Deployment, the
+Service, or the container's `readinessProbe` block. The build writes the
+readiness fixture to `kubernetes_lab_fixtures.json` for this comparison only;
+inline `k8s-cluster` manifests still match only the selector fixtures.
+
+### Evidence rules
+
+- **Observations.** The store records each distinct tuple of observed Pod
+  (name, UID, phase, Ready, node, restart count), current EndpointSlice ready
+  count, and ready endpoint `targetRef` UIDs, with time since Start. It also
+  records each probe input change as an input, not an observation. At most 64
+  entries are retained per generation; older entries are counted as omitted.
+- **Lifecycle pacing.** The lifecycle scene steps through recorded
+  observations in order and holds each for at least 560 ms while motion is
+  allowed and the scene is visible. It never shows a step before its
+  observation. Reduced motion, or an offscreen scene, shows the latest
+  observation.
+- **Placement.** The Pod moves from the unscheduled lane to a node lane only
+  after `spec.nodeName` is observed. The lane shows the observed node name; the
+  other lanes are unnamed because node names are not otherwise observed.
+- **Endpoints.** The solid Service-to-Pod wire is drawn only while the current
+  EndpointSlice lists that Pod's UID as ready. A dashed line means the observed
+  Service selector matches the observed Pod labels.
+- **Requests.** Each dot is one completed or in-flight adapter request. Its
+  travel is presentational pacing of a recorded result: a dot holds at the
+  Service until its result is known, continues to the Pod only when
+  `servedBy` matches the drawn Pod UID, stops at the Service as **Pod unknown**
+  for an unattributed response, and drops below the Service when refused.
+  The tape places each request at its dispatch time and each marker at its
+  recorded observation or input time.
+
+### Bounded traffic
+
+Send traffic starts a stream of sequential adapter requests, one at a time,
+about every 350 ms. A stream stops after 40 requests; a cluster generation
+stops at 240 traffic requests. At most 64 request records are retained.
+Pause stops dispatching new requests; it does not pause the engine clock.
+
+Traffic admission requires a started, converged cluster, current Service
+routing state from the adapter, and no pending single request. Unlike single
+request admission (#2292), it does not wait for a readiness mutation to
+converge, because the probe scene exists to show requests during that
+transition. The adapter still checks current Service and EndpointSlice
+evidence synchronously before each dispatch. A single request is blocked
+with `traffic-running` while traffic runs. Each record keeps the endpoint
+count and Pod Ready value observed at dispatch.
+
+This allows one readiness mutation and one request to be active in one cluster
+at the same time. The proposed S7 budget in
+[KUBERNETES_LABS_SECURITY.md](KUBERNETES_LABS_SECURITY.md) allows one active
+mutation or request per cluster and 64 dispatched actions per generation. The
+scene traffic bound must be reconciled with S7 before release.
+
+### Lifecycle, accessibility, and fallback
+
+Mounting or scrolling never starts a cluster. The engine loads on explicit
+Start. Start over closes the shared cluster, clears its evidence and traffic,
+and starts a new generation. Animation frames run only while the scene is
+visible and something moves. With `prefers-reduced-motion: reduce`, dots do
+not travel, the endpoint wire changes without drawing, and the tape advances
+only when evidence arrives.
+
+Text readouts, a polite status line, and the collapsed **Observed evidence**
+ledger carry the same evidence as the canvas, which is hidden from assistive
+technology. Buttons keep focus within the scene when a control hides. Without
+JavaScript, the scene keeps its diagram, YAML, and a recorded sequence list,
+and hides its controls.

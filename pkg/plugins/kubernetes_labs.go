@@ -27,6 +27,7 @@ const (
 	labWorkspaceKind           = "workspace"
 	labYAMLKind                = "yaml"
 	labKubectlKind             = "kubectl"
+	labSceneKind               = "scene"
 	labReadinessFixture        = "readiness-probe"
 	labSelectorMatchFixture    = "selector-match"
 	labSelectorMismatchFixture = "selector-mismatch"
@@ -36,7 +37,7 @@ const (
 )
 
 var (
-	labBlockPattern = regexp.MustCompile(`(?s)<pre><code class="language-k8s-(cluster|view|topology|action|traffic|readiness|workspace|yaml|kubectl)">(.*?)</code></pre>`)
+	labBlockPattern = regexp.MustCompile(`(?s)<pre><code class="language-k8s-(cluster|view|topology|action|traffic|readiness|workspace|yaml|kubectl|scene)">(.*?)</code></pre>`)
 	labClusterName  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 	//go:embed kubernetes_lab_assets
@@ -115,7 +116,7 @@ func (p *kubernetesLabsPlugin) Write(m *lifecycle.Manager) error {
 
 type labFence struct {
 	kind, cluster, fixture, title, operation, part string
-	baseline, probe                                string
+	baseline, probe, moment                        string
 }
 
 func parseLabFence(kind, body, articleDir, cacheDir string) (labFence, error) {
@@ -142,25 +143,12 @@ func parseLabFence(kind, body, articleDir, cacheDir string) (labFence, error) {
 		}
 	case labReadinessKind:
 		f, err = parseLabReadiness(decoder)
+	case labSceneKind:
+		f, err = parseLabScene(decoder)
 	case labWorkspaceKind:
 		f, err = parseLabWorkspace(decoder)
 	case labYAMLKind, labKubectlKind:
-		var part struct {
-			Cluster string
-			Fixture string
-			Title   string
-		}
-		err = decoder.Decode(&part)
-		f = labFence{kind: kind, cluster: part.Cluster, fixture: part.Fixture, title: part.Title}
-		if err == nil && f.fixture != labSelectorMatchFixture {
-			err = fmt.Errorf("%s fence supports only the selector-match fixture", kind)
-		}
-		if f.title == "" {
-			f.title = "Change the fixture YAML"
-			if kind == labKubectlKind {
-				f.title = "Simulated kubectl"
-			}
-		}
+		f, err = parseLabWorkspacePart(kind, decoder)
 	default:
 		err = errors.New("unsupported Kubernetes lab fence")
 	}
@@ -195,6 +183,26 @@ func parseLabWorkspace(decoder *yaml.Decoder) (labFence, error) {
 	}
 	if f.title == "" {
 		f.title = "One cluster, observed together"
+	}
+	return f, err
+}
+
+func parseLabWorkspacePart(kind string, decoder *yaml.Decoder) (labFence, error) {
+	var part struct {
+		Cluster string
+		Fixture string
+		Title   string
+	}
+	err := decoder.Decode(&part)
+	f := labFence{kind: kind, cluster: part.Cluster, fixture: part.Fixture, title: part.Title}
+	if err == nil && f.fixture != labSelectorMatchFixture {
+		err = fmt.Errorf("%s fence supports only the selector-match fixture", kind)
+	}
+	if f.title == "" {
+		f.title = "Change the fixture YAML"
+		if kind == labKubectlKind {
+			f.title = "Simulated kubectl"
+		}
 	}
 	return f, err
 }
@@ -302,6 +310,10 @@ func matchInlineFixture(decoder *yaml.Decoder) (string, error) {
 		return "", err
 	}
 	for name, fixture := range fixtures {
+		// The readiness fixture is recorded for scene YAML evidence, not inline admission.
+		if name == labReadinessFixture {
+			continue
+		}
 		if reflect.DeepEqual(resources, fixture) {
 			return name, nil
 		}
@@ -332,6 +344,9 @@ func renderLabFencesWithSources(body, articleDir, cacheDir string) (rendered str
 		return "", false, err
 	}
 	if err := validateReadinessRoles(fences); err != nil {
+		return "", false, err
+	}
+	if err := validateSceneClusters(fences); err != nil {
 		return "", false, err
 	}
 	rendered, err = renderLabComponents(body, matches, defs, fences)
@@ -384,6 +399,13 @@ func validateLabReferences(defs map[string]string, fences []labFence) error {
 	for i := range fences {
 		f := &fences[i]
 		switch f.kind {
+		case labSceneKind:
+			if _, ok := defs[f.cluster]; !ok {
+				return fmt.Errorf("k8s-scene fence %d: unknown cluster %q", i+1, f.cluster)
+			}
+			referenced[f.cluster] = true
+			startable[f.cluster] = true
+			readinessManaged[f.cluster] = true
 		case labViewKind, labTopologyKind, labActionKind, labTrafficKind, labWorkspaceKind, labYAMLKind, labKubectlKind:
 			if _, ok := defs[f.cluster]; !ok {
 				return fmt.Errorf("k8s-%s fence %d: unknown cluster %q", f.kind, i+1, f.cluster)
@@ -425,7 +447,7 @@ func validateClusterReferences(referenced map[string]bool, fences []labFence) er
 	for i := range fences {
 		f := &fences[i]
 		if f.kind == labClusterKind && !referenced[f.cluster] {
-			return fmt.Errorf("cluster definition fence %d: cluster %q is not referenced by a k8s-view, k8s-topology, k8s-action, k8s-workspace, k8s-yaml, k8s-kubectl, k8s-traffic, or k8s-readiness fence", i+1, f.cluster)
+			return fmt.Errorf("cluster definition fence %d: cluster %q is not referenced by a k8s-view, k8s-topology, k8s-action, k8s-workspace, k8s-yaml, k8s-kubectl, k8s-traffic, k8s-readiness, or k8s-scene fence", i+1, f.cluster)
 		}
 	}
 	return nil
@@ -435,10 +457,10 @@ func validateStartableReferences(startable map[string]bool, fences []labFence) e
 	for i := range fences {
 		f := &fences[i]
 		if f.kind == labActionKind && !startable[f.cluster] {
-			return fmt.Errorf("k8s-action fence %d: cluster %q has no start-capable k8s-view, k8s-topology, k8s-workspace, or k8s-readiness fence", i+1, f.cluster)
+			return fmt.Errorf("k8s-action fence %d: cluster %q has no start-capable k8s-view, k8s-topology, k8s-workspace, k8s-readiness, or k8s-scene fence", i+1, f.cluster)
 		}
 		if f.kind == labTrafficKind && !startable[f.cluster] {
-			return fmt.Errorf("k8s-traffic fence %d: cluster %q has no start-capable k8s-view, k8s-topology, k8s-workspace, or k8s-readiness fence", i+1, f.cluster)
+			return fmt.Errorf("k8s-traffic fence %d: cluster %q has no start-capable k8s-view, k8s-topology, k8s-workspace, k8s-readiness, or k8s-scene fence", i+1, f.cluster)
 		}
 	}
 	return nil
@@ -447,6 +469,9 @@ func validateStartableReferences(startable map[string]bool, fences []labFence) e
 func validateLabOperations(defs map[string]string, fences []labFence) error {
 	for i := range fences {
 		f := &fences[i]
+		if f.kind == labSceneKind && defs[f.cluster] != labReadinessFixture {
+			return fmt.Errorf("k8s-scene fence %d: referenced cluster %q must use the readiness-probe fixture", i+1, f.cluster)
+		}
 		if f.kind == labTopologyKind && defs[f.cluster] != labSelectorMatchFixture && defs[f.cluster] != labSelectorMismatchFixture {
 			return fmt.Errorf("k8s-topology fence %d: fixture %q is unsupported; expected selector-match or selector-mismatch", i+1, defs[f.cluster])
 		}
@@ -505,6 +530,9 @@ func renderLabComponents(body string, matches [][]int, defs map[string]string, f
 
 func (f labFence) component(fixture string) string {
 	attrs := fmt.Sprintf(`data-cluster=%q data-fixture=%q`, f.cluster, fixture)
+	if f.kind == labSceneKind {
+		return f.sceneComponent(attrs)
+	}
 	if f.kind == labTrafficKind {
 		return fmt.Sprintf(`<markata-k8s-traffic %s>
 <section class="k8s-traffic" aria-label="Simulated request transcript">

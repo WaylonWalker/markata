@@ -1197,10 +1197,73 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await command("Emulation.clearDeviceMetricsOverride");
 
   assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, enginesBeforeTraffic + 1);
+  await checkRunningNotReady({ command, evaluate, until, requests, origin });
   const externalRequests = requests.filter(url => /^https?:/.test(url) && !url.startsWith(origin + "/"));
   assert.deepEqual(externalRequests, []);
   assert.deepEqual(exceptions, []);
-  console.log("Article passed: selector/topology, shared workspace Apply/get/delete/repair/reset, readiness recovery, bounded traffic transcript, preview teardown, offline fallback, mobile layout, and zero off-site requests.");
+  console.log("Article passed: selector/topology, shared workspace Apply/get/delete/repair/reset, readiness recovery, bounded traffic transcript, motion scenes, preview teardown, offline fallback, mobile layout, and zero off-site requests.");
+}
+
+// Motion scenes: every animated state must come from engine evidence.
+async function checkRunningNotReady({ command, evaluate, until, requests, origin }) {
+  await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
+  const before = requests.filter(url => url.endsWith("/engine.mjs")).length;
+  await command("Page.navigate", { url: origin + "/running-not-ready/" });
+  const scene = moment => `document.querySelector('markata-k8s-scene[data-moment=${moment}]')`;
+  const store = `${scene("lifecycle")}.store`;
+  await until(`${scene("probe")}?.querySelector('button[data-operation="fail-readiness"]')`);
+  assert.equal(await evaluate(`document.querySelectorAll('markata-k8s-scene').length`), 3);
+  assert.equal(await evaluate(`new Set([...document.querySelectorAll('markata-k8s-scene')].map(e=>e.store)).size`), 1, "all scenes share one cluster store");
+  assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, before, "mounting scenes must not load the engine");
+  assert.equal(await evaluate(`${scene("traffic")}.querySelector('button[data-operation="traffic"]').hidden`), true, "traffic control waits for Start");
+  // Keyboard activation starts the cluster.
+  await evaluate(`${scene("lifecycle")}.querySelector('button[data-operation=start]').focus()`);
+  await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", unmodifiedText: "\r", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  await until(`${store}.pods[0]?.ready && ${store}.lab.state().endpointCount===1 && !${store}.busy`);
+  assert.ok(await evaluate(`[...document.querySelectorAll('markata-k8s-scene')].some(e=>e.contains(document.activeElement)&&document.activeElement.matches('button,[data-status]'))`), "focus stays inside the scene after Start hides");
+  const lifecycle = await evaluate(`${store}.timeline.filter(e=>e.type==="observed"&&e.pod).map(e=>({phase:e.pod.phase,ready:e.pod.ready,endpoints:e.endpoints,listed:e.endpointUIDs?.includes(e.pod.uid)}))`);
+  const firstRunning = lifecycle.findIndex(step => step.phase === "Running");
+  const firstReady = lifecycle.findIndex(step => step.ready);
+  assert.ok(lifecycle.some(step => step.phase === "Pending"), "Pending is observed");
+  assert.ok(firstRunning >= 0 && firstReady > firstRunning, "Running is observed before Ready");
+  assert.equal(lifecycle[firstRunning].ready, false);
+  assert.ok(lifecycle.findIndex(step => step.listed) >= firstReady, "the endpoint is listed only after Ready");
+  await until(`${scene("lifecycle")}.querySelector('[data-pod]').dataset.ready==='true'`);
+  assert.match(await evaluate(`${scene("lifecycle")}.querySelector('[data-ledger]').textContent`), /Phase Running[\s\S]*Ready True/);
+  // Traffic: each answered dot names the observed Pod, never a guess.
+  await evaluate(`${scene("traffic")}.querySelector('button[data-operation="traffic"]').click()`);
+  await until(`${store}.traffic.records.filter(r=>r.outcome).length>=4`);
+  const answered = await evaluate(`${store}.traffic.records.filter(r=>r.outcome).map(r=>({status:r.outcome.status,uid:r.outcome.servedBy?.uid}))`);
+  const podUID = await evaluate(`${store}.pods[0].uid`);
+  assert.ok(answered.every(record => record.status === 200 && record.uid === podUID), "answered requests come from the observed Pod");
+  assert.equal(await evaluate(`${scene("traffic")}.querySelector('button[data-operation="traffic"]').textContent`), "Pause traffic");
+  assert.equal(await evaluate(`${store}.requestAdmission().code`), "traffic-running", "single requests wait while traffic owns request correlation");
+  // Probe failure while traffic keeps flowing, then recovery of the same Pod.
+  const restarts = await evaluate(`${store}.pods[0].restartCount`);
+  await evaluate(`${scene("probe")}.querySelector('button[data-operation="fail-readiness"]').click()`);
+  await until(`${store}.pods[0]?.ready===false && ${store}.traffic.records.filter(r=>r.outcome?.code==="ECONNREFUSED").length>=2`);
+  await until(`!${store}.busy`);
+  assert.equal(await evaluate(`${scene("probe")}.querySelector('[data-pod]').dataset.endpoint`), "false");
+  const during = await evaluate(`(()=>{const input=${store}.timeline.find(e=>e.type==="input"&&e.probeResponseStatus===503);return ${store}.traffic.records.filter(r=>r.dispatchedAt>input.time-400&&r.outcome).map(r=>r.outcome.code||r.outcome.status)})()`);
+  assert.ok(during.includes(200) && during.includes("ECONNREFUSED"), `requests span the transition: ${during.join(",")}`);
+  await evaluate(`${scene("probe")}.querySelector('button[data-operation="restore-readiness"]').click()`);
+  await until(`${store}.pods[0]?.ready && ${store}.lab.state().endpointCount===1 && !${store}.busy && ${store}.traffic.records.at(-1)?.outcome?.status===200`);
+  assert.equal(await evaluate(`${store}.pods[0].uid`), podUID, "the same Pod rejoins the endpoints");
+  assert.equal(await evaluate(`${store}.pods[0].restartCount`), restarts, "readiness failure does not restart the container");
+  // Mobile and reduced motion keep the layout inside the viewport.
+  await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "scenes fit a 390px viewport");
+  assert.ok(await evaluate(`${scene("probe")}.querySelector('.k8s-scene__yaml').getBoundingClientRect().top > ${scene("probe")}.querySelector('[data-stage]').getBoundingClientRect().bottom`), "YAML stacks below the stage on mobile");
+  // Start over closes the shared cluster, stops traffic, and starts a fresh generation.
+  const generation = await evaluate(`${store}.startedAt`);
+  await evaluate(`${scene("probe")}.querySelector('button[data-operation="restart"]').click()`);
+  await until(`${store}.startedAt!==${generation} && ${store}.startConverged && !${store}.traffic.running && ${store}.traffic.records.length===0`);
+  await evaluate(`${store}.perform("reset")`);
+  await until(`!${store}.lab`);
 }
 
 async function checkPreviewCleanup({ command, evaluate, until, origin }) {

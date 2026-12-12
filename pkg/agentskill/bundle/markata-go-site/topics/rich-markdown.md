@@ -409,6 +409,11 @@ order, and nested indentation. Write replicas as unsigned base-10 digits from
 rejected. Use spaces, not tabs. Blank lines and comments are allowed, while
 extra fields, documents, aliases, and unsupported syntax are rejected.
 
+For a prose-first readiness story, define one `fixture: readiness-probe`
+cluster and place `k8s-scene` fences with `moment: lifecycle`, `traffic`, or
+`probe` next to the paragraphs they illustrate. Scenes share that cluster and
+animate only observed engine evidence; do not describe them as real traffic.
+
 For the fixed readiness lesson, define two clusters with
 `fixture: readiness-probe`, then reference them once with a `k8s-readiness`
 fence using `baseline` and `probe`. It exposes only the tested HTTP probe

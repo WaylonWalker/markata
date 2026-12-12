@@ -106,16 +106,71 @@ title: Probe lane - read-only mirror
 ```
 ````
 
-The cluster must also be referenced by a `k8s-readiness` fence. Multiple
-`k8s-view` placements for that name share the same state and remain read-only.
-The readiness comparison is the only supported way to start or change a
-readiness fixture in an article.
+The cluster must also be referenced by a `k8s-readiness` or `k8s-scene`
+fence. Multiple `k8s-view` placements for that name share the same state and
+remain read-only.
+
+## Tell the story with motion scenes
+
+A `k8s-scene` fence places one small animated experiment next to the
+paragraph that explains it. Use one readiness cluster for the whole story:
+
+````markdown
+```k8s-scene
+cluster: opening
+moment: lifecycle
+```
+
+```k8s-scene
+cluster: opening
+moment: traffic
+```
+
+```k8s-scene
+cluster: opening
+moment: probe
+```
+
+```k8s-cluster
+name: opening
+fixture: readiness-probe
+```
+````
+
+Each `moment` answers one question:
+
+| Moment | Shows | Controls |
+| --- | --- | --- |
+| `lifecycle` | The Pod moves from unscheduled to a node, through `Pending` and `Running`, then lights `Ready` | Start the cluster, Start over |
+| `traffic` | Request dots travel from the client to the Service and on to the Pod that answered | Send traffic, Pause traffic |
+| `probe` | The endpoint wire unplugs while requests keep flowing, then reconnects | Send traffic, Fail and Restore readiness probe |
+
+Add an optional plain-text `title` to replace the default question. Each
+scene shows the matching excerpt of the fixture YAML beside it.
+
+Every animated step comes from the engine. Pod steps appear only after the Pod
+informer reports them; they hold for about half a second so fast changes stay
+readable. Each dot is one real simulated request. A dot reaches the Pod only
+when the response names that Pod; otherwise it stops at the Service and is
+labeled **Pod unknown**. Refused requests drop below the Service.
+
+**Send traffic** sends up to 40 requests, about three each second, then
+pauses. A cluster sends at most 240 traffic requests before you start over.
+Pausing traffic stops new requests; it does not pause the simulated cluster.
+Fail readiness probe starts traffic if it is not running, so you can watch
+the transition.
+
+All scenes that name a cluster share it. **Start over** closes that cluster
+and starts a new one, so every scene for that cluster restarts. A scene
+cluster cannot also be a `k8s-readiness` lane. With reduced motion, dots do
+not travel; the path shows the latest result instead.
 
 ## Scope and fallback
 
 With JavaScript disabled, the article retains its prose and a recorded
 fixed-fixture sequence table. The table is not a live run, and its controls are
-not interactive.
+not interactive. Motion scenes keep their diagram, YAML, and a recorded
+sequence list, and hide their controls.
 
 This fixture supports only the fixed HTTP readiness transition. It does not
 provide arbitrary probes, manifests, images, commands, liveness restarts,
