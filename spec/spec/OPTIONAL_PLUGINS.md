@@ -419,7 +419,15 @@ JSON metadata is used because the stock Markdown renderer keeps only the
 language from fence info; unlike CSV's legacy HTML option matcher, it reliably
 survives Markdown rendering without changes to the shared renderer.
 
-Without metadata and with default site settings, emitted HTML remains unchanged.
+Chart.js sizes a responsive canvas from its parent, so the parent MUST hold
+only the canvas. Every chart MUST place its canvas alone in a
+`div.chartjs-canvas` inside the chart container, separate from the data
+fallback; otherwise the canvas and a container that also holds the data table
+can grow each other without limit. The default theme gives `.chartjs-canvas`
+`position: relative` and `min-width: 0` at zero specificity, and a fixed height
+only when a page sets `--chartjs-height`; compact figures keep their 130px
+canvas cap. Apart from that box, emitted
+HTML without metadata and with default site settings remains unchanged.
 Data/configuration details start open by default, including without JavaScript.
 Collapsed details remain keyboard-accessible without JavaScript. For opted-in
 charts, successful Chart.js initialization collapses the details element itself
@@ -431,7 +439,10 @@ the wrapper div.
 
 ```html
 <div class="chartjs-container">
-  <canvas id="chart-1"></canvas>
+  <div class="chartjs-canvas">
+    <canvas id="chart-1"></canvas>
+  </div>
+  <div id="chart-1-data"><!-- data table fallback --></div>
 </div>
 
 <script>

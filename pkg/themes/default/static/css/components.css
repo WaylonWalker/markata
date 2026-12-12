@@ -5595,6 +5595,16 @@ body.reader-mode::after {
     color: var(--color-text-muted);
   }
 
+  /* Chart.js sizes a responsive canvas from this box, which holds only the
+     canvas. Set --chartjs-height for a fixed chart height. Zero specificity, so
+     a host page's own .chartjs-canvas rules win. */
+  :where(.chartjs-canvas) {
+    position: relative;
+    min-width: 0;
+    max-width: 100%;
+    height: var(--chartjs-height, auto);
+  }
+
   .post-content .chartjs-figure canvas {
     max-width: 100%;
   }

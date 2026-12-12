@@ -127,6 +127,8 @@ type Handler struct {
 	hostedAuth         *hostedAuth
 	gitPublisher       GitPublisher
 	dropperUploader    DropperUploader
+	// publishSyncTimeouts overrides sync phase budgets; zero uses defaults.
+	publishSyncTimeouts publishSyncTimeouts
 }
 
 // New builds immutable appearance assets once. Reuse the handler for all requests.

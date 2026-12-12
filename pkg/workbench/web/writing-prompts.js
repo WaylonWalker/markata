@@ -413,17 +413,20 @@ function overlaps(left, right) {
  * Pick exactly three choices: strongest contextual candidate, a directionally
  * different strong candidate, then a deliberately less-related wildcard.
  * Siblings of one family never share a set: paraphrases are not diversity.
- * A reroll (seed > 0) never repeats the previous set: it ranks the same pool
- * with the previous picks excluded, so consecutive picker opens stay fresh
- * without any randomness.
+ * Callers can pass the IDs shown by recent picker openings in
+ * `excludedPromptIDs`. This keeps the bounded ranking work from repeating
+ * suggestions after the picker has been opened many times.
  */
-function selectPrompts({ now = new Date(), occurrences = [], count = 3, seed = 0 } = {}) {
+function selectPrompts({ now = new Date(), occurrences = [], count = 3, seed = 0, excludedPromptIDs = [] } = {}) {
   const normalizedSeed = Number(seed || 0);
   const prepared = prepareSelection(now, occurrences);
   // Rerolls exclude recently shown sets so consecutive picker opens stay
-  // fresh without any randomness. Look back a bounded window so cost stays
-  // flat no matter how many times the picker was opened this session.
-  const exclude = new Set();
+  // fresh without any randomness. The caller supplies the actual recent
+  // choices because recomputing only a bounded seed window can drift from
+  // the sets shown earlier in a long-lived picker session.
+  const exclude = new Set(Array.isArray(excludedPromptIDs)
+    ? excludedPromptIDs.filter(id => typeof id === 'string')
+    : []);
   let picks = [];
   for (let round = Math.max(0, normalizedSeed - 5); round <= normalizedSeed; round++) {
     picks = rankSelection(prepared, { count, seed: round, exclude });

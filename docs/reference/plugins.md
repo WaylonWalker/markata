@@ -4883,3 +4883,17 @@ plugins.RegisterPluginConstructor("my_plugin", func() lifecycle.Plugin {
 ```
 
 See [[plugin-development|Plugin Development Guide]] for complete instructions.
+
+### Experimental Kubernetes labs
+
+The optional `experimental_kubernetes_labs` hook resolves named clusters in a
+single Markdown article and publishes the fixed selector simulation assets.
+Enable it for local fixture work. See the [selector lab guide](/docs/guides/kubernetes-selector-lab/).
+
+`k8s-topology` accepts `cluster` and optional plain-text `title`. It renders
+the adapter's observed Pod snapshots, reported node names, Service selector,
+ready endpoint count, and simulated request result. It shares state with other
+views and actions that use the same cluster name. Endpoint counts do not
+identify target Pods, and selector matching is labelled as expected. This
+fixed-fixture component does not display Deployment ownership, probes, Events,
+logs, latency, or real cluster state.

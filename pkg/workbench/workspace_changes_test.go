@@ -144,8 +144,30 @@ func TestWorkspaceChangesSeparatesConfirmedSentSourceFromLocalGitStatus(t *testi
 	if !changes.Entries[0].Unstaged {
 		t.Fatalf("local Git difference disappeared: %+v", changes.Entries[0])
 	}
+	reviewSent := func() publishReview {
+		t.Helper()
+		reply := httptest.NewRecorder()
+		handler.servePublishReview(reply, httptest.NewRequestWithContext(context.Background(),
+			http.MethodGet, "/workspace/publish/review?path=posts%2Fone.md", http.NoBody))
+		if reply.Code != http.StatusOK {
+			t.Fatalf("review status=%d body=%s", reply.Code, reply.Body.String())
+		}
+		var review publishReview
+		if err := json.Unmarshal(reply.Body.Bytes(), &review); err != nil {
+			t.Fatal(err)
+		}
+		return review
+	}
+	review := reviewSent()
+	if review.LastSentSource == nil || *review.LastSentSource != sent || review.Baseline == sent {
+		t.Fatalf("gutter lost sent source or full review lost local HEAD: %+v", review)
+	}
 	if err := os.WriteFile(path, []byte(sent+"Another edit\n"), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	review = reviewSent()
+	if review.LastSentSource == nil || *review.LastSentSource != sent || review.Current == sent {
+		t.Fatalf("new edit must compare with prior sent source: %+v", review)
 	}
 	changes = readChanges()
 	if changes.Total != 1 || changes.Attention != 1 || changes.Sent != 0 || changes.Entries[0].ConfirmedSent {

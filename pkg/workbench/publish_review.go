@@ -20,15 +20,16 @@ import (
 // publishReview is deliberately read-only. HEAD means "last committed", not
 // "deployed"; no endpoint may call this a live/published-site revision.
 type publishReview struct {
-	Path           string `json:"path"`
-	Head           string `json:"head"`
-	Baseline       string `json:"baseline"`
-	Current        string `json:"current"`
-	BaselineExists bool   `json:"baseline_exists"`
-	Changed        bool   `json:"changed"`
-	Version        string `json:"version"`
-	BaselineKind   string `json:"baseline_kind"`
-	CanPublish     bool   `json:"can_publish"`
+	Path           string  `json:"path"`
+	Head           string  `json:"head"`
+	Baseline       string  `json:"baseline"`
+	Current        string  `json:"current"`
+	BaselineExists bool    `json:"baseline_exists"`
+	Changed        bool    `json:"changed"`
+	Version        string  `json:"version"`
+	BaselineKind   string  `json:"baseline_kind"`
+	CanPublish     bool    `json:"can_publish"`
+	LastSentSource *string `json:"last_sent_source,omitempty"`
 }
 
 // gitOutput runs bounded, non-interactive reads. It is never used to execute
@@ -119,6 +120,16 @@ func (h *Handler) servePublishReview(w http.ResponseWriter, r *http.Request) {
 		// must not be mistaken for an existing empty file.
 		baseline = ""
 	}
+	var lastSentSource *string
+	if markdown {
+		receipt, receiptErr := isolatedPublishReceipt(ctx, root, filepath.ToSlash(relative))
+		if receiptErr == nil && receipt != "" {
+			source, sentExists, sourceErr := publishSourceAtRevision(ctx, root, receipt, relative)
+			if sourceErr == nil && sentExists {
+				lastSentSource = &source
+			}
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	if err := json.NewEncoder(w).Encode(publishReview{
@@ -126,6 +137,7 @@ func (h *Handler) servePublishReview(w http.ResponseWriter, r *http.Request) {
 		BaselineExists: exists, Changed: !exists || baseline != current,
 		Version:      editorworkspace.SourceVersion(current),
 		BaselineKind: "last-committed", CanPublish: false,
+		LastSentSource: lastSentSource,
 	}); err != nil {
 		return
 	}

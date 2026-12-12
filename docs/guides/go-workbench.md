@@ -126,7 +126,12 @@ GitHub host key shown above for strict SSH host checking. An init container
 copies the Secret into an ephemeral volume with owner-only file permissions;
 the Git publisher sidecar is the only long-running container that mounts that
 volume. It uses the configured repository and branch as an allowlist, and
-accepts requests only over a local Unix socket. The editor has no private-key
+accepts requests only over a local Unix socket. The publisher does not trust
+the checkout's `.git/config`, which the editor can write: it runs every fetch
+and push from a private Git directory that shares only the checkout's objects,
+and it allows only the SSH transport. A changed remote URL, `insteadOf`
+rewrite, hook, or SSH command in the checkout cannot redirect a push or run a
+command with the deploy key. The editor has no private-key
 mount, SSH command, or agent socket; it continues to require the authenticated
 review, commit, and push flow.
 
@@ -516,10 +521,13 @@ a starter to open its details form. The title and destination folder start with
 template defaults. The slug field stays empty when using the suggestion; its
 ghost text and the destination path update as the title changes. Enter a custom
 slug only when you want to override the title-derived filename. Creating the
-post opens the new file in the editor, where later edits autosave to the site.
+post opens the new file in the editor without reloading the page. It also
+appears in the file tree and Open file picker. Later edits autosave to the site.
 The Link starter opens with focus in its source URL field. Photo and Shot
 starters open with focus in the image URL field, ready for a pasted URL or
 clipboard image. Other starters open with the title selected.
+The built-in **Ping** starter stores that title in Page details, even though
+the file uses a numbered name such as `ping-101.md`.
 The built-in **Link** starter accepts a source URL and can fill in the title,
 description, and preview image from the same configured oEmbed and Open Graph
 providers used by [external embeds](./embeds/). It also imports available site,
@@ -556,6 +564,10 @@ confirmed on GitHub is in the separate **Sent** tab, even when the editor's
 older local Git commit differs. It does not add to the badge count. Editing the
 post again moves it back to **To review**. Expand **Local Git details** to see
 the complete working-tree status counts.
+The editor gutter marks edits since the last version sent to GitHub when one
+exists. A sent post has no green markers until you edit it again. For a post
+that has never been sent through this editor, the gutter compares with the last
+local commit. The Sent review still offers that local-commit comparison.
 
 **Keep in workspace** leaves the saved file and Git status unchanged. It marks
 the file as reviewed only for the current queue session. **Review and reset**
@@ -603,10 +615,34 @@ published commit. Changes to other files on origin are included automatically.
 If your saved post already matches origin, the editor reports that it was
 already sent. If origin changed this post since the shared Git history, the
 editor keeps your saved copy and opens a comparison with the origin copy.
+Choose one action in the comparison:
+
+- **Publish my version** publishes your saved draft. Use it to keep your
+  version, or after you copy the origin changes you want into your draft.
+- **Use origin version** replaces your draft with the origin copy and saves it.
+  Nothing is published. Use **Undo** in the editor to get your draft back. Your
+  next edits to that post publish without another comparison.
+- **Back to editing** closes the comparison. Merge the two versions by hand,
+  then publish again and choose **Publish my version**.
+
+After **Publish my version** succeeds, later edits to the post publish
+directly. If origin changes the post again, even while you review, the editor
+shows a new comparison instead of overwriting that change.
+
+The two version choices appear only when the editor could load origin's copy
+of the post. If it could not, the review says so and shows no comparison; your
+saved file is unchanged, so review origin in Git. Other reviews, such as staged
+changes, files changed on both sides, or the recovery steps after an
+interrupted sync, show only their own instructions.
 A post created only in local Git history can publish when origin has not
 created or changed the same path. You can edit and publish the same post again;
 the editor remembers the last confirmed origin copy for that post. A remote
 race is retried a limited number of times without changing your active branch.
+If origin refuses the push while its branch is unchanged, for example because of
+branch protection, a server hook, or a token without write access, the editor
+stops at once. It reports **origin rejected this publication** and keeps your
+saved draft. Ask a repository maintainer to check push access for the branch;
+retrying does not help.
 A confirmed push reports **Sent to
 the site · live status not verified**. Use **Check live status** to verify a
 configured Builder Admin deployment. A lost push response is resolved by
@@ -698,7 +734,26 @@ is configured, it can confirm the deployed source revision. “Last committed”
 not necessarily the live site revision. If the remote branch changed, the local
 commit remains saved and the editor asks you to resolve the branch before
 another push. A safe in-editor sync flow is tracked separately; do not hard
-reset the workspace to recover a reviewed post. A scratch file must first be
+reset the workspace to recover a reviewed post.
+
+If a sync replays your reviewed commit on top of origin and Git fails or runs
+out of time, the editor undoes the rebase and checks that your post and other
+drafts are back. Before the rebase, it saves your other changed tracked files
+as a Git stash commit under `refs/markata/publish-sync/drafts/`. If Git cannot
+undo the rebase (for example, a stopped Git process left `.git/index.lock`
+behind), the notice names that commit and lists the steps:
+
+```bash
+# Only when no other Git command is running in this repository:
+rm .git/index.lock         # the notice gives the exact path
+git rebase --abort         # brings back the post and the drafts
+git stash apply <commit>   # only if drafts are still missing
+```
+
+When everything is restored, you can delete the backup ref with
+`git update-ref -d refs/markata/publish-sync/drafts/<commit>`.
+
+A scratch file must first be
 created or opened as a
 workspace Markdown post. If the workspace has no Git history, the review
 reports this rather than assuming a baseline.

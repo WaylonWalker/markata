@@ -7,8 +7,11 @@
   const sourceLimit = 200000;
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const esc = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-  const state = {path:null, data:null, mode:'rich', loading:false, commit:null, busy:false};
+  const state = {path:null, data:null, mode:'rich', loading:false, commit:null, busy:false, originReview:null};
   let lastPushedCommit = null, liveCheckButton = null;
+  // A draft replaced with the origin copy derives from that origin commit, so
+  // its next publish may use the reviewed commit as its baseline.
+  const reviewedOrigins = new Map();
   let reviewGeneration = 0;
   let reviewRenderPromise = null;
   let reviewRenderController = null;
@@ -432,6 +435,9 @@
     dialog.querySelector('#publish-push').disabled=false;
     dialog.querySelector('#publish-live-check').hidden=true;
     dialog.querySelector('#publish-mark-public').hidden=true;
+    dialog.querySelector('#publish-keep-mine').hidden=true;
+    dialog.querySelector('#publish-take-origin').hidden=true;
+    state.originReview=null;
     dialog.showModal();
     dialog.querySelector('#publish-body').hidden=true;
     dialog.querySelector('#publish-title').textContent='Preparing review…';
@@ -507,11 +513,15 @@
       reportQuick('Origin changed. Your saved post is safe. Open Review to compare it with origin.', 'warning');
       return;
     }
-    state.data.baseline = result.remote_exists ? result.remote_source || '' : '';
-    state.data.baseline_exists = Boolean(result.remote_exists);
+    // remote_exists means nothing unless origin's copy could be inspected; an
+    // unreadable copy must not look like a deleted post.
+    const readable = result.remote_readable === true;
+    state.data.baseline = readable && result.remote_exists ? result.remote_source || '' : '';
+    state.data.baseline_exists = readable && Boolean(result.remote_exists);
     state.data.baseline_kind = 'origin';
     state.data.changed = state.data.baseline !== current;
-    dialog.querySelector('#publish-before-name').textContent = result.remote_exists ? 'Origin version' : 'No origin copy';
+    dialog.querySelector('#publish-before-name').textContent = !readable ? 'Origin copy unavailable' :
+      result.remote_exists ? 'Origin version' : 'No origin copy';
     dialog.querySelector('#publish-title').textContent = titleFromSource(current) || path.split('/').pop();
     dialog.querySelector('#publish-path').textContent = path;
     renderChips(state.data);
@@ -522,10 +532,56 @@
     dialog.querySelector('#publish-mark-public').hidden = true;
     dialog.querySelector('#publish-discard').hidden = true;
     dialog.querySelector('#publish-no-changes').hidden = true;
-    dialog.querySelector('.publish-mode-tabs').hidden = false;
+    // Without origin's copy there is nothing to compare, so show only the notice.
+    dialog.querySelector('.publish-mode-tabs').hidden = !readable;
     setMode('source');
-    dialog.querySelector('#publish-body').hidden = false;
-    setNotice(result.message || 'The published post changed. Compare it with your saved draft.', 'warning');
+    dialog.querySelector('#publish-body').hidden = !readable;
+    // Only a same-post conflict with a readable origin copy offers a choice;
+    // workspace problems and rebase recovery steps keep their own message.
+    const reviewable = readable && result.resolvable === true && /^[0-9a-f]{40}$/.test(result.remote_head || '');
+    state.originReview = reviewable ? {
+      path, current, remoteHead:result.remote_head,
+      remoteExists:Boolean(result.remote_exists), remoteSource:result.remote_source || ''
+    } : null;
+    reviewedOrigins.delete(path);
+    const keep = dialog.querySelector('#publish-keep-mine');
+    const take = dialog.querySelector('#publish-take-origin');
+    keep.hidden = !reviewable;
+    keep.disabled = false;
+    take.hidden = !reviewable || !result.remote_exists;
+    take.disabled = false;
+    setNotice((result.message || 'The published post changed. Compare it with your saved draft.') +
+      (reviewable ? ' Publish my version keeps your saved draft, including any origin changes you merged into it. Use origin version replaces your draft with the origin copy.' : ''), 'warning');
+  }
+  async function useOriginVersion() {
+    const review = state.originReview;
+    if (state.busy || !review || !review.remoteExists) return;
+    if (canOpen() !== review.path || editor.getValue() !== review.current) {
+      setNotice('The document changed. Close and reopen review before choosing a version.', 'warning');
+      return;
+    }
+    state.busy = true;
+    const keep = dialog.querySelector('#publish-keep-mine');
+    const take = dialog.querySelector('#publish-take-origin');
+    keep.disabled = true;
+    take.disabled = true;
+    try {
+      // replaceRange keeps editor undo, so the writer can recover their draft.
+      editor.operation(() => editor.replaceRange(review.remoteSource, {line:0,ch:0},
+        {line:editor.lastLine(),ch:editor.getLine(editor.lastLine()).length}, '+origin-version'));
+      await awaitSaved(review.path, review.remoteSource);
+      reviewedOrigins.set(review.path, review.remoteHead);
+      refreshWorkspaceChanges();
+      refreshChangeGutter();
+      dialog.close();
+      reportQuick('Draft replaced with the origin version. Nothing was published.');
+    } catch (error) {
+      setNotice(error.message, 'warning');
+      keep.disabled = false;
+      take.disabled = false;
+    } finally {
+      state.busy = false;
+    }
   }
   async function pushWithOneSync(pending, version) {
     const push = async commit => {
@@ -668,9 +724,10 @@
     }catch(err){setNotice(err.message,'warning');btn.disabled=false;}
     finally{state.busy=false;btn.textContent='Commit selected page';}
   }
-  async function commitAndPushReview() {
+  async function commitAndPushReview(reviewedOrigin='') {
     if(state.busy||!state.data)return;
     const data=state.data;
+    reviewedOrigin=reviewedOrigin||reviewedOrigins.get(state.path)||'';
     const messageField=dialog.querySelector('#publish-commit-message');
     const message=messageField.value.trim();
     if(messageField.value!==message){messageField.value=message;updateCommitMessage();}
@@ -683,14 +740,18 @@
     state.busy=true;
     const pushBtn=dialog.querySelector('#publish-commit-and-push');
     const commitBtn=dialog.querySelector('#publish-confirm');
-    pushBtn.disabled=true;commitBtn.disabled=true;
+    const keepBtn=dialog.querySelector('#publish-keep-mine');
+    pushBtn.disabled=true;commitBtn.disabled=true;keepBtn.disabled=true;
     pushBtn.textContent='Publishing…';
     try{
+      const request={path:data.path,head:data.head,version:data.version,message};
+      if(reviewedOrigin)request.reviewed_origin=reviewedOrigin;
       const response=await fetch('/workspace/publish/isolated',{
         method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({path:data.path,head:data.head,version:data.version,message})
+        body:JSON.stringify(request)
       });
       const result=await response.json();
+      if(response.ok)reviewedOrigins.delete(data.path);
       if(result.status==='review-required'){
         await showOriginComparison(state.path,result,data.current);
         return;
@@ -706,11 +767,16 @@
       }else finishPush();
     }catch(err){
       setNotice(err.message,'warning');
-      pushBtn.disabled=false;commitBtn.disabled=false;
+      pushBtn.disabled=false;commitBtn.disabled=false;keepBtn.disabled=false;
     }finally{
       state.busy=false;
       pushBtn.textContent='Publish post';
     }
+  }
+  function publishReviewedVersion() {
+    const review=state.originReview;
+    if(!review||state.path!==review.path||state.data?.current!==review.current)return;
+    commitAndPushReview(review.remoteHead);
   }
   async function checkLiveDeployment() {
     const receipt = state.commit?.commit ? state.commit : lastPushedCommit;
@@ -929,13 +995,14 @@
       if (reviewData.current !== snapshot)
         throw new Error('Saved post changed during publication. Retry after reviewing the latest version.');
       reportQuick('Publishing this post…', 'loading');
+      const request = {path,head:reviewData.head,version:reviewData.version,message:'Publish: '+path};
+      if (reviewedOrigins.has(path)) request.reviewed_origin = reviewedOrigins.get(path);
       const commitResponse = await fetch('/workspace/publish/isolated', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({
-          path,head:reviewData.head,version:reviewData.version,message:'Publish: '+path
-        })
+        body:JSON.stringify(request)
       });
       const commit = await commitResponse.json();
+      if (commitResponse.ok) reviewedOrigins.delete(path);
       if(commit.status==='review-required') {
         await showOriginComparison(path,commit,snapshot);
         reportQuick('The published post changed. Review both versions.', 'warning');
@@ -992,8 +1059,9 @@
     publishRefreshTimer = setTimeout(refreshChangeGutter,180);
   }
 
-  // Git-style gutter. Compare the visible editor to Git HEAD, not autosave.
-  let gutterPath=null, gutterBase=null, gutterRequest=0, gutterTimer=null, gutterStatus=null;
+  // Compare against the last sent source when available, otherwise local HEAD.
+  // Autosave is never the baseline, so fresh edits remain visible.
+  let gutterPath=null, gutterBase=null, gutterKind='last-committed', gutterRequest=0, gutterTimer=null, gutterStatus=null;
   function reportGutter(message, kind='info') {
     if (!gutterStatus) return;
     gutterStatus.textContent=message;
@@ -1008,7 +1076,7 @@
     const marker=document.createElement('span');
     marker.className='markata-change-marker '+type;
     marker.setAttribute('aria-label',type==='add'?'Added line':type==='del'?'Deleted lines above':'Modified line');
-    marker.title=marker.getAttribute('aria-label')+' since last Git commit';
+    marker.title=marker.getAttribute('aria-label')+(gutterKind==='last-sent'?' since last sent version':' since last Git commit');
     editor.setGutterMarker(line,'markata-change-gutter',marker);
   }
   // Trim unchanged leading/trailing lines before invoking the bounded LCS.
@@ -1062,13 +1130,15 @@
         if(change.deleted&&!change.added){markChange(Math.min(change.line,editor.lineCount()-1),'del');marked++;}
       }
     });
-    reportGutter(changes.length?(changes.length+' Git change region'+(changes.length===1?'':'s')):'No Git changes',changes.length?'changed':'clean');
+    const label=gutterKind==='last-sent'?'unsent change':'Git change';
+    reportGutter(changes.length?(changes.length+' '+label+' region'+(changes.length===1?'':'s')):
+      (gutterKind==='last-sent'?'No unsent changes':'No Git changes'),changes.length?'changed':'clean');
   }
   async function refreshChangeGutter() {
     const path=canOpen(), request=++gutterRequest;
     clearTimeout(publishRefreshTimer);
     publishSnapshot=null;updatePublishButton();
-    gutterPath=path;gutterBase=null;clearChangeGutter();
+    gutterPath=path;gutterBase=null;gutterKind='last-committed';clearChangeGutter();
     if(!path){reportGutter('Git gutter: select a site Markdown file','muted');return;}
     reportGutter('Loading Git change gutter…','loading');
     try {
@@ -1080,7 +1150,8 @@
       const data=await response.json();
       if(request!==gutterRequest||canOpen()!==path)return;
       if(typeof data.baseline!=='string')throw new Error('missing committed baseline');
-      gutterBase=data.baseline_exists?data.baseline:'';
+      gutterKind=typeof data.last_sent_source==='string'?'last-sent':'last-committed';
+      gutterBase=gutterKind==='last-sent'?data.last_sent_source:(data.baseline_exists?data.baseline:'');
       if (typeof data.current==='string' && typeof data.changed==='boolean') {
         publishSnapshot={path,current:data.current,baselineExists:data.baseline_exists===true,changed:data.changed};
       }
@@ -1755,7 +1826,7 @@
     '<div id="publish-view-message" role="tabpanel" aria-labelledby="publish-tab-message" data-publish-view="message" hidden><label for="publish-commit-message">Commit message</label><textarea id="publish-commit-message" rows="4" maxlength="4000" spellcheck="true"></textarea><p class="publish-message-help"><span id="publish-message-count">0 / 4000 bytes</span> Used for the local commit. Nothing is pushed from this screen.</p></div></div>'+
     '<div id="publish-discard-warning" hidden role="status"></div>'+
     '<div id="publish-discard-confirmation" hidden role="alertdialog" aria-label="Confirm discard"><p id="publish-discard-description">Restore this document to its last committed version? This removes your reviewed unpublished changes, without changing Git history.</p><button type="button" id="publish-discard-cancel">Cancel</button><button type="button" id="publish-discard-accept">Discard reviewed changes</button></div>'+
-    '<footer class="publish-actions"><span>A Git commit is not a verified deployment.</span><button type="button" id="publish-discard" hidden>Discard changes…</button><button type="button" id="publish-back">Back to editing</button><button type="button" id="publish-mark-public" hidden>Mark as public</button><button type="button" id="publish-confirm" disabled>Commit selected page</button><button type="button" id="publish-commit-and-push" disabled>Publish post</button><button type="button" id="publish-push" hidden>Push to origin</button><button type="button" id="publish-live-check" hidden>Check live status</button></footer>';
+    '<footer class="publish-actions"><span>A Git commit is not a verified deployment.</span><button type="button" id="publish-discard" hidden>Discard changes…</button><button type="button" id="publish-back">Back to editing</button><button type="button" id="publish-mark-public" hidden>Mark as public</button><button type="button" id="publish-take-origin" hidden>Use origin version</button><button type="button" id="publish-keep-mine" hidden>Publish my version</button><button type="button" id="publish-confirm" disabled>Commit selected page</button><button type="button" id="publish-commit-and-push" disabled>Publish post</button><button type="button" id="publish-push" hidden>Push to origin</button><button type="button" id="publish-live-check" hidden>Check live status</button></footer>';
     document.body.append(doc);dialog=doc;notice=doc.querySelector('#publish-notice');panels=doc.querySelector('#publish-body');
     button.addEventListener('click',quickPublish);
     // Keep detailed review discoverable without making it a publish prerequisite.
@@ -1804,7 +1875,9 @@
     doc.querySelector('#publish-discard-accept').addEventListener('click',discardReviewed);
     doc.querySelector('#publish-mark-public').addEventListener('click',markPublicAndReviewAgain);
     doc.querySelector('#publish-confirm').addEventListener('click',commitReview);
-    doc.querySelector('#publish-commit-and-push').addEventListener('click',commitAndPushReview);
+    doc.querySelector('#publish-commit-and-push').addEventListener('click',()=>commitAndPushReview());
+    doc.querySelector('#publish-keep-mine').addEventListener('click',publishReviewedVersion);
+    doc.querySelector('#publish-take-origin').addEventListener('click',useOriginVersion);
     doc.querySelector('#publish-push').addEventListener('click',pushReview);
     doc.querySelector('#publish-live-check').addEventListener('click',checkLiveDeployment);
     doc.addEventListener('close',()=>{

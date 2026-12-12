@@ -2920,3 +2920,42 @@ a.wikilink.wikilink-missing:focus-visible {
 .post-byline__history[hidden] { display: none; }
 
 }
+
+
+@layer components {
+/* Opt-in Markdown table search; the unenhanced table remains normal HTML. */
+.post-content .md-table > [data-markata-table-search] {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: .75rem;
+  margin-block: .75rem;
+}
+.post-content .md-table > [data-markata-table-search] label {
+  display: flex;
+  flex-direction: column;
+  gap: .2rem;
+  min-width: 0;
+  font-size: .85em;
+}
+.post-content .md-table > [data-markata-table-search] input,
+.post-content .md-table > [data-markata-table-search] select {
+  max-width: 100%;
+  min-width: 0;
+  padding: .4rem;
+  color: inherit;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: .35rem;
+  font: inherit;
+}
+.post-content .md-table > [data-markata-table-search] [role="status"] {
+  font-size: .85em;
+  color: var(--color-text-muted);
+}
+.post-content .md-table tr[data-markata-search-hidden] { display: none; }
+@media print {
+  .post-content .md-table > [data-markata-table-search] { display: none !important; }
+  .post-content .md-table tr[data-markata-search-hidden] { display: table-row !important; }
+}
+}
