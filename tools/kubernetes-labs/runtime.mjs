@@ -21,6 +21,21 @@ function resourceKey(value) {
   return value.metadata?.uid ?? `${value.metadata?.namespace ?? "default"}/${value.metadata?.name ?? ""}`;
 }
 
+function serviceKey(value) {
+  return `${value.metadata?.namespace ?? "default"}/${value.metadata?.name ?? ""}`;
+}
+
+function sameResourceIdentity(current, incoming) {
+  if (!current) return false;
+  const currentUID = current.metadata?.uid;
+  const incomingUID = incoming.metadata?.uid;
+  if (currentUID || incomingUID) return Boolean(currentUID && incomingUID && currentUID === incomingUID);
+  const currentVersion = current.metadata?.resourceVersion;
+  const incomingVersion = incoming.metadata?.resourceVersion;
+  if (currentVersion || incomingVersion) return Boolean(currentVersion && incomingVersion && currentVersion === incomingVersion);
+  return current === incoming;
+}
+
 function isFixedResource(kind, value) {
   if (value.metadata?.namespace && value.metadata.namespace !== "default") return false;
   switch (kind) {
@@ -174,9 +189,10 @@ export function openLab({
   }
   function observe(kind, event, value) {
     if (closed || !value || !isFixedResource(kind, value)) return;
-    const key = resourceKey(value);
     const operation = event === "delete" ? "delete" : event;
     if (!["add", "update", "delete"].includes(operation)) return;
+    if (kind === "services" && operation === "delete" && !sameResourceIdentity(service, value)) return;
+    const key = kind === "services" ? serviceKey(value) : resourceKey(value);
     const sequence = ++observationSequence;
     const map = resources[kind];
     if (operation === "delete") map.delete(key);

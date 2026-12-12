@@ -8,7 +8,9 @@ import { fileURLToPath } from "node:url";
 const root = process.env.ARTICLE_OUTPUT_DIR
   ? resolve(process.env.ARTICLE_OUTPUT_DIR)
   : fileURLToPath(new URL("./article/output/", import.meta.url));
-const destination = fileURLToPath(new URL("./article/screenshots/workspace-milestone-split-final5-20261212.mp4", import.meta.url));
+const destination = process.env.RECORDING_OUTPUT
+  ? resolve(process.env.RECORDING_OUTPUT)
+  : fileURLToPath(new URL("./article/screenshots/workspace-milestone-split-final5-20261212.mp4", import.meta.url));
 const mime = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".woff2": "font/woff2" };
 const server = createServer(async (request, response) => {
   try {
@@ -135,7 +137,13 @@ try {
   const deletedUID = await evaluate(`${workspace}.store.lab.resourceSnapshot("pods")[0].metadata.uid`);
   await evaluate(`${workspace}.querySelector('[data-observed-pods] button[data-op="delete"]').click()`);
   await until(`${workspace}.store.lab.resourceSnapshot("pods").length === 3 && !${workspace}.store.busy && !${workspace}.store.lab.resourceSnapshot("pods").some(p=>p.metadata?.uid===${JSON.stringify(deletedUID)}) && ${workspace}.store.lab.resourceSnapshot("pods").every(p=>p.status?.conditions?.some(c=>c.type==="Ready"&&c.status==="True"))`);
-  await pause(1500);
+  const replacementUID = await evaluate(`${workspace}.store.lab.resourceSnapshot("pods").find(p=>p.metadata?.uid!==${JSON.stringify(deletedUID)} && p.status?.conditions?.some(c=>c.type==="Ready"&&c.status==="True"))?.metadata?.uid`);
+  if (!replacementUID) throw new Error("A new Ready Pod UID was not observed after deletion");
+  await showMap();
+  await settleScroll();
+  await evaluate(`(()=>{const evidence=document.createElement("output");evidence.id="workspace-recording-pod-replacement";evidence.style.cssText="position:fixed;z-index:99999;left:24px;bottom:24px;max-width:min(720px,calc(100vw - 48px));padding:12px 16px;border:1px solid #70d39b;border-radius:8px;background:#10151d;color:#e8f2ec;font:14px/1.5 ui-monospace,monospace;box-shadow:0 4px 24px #0008";evidence.textContent=${JSON.stringify(`Pod replacement observed · 3/3 Ready\nDeleted UID: ${deletedUID}\nNew Ready UID: ${replacementUID}`)};document.body.append(evidence)})()`);
+  await pause(1900);
+  await evaluate('document.querySelector("#workspace-recording-pod-replacement")?.remove()');
   await showEditor();
   await settleScroll();
   await setYAML("missing", 3);

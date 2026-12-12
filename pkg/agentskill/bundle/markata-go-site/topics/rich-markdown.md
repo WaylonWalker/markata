@@ -337,9 +337,11 @@ same observed resource snapshots shown by the inspector. Restrict output
 formats and command grammar explicitly. Reject every unsupported YAML field,
 command, verb, resource, and flag with a diagnostic. Never imply real kubectl
 or a real cluster. Separate `k8s-topology` and `k8s-action` request fences may
-share the workspace's cluster name. A fixed request may overlap Apply or
-observed Pod deletion only when current Pod and EndpointSlice snapshots exist;
-label its result as an actual simulated engine response during reconciliation.
+share the workspace's cluster name. Requests remain disabled during Apply,
+observed Pod deletion, and other cluster mutations. After a mutation settles,
+admission checks the current workload, Service selector, EndpointSlice, and
+adapter routing observations before sending. Label the result as an actual
+simulated engine response.
 Lead the workspace with a compact observed resource map: Deployment →
 ReplicaSet → Pod cards, then Service → EndpointSlice endpoints and request
 result. Place deletion beside its observed Pod and the request beside Service.

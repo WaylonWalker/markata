@@ -15,6 +15,12 @@ simulated engine.
 The workspace uses the same article-scoped cluster store as the other
 Kubernetes views. Its command panel is a clearly labelled simulated subset;
 it does not run the `kubectl` binary or contact a real cluster.
+Requests stay disabled while a change reconciles. After Apply or Pod
+replacement finishes, the request action checks the current workload,
+Service selector, and EndpointSlice observations against the last applied
+replica count and selector before sending.
+When the selector intentionally matches no Pods, the admitted request reports
+the resulting connection refusal.
 
 ```k8s-cluster
 name: workspace

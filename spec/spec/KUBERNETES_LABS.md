@@ -51,6 +51,13 @@ compatible: it receives the compact frozen Pod list whenever any supported
 informer reports a fixture change, so article views can refresh from shared
 observed state.
 
+Service and EndpointSlice observations belong to a Service lifecycle. A
+Service delete may clear the current Service snapshot and invalidate routing
+only when its UID matches the currently observed Service. A delayed delete for
+an older UID must not remove a replacement Service with the same name. After a
+Service lifecycle change, requests remain unavailable until a fresh
+EndpointSlice observation establishes the current route.
+
 The typed `deletePod(name)` operation only accepts a Pod name in the current
 observed fixed workload. It waits for the informer delete before resolving;
 one convergence deadline covers both the API delete request and the observed
@@ -430,12 +437,14 @@ observed Pod and waits for a replacement UID, applies a selector mismatch and
 observes zero endpoints and request refusal, repairs the selector, verifies
 HTTP 200, then resets the same store. The article places the resource map,
 YAML editor, simulated terminal, topology, and request action independently;
-all resolve the same article store. Request dispatch is unavailable while another store
-operation is reconciling, except that the fixed simulated request may overlap
-an Apply or observed Pod deletion. That request requires current Pod and
-EndpointSlice snapshots and reports the actual engine response while those
-resources change. It does not claim a settled route. Other operations remain
-serialized. When a focused Pod-delete control is replaced during rendering,
+all resolve the same article store. Requests are unavailable while Apply,
+observed Pod deletion, or another store mutation is in progress. Once a
+mutation settles, admission checks the latest observed Deployment replica
+count, complete Pod snapshot, current Service selector, EndpointSlice snapshot,
+ready endpoint count, and adapter routing state against the current applied
+configuration. A prior observation or non-empty snapshot alone cannot enable a
+request. This prevents requests from using stale routing during reconciliation.
+Other operations remain serialized. When a focused Pod-delete control is replaced during rendering,
 move focus to the workspace's live status and keep it there through replacement
 observation. The static fallback contains prose and YAML descriptions but no
 inactive controls.

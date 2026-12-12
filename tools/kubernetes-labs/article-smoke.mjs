@@ -304,7 +304,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
     delete view.__dispatchState;
     delete view.__originalLabState;
   }`);
-  // A readiness-probe failure is also a valid zero-endpoint request when the Pod snapshot is present.
+  // A fabricated readiness state cannot replace the current resource snapshots.
   await evaluate(`{
     const view=${matching};
     view.__probeState=view.store.lab.state;
@@ -316,8 +316,9 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
     view.store.podSnapshotObserved=true;
     view.store.notify();
   }`);
-  assert.equal(await evaluate(`${matching}.store.requestAdmission().allowed`), true, "a matching selector with an observed unready Pod and zero endpoints is sendable");
-  assert.equal(await evaluate(`${standaloneHealthy}.querySelector("button").getAttribute("aria-disabled")`), "false");
+  assert.equal(await evaluate(`${matching}.store.requestAdmission().allowed`), false, "an unready Pod value detached from current resource snapshots cannot enable a request");
+  assert.equal(await evaluate(`${matching}.store.requestAdmission().code`), "pod-observation-stale");
+  assert.equal(await evaluate(`${standaloneHealthy}.querySelector("button").getAttribute("aria-disabled")`), "true", "the shared action also rejects the detached unready Pod value");
   await evaluate(`{
     const view=${matching};
     view.store.lab.state=view.__probeState;
@@ -405,7 +406,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await until(`${topologyViews}[0].store.busy && ${topologyViews}[0].__releaseRequest`);
   assert.equal(await evaluate(`${topologyViews}[0].querySelector('[data-operation="request"]').disabled`), false, "a running request stays focusable");
   assert.equal(await evaluate(`${topologyViews}[0].querySelector('[data-operation="request"]').getAttribute("aria-disabled")`), "true");
-  assert.deepEqual(await evaluate(`[${standaloneHealthy}.querySelector("button").disabled,${standaloneHealthy}.querySelector("button").getAttribute("aria-disabled")]`), [false, "true"], "standalone request actions stay focusable and block repeat activation while busy");
+  assert.deepEqual(await evaluate(`[${standaloneHealthy}.querySelector("button").disabled,${standaloneHealthy}.querySelector("button").getAttribute("aria-disabled")]`), [true, "true"], "standalone request actions are disabled while the shared cluster is busy");
   assert.equal(await evaluate(`document.activeElement === ${topologyViews}[0].querySelector('[data-operation="request"]')`), true, "keyboard focus stays on the running request control");
   await evaluate(`${topologyViews}[0].querySelector('[data-operation="request"]').click()`);
   assert.equal(await evaluate(`${topologyViews}[0].__requestCalls`), 1, "aria-disabled request controls ignore repeat activation");
@@ -639,10 +640,10 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
     await writeFile(new URL(name, screenshotDir), Buffer.from(capture.data, "base64"));
     if (progressVisibility !== null) await evaluate(`document.querySelector(".article-progress").style.visibility=${JSON.stringify(progressVisibility)}`);
   };
-  await captureNotStarted(1280, 900, "light", "workspace-run-readiness-final7-not-started-desktop-light.png");
-  await captureNotStarted(1280, 900, "dark", "workspace-run-readiness-final7-not-started-desktop-dark.png");
-  await captureNotStarted(390, 844, "light", "workspace-run-readiness-final7-not-started-mobile-light.png");
-  await captureNotStarted(390, 844, "dark", "workspace-run-readiness-final7-not-started-mobile-dark.png");
+  await captureNotStarted(1280, 900, "light", "workspace-run-readiness-final8-not-started-desktop-light.png");
+  await captureNotStarted(1280, 900, "dark", "workspace-run-readiness-final8-not-started-desktop-dark.png");
+  await captureNotStarted(390, 844, "light", "workspace-run-readiness-final8-not-started-mobile-light.png");
+  await captureNotStarted(390, 844, "dark", "workspace-run-readiness-final8-not-started-mobile-dark.png");
   await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
   await evaluate(`window.markata?.paletteSwitcher?.setColorMode?.("light")`);
@@ -833,32 +834,32 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   const lightFailureBorders = await evaluate(`(()=>({healthy:getComputedStyle(${baseline}).borderTopColor,probe:getComputedStyle(${probe}).borderTopColor}))()`);
   assert.notEqual(lightFailureBorders.healthy, lightFailureBorders.probe, "light-theme lane borders distinguish ready and failing states");
   await assertDisabledActionStyle();
-  await captureReadiness("workspace-run-readiness-final7-failure-desktop-light.png");
+  await captureReadiness("workspace-run-readiness-final8-failure-desktop-light.png");
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
   await setCaptureTheme("dark");
   const darkFailureBorders = await evaluate(`(()=>({healthy:getComputedStyle(${baseline}).borderTopColor,probe:getComputedStyle(${probe}).borderTopColor}))()`);
   assert.notEqual(darkFailureBorders.healthy, darkFailureBorders.probe, "dark-theme lane borders distinguish ready and failing states");
   await assertDisabledActionStyle();
-  await captureReadiness("workspace-run-readiness-final7-failure-desktop-dark.png");
+  await captureReadiness("workspace-run-readiness-final8-failure-desktop-dark.png");
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
   await setCaptureTheme("light");
   const mobileLightBorders = await evaluate(`(()=>({healthy:getComputedStyle(${baseline}).borderTopColor,probe:getComputedStyle(${probe}).borderTopColor}))()`);
   assert.notEqual(mobileLightBorders.healthy, mobileLightBorders.probe, "mobile light lane borders distinguish ready and failing states");
   assert.ok(await evaluate(`parseFloat(getComputedStyle(${probe}.querySelector('[data-uid]')).fontSize) >= 13.6`), "mobile Pod UIDs use at least 0.85rem text");
-  await captureReadiness("workspace-run-readiness-final7-failure-mobile-light.png");
+  await captureReadiness("workspace-run-readiness-final8-failure-mobile-light.png");
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
   await setCaptureTheme("dark");
   const mobileDarkBorders = await evaluate(`(()=>({healthy:getComputedStyle(${baseline}).borderTopColor,probe:getComputedStyle(${probe}).borderTopColor}))()`);
   assert.notEqual(mobileDarkBorders.healthy, mobileDarkBorders.probe, "mobile dark lane borders distinguish ready and failing states");
-  await captureReadiness("workspace-run-readiness-final7-failure-mobile-dark.png");
+  await captureReadiness("workspace-run-readiness-final8-failure-mobile-dark.png");
   await command("Emulation.setDeviceMetricsOverride", { width: 320, height: 800, deviceScaleFactor: 1, mobile: true });
   assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "the readiness article has no horizontal overflow at 320px");
   await setCaptureTheme("light");
-  await captureReadiness("workspace-run-readiness-final7-failure-mobile-320-light.png");
+  await captureReadiness("workspace-run-readiness-final8-failure-mobile-320-light.png");
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
   await setCaptureTheme("dark");
-  await captureReadiness("workspace-run-readiness-final7-failure-mobile-320-dark.png");
+  await captureReadiness("workspace-run-readiness-final8-failure-mobile-320-dark.png");
   await command("Emulation.clearDeviceMetricsOverride");
   await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
@@ -910,28 +911,28 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
   await setCaptureTheme("light");
   await assertDisabledActionStyle();
-  await captureReadiness("workspace-run-readiness-final7-recovered-desktop-light.png");
+  await captureReadiness("workspace-run-readiness-final8-recovered-desktop-light.png");
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
   await setCaptureTheme("dark");
   await assertDisabledActionStyle();
-  await captureReadiness("workspace-run-readiness-final7-recovered-desktop-dark.png");
+  await captureReadiness("workspace-run-readiness-final8-recovered-desktop-dark.png");
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
   await setCaptureTheme("light");
   await assertDisabledActionStyle();
-  await captureReadiness("workspace-run-readiness-final7-recovered-mobile-light.png");
+  await captureReadiness("workspace-run-readiness-final8-recovered-mobile-light.png");
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
   await setCaptureTheme("dark");
   await assertDisabledActionStyle();
-  await captureReadiness("workspace-run-readiness-final7-recovered-mobile-dark.png");
+  await captureReadiness("workspace-run-readiness-final8-recovered-mobile-dark.png");
   await command("Emulation.setDeviceMetricsOverride", { width: 320, height: 800, deviceScaleFactor: 1, mobile: true });
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
   await setCaptureTheme("light");
   assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "the recovered readiness view must not overflow at 320px");
-  await captureReadiness("workspace-run-readiness-final7-recovered-mobile-320-light.png");
+  await captureReadiness("workspace-run-readiness-final8-recovered-mobile-320-light.png");
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
   await setCaptureTheme("dark");
-  await captureReadiness("workspace-run-readiness-final7-recovered-mobile-320-dark.png");
+  await captureReadiness("workspace-run-readiness-final8-recovered-mobile-320-dark.png");
   await command("Emulation.clearDeviceMetricsOverride");
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
   await command("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }, { name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
@@ -1091,7 +1092,12 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
     preview.starts().forEach(button => button.click());
   })()`);
   const preview = "window.__preview";
-  await until(`${preview}.stores().every(store=>store.requestAdmission().allowed)`);
+  try {
+    await until(`${preview}.stores().every(store=>store.requestAdmission().allowed)`);
+  } catch (error) {
+    console.error("Preview request admission diagnostics:", await evaluate(`${preview}.stores().map(store=>({fixture:store.fixture,busy:store.busy,generation:store.mutationGeneration,converged:store.convergedMutationGeneration,pods:store.pods,resources:store.resourceSnapshots,state:store.lab?.state(),admission:store.requestAdmission()}))`));
+    throw error;
+  }
   assert.equal(await evaluate(`${preview}.stores().every(store=>!window.__readinessLabs.includes(store.lab))`), true, "Start after a successful reset opens fresh adapters");
   await evaluate(`{
     const preview = ${preview};
@@ -1269,6 +1275,15 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   await evaluate(`${workspacePeer}.localDiagnostic=""; ${workspacePeer}.render()`);
   await evaluate(`${workspace}.querySelector('[data-op="start"]').click()`);
   await until(`${workspace}.store.requestAdmission().allowed && ${workspace}.store.pods.length === 2`);
+  await evaluate(`(()=>{const store=${workspace}.store,generation=store.beginMutation();store.notify();return generation})()`);
+  assert.equal(await evaluate(`${workspace}.store.requestAdmission().code`), "mutation-not-converged", "an unconfirmed current mutation generation keeps stale snapshots from enabling requests");
+  assert.equal(await evaluate(`${workspace}.querySelector('[data-op="request"]').disabled`), true, "request controls stay disabled until the current generation is confirmed");
+  await evaluate(`(()=>{const store=${workspace}.store;store.confirmMutation(store.mutationGeneration);store.notify()})()`);
+  await until(`${workspace}.store.requestAdmission().allowed`);
+  await evaluate(`(()=>{const store=${workspace}.store;store.__confirmedWorkspaceConfig=store.workspaceApplied;store.workspaceApplied=Object.freeze({...store.workspaceApplied,selector:"missing"});store.notify()})()`);
+  assert.equal(await evaluate(`${workspace}.store.requestAdmission().code`), "applied-config-convergence", "observed routing cannot authorize a request for a selector different from the applied workspace config");
+  await evaluate(`(()=>{const store=${workspace}.store;store.workspaceApplied=store.__confirmedWorkspaceConfig;delete store.__confirmedWorkspaceConfig;store.notify()})()`);
+  await until(`${workspace}.store.requestAdmission().allowed`);
   const hydratedWorkspaceDiagnostics = `Array.from(document.querySelectorAll("markata-k8s-workspace"))
     .filter(view => view instanceof customElements.get("markata-k8s-workspace"))
     .map(view => (view.dataset.part === "map" ? view.querySelector("[data-map-diagnostic]") : view.querySelector("[data-diagnostic]")).textContent)`;
@@ -1311,9 +1326,12 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
         window.__transitionEvidence={busy:store.busy,operation:store.activeOperation,podCount:pods.length,readyPods:pods.filter(pod=>pod.status?.conditions?.some(condition=>condition.type==="Ready"&&condition.status==="True")).length,endpoints:lab.state().endpointCount};
         unsubscribe();
         const request=${workspaceAction}.querySelector("button[data-operation=request]");
-        if(request.getAttribute("aria-disabled")==="true") { clearTimeout(timeout); resolve({evidence:window.__transitionEvidence,rejected:request.title||request.getAttribute("aria-describedby")}); return; }
+        window.__transitionEvidence.admission=store.requestAdmission();
+        window.__transitionEvidence.disabled=request.disabled;
+        window.__transitionEvidence.ariaDisabled=request.getAttribute("aria-disabled");
         request.click();
-        const timer=setInterval(()=>{if(!store.requestPending&&store.lastAttempt){clearInterval(timer);clearTimeout(timeout);resolve({evidence:window.__transitionEvidence,result:store.lastAttempt.result})}},20);
+        clearTimeout(timeout);
+        resolve({evidence:window.__transitionEvidence,requestPending:store.requestPending,lastAttempt:store.lastAttempt?.result||null});
       });
     });
   })()`);
@@ -1321,11 +1339,19 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   await until(`${workspace}.store.workspaceApplied?.replicas === 3 && !${workspace}.store.busy`);
   const transitionRequest = await evaluate("window.__transitionRequest");
   assert.equal(transitionRequest.timeout, undefined, "the intermediate request observer fired during real reconciliation");
-  assert.equal(transitionRequest.rejected, undefined, "the separate request action admitted the intermediate request");
-  assert.equal(transitionRequest.evidence.busy, true, "the actual request starts while Apply is reconciling");
+  assert.equal(transitionRequest.evidence.busy, true, "the real scale mutation is still reconciling when the guard is checked");
   assert.equal(transitionRequest.evidence.operation, "apply");
-  assert.ok(transitionRequest.evidence.readyPods < 3 || transitionRequest.evidence.endpoints !== 3, "the request was dispatched from a real intermediate Pod or EndpointSlice observation");
-  assert.match(transitionRequest.result, /HTTP 200|ECONNREFUSED/);
+  assert.ok(transitionRequest.evidence.readyPods < 3 || transitionRequest.evidence.endpoints !== 3, "the test captured a real intermediate Pod or EndpointSlice observation");
+  assert.equal(transitionRequest.evidence.admission.allowed, false, "stale or incomplete snapshots cannot admit a request during Apply");
+  assert.equal(transitionRequest.evidence.admission.code, "busy");
+  assert.equal(transitionRequest.evidence.disabled, true, "the independent request button is disabled during Apply");
+  assert.equal(transitionRequest.evidence.ariaDisabled, "true");
+  assert.equal(transitionRequest.requestPending, false, "clicking the disabled action did not dispatch a request");
+  assert.equal(transitionRequest.lastAttempt, null, "no request result is manufactured from intermediate snapshots");
+  await until(`${workspace}.store.requestAdmission().allowed && !${workspace}.store.busy`);
+  await evaluate(`${workspaceAction}.querySelector("button[data-operation=request]").click()`);
+  await until(`${workspace}.store.lastAttempt?.result?.includes("HTTP 200")`);
+  assert.match(await evaluate(`${workspace}.store.lastAttempt.result`), /HTTP 200/, "a request is admitted after current mutation evidence converges");
   const reconciledDiagnostics = await evaluate(hydratedWorkspaceDiagnostics);
   assert.ok(reconciledDiagnostics.every(text => !/JavaScript is required/i.test(text)), "live workspace diagnostics remain hydrated after Apply");
   assert.deepEqual(reconciledDiagnostics, [
@@ -1396,7 +1422,7 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
     await evaluate(`window.scrollTo({top:0,behavior:"instant"});new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
     const topOfPage = await evaluate(`({x:0,y:0,width:document.documentElement.clientWidth,height:document.documentElement.scrollHeight})`);
     const fullArticle = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { ...topOfPage, scale: 1 } });
-    await writeFile(new URL(`workspace-article-split-final7-${label}.png`, workspaceScreenshotDir), Buffer.from(fullArticle.data, "base64"));
+    await writeFile(new URL(`workspace-article-split-final8-${label}.png`, workspaceScreenshotDir), Buffer.from(fullArticle.data, "base64"));
     await evaluate(`${workspace}.scrollIntoView({behavior:"instant",block:"start"});new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
     assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), `workspace must not overflow at ${width}px`);
     const terminalLayout = await evaluate(`(()=>{const terminal=${workspaceTerminal}.querySelector('[data-command-output]'),style=getComputedStyle(terminal);return{whiteSpace:style.whiteSpace,overflowX:style.overflowX,scrollWidth:terminal.scrollWidth,clientWidth:terminal.clientWidth}})()`);
@@ -1422,7 +1448,7 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
     assert.ok(mode === "light" ? luminance > .7 : luminance < .2, `${mode} workspace capture background luminance was ${luminance}`);
     const clip = await evaluate(`(()=>{const rect=${workspace}.getBoundingClientRect();return{x:0,y:window.scrollY+rect.top,width:document.documentElement.clientWidth,height:Math.ceil(rect.height)}})()`);
     const screenshot = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { ...clip, scale: 1 } });
-    await writeFile(new URL(`workspace-scale-split-final7-${label}.png`, workspaceScreenshotDir), Buffer.from(screenshot.data, "base64"));
+    await writeFile(new URL(`workspace-scale-split-final8-${label}.png`, workspaceScreenshotDir), Buffer.from(screenshot.data, "base64"));
   }
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "reduce" }] });
@@ -1433,9 +1459,9 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   assert.ok(mobileFenceLabelGaps.length >= 3 && mobileFenceLabelGaps.every(item => item.gap >= 64), `mobile Kubernetes fence labels clear the traffic-light dots: ${JSON.stringify(mobileFenceLabelGaps)}`);
   await evaluate(`(()=>{const map=${workspace}.querySelector(".k8s-workspace__map"),first=map.getBoundingClientRect();window.scrollTo({top:window.scrollY+first.top,behavior:"instant"});return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))})()`);
   const mapEvidence = await evaluate(`(()=>{const map=${workspace}.querySelector(".k8s-workspace__map"),summary=${workspace}.querySelector("[data-observed-summary]"),container=map.querySelector("[data-endpoint-targets]"),rect=element=>{const box=element.getBoundingClientRect();return{top:box.top,bottom:box.bottom,left:box.left,right:box.right,width:box.width}},cards=["[data-deployment]","[data-replicaset]","[data-observed-pods]","[data-service]","[data-endpoints]"].map(selector=>{const element=map.querySelector(selector);return{selector,...rect(element),text:element.innerText}}),targets=[...container.querySelectorAll(".k8s-workspace__endpoint")].map(element=>({text:element.textContent.trim(),whiteSpace:getComputedStyle(element).whiteSpace,overflowWrap:getComputedStyle(element).overflowWrap,scrollWidth:element.scrollWidth,clientWidth:element.clientWidth,...rect(element)})),podNames=[...map.querySelectorAll("[data-observed-pods] .k8s-workspace__pod-name")].map(element=>element.textContent.trim());return{map:rect(map),summary:rect(summary),cards,targets,targetOverflowX:getComputedStyle(container).overflowX,targetScrollWidth:container.scrollWidth,targetClientWidth:container.clientWidth,podNames,podCount:${workspace}.querySelector("[data-pod-count]").textContent,request:${workspace}.querySelector("[data-request-result]").textContent,endpoints:${workspace}.querySelector("[data-endpoint-count]").textContent}})()`);
-  assert.ok(mapEvidence.map.top >= 0 && mapEvidence.map.bottom <= 844, `the complete mobile resource map fits inside the native viewport: ${JSON.stringify(mapEvidence.map)}`);
+  assert.ok(mapEvidence.map.top >= -1 && mapEvidence.map.bottom <= 844, `the complete mobile resource map fits inside the native viewport within the browser's one-pixel scroll rounding: ${JSON.stringify(mapEvidence.map)}`);
   assert.ok(mapEvidence.summary.top >= 0 && mapEvidence.summary.bottom <= 844, `the observed-state caption fits below the mobile resource map: ${JSON.stringify(mapEvidence.summary)}`);
-  assert.ok(mapEvidence.cards.every(card => card.top >= 0 && card.bottom <= 844), `each workload and routing card is visible in the map capture: ${JSON.stringify(mapEvidence.cards)}`);
+  assert.ok(mapEvidence.cards.every(card => card.top >= -1 && card.bottom <= 844), `each workload and routing card is visible in the map capture within the browser's one-pixel scroll rounding: ${JSON.stringify(mapEvidence.cards)}`);
   assert.equal(mapEvidence.cards.length, 5);
   assert.equal(mapEvidence.targets.length, 3, "all three observed EndpointSlice targets appear in the mobile map");
   assert.ok(mapEvidence.targets.every(target => target.top >= 0 && target.bottom <= 844), `each EndpointSlice target is inside the viewport: ${JSON.stringify(mapEvidence.targets)}`);
@@ -1450,7 +1476,7 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   const mapCapture = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
   const mapPNG = Buffer.from(mapCapture.data, "base64");
   assert.deepEqual([mapPNG.readUInt32BE(16), mapPNG.readUInt32BE(20)], [390, 844], "the live-map screenshot is exactly 390×844 pixels");
-  await writeFile(new URL("workspace-mobile-map-split-final7-390x844.png", workspaceScreenshotDir), mapPNG);
+  await writeFile(new URL("workspace-mobile-map-split-final8-390x844.png", workspaceScreenshotDir), mapPNG);
   await evaluate(`${workspacePeer}.querySelector("[data-editor]").scrollIntoView({behavior:"instant",block:"center"});new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
   const splitEditorEvidence = await evaluate(`(()=>{const editor=${workspacePeer}.querySelector("[data-editor]"),apply=${workspacePeer}.querySelector('[data-op="apply"]');const field=editor.closest("label").getBoundingClientRect(),button=apply.getBoundingClientRect();return{fieldTop:field.top,fieldBottom:field.bottom,buttonTop:button.top,buttonBottom:button.bottom,editorVisible:getComputedStyle(editor).display!=="none",mapHidden:${workspacePeer}.querySelector(".k8s-workspace__map")===null,width:document.documentElement.scrollWidth,viewport:document.documentElement.clientWidth}})()`);
   assert.ok(splitEditorEvidence.fieldTop >= 0 && splitEditorEvidence.fieldBottom <= 844 && splitEditorEvidence.buttonTop >= 0 && splitEditorEvidence.buttonBottom <= 844, `the independently placed YAML editor and Apply control fit the mobile viewport: ${JSON.stringify(splitEditorEvidence)}`);
@@ -1460,7 +1486,7 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   const splitEditorCapture = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
   const splitEditorPNG = Buffer.from(splitEditorCapture.data, "base64");
   assert.deepEqual([splitEditorPNG.readUInt32BE(16), splitEditorPNG.readUInt32BE(20)], [390, 844]);
-  await writeFile(new URL("workspace-mobile-editor-split-final7-390x844.png", workspaceScreenshotDir), splitEditorPNG);
+  await writeFile(new URL("workspace-mobile-editor-split-final8-390x844.png", workspaceScreenshotDir), splitEditorPNG);
   await evaluate(`${workspaceTerminal}.querySelector("[data-command-input]").scrollIntoView({behavior:"instant",block:"center"});new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
   const splitTerminalEvidence = await evaluate(`(()=>{const input=${workspaceTerminal}.querySelector("[data-command-input]"),output=${workspaceTerminal}.querySelector("[data-command-output]");const inputRect=input.getBoundingClientRect(),outputRect=output.getBoundingClientRect();return{inputTop:inputRect.top,inputBottom:inputRect.bottom,outputTop:outputRect.top,outputBottom:outputRect.bottom,outputVisible:!output.hidden,terminalVisible:getComputedStyle(input).display!=="none",mapHidden:${workspaceTerminal}.querySelector(".k8s-workspace__map")===null,width:document.documentElement.scrollWidth,viewport:document.documentElement.clientWidth}})()`);
   assert.ok(splitTerminalEvidence.inputTop >= 0 && splitTerminalEvidence.inputBottom <= 844 && splitTerminalEvidence.outputTop >= 0 && splitTerminalEvidence.outputBottom <= 844, `the independent simulated terminal fits the mobile viewport: ${JSON.stringify(splitTerminalEvidence)}`);
@@ -1471,7 +1497,7 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   const splitTerminalCapture = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
   const splitTerminalPNG = Buffer.from(splitTerminalCapture.data, "base64");
   assert.deepEqual([splitTerminalPNG.readUInt32BE(16), splitTerminalPNG.readUInt32BE(20)], [390, 844]);
-  await writeFile(new URL("workspace-mobile-terminal-split-final7-390x844.png", workspaceScreenshotDir), splitTerminalPNG);
+  await writeFile(new URL("workspace-mobile-terminal-split-final8-390x844.png", workspaceScreenshotDir), splitTerminalPNG);
   const terminalOutputFit = await evaluate(`(()=>{const terminal=${workspaceTerminal}.querySelector("[data-command-output]");return{scrollWidth:terminal.scrollWidth,clientWidth:terminal.clientWidth,hasName:terminal.textContent.includes("NAME"),hasReady:terminal.textContent.includes("READY"),hasStatus:terminal.textContent.includes("STATUS")}})()`);
   assert.ok(terminalOutputFit.scrollWidth <= terminalOutputFit.clientWidth + 1, `short Pod columns fit the narrow terminal while describe retains full UID and node details: ${JSON.stringify(terminalOutputFit)}`);
   assert.deepEqual([terminalOutputFit.hasName, terminalOutputFit.hasReady, terminalOutputFit.hasStatus], [true, true, true]);

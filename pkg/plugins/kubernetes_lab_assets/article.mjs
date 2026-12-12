@@ -77,6 +77,8 @@ class ClusterStore {
     this.appliedReplicas = fixture === "selector-match" || fixture === "selector-mismatch" ? 2 : 1;
     this.resourceSnapshots = Object.create(null);
     this.unsubscribeResources = null;
+    this.mutationGeneration = 0;
+    this.convergedMutationGeneration = 0;
   }
 
   get cleanupReason() {
@@ -112,32 +114,30 @@ class ClusterStore {
     return "This page already has two cluster instances. Reset the experiment or reload the page.";
   }
 
-  requestAdmission({ allowDuringMutation = false } = {}) {
+  beginMutation() {
+    this.mutationGeneration++;
+    return this.mutationGeneration;
+  }
+
+  confirmMutation(generation) {
+    if (generation === this.mutationGeneration) this.convergedMutationGeneration = generation;
+  }
+
+  requestAdmission() {
     if (this.closed) return { allowed: false, code: "closed", reason: "This cluster has closed." };
     const cleanupReason = this.article.resetReason || this.cleanupReason;
     if (cleanupReason) return { allowed: false, code: "cleanup", reason: cleanupReason };
-    const mutationInProgress = this.busy && ["apply", "delete"].includes(this.activeOperation);
-    const overlappingRequest = allowDuringMutation && mutationInProgress;
-    if (this.busy && !overlappingRequest) return { allowed: false, code: "busy", reason: "A cluster operation is already in progress." };
+    if (this.busy) return { allowed: false, code: "busy", reason: "A cluster operation is already in progress." };
     if (this.requestPending) return { allowed: false, code: "request-pending", reason: "A simulated request is already in progress." };
     if (!this.lab) return { allowed: false, code: "not-started", reason: "Start the cluster before sending a request." };
+    if (this.mutationGeneration !== this.convergedMutationGeneration) {
+      return { allowed: false, code: "mutation-not-converged", reason: "Waiting for the current cluster mutation to be observed before sending a request." };
+    }
 
     const state = this.lab.state();
     if (!state?.ready) return { allowed: false, code: "routing-not-ready", reason: "Waiting for Service routing state." };
     if (!state.endpointSliceObserved) return { allowed: false, code: "endpoint-snapshot-missing", reason: "Waiting for the EndpointSlice snapshot before sending a request." };
     if (!this.podSnapshotObserved) return { allowed: false, code: "pod-snapshot-missing", reason: "Waiting for the Pod snapshot before sending a request." };
-    if (overlappingRequest) {
-      const observedPods = this.resourceSnapshots.pods || [];
-      const observedSlices = this.resourceSnapshots.endpointslices || [];
-      if (observedPods.length === 0 || observedSlices.length === 0) {
-        return { allowed: false, code: "observations-incomplete", reason: "Waiting for current Pod and EndpointSlice observations during reconciliation." };
-      }
-      if (state.selectorApp !== "web" && state.selectorApp !== "missing") {
-        return { allowed: false, code: "selector-unsupported", reason: "Requests are unavailable for this unsupported Service selector." };
-      }
-      return { allowed: true, code: "reconciling", reason: "Request uses current observed routing while the workload is reconciling." };
-    }
-
     const expectedPodCount = this.fixture === "readiness-probe" ? 1
       : this.fixture === "selector-match" || this.fixture === "selector-mismatch" ? this.appliedReplicas
         : null;
@@ -151,12 +151,50 @@ class ClusterStore {
         reason: `Waiting for all ${expectedPodCount} fixture Pods; ${this.pods.length} reported so far.`,
       };
     }
+    const currentPods = this.lab.resourceSnapshot("pods");
+    const observedPods = this.resourceSnapshots.pods || [];
+    const podIdentity = pods => pods.map(pod => ({
+      name: pod.metadata?.name,
+      uid: pod.metadata?.uid,
+      ready: pod.status?.conditions?.some(condition => condition.type === "Ready" && condition.status === "True") ?? false,
+    })).sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+    if (currentPods.length !== expectedPodCount || observedPods.length !== expectedPodCount
+        || JSON.stringify(podIdentity(observedPods)) !== JSON.stringify(podIdentity(currentPods))
+        || JSON.stringify(this.pods.map(({ name, uid, ready }) => ({ name, uid, ready })).sort((a, b) => (a.name || "").localeCompare(b.name || "")))
+          !== JSON.stringify(podIdentity(currentPods))) {
+      return { allowed: false, code: "pod-observation-stale", reason: "Waiting for the current complete Pod snapshot before sending a request." };
+    }
+    for (const kind of ["deployments", "replicasets", "services", "endpointslices"]) {
+      if (JSON.stringify(this.resourceSnapshots[kind] || []) !== JSON.stringify(this.lab.resourceSnapshot(kind))) {
+        return { allowed: false, code: "resource-observation-stale", reason: `Waiting for the current ${kind} snapshot before sending a request.` };
+      }
+    }
+    const deployment = (this.resourceSnapshots.deployments || []).find(resource => resource.metadata?.name === "web");
+    const service = (this.resourceSnapshots.services || []).find(resource => resource.metadata?.name === "web");
+    const slices = this.resourceSnapshots.endpointslices || [];
+    if (this.fixture !== "readiness-probe" && (!deployment || deployment.spec?.replicas !== expectedPodCount
+        || deployment.status?.readyReplicas !== this.pods.filter(pod => pod.ready).length)) {
+      return { allowed: false, code: "deployment-convergence", reason: "Waiting for the Deployment observation to match the current Ready Pod snapshot." };
+    }
+    if (!service || service.spec?.selector?.app !== state.selectorApp) {
+      return { allowed: false, code: "service-convergence", reason: "Waiting for the observed Service selector to match current routing." };
+    }
+    if (this.workspaceEnabled && this.workspaceApplied && (this.workspaceApplied.replicas !== expectedPodCount
+        || this.workspaceApplied.selector !== service.spec?.selector?.app)) {
+      return { allowed: false, code: "applied-config-convergence", reason: "Waiting for the observed workload and Service to match the last applied configuration." };
+    }
+    if (!slices.length) {
+      return { allowed: false, code: "endpoint-snapshot-missing", reason: "Waiting for the EndpointSlice snapshot before sending a request." };
+    }
     if (!Number.isSafeInteger(state.endpointCount) || state.endpointCount < 0) {
       return { allowed: false, code: "endpoint-count-invalid", reason: "The reported EndpointSlice count is not valid yet." };
     }
 
     const readyPods = this.pods.filter(pod => pod.ready).length;
-    if (state.selectorApp === "web" && state.endpointCount !== readyPods) {
+    const observedEndpointCount = slices.flatMap(slice => slice.endpoints || [])
+      .filter(endpoint => endpoint.conditions?.ready !== false).length;
+    if (observedEndpointCount !== state.endpointCount
+        || (state.selectorApp === "web" && state.endpointCount !== readyPods)) {
       return {
         allowed: false,
         code: "endpoint-convergence",
@@ -187,12 +225,11 @@ class ClusterStore {
   }
 
   async perform(operation) {
-    const overlapsMutation = operation === "request" && this.busy && ["apply", "delete"].includes(this.activeOperation);
-    if ((this.busy && !overlapsMutation) || this.closed || !this.article.connected) return;
+    if (this.busy || this.closed || !this.article.connected) return;
     if (operation !== "reset" && (this.article.resetPhase || this.cleanupReason)) return;
     if (operation === "start" && (this.lab || this.startBlockReason())) return;
     if (operation === "request") {
-      const admission = this.requestAdmission({ allowDuringMutation: overlapsMutation });
+      const admission = this.requestAdmission();
       if (!admission.allowed) {
         this.operationError = null;
         this.message = admission.reason;
@@ -200,11 +237,11 @@ class ClusterStore {
         return;
       }
     }
-    const ownsBusyState = !overlapsMutation;
-    if (ownsBusyState) {
-      this.busy = true;
-      this.activeOperation = operation;
-    }
+    const ownsBusyState = true;
+    const mutationGeneration = ["start", "fail-readiness", "restore-readiness", "repair-selector"].includes(operation)
+      ? this.beginMutation() : null;
+    this.busy = true;
+    this.activeOperation = operation;
     this.operationError = null;
     if (operation === "request") this.requestPending = true;
     this.notify();
@@ -251,6 +288,7 @@ class ClusterStore {
         if (this.closed) return;
         await lab.waitForConvergence();
         if (this.closed) return;
+        this.confirmMutation(mutationGeneration);
         this.message = "Cluster started";
       } else if (operation === "request" && this.lab) {
         if (ownsBusyState) this.message = "Sending request…";
@@ -270,12 +308,14 @@ class ClusterStore {
         this.message = "Failing readiness probe…";
         await this.lab.setProbeFailed(true);
         if (this.closed) return;
+        this.confirmMutation(mutationGeneration);
         this.probeChanged = true;
         this.message = "Readiness probe failed";
       } else if (operation === "restore-readiness" && this.lab && this.readinessProbe) {
         this.message = "Restoring readiness probe…";
         await this.lab.setProbeFailed(false);
         if (this.closed) return;
+        this.confirmMutation(mutationGeneration);
         this.probeChanged = true;
         this.message = "Readiness probe restored";
       } else if (operation === "repair-selector" && this.lab) {
@@ -284,6 +324,7 @@ class ClusterStore {
         this.notify();
         await this.lab.setBroken(false);
         if (this.closed) return;
+        this.confirmMutation(mutationGeneration);
         this.message = "Selector repaired";
       } else if (operation === "reset") {
         await this.closeLab();
@@ -351,6 +392,8 @@ class ClusterStore {
     this.lastSuccess = "Unsent";
     this.requestPending = false;
     this.lastAttempt = null;
+    this.mutationGeneration = 0;
+    this.convergedMutationGeneration = 0;
   }
 
   resetWorkspaceState() {
@@ -495,7 +538,7 @@ class LabComponent extends HTMLElement {
     const cleanupReason = this.store.cleanupReason;
     const state = this.store.observedState;
     const startReason = lab ? "" : this.store.startBlockReason();
-    const requestAdmission = operation === "request" ? this.store.requestAdmission({ allowDuringMutation: true }) : null;
+    const requestAdmission = operation === "request" ? this.store.requestAdmission() : null;
     let focusOutputAfterRender = false;
     if (this.localName === "markata-k8s-topology") {
       this.renderTopology(state, message, busy, startReason, cleanupReason);
@@ -506,9 +549,8 @@ class LabComponent extends HTMLElement {
         ? !requestAdmission.allowed
         : !state?.ready || (operation === "repair-selector" && state.selectorApp !== "missing");
       const buttonHadFocus = document.activeElement === this.button;
-      this.button.disabled = unavailable && !busy;
-      const requestCanOverlap = operation === "request" && busy && ["apply", "delete"].includes(this.store.activeOperation) && requestAdmission.allowed && !this.store.requestPending;
-      this.button.setAttribute("aria-disabled", String((busy && !requestCanOverlap) || unavailable || this.store.requestPending));
+      this.button.disabled = operation === "request" ? busy || unavailable : unavailable && !busy;
+      this.button.setAttribute("aria-disabled", String(busy || unavailable || this.store.requestPending));
       focusOutputAfterRender = unavailable && !busy && buttonHadFocus;
       if (this.reason) {
         const reasonText = operation === "request"
@@ -600,7 +642,7 @@ class LabComponent extends HTMLElement {
     const initialSelector = this.store.fixture === "selector-match" ? "web" : "missing";
     const selectorApp = state?.selectorApp ?? initialSelector;
     const readyPods = this.store.pods.filter(pod => pod.ready).length;
-    const admission = this.store.requestAdmission({ allowDuringMutation: true });
+    const admission = this.store.requestAdmission();
     const waitingForEndpointSnapshot = admission.code === "endpoint-snapshot-missing";
     const waitingForPodSnapshot = admission.code === "pod-snapshot-missing" || admission.code === "pod-snapshot-incomplete";
     const waitingForPods = admission.code === "endpoint-convergence" && selectorApp === "web" && readyPods < (state?.endpointCount ?? 0);
@@ -968,6 +1010,7 @@ class WorkspaceComponent extends HTMLElement {
     this.localDiagnostic = "";
     if (this.editor && this.diagnostic) this.editor.setAttribute("aria-describedby", this.diagnostic.id);
     this.store.workspaceApplied ||= Object.freeze({ replicas: 2, selector: "web" });
+    this.store.workspaceEnabled = true;
     this.store.workspaceDraft ||= this.store.workspaceApplied;
     this.store.workspaceSubmitted ||= null;
     if (this.editor) {
@@ -1015,7 +1058,7 @@ class WorkspaceComponent extends HTMLElement {
   async runOperation(operation, podName) {
     const store = this.store;
     if (operation === "request") {
-      if (!store.requestAdmission({ allowDuringMutation: true }).allowed) return;
+      if (!store.requestAdmission().allowed) return;
       return store.perform("request").then(() => this.render());
     }
     if (this.store.busy) return;
@@ -1034,6 +1077,7 @@ class WorkspaceComponent extends HTMLElement {
     this.localDiagnostic = "";
     store.busy = true;
     store.activeOperation = operation;
+    const mutationGeneration = store.beginMutation();
     store.notify();
     if (deleteHadFocus) this.diagnostic?.focus();
     try {
@@ -1051,6 +1095,7 @@ class WorkspaceComponent extends HTMLElement {
         store.workspaceApplied = draft;
         store.workspaceDraft = draft;
         store.appliedReplicas = draft.replicas;
+        store.confirmMutation(mutationGeneration);
         store.message = "Applied configuration observed";
       } else if (operation === "delete") {
         if (!store.lab) throw new Error("Start the cluster before deleting a Pod.");
@@ -1060,6 +1105,8 @@ class WorkspaceComponent extends HTMLElement {
         const prior = observed.map(pod => pod.metadata.uid);
         await store.lab.deletePod(victim.metadata.name);
         await this.waitForReplacement(prior, victim.metadata.uid);
+        await this.waitForObserved(store.workspaceApplied, prior);
+        store.confirmMutation(mutationGeneration);
       }
     } catch (error) {
       store.operationError = { operation, message: error.message };
@@ -1192,10 +1239,9 @@ class WorkspaceComponent extends HTMLElement {
     this.querySelector('[data-op="start"]').disabled = started || busy;
     this.querySelector('[data-op="apply"]').disabled = !canApply;
     this.querySelector('[data-op="reset"]').disabled = !started || busy || Boolean(this.store.article.resetReason);
-    const admission = this.store.requestAdmission({ allowDuringMutation: true });
+    const admission = this.store.requestAdmission();
     const request = this.querySelector('[data-op="request"]');
-    const requestCanOverlap = busy && ["apply", "delete"].includes(this.store.activeOperation) && admission.allowed && !this.store.requestPending;
-    request.disabled = !admission.allowed || (busy && !requestCanOverlap);
+    request.disabled = !admission.allowed;
 
     const applied = this.applied;
     const draft = this.draft;
@@ -1395,10 +1441,9 @@ class WorkspaceComponent extends HTMLElement {
       start.disabled = started || busy;
     }
     if (reset) reset.disabled = !started || busy || Boolean(this.store.article.resetReason);
-    const admission = this.store.requestAdmission({ allowDuringMutation: true });
+    const admission = this.store.requestAdmission();
     const request = q('[data-op="request"]');
-    const requestCanOverlap = busy && ["apply", "delete"].includes(this.store.activeOperation) && admission.allowed && !this.store.requestPending;
-    if (request) request.disabled = !admission.allowed || (busy && !requestCanOverlap);
+    if (request) request.disabled = !admission.allowed;
 
     const pods = (lab?.resourceSnapshot("pods") || []).slice()
       .sort((left, right) => compareWorkspaceNames(left.metadata?.name || "", right.metadata?.name || ""));

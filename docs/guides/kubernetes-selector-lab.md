@@ -231,6 +231,8 @@ This is a fixed-fixture editor, not a general manifest editor. The map,
 `k8s-yaml` editor, and `k8s-kubectl` terminal can each be placed separately;
 all use the same named article-scoped cluster store.
 The article also places a separate `k8s-topology` and `k8s-action` request
-against that cluster. The request action may run during Apply or Pod deletion
-when current Pod and EndpointSlice snapshots are available. Its result comes
-from the adapter request; it does not indicate that reconciliation is done.
+against that cluster. Requests stay disabled during Apply, Pod deletion, and
+other cluster mutations. After the mutation settles, the action checks the
+current workload, Service selector, EndpointSlice, and adapter routing
+observations before it sends a request. Its result comes from the adapter
+request.

@@ -552,7 +552,7 @@ test("Service and EndpointSlice observations must belong to the current Service 
     endpoints: [{ conditions: { ready: true } }],
   };
   const service = {
-    metadata: { namespace: "default", name: "web", resourceVersion: "10" },
+    metadata: { namespace: "default", name: "web", uid: "service-uid-1", resourceVersion: "10" },
     spec: { selector: { app: "web" } },
   };
   const lab = openLab({
@@ -585,7 +585,7 @@ test("Service and EndpointSlice observations must belong to the current Service 
     assert.equal(lab.state().endpointSliceObserved, false, "old slices are not current route evidence");
     assert.equal(lab.state().endpointCount, 0, "old slices do not contribute to current endpoint counts");
 
-    const recreatedService = { ...service, metadata: { ...service.metadata, resourceVersion: "20" } };
+    const recreatedService = { ...service, metadata: { ...service.metadata, uid: "service-uid-2", resourceVersion: "20" } };
     callbacks.get("services")("add", recreatedService);
     assert.equal(lab.state().ready, false, "re-adding a Service cannot reuse the prior slice snapshot");
 
@@ -599,12 +599,17 @@ test("Service and EndpointSlice observations must belong to the current Service 
     callbacks.get("endpointslices")("update", freshSlice);
     assert.equal(lab.state().ready, true, "a fresh EndpointSlice observation restores route readiness");
     assert.equal(lab.state().endpointCount, 1);
+    callbacks.get("services")("delete", service);
+    assert.equal(lab.state().ready, true, "a delayed delete for the previous Service UID cannot invalidate its replacement route");
+    assert.equal(lab.state().selectorApp, "web");
+    assert.equal(lab.state().endpointCount, 1);
+    assert.deepEqual(lab.resourceSnapshot("services").map(current => current.metadata.uid), ["service-uid-2"], "the Service snapshot keeps only the current same-name identity");
 
     callbacks.get("services")("delete", recreatedService);
     const sliceWhileServiceAbsent = { ...freshSlice, metadata: { ...freshSlice.metadata, resourceVersion: "23" } };
     callbacks.get("endpointslices")("update", sliceWhileServiceAbsent);
     assert.equal(lab.state().ready, false, "a new slice cannot make an absent Service ready");
-    const nextService = { ...service, metadata: { ...service.metadata, resourceVersion: "22" } };
+    const nextService = { ...service, metadata: { ...service.metadata, uid: "service-uid-3", resourceVersion: "22" } };
     callbacks.get("services")("add", nextService);
     assert.equal(lab.state().ready, true, "a fresh slice observed after deletion may pair with the returning Service");
 
