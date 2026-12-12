@@ -59,3 +59,49 @@ export function markerPod(model) {
     spec: { containers: [{ name: "marker", image: "markata/http:1.0" }] },
   };
 }
+
+export function jobBatch(inputs, existing) {
+  if (!Array.isArray(inputs) || !inputs.length) throw new TypeError("Expected a nonempty Job batch");
+  if (existing.size + inputs.length > teachingLimits.models) throw new RangeError("Teaching model creation budget exceeded");
+  const names = new Set(existing.keys());
+  const batch = inputs.map(input => {
+    if (!input || Object.getPrototypeOf(input) !== Object.prototype
+        || Object.keys(input).some(key => !["name", "completions", "parallelism", "backoffLimit", "outcome"].includes(key))) {
+      throw new TypeError("Unsupported Job fields");
+    }
+    const { name, completions, parallelism, backoffLimit, outcome } = input;
+    if (typeof name !== "string" || !/^[a-z][a-z0-9-]{0,30}[a-z0-9]$|^[a-z]$/.test(name)
+        || names.has(name)) throw new TypeError("Expected a unique generic Job DNS name");
+    if (!Number.isInteger(completions) || completions < 1 || completions > 4
+        || !Number.isInteger(parallelism) || parallelism < 1 || parallelism > 2 || parallelism > completions
+        || !Number.isInteger(backoffLimit) || backoffLimit < 0 || backoffLimit > 5) {
+      throw new RangeError("Job completions, parallelism or backoffLimit exceeds the teaching budget");
+    }
+    if (!["success", "failure"].includes(outcome)) throw new TypeError("Unsupported Job outcome");
+    names.add(name);
+    return { apiVersion: teachingVersion, kind: "Job", name, ...modelProvenance,
+      completions, parallelism, backoffLimit, outcome,
+      status: { ...modelProvenance, phase: "Pending", active: 0, succeeded: 0, failed: 0, conditions: [] } };
+  });
+  if ([...existing.values(), ...batch].reduce((sum, model) => sum + model.completions + model.backoffLimit, 0)
+      > teachingLimits.creations) throw new RangeError("Teaching native creation budget exceeded");
+  return batch;
+}
+
+export function jobPod(model, attempt) {
+  return { apiVersion: "v1", kind: "Pod",
+    metadata: { name: `teaching-${model.name}-${attempt}`, namespace: "default",
+      labels: { "teaching.markata.dev/profile": "job-v1" } },
+    spec: { restartPolicy: "Never",
+      containers: [{ name: "task", image: `markata/finite-${model.outcome}:1.0` }] } };
+}
+
+export function jobStatus(model, records) {
+  const succeeded = records.filter(record => record.phase === "Succeeded").length;
+  const failed = records.filter(record => record.phase === "Failed").length;
+  const active = records.filter(record => !["Succeeded", "Failed", "Missing"].includes(record.phase)).length;
+  const phase = failed > model.backoffLimit ? "Failed" : succeeded >= model.completions ? "Complete" : "Running";
+  return { ...modelProvenance, phase, succeeded, failed, active,
+    conditions: ["Complete", "Failed"].includes(phase)
+      ? [{ ...modelProvenance, type: phase, status: "True" }] : [] };
+}

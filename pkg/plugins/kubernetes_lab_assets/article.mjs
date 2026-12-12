@@ -799,8 +799,79 @@ function articleStoreFor(element) {
 
 function storeForCluster(article, cluster, fixture = "readiness-probe") {
   const { stores } = article;
-  if (!stores.has(cluster)) stores.set(cluster, new ClusterStore(article, fixture));
+  if (!stores.has(cluster)) stores.set(cluster, fixture === "job-v1"
+    ? new JobStore(article, fixture) : new ClusterStore(article, fixture));
   return stores.get(cluster);
+}
+
+class JobStore extends ClusterStore {
+  get cleanupReason() {
+    if (this.cleanup) return "Waiting for Job teaching engine cleanup.";
+    if (this.cleanupError !== null) return "Job cleanup is incomplete. Retry Reset or reload the page.";
+    return "";
+  }
+
+  clearObservations() {
+    super.clearObservations();
+    this.jobSnapshot = null;
+    this.jobHistory = [];
+    this.jobKey = "";
+  }
+
+  async perform(operation) {
+    if (operation === "reset") return super.perform(operation);
+    if (!["start", "advance"].includes(operation) || this.closed || this.busy
+        || !this.article.connected || this.cleanupReason || this.article.resetReason) return;
+    if (operation === "start" && (this.lab || this.startBlockReason())) return;
+    if (operation === "advance" && !this.lab) return;
+    this.busy = true;
+    if (operation === "start") this.article.ownership.ownedLabs.add(this);
+    this.notify();
+    try {
+      if (operation === "start") {
+        const engine = await resolveEngine();
+        if (this.closed || !this.article.connected) return;
+        if (typeof engine.openTeachingLab !== "function") throw new Error("Job teaching runtime is unavailable.");
+        const lab = engine.openTeachingLab({ experimental: true, profile: "job-v1", version: 1 });
+        this.lab = lab;
+        await lab.ready;
+        if (this.closed || this.lab !== lab) return;
+        this.jobHistory = [];
+        this.jobKey = "";
+        this.unsubscribeResources = lab.subscribe(value => {
+          if (this.closed || !this.article.connected || this.cleanup) return;
+          this.jobSnapshot = value;
+          const key = JSON.stringify([value.models, value.native]);
+          if (key !== this.jobKey) {
+            this.jobKey = key;
+            const model = value.models[0];
+            if (model) this.jobHistory.push(`${model.status.phase}: ${model.status.succeeded} succeeded, ${model.status.failed} failed; `
+              + value.native.map(pod => `${pod.name} (${pod.uid}) ${pod.phase}${pod.exitCode === null ? "" : ` exit ${pod.exitCode}`}`).join("; "));
+            if (this.jobHistory.length > 16) this.jobHistory.shift();
+          }
+          this.notify();
+        });
+        const view = [...this.views][0];
+        lab.createJobs([{ name: view.dataset.cluster, outcome: view.dataset.outcome,
+          completions: Number(view.dataset.completions), parallelism: Number(view.dataset.parallelism),
+          backoffLimit: Number(view.dataset.backoffLimit) }]);
+        await lab.step(0);
+        this.startConverged = true;
+      } else {
+        this.jobSnapshot = await this.lab.step(250);
+      }
+      this.message = "Advance simulated time to watch finite work.";
+    } catch (error) {
+      this.message = error instanceof Error ? error.message : String(error);
+      try { await this.closeLab(); }
+      catch (cleanupError) { this.message += ` Cleanup incomplete: ${cleanupError.message}`; }
+    } finally {
+      this.busy = false;
+      if (!this.lab) this.article.ownership.ownedLabs.delete(this);
+      this.notify();
+      notifyArticles();
+    }
+  }
 }
 
 class LabComponent extends HTMLElement {
@@ -815,6 +886,7 @@ class LabComponent extends HTMLElement {
       for (const attribute of placeholder.attributes) {
         if (attribute.name.startsWith("aria-")) button.setAttribute(attribute.name, attribute.value);
       }
+
       button.textContent = placeholder.dataset.label || placeholder.dataset.control;
       placeholder.replaceWith(button);
     }
@@ -1303,6 +1375,49 @@ function describeObservedPod(pod) {
     lines.push(`Container ${container.name ?? "name not reported"} restart count: ${container.restartCount ?? "Not reported"}`);
   }
   return lines.join("\n");
+}
+
+class JobComponent extends LabComponent {
+  render() {
+    if (this.disposed) return;
+    const store = this.store;
+    const snapshot = store.jobSnapshot;
+    const model = snapshot?.models[0];
+    const finished = ["Complete", "Failed"].includes(model?.status.phase);
+    for (const button of this.buttons) {
+      button.disabled = store.busy || !!store.cleanupReason || !store.article.connected
+        || (button.dataset.operation === "start" && (!!store.lab || !!store.startBlockReason()))
+        || (button.dataset.operation === "advance" && (!store.lab || finished));
+    }
+    this.reason.textContent = store.cleanupReason || (store.lab ? "" : store.startBlockReason()) || store.message;
+    this.output.textContent = model
+      ? `Markata model status: ${model.status.phase} · ${model.status.active} active · ${model.status.succeeded}/${model.completions} succeeded · ${model.status.failed} failed`
+      : "Markata model status: not started.";
+    const container = this.querySelector("[data-job-pods]");
+    const uids = new Set(snapshot?.native.map(pod => pod.uid) ?? []);
+    for (const card of container.querySelectorAll("[data-uid]")) if (!uids.has(card.dataset.uid)) card.remove();
+    if (!uids.size) container.textContent = "No live Pods observed.";
+    else {
+      if (!container.querySelector("[data-uid]")) container.textContent = "";
+      for (const pod of snapshot.native) {
+        let card = [...container.children].find(child => child.dataset.uid === pod.uid);
+        if (!card) {
+          card = document.createElement("article");
+          card.className = "k8s-job__pod";
+          card.dataset.uid = pod.uid;
+          container.append(card);
+        }
+        card.dataset.phase = pod.phase;
+        card.textContent = `${pod.name}\n${pod.phase}${pod.exitCode === null ? "" : ` · exit ${pod.exitCode}`}\nNative engine Pod\nUID ${pod.uid}`;
+      }
+    }
+    const history = this.querySelector("[data-job-history]");
+    history.replaceChildren(...(store.jobHistory ?? []).map(text => {
+      const item = document.createElement("li");
+      item.textContent = text;
+      return item;
+    }));
+  }
 }
 
 class WorkspaceComponent extends HTMLElement {
@@ -3648,6 +3763,7 @@ for (const [name, component] of [
   ["markata-k8s-readiness", ReadinessComponent],
   ["markata-k8s-workspace", WorkspaceComponent],
   ["markata-k8s-scene", SceneComponent],
+  ["markata-k8s-job", JobComponent],
 ]) {
   if (!customElements.get(name)) customElements.define(name, component);
 }

@@ -1070,3 +1070,18 @@ markata-k8s-scene { display: block; margin-block: 1.75rem 2.25rem; container-typ
 /* Without JavaScript, keep the diagram, the recorded sequence, and the YAML. */
 .k8s-scene[data-state="static"] .k8s-scene__tape,
 .k8s-scene[data-state="static"] .k8s-scene__controls { display: none; }
+/* Finite work: stable UID cards, observed phases, and readable adjacent YAML. */
+markata-k8s-job { display: block; margin-block: 1.75rem 2.25rem; }
+.k8s-scene.k8s-job { display: block; padding: clamp(.9rem, 3vw, 1.4rem); }
+.k8s-job .k8s-scene__head { margin-bottom: 1rem; }
+.k8s-job__layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem; }
+.k8s-job__layout > * { min-width: 0; }
+.k8s-job__yaml { overflow: auto; font-size: .85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.k8s-job__pods { display: grid; gap: .75rem; margin: 1rem 0; }
+.k8s-job__pod { white-space: pre-wrap; overflow-wrap: anywhere; padding: 1rem; border: 2px solid var(--scene-wait); border-radius: .5rem; background: var(--scene-surface); color: var(--scene-ink); transition: border-color .25s ease; }
+.k8s-job__pod[data-phase="Succeeded"] { border-color: var(--scene-ok); }
+.k8s-job__pod[data-phase="Failed"] { border-color: var(--scene-fail); }
+.k8s-job [data-job-history] { overflow-wrap: anywhere; font-size: .85rem; }
+.k8s-job output { display: block; margin-top: 1rem; font-weight: 600; }
+@media (max-width: 700px) { .k8s-job__layout { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .k8s-job__pod { transition: none; } }

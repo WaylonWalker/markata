@@ -28,6 +28,7 @@ const (
 	labYAMLKind                = "yaml"
 	labKubectlKind             = "kubectl"
 	labSceneKind               = "scene"
+	labJobKind                 = "job"
 	labReadinessFixture        = "readiness-probe"
 	labReadinessPairFixture    = "readiness-pair"
 	labSelectorMatchFixture    = "selector-match"
@@ -38,7 +39,7 @@ const (
 )
 
 var (
-	labBlockPattern = regexp.MustCompile(`(?s)<pre><code class="language-k8s-(cluster|view|topology|action|traffic|readiness|workspace|yaml|kubectl|scene)">(.*?)</code></pre>`)
+	labBlockPattern = regexp.MustCompile(`(?s)<pre><code class="language-k8s-(cluster|view|topology|action|traffic|readiness|workspace|yaml|kubectl|scene|job)">(.*?)</code></pre>`)
 	labClusterName  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 	//go:embed kubernetes_lab_assets
@@ -118,6 +119,7 @@ func (p *kubernetesLabsPlugin) Write(m *lifecycle.Manager) error {
 type labFence struct {
 	kind, cluster, fixture, title, operation, part string
 	baseline, probe, moment                        string
+	job                                            *labJobSpec
 }
 
 func parseLabFence(kind, body, articleDir, cacheDir string) (labFence, error) {
@@ -146,6 +148,8 @@ func parseLabFence(kind, body, articleDir, cacheDir string) (labFence, error) {
 		f, err = parseLabReadiness(decoder)
 	case labSceneKind:
 		f, err = parseLabScene(decoder)
+	case labJobKind:
+		f, err = parseLabJob(decoder)
 	case labWorkspaceKind:
 		f, err = parseLabWorkspace(decoder)
 	case labYAMLKind, labKubectlKind:
@@ -354,7 +358,11 @@ func renderLabFencesWithSources(body, articleDir, cacheDir string) (rendered str
 	if err != nil {
 		return "", false, err
 	}
-	return rendered, len(fences) > len(defs), nil
+	live = false
+	for i := range fences {
+		live = live || fences[i].kind != labClusterKind
+	}
+	return rendered, live, nil
 }
 
 func parseLabFences(body string, matches [][]int, articleDir, cacheDir string) (map[string]string, []labFence, error) {
@@ -366,7 +374,7 @@ func parseLabFences(body string, matches [][]int, articleDir, cacheDir string) (
 		if err != nil {
 			return nil, nil, fmt.Errorf("k8s-%s fence %d: %w", kind, i+1, err)
 		}
-		if kind == labClusterKind {
+		if kind == labClusterKind || kind == labJobKind {
 			if _, exists := defs[f.cluster]; exists {
 				return nil, nil, fmt.Errorf("fence %d: duplicate cluster %q", i+1, f.cluster)
 			}
@@ -400,6 +408,9 @@ func validateLabReferences(defs map[string]string, fences []labFence) error {
 	for i := range fences {
 		f := &fences[i]
 		switch f.kind {
+		case labJobKind:
+			referenced[f.cluster] = true
+			startable[f.cluster] = true
 		case labSceneKind:
 			for _, name := range []string{f.cluster, f.baseline} {
 				if name == "" {
@@ -475,6 +486,9 @@ func validateStartableReferences(startable map[string]bool, fences []labFence) e
 func validateLabOperations(defs map[string]string, fences []labFence) error {
 	for i := range fences {
 		f := &fences[i]
+		if defs[f.cluster] == "job-v1" && f.kind != labJobKind {
+			return errors.New("job teaching labs require a self-contained k8s-job fence")
+		}
 		if f.kind == labTopologyKind && defs[f.cluster] != labSelectorMatchFixture && defs[f.cluster] != labSelectorMismatchFixture {
 			return fmt.Errorf("k8s-topology fence %d: fixture %q is unsupported; expected selector-match or selector-mismatch", i+1, defs[f.cluster])
 		}
@@ -532,6 +546,9 @@ func renderLabComponents(body string, matches [][]int, defs map[string]string, f
 }
 
 func (f labFence) component(fixture string) string {
+	if f.kind == labJobKind {
+		return f.jobComponent()
+	}
 	attrs := fmt.Sprintf(`data-cluster=%q data-fixture=%q`, f.cluster, fixture)
 	if f.kind == labSceneKind {
 		return f.sceneComponent(attrs)

@@ -94,10 +94,16 @@ try {
   await command("Runtime.enable");
   await command("Page.enable");
   if (article) {
-    const { checkArticle } = await import("./article-smoke.mjs");
-    await checkArticle({ command, evaluate, until, requests, exceptions, origin: `http://localhost:${port}` });
-    const { checkEmbedding } = await import("./embedding-smoke.mjs");
-    await checkEmbedding({ command, evaluate, until, requests, origin: `http://localhost:${port}` });
+    if (!process.argv.includes("--jobs")) {
+      const { checkArticle } = await import("./article-smoke.mjs");
+      await checkArticle({ command, evaluate, until, requests, exceptions, origin: `http://localhost:${port}` });
+    }
+    const { checkJobs } = await import("./jobs-smoke.mjs");
+    await checkJobs({ command, evaluate, until, requests, exceptions, origin: `http://localhost:${port}` });
+    if (!process.argv.includes("--jobs")) {
+      const { checkEmbedding } = await import("./embedding-smoke.mjs");
+      await checkEmbedding({ command, evaluate, until, requests, origin: `http://localhost:${port}` });
+    }
   } else {
     const appURL = `http://localhost:${port}/`;
     await command("Page.navigate", { url: appURL });
