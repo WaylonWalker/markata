@@ -64,19 +64,25 @@ func (*kubernetesLabsPlugin) CriticalStageErrors(stage lifecycle.Stage) bool {
 
 func (p *kubernetesLabsPlugin) Render(m *lifecycle.Manager) error {
 	p.hasComponents = false
+	var renderErrors []error
 	for _, post := range m.Posts() {
 		if post.Skip || !strings.Contains(post.ArticleHTML, "language-k8s-") {
 			continue
 		}
-		body, live, err := renderLabFences(post.ArticleHTML)
+		body, live, err := renderLabFencesWithSources(post.ArticleHTML, filepath.Dir(filepath.Join(m.Config().ContentDir, post.Path)), labSourceCacheRoot(m.Config().ContentDir))
 		if err != nil {
-			return fmt.Errorf("post %s: %w", post.Path, err)
+			// Prevent rejected source input from reaching other publication stages.
+			post.ArticleHTML = ""
+			post.Content = ""
+			post.Set("has_kubernetes_lab", false)
+			renderErrors = append(renderErrors, fmt.Errorf("post %s: %w", post.Path, err))
+			continue
 		}
 		post.ArticleHTML = body
 		post.Set("has_kubernetes_lab", live)
 		p.hasComponents = p.hasComponents || live
 	}
-	return nil
+	return errors.Join(renderErrors...)
 }
 
 func (p *kubernetesLabsPlugin) Write(m *lifecycle.Manager) error {
@@ -111,7 +117,7 @@ type labFence struct {
 	baseline, probe                                string
 }
 
-func parseLabFence(kind, body string) (labFence, error) {
+func parseLabFence(kind, body, articleDir, cacheDir string) (labFence, error) {
 	f := labFence{kind: kind}
 	if len(body) > 8192 {
 		return f, errors.New("lab fence exceeds 8 KiB")
@@ -121,7 +127,7 @@ func parseLabFence(kind, body string) (labFence, error) {
 	var err error
 	switch kind {
 	case labClusterKind:
-		f, err = parseLabCluster(decoder)
+		f, err = parseLabCluster(decoder, articleDir, cacheDir)
 	case labViewKind, labTopologyKind:
 		f, err = parseLabView(kind, decoder)
 	case labActionKind:
@@ -129,23 +135,7 @@ func parseLabFence(kind, body string) (labFence, error) {
 	case labReadinessKind:
 		f, err = parseLabReadiness(decoder)
 	case labWorkspaceKind:
-		var workspace struct {
-			Cluster string
-			Fixture string
-			Title   string
-			Part    string
-		}
-		err = decoder.Decode(&workspace)
-		f = labFence{kind: kind, cluster: workspace.Cluster, fixture: workspace.Fixture, title: workspace.Title, part: workspace.Part}
-		if err == nil && f.fixture != labSelectorMatchFixture {
-			err = errors.New("workspace supports only the selector-match fixture")
-		}
-		if err == nil && f.part != "" && f.part != labWorkspacePartAll && f.part != "map" {
-			err = errors.New("workspace part must be all or map")
-		}
-		if f.title == "" {
-			f.title = "One cluster, observed together"
-		}
+		f, err = parseLabWorkspace(decoder)
 	case labYAMLKind, labKubectlKind:
 		var part struct {
 			Cluster string
@@ -180,13 +170,53 @@ func parseLabFence(kind, body string) (labFence, error) {
 	return f, nil
 }
 
-func parseLabCluster(decoder *yaml.Decoder) (labFence, error) {
-	var def struct{ Name, Fixture string }
+func parseLabWorkspace(decoder *yaml.Decoder) (labFence, error) {
+	var workspace struct {
+		Cluster string
+		Fixture string
+		Title   string
+		Part    string
+	}
+	err := decoder.Decode(&workspace)
+	f := labFence{kind: labWorkspaceKind, cluster: workspace.Cluster, fixture: workspace.Fixture, title: workspace.Title, part: workspace.Part}
+	if err == nil && f.fixture != labSelectorMatchFixture {
+		err = errors.New("workspace supports only the selector-match fixture")
+	}
+	if err == nil && f.part != "" && f.part != labWorkspacePartAll && f.part != "map" {
+		err = errors.New("workspace part must be all or map")
+	}
+	if f.title == "" {
+		f.title = "One cluster, observed together"
+	}
+	return f, err
+}
+
+func parseLabCluster(decoder *yaml.Decoder, articleDir, cacheDir string) (labFence, error) {
+	var def struct {
+		Name    string         `yaml:"name"`
+		Fixture string         `yaml:"fixture"`
+		Source  *labSourceSpec `yaml:"source"`
+	}
 	if err := decoder.Decode(&def); err != nil {
-		return labFence{}, err
+		return labFence{}, errors.New("invalid cluster definition YAML")
 	}
 	f := labFence{kind: labClusterKind, cluster: def.Name, fixture: def.Fixture}
-	if f.fixture == "" {
+	if !labClusterName.MatchString(f.cluster) {
+		return labFence{}, errors.New("invalid cluster name")
+	}
+	if def.Source != nil {
+		if f.fixture != "" {
+			return labFence{}, errors.New("choose fixture or source")
+		}
+		if articleDir == "" || cacheDir == "" {
+			return labFence{}, errors.New("manifest sources require a post build context")
+		}
+		fixture, err := resolveLabSource(*def.Source, articleDir, cacheDir)
+		if err != nil {
+			return labFence{}, err
+		}
+		f.fixture = fixture
+	} else if f.fixture == "" {
 		fixture, err := matchInlineFixture(decoder)
 		if err != nil {
 			return labFence{}, err
@@ -272,11 +302,15 @@ func matchInlineFixture(decoder *yaml.Decoder) (string, error) {
 }
 
 func renderLabFences(body string) (rendered string, live bool, err error) {
+	return renderLabFencesWithSources(body, "", "")
+}
+
+func renderLabFencesWithSources(body, articleDir, cacheDir string) (rendered string, live bool, err error) {
 	matches := labBlockPattern.FindAllStringSubmatchIndex(body, -1)
 	if len(matches) == 0 {
 		return body, false, nil
 	}
-	defs, fences, err := parseLabFences(body, matches)
+	defs, fences, err := parseLabFences(body, matches, articleDir, cacheDir)
 	if err != nil {
 		return "", false, err
 	}
@@ -299,12 +333,12 @@ func renderLabFences(body string) (rendered string, live bool, err error) {
 	return rendered, len(fences) > len(defs), nil
 }
 
-func parseLabFences(body string, matches [][]int) (map[string]string, []labFence, error) {
+func parseLabFences(body string, matches [][]int, articleDir, cacheDir string) (map[string]string, []labFence, error) {
 	defs := make(map[string]string)
 	fences := make([]labFence, 0, len(matches))
 	for i, match := range matches {
 		kind := body[match[2]:match[3]]
-		f, err := parseLabFence(kind, html.UnescapeString(body[match[4]:match[5]]))
+		f, err := parseLabFence(kind, html.UnescapeString(body[match[4]:match[5]]), articleDir, cacheDir)
 		if err != nil {
 			return nil, nil, fmt.Errorf("k8s-%s fence %d: %w", kind, i+1, err)
 		}
