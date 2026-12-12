@@ -448,6 +448,17 @@ equals the Ready Pod snapshot, including after repair. Keep repair failures
 visible in the action's live status if endpoint convergence fails after the
 selector changes.
 
+For a bounded request transcript, add `k8s-traffic` beside a start-capable
+view, using the same cluster name. One request appends its settled result;
+**Send six sequential requests** awaits each result before sending the next,
+stops on an error, and retains at most six entries. A new batch replaces the
+history, and Reset clears it. Requests use the shared admission gate and stay
+blocked during mutations or until observations converge. Show a responding
+Pod only when the response UID and name match an observed Pod; otherwise say
+unknown. EndpointSlice membership does not identify a responder. Static
+examples must be labeled recorded and non-live. See
+`docs/guides/kubernetes-traffic-lab.md`.
+
 ## Terminal and engineering reports
 
 Use `md-terminal` around separate command and output fences, with optional `data-label`, `data-exit-code` and `data-duration-ms`. Include metadata only from actual observed evidence; if unknown, omit it. Never fabricate successful exits or present a recorded transcript as live. Strip control sequences and secrets before publishing. Compose multiple steps with existing Markdown headings, roads or collapsible admonitions.

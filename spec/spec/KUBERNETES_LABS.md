@@ -593,3 +593,25 @@ these are not functional controls. Reset in the workspace map closes only its
 named experiment cluster and returns it to the stopped baseline. Reloading the
 page closes and resets both article clusters, including the read-only
 reference.
+
+## Bounded request traffic transcript (#2304/#2267/#2298)
+
+The `k8s-traffic` fence requires a `cluster` name that is also referenced by a
+start-capable `k8s-view`, `k8s-topology`, `k8s-workspace`, or `k8s-readiness` component. It uses
+the same article-scoped cluster store and request-admission predicate as every
+other request control. A single request appends one newly completed attempt.
+The six-request action sends requests sequentially, awaiting each result before
+dispatching the next, and stops when the store closes, the article resets, the
+request fails, or an attempt produces no new result. It never uses an admission
+bypass. The history is capped at six rows; a new batch starts a new transcript
+and reset clears it.
+
+Each row retains the attempt's result and response `servedBy` evidence. Display
+an answering Pod only when both UID and name from that evidence match an
+observed Pod snapshot. If either value is absent or the match is ambiguous or
+stale, display unknown rather than guessing from EndpointSlice membership.
+Errors are retained as outcomes, do not erase the last success, and permit a
+later retry. Reset closes the article's clusters and clears their transcript.
+The static fallback contains only labeled, non-live examples and no active
+controls. The article must not claim round-robin behavior, percentages,
+latency, production telemetry, or a real traffic path.

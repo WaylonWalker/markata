@@ -279,6 +279,63 @@ func TestKubernetesLab_ReadinessArticle(t *testing.T) {
 	}
 }
 
+func TestKubernetesLab_TrafficFenceIsStaticAndSharesCluster(t *testing.T) {
+	input := "```k8s-cluster\nname: demo\nfixture: selector-match\n```\n" +
+		"```k8s-view\ncluster: demo\n```\n" +
+		"```k8s-traffic\ncluster: demo\ntitle: Request <history>\n```"
+	renderer := NewRenderMarkdownPlugin()
+	markdown, err := renderer.doRender(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered, live, err := renderLabFences(markdown)
+	if err != nil || !live {
+		t.Fatalf("render traffic fence: live=%v err=%v", live, err)
+	}
+	for _, expected := range []string{
+		`<markata-k8s-traffic data-cluster="demo" data-fixture="selector-match">`,
+		`<h3>Request &lt;history&gt;</h3>`,
+		`data-traffic="one"`,
+		`data-traffic="six"`,
+		`data-traffic="reset"`,
+		`data-traffic-history`,
+		"UID and name",
+		"Recorded examples · not live",
+		"Answering Pod unknown",
+	} {
+		if !strings.Contains(rendered, expected) {
+			t.Errorf("rendered traffic fallback is missing %q", expected)
+		}
+	}
+	if strings.Contains(rendered, "<button") || strings.Contains(rendered, "<script") || strings.Contains(rendered, "language-k8s-") {
+		t.Fatalf("traffic fallback must retain prose without active controls or scripts: %s", rendered)
+	}
+}
+
+func TestKubernetesLab_TrafficFenceDiagnostics(t *testing.T) {
+	const cluster = "```k8s-cluster\nname: demo\nfixture: selector-match\n```\n"
+	const view = "```k8s-view\ncluster: demo\n```\n"
+	renderer := NewRenderMarkdownPlugin()
+	tests := []struct{ name, source, want string }{
+		{"unknown cluster", "```k8s-traffic\ncluster: missing\n```", `unknown cluster "missing"`},
+		{"traffic requires a start-capable view", cluster + "```k8s-traffic\ncluster: demo\n```", "has no start-capable"},
+		{"unknown field", cluster + view + "```k8s-traffic\ncluster: demo\nimage: external\n```", "field image not found"},
+		{"extra document", cluster + view + "```k8s-traffic\ncluster: demo\n---\nother: value\n```", "trailing YAML"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			markdown, err := renderer.doRender(tc.source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, live, err := renderLabFences(markdown)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || body != "" || live {
+				t.Errorf("got body %q, live=%v, err=%v, want %q", body, live, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestKubernetesLab_FenceDiagnostics(t *testing.T) {
 	const cluster = "```k8s-cluster\nname: demo\nfixture: selector-match\n```\n"
 	renderer := NewRenderMarkdownPlugin()

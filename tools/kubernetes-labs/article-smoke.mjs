@@ -155,6 +155,26 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
     "JavaScript is required. This static article does not run simulated commands.",
   ], "a page fetched without executing scripts retains its explicit no-JavaScript diagnostic");
   assert.match(workspaceFallback.prose, /JavaScript is required/);
+  const trafficFallback = await evaluate(`(async()=>{
+    const response=await fetch("/traffic/");
+    const page=new DOMParser().parseFromString(await response.text(),"text/html");
+    const components=Array.from(page.querySelectorAll("markata-k8s-traffic"));
+    return {
+      count:components.length,
+      buttons:components.reduce((sum,component)=>sum+component.querySelectorAll("button").length,0),
+      examples:components.map(component=>component.querySelector("[data-traffic-fallback]")?.textContent),
+      hasLiveHistory:components.every(component=>component.querySelector("[data-traffic-history]").hidden),
+      loadsEngineDirectly:Boolean(page.querySelector('script[src*="engine.mjs"]')),
+      prose:page.querySelector(".post-content").textContent,
+    };
+  })()`);
+  assert.equal(trafficFallback.count, 2);
+  assert.equal(trafficFallback.buttons, 0, "static traffic HTML must not expose inactive controls");
+  assert.ok(trafficFallback.examples.every(text => /Recorded examples · not live/.test(text) && /Answering Pod unknown/.test(text)));
+  assert.equal(trafficFallback.hasLiveHistory, true);
+  assert.equal(trafficFallback.loadsEngineDirectly, false, "the traffic fallback must not load the engine directly");
+  assert.match(trafficFallback.prose, /six requests in\s+sequence/);
+  assert.match(trafficFallback.prose, /admission gate|not live/i);
   await command("Page.navigate", { url: origin + "/selector/" });
   await until("document.querySelector('markata-k8s-view button')?.disabled === false");
   const views = 'document.querySelectorAll("markata-k8s-view")';
@@ -1077,12 +1097,110 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   assert.deepEqual(await evaluate("window.__readinessLabs.map(lab=>lab.state().closed)"), [true, true]);
   assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "the readiness article must not overflow horizontally");
 
-  assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, 3);
   await checkPreviewCleanup({ command, evaluate, until, origin });
+  const enginesBeforeTraffic = requests.filter(url => url.endsWith("/engine.mjs")).length;
+  await command("Page.navigate", { url: origin + "/traffic/" });
+  await until("location.pathname === '/traffic/' && document.querySelectorAll('markata-k8s-traffic').length === 2");
+  const traffic = 'document.querySelector("markata-k8s-traffic[data-cluster=traffic]")';
+  const trafficView = 'document.querySelector("markata-k8s-view[data-cluster=traffic]")';
+  const trafficStore = `${traffic}.store`;
+  assert.equal(await evaluate(`${traffic}.querySelectorAll("button[data-traffic]").length`), 3);
+  await evaluate(`${trafficView}.querySelector('[data-operation="start"]').click()`);
+  await until(`${trafficStore}.requestAdmission().allowed && ${trafficStore}.lab.state().endpointCount === 2`);
+  assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, enginesBeforeTraffic + 1,
+    "traffic uses the article's bundled engine only after the reader starts the cluster");
+  const firstTrafficPod = await evaluate(`${trafficStore}.resourceSnapshots.pods[0].metadata.name`);
+  await evaluate(`${traffic}.querySelector('[data-traffic="one"]').click()`);
+  await until(`${trafficStore}.requestHistory.length === 1 && !${trafficStore}.busy`);
+  assert.match(await evaluate(`${traffic}.querySelector(".k8s-traffic__destination").textContent`), /^Answered by /);
+  assert.equal(await evaluate(`${trafficStore}.requestHistory[0].servedBy.name`), firstTrafficPod,
+    "the transcript retains the response identity returned by the adapter");
+
+  await evaluate(`(()=>{
+    const lab=${trafficStore}.lab;
+    const request=lab.request.bind(lab);
+    lab.request=async()=>({...await request(),servedBy:null});
+  })()`);
+  await evaluate(`${traffic}.querySelector('[data-traffic="one"]').click()`);
+  await until(`${trafficStore}.requestHistory.length === 2 && !${trafficStore}.busy`);
+  assert.equal(await evaluate(`${traffic}.querySelectorAll(".k8s-traffic__destination")[1].textContent`), "Answering Pod unknown",
+    "missing response identity remains unknown instead of being inferred from endpoint membership");
+
+  await evaluate(`(()=>{
+    const store=${trafficStore};
+    store.batchRunning=true;
+    const admission=store.requestAdmission();
+    store.batchRunning=false;
+    store.notify();
+    window.__trafficBatchAdmission=admission;
+  })()`);
+  assert.equal(await evaluate("window.__trafficBatchAdmission.code"), "batch-running",
+    "other request controls cannot use the store while the traffic batch owns it");
+  await evaluate(`(()=>{
+    const store=${trafficStore};
+    const request=store.lab.request.bind(store.lab);
+    let active=0, maximumActive=0, calls=0;
+    store.lab.request=async()=>{
+      calls++;
+      active++;
+      maximumActive=Math.max(maximumActive,active);
+      try {
+        await new Promise(resolve=>setTimeout(resolve,25));
+        return await request();
+      } finally {
+        active--;
+      }
+    };
+    window.__trafficBatch={calls:()=>calls,maximumActive:()=>maximumActive};
+    ${traffic}.querySelector('[data-traffic="six"]').click();
+  })()`);
+  await until(`${trafficStore}.batchRunning && ${trafficStore}.requestPending`);
+  assert.equal(await evaluate(`${traffic}.querySelector('[data-traffic="reset"]').getAttribute("aria-disabled")`), "true",
+    "reset cannot interrupt a request batch");
+  await until(`!${trafficStore}.batchRunning && ${trafficStore}.requestHistory.length === 6`);
+  assert.equal(await evaluate("window.__trafficBatch.calls()"), 6);
+  assert.equal(await evaluate("window.__trafficBatch.maximumActive()"), 1,
+    "the six requests are issued sequentially, never concurrently");
+  assert.deepEqual(await evaluate(`${trafficStore}.requestHistory.map(entry=>entry.sequence)`), [1,2,3,4,5,6]);
+  assert.equal(await evaluate(`${traffic}.querySelectorAll(".k8s-traffic__entry").length`), 6);
+
+  await evaluate(`(()=>{
+    const store=${trafficStore};
+    const request=store.lab.request.bind(store.lab);
+    let fail=true;
+    store.lab.request=async()=>{
+      if (fail) { fail=false; throw new Error("forced traffic request failure"); }
+      return request();
+    };
+    ${traffic}.querySelector('[data-traffic="one"]').click();
+  })()`);
+  await until(`${trafficStore}.lastAttempt?.result === "Request failed: forced traffic request failure" && !${trafficStore}.busy`);
+  assert.equal(await evaluate(`${traffic}.querySelector(".k8s-traffic__entry:last-child .k8s-traffic__result").textContent`),
+    "Request failed: forced traffic request failure");
+  assert.equal(await evaluate(`${traffic}.querySelector('[data-traffic="one"]').textContent`), "Retry one request");
+  assert.equal(await evaluate(`${traffic}.querySelectorAll(".k8s-traffic__entry").length`), 6,
+    "single requests retain only the latest six history rows");
+  await evaluate(`${traffic}.querySelector('[data-traffic="one"]').click()`);
+  await until(`${trafficStore}.lastAttempt?.state === "success" && !${trafficStore}.busy`);
+  assert.equal(await evaluate(`${traffic}.querySelectorAll(".k8s-traffic__entry").length`), 6);
+  assert.match(await evaluate(`${traffic}.querySelector(".k8s-traffic__entry:last-child .k8s-traffic__result").textContent`), /^HTTP 2/);
+
+  await evaluate(`${traffic}.querySelector('[data-traffic="reset"]').click()`);
+  await until(`!${trafficStore}.lab && !${trafficStore}.busy && ${trafficStore}.requestHistory.length === 0`);
+  assert.equal(await evaluate(`${trafficStore}.lastAttempt`), null, "reset clears the latest attempt and transcript");
+  assert.equal(await evaluate(`${traffic}.querySelectorAll(".k8s-traffic__entry").length`), 0);
+  await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), true,
+    "the traffic article fits a 390px mobile viewport");
+  assert.ok(await evaluate(`${traffic}.querySelectorAll("button").length === 3 && Array.from(${traffic}.querySelectorAll("button")).every(button=>button.getBoundingClientRect().height>=40)`),
+    "mobile traffic controls remain visible and touch-sized");
+  await command("Emulation.clearDeviceMetricsOverride");
+
+  assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, enginesBeforeTraffic + 1);
   const externalRequests = requests.filter(url => /^https?:/.test(url) && !url.startsWith(origin + "/"));
   assert.deepEqual(externalRequests, []);
   assert.deepEqual(exceptions, []);
-  console.log("Article passed: selector/topology, shared workspace Apply/get/delete/repair/reset, readiness recovery, preview teardown, offline fallback, mobile layout, and zero off-site requests.");
+  console.log("Article passed: selector/topology, shared workspace Apply/get/delete/repair/reset, readiness recovery, bounded traffic transcript, preview teardown, offline fallback, mobile layout, and zero off-site requests.");
 }
 
 async function checkPreviewCleanup({ command, evaluate, until, origin }) {

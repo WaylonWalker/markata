@@ -3,6 +3,7 @@ const articles = new Map();
 const ownedLabs = new Set();
 const drainingStores = new Set();
 const maxLabsPerPage = 2;
+const maxTrafficHistory = 6;
 let pageClosing = false;
 let nextReasonId = 0;
 let nextReadinessDescriptionID = 0;
@@ -39,7 +40,7 @@ class ArticleStore {
 
   async reset() {
     const stores = [...this.stores.values()];
-    if (!this.connected || this.resetPhase === "working" || stores.some(store => store.busy)) return;
+    if (!this.connected || this.resetPhase === "working" || stores.some(store => store.busy || store.batchRunning)) return;
     this.resetPhase = "working";
     notifyArticles();
     try {
@@ -68,6 +69,11 @@ class ClusterStore {
     this.lastSuccess = "Unsent";
     this.requestPending = false;
     this.lastAttempt = null;
+    this.requestHistory = [];
+    this.requestSequence = 0;
+    this.batchRunning = false;
+    this.batchRequestActive = false;
+    this.batchProgress = 0;
     this.message = "Initial configuration";
     this.operationError = null;
     this.pods = [];
@@ -127,6 +133,9 @@ class ClusterStore {
     if (this.closed) return { allowed: false, code: "closed", reason: "This cluster has closed." };
     const cleanupReason = this.article.resetReason || this.cleanupReason;
     if (cleanupReason) return { allowed: false, code: "cleanup", reason: cleanupReason };
+    if (this.batchRunning && !this.batchRequestActive) {
+      return { allowed: false, code: "batch-running", reason: "A six-request transcript is in progress." };
+    }
     if (this.busy) return { allowed: false, code: "busy", reason: "A cluster operation is already in progress." };
     if (this.requestPending) return { allowed: false, code: "request-pending", reason: "A simulated request is already in progress." };
     if (!this.lab) return { allowed: false, code: "not-started", reason: "Start the cluster before sending a request." };
@@ -226,6 +235,7 @@ class ClusterStore {
 
   async perform(operation) {
     if (this.busy || this.closed || !this.article.connected) return;
+    if (this.batchRunning && (!this.batchRequestActive || operation !== "request")) return;
     if (operation !== "reset" && (this.article.resetPhase || this.cleanupReason)) return;
     if (operation === "start" && (this.lab || this.startBlockReason())) return;
     if (operation === "request") {
@@ -306,6 +316,8 @@ class ClusterStore {
         this.lastAttempt = {
           result: response.status ? `HTTP ${response.status}` : response.code === "ECONNREFUSED" ? `Connection refused (${response.code})` : response.code || response.error || "Request failed",
           state: this.resultState,
+          status: response.status ?? null,
+          servedBy: response.servedBy ?? null,
         };
         this.requestPending = false;
         if (this.resultState === "success") this.lastSuccess = this.result;
@@ -359,7 +371,7 @@ class ClusterStore {
       this.operationError = { operation, message: failure };
       if (operation === "request") {
         this.requestPending = false;
-        this.lastAttempt = { result: `Request failed: ${failure}`, state: "error" };
+        this.lastAttempt = { result: `Request failed: ${failure}`, state: "error", status: null, servedBy: null };
         this.result = "Request failed";
         this.resultState = "error";
       }
@@ -398,6 +410,11 @@ class ClusterStore {
     this.lastSuccess = "Unsent";
     this.requestPending = false;
     this.lastAttempt = null;
+    this.requestHistory = [];
+    this.requestSequence = 0;
+    this.batchRunning = false;
+    this.batchRequestActive = false;
+    this.batchProgress = 0;
     this.mutationGeneration = 0;
     this.convergedMutationGeneration = 0;
   }
@@ -539,7 +556,8 @@ class LabComponent extends HTMLElement {
   }
 
   render() {
-    const { lab, message, busy } = this.store;
+    const { lab, message } = this.store;
+    const busy = this.store.busy || this.store.batchRunning;
     const operation = this.dataset.operation;
     const cleanupReason = this.store.cleanupReason;
     const state = this.store.observedState;
@@ -553,7 +571,7 @@ class LabComponent extends HTMLElement {
     if (operation) {
       const unavailable = operation === "request"
         ? !requestAdmission.allowed
-        : !state?.ready || (operation === "repair-selector" && state.selectorApp !== "missing");
+        : this.store.batchRunning || !state?.ready || (operation === "repair-selector" && state.selectorApp !== "missing");
       const buttonHadFocus = document.activeElement === this.button;
       this.button.disabled = operation === "request" ? busy || unavailable : unavailable && !busy;
       this.button.setAttribute("aria-disabled", String(busy || unavailable || this.store.requestPending));
@@ -562,7 +580,8 @@ class LabComponent extends HTMLElement {
         const reasonText = operation === "request"
           ? requestAdmission.reason
           : cleanupReason || (!lab ? "Start the cluster before using this action."
-            : operation === "repair-selector" && state?.selectorApp !== "missing" ? "The Service selector already matches the web workload."
+            : this.store.batchRunning ? "A six-request transcript is in progress."
+              : operation === "repair-selector" && state?.selectorApp !== "missing" ? "The Service selector already matches the web workload."
               : busy ? message : "");
         this.reason.textContent = reasonText;
         this.reason.hidden = !reasonText;
@@ -1067,7 +1086,7 @@ class WorkspaceComponent extends HTMLElement {
       if (!store.requestAdmission().allowed) return;
       return store.perform("request").then(() => this.render());
     }
-    if (this.store.busy) return;
+    if (this.store.busy || this.store.batchRunning) return;
     if (operation === "start") return store.perform("start").then(() => this.render());
     if (operation === "reset") return store.perform("reset");
     if (operation === "apply" && !this.draft) return;
@@ -1232,7 +1251,7 @@ class WorkspaceComponent extends HTMLElement {
       return;
     }
     const lab = this.store.lab;
-    const busy = this.store.busy;
+    const busy = this.store.busy || this.store.batchRunning;
     const started = Boolean(lab);
     const cleanupBlocked = Boolean(this.store.cleanupReason || this.store.article.resetReason);
     const canApply = started && !busy && !cleanupBlocked && this.draft && this.changedFieldCount() === 1;
@@ -1377,7 +1396,7 @@ class WorkspaceComponent extends HTMLElement {
 
   renderSplitPart() {
     const lab = this.store.lab;
-    const busy = this.store.busy;
+    const busy = this.store.busy || this.store.batchRunning;
     const started = Boolean(lab);
     const cleanupBlocked = Boolean(this.store.cleanupReason || this.store.article.resetReason);
     const sharedDiagnostic = !lab
@@ -1546,6 +1565,161 @@ class WorkspaceComponent extends HTMLElement {
       : "No observed resources.";
   }
 }
+class TrafficComponent extends LabComponent {
+  connectedCallback() {
+    this.store = storeFor(this);
+    this.article = articleStoreFor(this);
+    this.store.views.add(this);
+    for (const placeholder of this.querySelectorAll("span[data-traffic]")) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.traffic = placeholder.dataset.traffic;
+      button.textContent = placeholder.textContent;
+      for (const attribute of placeholder.attributes) {
+        if (attribute.name.startsWith("aria-")) button.setAttribute(attribute.name, attribute.value);
+      }
+      placeholder.replaceWith(button);
+    }
+    this.oneButton = this.querySelector('[data-traffic="one"]');
+    this.sixButton = this.querySelector('[data-traffic="six"]');
+    this.resetButton = this.querySelector('[data-traffic="reset"]');
+    this.reason = this.querySelector("[data-traffic-reason]");
+    this.status = this.querySelector("[data-traffic-status]");
+    this.history = this.querySelector("[data-traffic-history]");
+    this.querySelector("[data-traffic-fallback]").hidden = true;
+    if (!this.reason.id) this.reason.id = `markata-k8s-traffic-reason-${++nextReasonId}`;
+    for (const button of [this.oneButton, this.sixButton, this.resetButton]) {
+      button.setAttribute("aria-describedby", this.reason.id);
+      button.addEventListener("click", this);
+    }
+    this.status.tabIndex = -1;
+    this.render();
+  }
+
+  disconnectedCallback() {
+    for (const button of [this.oneButton, this.sixButton, this.resetButton]) {
+      button?.removeEventListener("click", this);
+    }
+    this.store?.views.delete(this);
+  }
+
+  handleEvent(event) {
+    const button = event.currentTarget;
+    if (button.disabled || button.getAttribute("aria-disabled") === "true") return;
+    if (button === this.oneButton) void this.sendOne();
+    else if (button === this.sixButton) void this.sendSix();
+    else void this.article.reset().catch(error => {
+      const message = error instanceof Error ? error.message : String(error);
+      this.store.operationError = { operation: "reset", message };
+      this.store.notify();
+    });
+  }
+
+  async sendOne() {
+    const store = this.store;
+    if (!store.requestAdmission().allowed) return;
+    const previousAttempt = store.lastAttempt;
+    await store.perform("request");
+    this.recordAttempt(previousAttempt);
+    store.notify();
+  }
+
+  async sendSix() {
+    const store = this.store;
+    if (store.batchRunning || !store.requestAdmission().allowed) return;
+    store.requestHistory = [];
+    store.requestSequence = 0;
+    store.batchProgress = 0;
+    store.batchRunning = true;
+    store.operationError = null;
+    store.notify();
+    try {
+      for (let index = 0; index < maxTrafficHistory; index++) {
+        if (store.closed || !store.article.connected || store.article.resetPhase || store.cleanup || store.cleanupError !== null || !store.lab) break;
+        store.batchProgress = index + 1;
+        const previousAttempt = store.lastAttempt;
+        store.batchRequestActive = true;
+        try {
+          await store.perform("request");
+        } finally {
+          store.batchRequestActive = false;
+        }
+        if (store.closed || !store.article.connected || store.article.resetPhase || store.cleanup || store.cleanupError !== null) break;
+        if (!store.lastAttempt || store.lastAttempt === previousAttempt) break;
+        this.recordAttempt(previousAttempt);
+        store.notify();
+        if (store.lastAttempt.state === "error") break;
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      store.operationError = { operation: "request-batch", message };
+      store.message = `Request batch failed: ${message}`;
+    } finally {
+      store.batchRequestActive = false;
+      store.batchRunning = false;
+      store.batchProgress = 0;
+      store.notify();
+    }
+  }
+
+  recordAttempt(previousAttempt) {
+    const store = this.store;
+    if (!store.lastAttempt || store.lastAttempt === previousAttempt || store.closed) return;
+    store.requestHistory = [
+      ...store.requestHistory.slice(-(maxTrafficHistory - 1)),
+      { ...store.lastAttempt, sequence: ++store.requestSequence },
+    ];
+  }
+
+  render() {
+    if (!this.isConnected || !this.store) return;
+    const store = this.store;
+    const admission = store.requestAdmission();
+    const unavailable = !admission.allowed || store.batchRunning;
+    this.oneButton.disabled = unavailable;
+    this.sixButton.disabled = unavailable;
+    this.oneButton.setAttribute("aria-disabled", String(unavailable));
+    this.sixButton.setAttribute("aria-disabled", String(unavailable));
+    this.oneButton.textContent = store.lastAttempt?.state === "error" ? "Retry one request" : "Send one request";
+    const stores = [...this.article.stores.values()];
+    const resetBlocked = store.batchRunning || this.article.resetPhase !== null || stores.some(item => item.busy || item.batchRunning);
+    const hasCluster = stores.some(item => item.lab);
+    const resetUnavailable = resetBlocked || !hasCluster;
+    this.resetButton.disabled = resetUnavailable;
+    this.resetButton.setAttribute("aria-disabled", String(resetUnavailable));
+    this.reason.textContent = store.batchRunning ? "Six requests are running one at a time."
+      : resetBlocked ? this.article.resetReason || "Wait for cluster activity to finish before resetting."
+        : !admission.allowed ? admission.reason
+          : !hasCluster ? "Start the cluster before resetting."
+            : "The cluster is ready for one request or a sequential batch.";
+    this.status.textContent = store.batchRunning
+      ? `Sending request ${store.batchProgress} of ${maxTrafficHistory}…`
+      : store.operationError?.operation === "request-batch" ? `Request batch failed: ${store.operationError.message}`
+        : store.lastAttempt ? `Latest result: ${store.lastAttempt.result}`
+          : "No live requests sent.";
+    this.history.hidden = store.requestHistory.length === 0;
+    this.history.replaceChildren(...store.requestHistory.map(entry => {
+      const row = document.createElement("li");
+      row.className = "k8s-traffic__entry";
+      row.dataset.state = entry.state;
+      const sequence = document.createElement("span");
+      sequence.className = "k8s-traffic__sequence";
+      sequence.textContent = `Request ${entry.sequence}`;
+      const result = document.createElement("span");
+      result.className = "k8s-traffic__result";
+      result.textContent = entry.result;
+      const snapshot = store.resourceSnapshots.pods || [];
+      const identity = entry.servedBy && snapshot.find(pod =>
+        pod.metadata?.uid === entry.servedBy.uid && pod.metadata?.name === entry.servedBy.name);
+      const destination = document.createElement("span");
+      destination.className = "k8s-traffic__destination";
+      destination.textContent = identity ? `Answered by ${identity.metadata.name}` : "Answering Pod unknown";
+      row.replaceChildren(sequence, result, destination);
+      return row;
+    }));
+  }
+}
+
 class ReadinessComponent extends HTMLElement {
   connectedCallback() {
     this.article = articleStoreFor(this);
@@ -1617,13 +1791,13 @@ class ReadinessComponent extends HTMLElement {
       const settled = Boolean(state?.ready && state.endpointSliceObserved && pod &&
         state.endpointCount === (pod.ready ? 1 : 0));
       const requestAdmission = store.requestAdmission();
-      lane.dataset.state = store.busy ? "working"
+      lane.dataset.state = store.busy || store.batchRunning ? "working"
         : cleanupReason || (!started && store.operationError?.operation === "start") ? "error"
           : !started ? "idle"
             : !settled ? "working"
               : state?.probeResponseStatus === 503 ? "probe-failing" : "ready";
       const laneStatus = lane.querySelector("[data-lane-status]");
-      const laneStatusText = store.busy ? "Working"
+      const laneStatusText = store.busy || store.batchRunning ? "Working"
         : cleanupReason ? store.cleanupError !== null ? "Cleanup incomplete" : "Closed"
           : !started ? store.operationError?.operation === "start" ? "Error" : "Not started"
             : !settled ? "Waiting"
@@ -1674,7 +1848,7 @@ class ReadinessComponent extends HTMLElement {
       start.hidden = started;
       start.disabled = false;
       const startReason = started ? "" : store.startBlockReason();
-      start.setAttribute("aria-disabled", String(store.busy || store.closed || started || Boolean(startReason)));
+      start.setAttribute("aria-disabled", String(store.busy || store.batchRunning || store.closed || started || Boolean(startReason)));
       const requestButton = lane.querySelector('button[data-operation="request"]');
       requestButton.disabled = false;
       requestButton.setAttribute("aria-disabled", String(!requestAdmission.allowed));
@@ -1694,7 +1868,7 @@ class ReadinessComponent extends HTMLElement {
             : responseStatus !== 503;
         fail.closest("[data-control-group]").hidden = fail.hidden;
         restore.closest("[data-control-group]").hidden = restore.hidden;
-        const probeActionBlocked = store.busy || store.closed || !started || !settled || Boolean(resetGuidance);
+        const probeActionBlocked = store.busy || store.batchRunning || store.closed || !started || !settled || Boolean(resetGuidance);
         fail.setAttribute("aria-disabled", String(probeActionBlocked || responseStatus === 503));
         restore.setAttribute("aria-disabled", String(probeActionBlocked || responseStatus === 200));
       }
@@ -1718,7 +1892,7 @@ class ReadinessComponent extends HTMLElement {
         const output = lane.querySelector("output");
         let status;
         if (store.activeOperation === "reset") status = resetGuidance || cleanupReason;
-        else if (store.busy) status = "Working…";
+        else if (store.busy || store.batchRunning) status = "Working…";
         else if (store.operationError) {
           const label = store.operationError.operation === "start" ? "Cluster start failed"
             : store.operationError.operation === "request" ? "Request failed"
@@ -1779,7 +1953,7 @@ class ReadinessComponent extends HTMLElement {
     resetTools.dataset.available = String(showReset);
     resetTools.setAttribute("aria-hidden", String(!showReset));
     resetTools.inert = !showReset;
-    const resetUnavailable = resetting || [...this.stores.values()].some(store => store.busy || store.closed);
+    const resetUnavailable = resetting || [...this.article.stores.values()].some(store => store.busy || store.batchRunning || store.closed);
     reset.setAttribute("aria-disabled", String(resetUnavailable));
     const resetReason = this.querySelector("[data-reset-reason]");
     resetReason.textContent = resetting ? resetGuidance : resetUnavailable ? "Wait for both clusters to finish before resetting." : "";
@@ -1793,6 +1967,7 @@ class ReadinessComponent extends HTMLElement {
     if (store.closed) return "This cluster is closed. Reset both clusters to begin again.";
     if (this.article.resetReason) return this.article.resetReason;
     if (store.cleanupReason) return store.cleanupReason;
+    if (store.batchRunning) return "A six-request transcript is in progress.";
     if (store.busy) return "Working. Wait for this cluster to finish.";
     if (operation === "start") return started ? "This cluster has already started." : store.startBlockReason();
     if (!started) return "Start this cluster first.";
@@ -1807,6 +1982,7 @@ class ReadinessComponent extends HTMLElement {
 customElements.define("markata-k8s-view", class extends LabComponent {});
 customElements.define("markata-k8s-topology", class extends LabComponent {});
 customElements.define("markata-k8s-action", class extends LabComponent {});
+customElements.define("markata-k8s-traffic", TrafficComponent);
 customElements.define("markata-k8s-readiness", ReadinessComponent);
 customElements.define("markata-k8s-workspace", WorkspaceComponent);
 
