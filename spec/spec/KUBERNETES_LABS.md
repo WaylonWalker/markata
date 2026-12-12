@@ -143,6 +143,33 @@ Static output shows the YAML and honest model explanation without controls.
 Motion enhances observed transitions only, honors reduced motion, and never
 manufactures Pending, Running or terminal evidence.
 
+The Job scene uses the shared scene surface, YAML drawer and single control
+bar. One tinted stage contains solid Pod cards, labeled Attempt 1 through 6
+in first-observation order; each UID keeps its attempt label and identity hue
+until reset. Cards show solid Pending/Running/Succeeded/Failed chips, with
+observed exit codes on terminal chips. Names and full UIDs belong only in the
+evidence ledger. The main success/failure counter updates in the same observed
+snapshot as the terminal chip; only those changes trigger a brief counter tick
+and exit reaction. New UID cards settle in; existing cards are not replaced.
+
+One shared timeline has a 24 px row per attempt, the same identity hues,
+observed phase marks and Running intervals, with terminal marker pills above
+the rows. Times are **observation clock-step boundaries**, not exact kubelet
+start/exit instants: the article records the 250 ms step in force when each
+informer-derived snapshot arrives. No live animation invents an exit or
+advances the model. At most six attempt records, four recent phase changes per
+attempt, six terminal markers and sixteen evidence entries are retained.
+Reset clears all of them. Reduced motion preserves every state and count
+without running/entrance/exit effects; disconnect cancels owned animations.
+
+Each article Job allocation uses a distinct trusted seed, including different
+demos in the same scope, so their observed Pod UIDs are not identical seeded
+copies. There is no authored seed or widened fence schema. Labels and chart
+text have a 12 px floor; the single per-demo honesty line is
+"Markata Job model · observed Pod exits." Static output retains a clearly
+recorded phase sequence and YAML, never live-looking controls or fabricated
+current cards/counters.
+
 Pin `@ngrok/webernetes` 0.6.1 (Apache-2.0; preserve LICENSE and NOTICE on redistribution). The published tarball and installed package metadata were checked at 0.6.1; the tarball contains `LICENSE` and `NOTICE`, and the committed npm lockfile pins the resolved dependency graph. Keep the engine behind a Markata-owned adapter. No engine import on ordinary pages. No Node.js requirement for site authors or readers, no CDN, no real Kubernetes credentials.
 
 The documented engine supports Deployment/ReplicaSet, Pod, Service (ClusterIP/NodePort), EndpointSlice, Namespace, Node, and Event resources; HTTP/DNS and container health behavior are modeled. OCI image execution, storage, resource limits, full TCP/UDP, external load balancers and Ingress are not part of the initial contract. Unsupported resources must be diagnosed rather than silently emulated.

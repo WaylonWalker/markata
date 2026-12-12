@@ -33,6 +33,7 @@ let nextReasonId = 0;
 let nextReadinessDescriptionID = 0;
 let nextWorkspaceDiagnosticID = 0;
 let nextSceneID = 0;
+let nextJobSeed = 1042;
 const probeRecordLimit = 48;
 // Scene evidence is bounded per cluster generation.
 const timelineLimit = 64;
@@ -805,6 +806,12 @@ function storeForCluster(article, cluster, fixture = "readiness-probe") {
 }
 
 class JobStore extends ClusterStore {
+  constructor(article, fixture) {
+    super(article, fixture);
+    this.resetJobEvidence();
+    this.message = "";
+  }
+
   get cleanupReason() {
     if (this.cleanup) return "Waiting for Job teaching engine cleanup.";
     if (this.cleanupError !== null) return "Job cleanup is incomplete. Retry Reset or reload the page.";
@@ -813,9 +820,42 @@ class JobStore extends ClusterStore {
 
   clearObservations() {
     super.clearObservations();
+    this.resetJobEvidence();
+  }
+
+  resetJobEvidence() {
     this.jobSnapshot = null;
     this.jobHistory = [];
-    this.jobKey = "";
+    this.jobAttempts = new Map();
+    this.jobLastChange = null;
+    this.jobTime = 0;
+  }
+
+  recordJob(value) {
+    this.jobSnapshot = value;
+    for (const pod of value.native) {
+      if (!["Unknown", "Pending", "Running", "Succeeded", "Failed"].includes(pod.phase)) {
+        throw new Error("Unsupported native Job Pod phase");
+      }
+      let record = this.jobAttempts.get(pod.uid);
+      if (!record) {
+        if (this.jobAttempts.size >= 6) throw new RangeError("Job scene attempt budget exceeded");
+        record = { uid: pod.uid, name: pod.name, attempt: this.jobAttempts.size + 1,
+          changes: [], firstAt: this.jobTime, runningAt: null, terminalAt: null };
+        this.jobAttempts.set(pod.uid, record);
+      }
+      if (record.phase === pod.phase && record.exitCode === pod.exitCode) continue;
+      Object.assign(record, { phase: pod.phase, exitCode: pod.exitCode });
+      if (pod.phase === "Running" && record.runningAt === null) record.runningAt = this.jobTime;
+      if (["Succeeded", "Failed"].includes(pod.phase) && record.terminalAt === null) record.terminalAt = this.jobTime;
+      const change = { attempt: record.attempt, at: this.jobTime, phase: pod.phase, exitCode: pod.exitCode };
+      record.changes.push(change);
+      if (record.changes.length > 4) record.changes.shift();
+      this.jobLastChange = change;
+      this.jobHistory.push(`${(change.at / 1000).toFixed(2)} s · Attempt ${record.attempt} ${pod.phase}`
+        + `${pod.exitCode === null ? "" : ` · exit ${pod.exitCode}`} · Pod ${pod.name} · UID ${pod.uid}`);
+      if (this.jobHistory.length > 16) this.jobHistory.shift();
+    }
   }
 
   async perform(operation) {
@@ -832,35 +872,27 @@ class JobStore extends ClusterStore {
         const engine = await resolveEngine();
         if (this.closed || !this.article.connected) return;
         if (typeof engine.openTeachingLab !== "function") throw new Error("Job teaching runtime is unavailable.");
-        const lab = engine.openTeachingLab({ experimental: true, profile: "job-v1", version: 1 });
+        const lab = engine.openTeachingLab({ experimental: true, profile: "job-v1", version: 1, seed: nextJobSeed++ });
         this.lab = lab;
         await lab.ready;
         if (this.closed || this.lab !== lab) return;
-        this.jobHistory = [];
-        this.jobKey = "";
+        this.resetJobEvidence();
         this.unsubscribeResources = lab.subscribe(value => {
           if (this.closed || !this.article.connected || this.cleanup) return;
-          this.jobSnapshot = value;
-          const key = JSON.stringify([value.models, value.native]);
-          if (key !== this.jobKey) {
-            this.jobKey = key;
-            const model = value.models[0];
-            if (model) this.jobHistory.push(`${model.status.phase}: ${model.status.succeeded} succeeded, ${model.status.failed} failed; `
-              + value.native.map(pod => `${pod.name} (${pod.uid}) ${pod.phase}${pod.exitCode === null ? "" : ` exit ${pod.exitCode}`}`).join("; "));
-            if (this.jobHistory.length > 16) this.jobHistory.shift();
-          }
+          this.recordJob(value);
           this.notify();
         });
         const view = [...this.views][0];
         lab.createJobs([{ name: view.dataset.cluster, outcome: view.dataset.outcome,
           completions: Number(view.dataset.completions), parallelism: Number(view.dataset.parallelism),
           backoffLimit: Number(view.dataset.backoffLimit) }]);
-        await lab.step(0);
+        this.recordJob(await lab.step(0));
         this.startConverged = true;
       } else {
-        this.jobSnapshot = await this.lab.step(250);
+        this.jobTime += 250;
+        this.recordJob(await this.lab.step(250));
       }
-      this.message = "Advance simulated time to watch finite work.";
+      this.message = "";
     } catch (error) {
       this.message = error instanceof Error ? error.message : String(error);
       try { await this.closeLab(); }
@@ -1378,39 +1410,170 @@ function describeObservedPod(pod) {
 }
 
 class JobComponent extends LabComponent {
+  connectedCallback() {
+    super.connectedCallback();
+    this.onMotionChange = () => { this.render(); };
+    reducedMotion.addEventListener("change", this.onMotionChange);
+  }
+
+  disconnectedCallback() {
+    reducedMotion.removeEventListener("change", this.onMotionChange);
+    for (const animation of this.getAnimations({ subtree: true })) animation.cancel();
+    super.disconnectedCallback();
+  }
+
+  react(element, kind) {
+    if (reducedMotion.matches) return;
+    const frames = kind === "enter"
+      ? [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "translateY(0)" }]
+      : [{ opacity: .45, transform: "translateY(3px)" }, { opacity: 1, transform: "translateY(0)" }];
+    element.animate(frames, { duration: kind === "enter" ? 320 : 260, easing: "cubic-bezier(.2,.8,.2,1)" });
+  }
+
+  cardFor(record) {
+    const container = this.querySelector("[data-job-pods]");
+    let card = [...container.children].find(child => child.dataset.uid === record.uid);
+    if (card) return card;
+    if (!container.querySelector("[data-uid]")) container.textContent = "";
+    card = document.createElement("article");
+    card.className = "k8s-pod k8s-job__pod";
+    card.dataset.uid = record.uid;
+    card.dataset.attempt = String(record.attempt);
+    card.style.setProperty("--pod-hue", `var(--job-attempt-${record.attempt})`);
+    const head = document.createElement("p");
+    head.className = "k8s-pod__head";
+    const badge = document.createElement("span");
+    badge.className = "k8s-pod__badge";
+    badge.setAttribute("aria-hidden", "true");
+    badge.textContent = String(record.attempt);
+    const name = document.createElement("strong");
+    name.className = "k8s-pod__name";
+    name.textContent = `Attempt ${record.attempt}`;
+    head.append(badge, name);
+    const chip = document.createElement("span");
+    chip.className = "k8s-pod__lamp k8s-job__chip";
+    chip.dataset.jobChip = "";
+    const detail = document.createElement("span");
+    detail.className = "k8s-scene__detail";
+    detail.dataset.jobDetail = "";
+    card.append(head, chip, detail);
+    container.append(card);
+    this.react(card, "enter");
+    return card;
+  }
+
+  renderTimeline(records) {
+    const store = this.store;
+    const timeline = this.querySelector("[data-job-timeline]");
+    timeline.hidden = !records.length;
+    const rows = this.querySelector("[data-job-rows]");
+    const range = Math.max(store.jobTime, 250);
+    const position = at => `${at / range * 100}%`;
+    rows.replaceChildren(...records.map(record => {
+      const row = document.createElement("div");
+      row.className = "k8s-job__row";
+      row.dataset.attempt = String(record.attempt);
+      row.style.setProperty("--pod-hue", `var(--job-attempt-${record.attempt})`);
+      const label = document.createElement("span");
+      label.className = "k8s-job__row-label";
+      label.textContent = `Attempt ${record.attempt}`;
+      const track = document.createElement("div");
+      track.className = "k8s-job__track";
+      track.setAttribute("role", "img");
+      track.setAttribute("aria-label", record.changes.map(change =>
+        `${change.phase} at ${(change.at / 1000).toFixed(2)} s`).join("; "));
+      if (record.runningAt !== null) {
+        const bar = document.createElement("span");
+        bar.className = "k8s-job__run";
+        bar.style.left = position(record.runningAt);
+        bar.style.width = position((record.terminalAt ?? store.jobTime) - record.runningAt);
+        track.append(bar);
+      }
+      for (const change of record.changes) {
+        const mark = document.createElement("span");
+        mark.className = "k8s-job__mark";
+        mark.dataset.phase = change.phase;
+        mark.dataset.observedAt = String(change.at);
+        mark.title = `${change.phase} · ${(change.at / 1000).toFixed(2)} s`;
+        mark.style.left = position(change.at);
+        track.append(mark);
+      }
+      row.append(label, track);
+      return row;
+    }));
+    const markers = this.querySelector("[data-job-markers]");
+    markers.replaceChildren(...records.filter(record => record.terminalAt !== null).map(record => {
+      const pill = document.createElement("span");
+      pill.className = "k8s-job__marker";
+      pill.dataset.attempt = String(record.attempt);
+      pill.dataset.phase = record.phase;
+      pill.dataset.observedAt = String(record.terminalAt);
+      pill.style.setProperty("--pod-hue", `var(--job-attempt-${record.attempt})`);
+      pill.textContent = `${(record.terminalAt / 1000).toFixed(2)} s · Attempt ${record.attempt} exit ${record.exitCode}`;
+      return pill;
+    }));
+    this.querySelector("[data-job-time]").textContent = `${(store.jobTime / 1000).toFixed(2)} s · observed at clock steps`;
+  }
+
   render() {
     if (this.disposed) return;
     const store = this.store;
     const snapshot = store.jobSnapshot;
     const model = snapshot?.models[0];
+    if (!model || reducedMotion.matches) {
+      for (const animation of this.getAnimations({ subtree: true })) animation.cancel();
+    }
     const finished = ["Complete", "Failed"].includes(model?.status.phase);
+    const records = [...(store.jobAttempts?.values() ?? [])];
+    const failure = this.dataset.outcome === "failure";
     for (const button of this.buttons) {
       button.disabled = store.busy || !!store.cleanupReason || !store.article.connected
         || (button.dataset.operation === "start" && (!!store.lab || !!store.startBlockReason()))
         || (button.dataset.operation === "advance" && (!store.lab || finished));
+      button.setAttribute("aria-disabled", String(button.disabled));
     }
     this.reason.textContent = store.cleanupReason || (store.lab ? "" : store.startBlockReason()) || store.message;
-    this.output.textContent = model
-      ? `Markata model status: ${model.status.phase} · ${model.status.active} active · ${model.status.succeeded}/${model.completions} succeeded · ${model.status.failed} failed`
-      : "Markata model status: not started.";
+    this.reason.hidden = !this.reason.textContent;
+    const last = store.jobLastChange;
+    let caption = model ? "Waiting for the first Pod observation." : "Start the Job, then advance the clock.";
+    if (last) caption = last.exitCode === null
+      ? `Attempt ${last.attempt} is ${last.phase === "Unknown" ? "awaiting its phase" : last.phase}.`
+      : `Attempt ${last.attempt} exited ${last.exitCode}; ${failure ? `${model.status.failed} failed` : `${model.status.succeeded}/${model.completions} succeeded`}.`;
+    if (finished) caption += model.status.phase === "Complete" ? " Job complete." : " Retry limit reached.";
+    if (this.output.textContent !== caption) this.output.textContent = caption;
+    this.output.setAttribute("aria-label", "Markata Job model status");
+    const count = this.querySelector("[data-job-count]");
+    const value = model ? failure ? model.status.failed : model.status.succeeded : null;
+    if (value !== this.countValue) {
+      count.textContent = value === null ? "—" : String(value);
+      if (this.countValue !== null && this.countValue !== undefined && value > this.countValue) this.react(count, "exit");
+      this.countValue = value;
+    }
+    count.dataset.tone = failure ? "fail" : "ok";
+    this.querySelector("[data-job-count-label]").textContent = failure
+      ? `failed · backoffLimit ${this.dataset.backoffLimit}`
+      : `of ${this.dataset.completions} succeeded`;
+    const condition = this.querySelector("[data-job-condition]");
+    condition.textContent = model?.status.phase ?? "Not started";
+    condition.dataset.condition = model?.status.phase ?? "";
     const container = this.querySelector("[data-job-pods]");
     const uids = new Set(snapshot?.native.map(pod => pod.uid) ?? []);
     for (const card of container.querySelectorAll("[data-uid]")) if (!uids.has(card.dataset.uid)) card.remove();
-    if (!uids.size) container.textContent = "No live Pods observed.";
-    else {
-      if (!container.querySelector("[data-uid]")) container.textContent = "";
-      for (const pod of snapshot.native) {
-        let card = [...container.children].find(child => child.dataset.uid === pod.uid);
-        if (!card) {
-          card = document.createElement("article");
-          card.className = "k8s-job__pod";
-          card.dataset.uid = pod.uid;
-          container.append(card);
-        }
-        card.dataset.phase = pod.phase;
-        card.textContent = `${pod.name}\n${pod.phase}${pod.exitCode === null ? "" : ` · exit ${pod.exitCode}`}\nNative engine Pod\nUID ${pod.uid}`;
-      }
+    if (!uids.size) container.textContent = store.lab ? "Waiting for a Pod observation." : "Start to observe the first attempt.";
+    for (const record of records.filter(record => uids.has(record.uid))) {
+      const card = this.cardFor(record);
+      const changed = card.dataset.phase !== record.phase;
+      card.dataset.phase = record.phase;
+      const chip = card.querySelector("[data-job-chip]");
+      const text = record.exitCode === null ? record.phase === "Unknown" ? "Awaiting phase" : record.phase
+        : `${record.phase} · exit ${record.exitCode}`;
+      if (chip.textContent !== text) chip.textContent = text;
+      card.querySelector("[data-job-detail]").textContent = record.phase === "Running"
+        ? `${((store.jobTime - record.runningAt) / 1000).toFixed(2)} s observed running`
+        : `${((record.terminalAt ?? record.firstAt) / 1000).toFixed(2)} s observed`;
+      if (changed && record.exitCode !== null) this.react(chip, "exit");
     }
+    this.renderTimeline(records);
     const history = this.querySelector("[data-job-history]");
     history.replaceChildren(...(store.jobHistory ?? []).map(text => {
       const item = document.createElement("li");

@@ -22,8 +22,19 @@ backoffLimit: 2
 Start allocates an isolated simulated engine. Advance moves its clock by
 250 ms and awaits the teaching coordinator. Reset removes the engine and
 its terminal Pods. The scene displays teaching-registry YAML, observed
-UID-keyed native engine Pods, and the latest 16 distinct evidence changes.
+UID-keyed native engine Pods as stable Attempt 1/2/3 cards, a shared timeline,
+and the latest 16 distinct evidence changes. Identity hues persist through
+phase changes; full Pod names and UIDs appear only in the evidence ledger.
 Without JavaScript the YAML and explanation remain available.
+
+The primary counter ticks only when an exit is observed. Each attempt has a
+solid phase chip; terminal chips include the exit code. A retry appears as a
+new card, never a relabeling of an earlier attempt. The timeline uses one row
+per attempt and exit marker pills. Its timestamps are observed **clock-step
+boundaries**, not exact kubelet start or exit instants. Reduced motion removes
+entrance, running and counter effects while preserving all evidence.
+Each demo engine gets a distinct trusted seed, so independent examples do not
+display identical seeded Pod UIDs. The fence does not accept an authored seed.
 
 `outcome: failure` selects a trusted image that exits 1 instead of 0.
 It retries until failures exceed `backoffLimit`, then publishes a Markata

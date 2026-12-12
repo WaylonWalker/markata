@@ -16,8 +16,9 @@ backoffLimit: 2
 	if err != nil || !live {
 		t.Fatalf("render Job: live=%v err=%v", live, err)
 	}
-	for _, text := range []string{"markata-k8s-job", "Markata teaching model", "not a native Kubernetes Job",
-		"restartPolicy Never", "data-job-pods", "data-job-history", "JavaScript is required"} {
+	for _, text := range []string{"markata-k8s-job", "Markata Job model", "observed Pod exits",
+		"restartPolicy Never", "data-job-pods", "data-job-history", "JavaScript is required",
+		"k8s-scene__stage", "data-job-count", "data-job-timeline", "data-job-markers", "k8s-scene__yaml"} {
 		if !strings.Contains(rendered, text) {
 			t.Errorf("missing %q", text)
 		}

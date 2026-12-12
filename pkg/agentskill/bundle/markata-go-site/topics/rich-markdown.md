@@ -511,6 +511,10 @@ For finite work, the experimental `k8s-job` fence is self-contained: use a
 generic `name`, outcome success/failure, completions 1–4, parallelism 1–2
 (up to completions), and backoffLimit 0–5. Completions plus backoffLimit cannot
 exceed six. Do not add a cluster definition for that name. Start and Advance
-250 ms show observed Pod exits beside **Markata model** Job conditions;
+250 ms show stable Attempt cards, solid phase/exit chips, observed-exit counters
+and a shared timeline beside **Markata model** Job conditions. Keep full native
+Pod names and UIDs in the evidence ledger. Timeline times are observation
+step boundaries, not exact kubelet times; do not add an authored engine seed.
+Use one short model label per demo and keep reduced-motion/static evidence;
 never describe this as native Kubernetes Job or OCI execution. Reset owns
 terminal history cleanup. See `docs/guides/kubernetes-job-lab.md`.

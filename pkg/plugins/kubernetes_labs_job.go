@@ -57,15 +57,24 @@ func (f labFence) jobComponent() string {
 	j := f.job
 	return fmt.Sprintf(`<markata-k8s-job data-cluster=%q data-fixture="job-v1" data-outcome=%q data-completions="%d" data-parallelism="%d" data-backoff-limit="%d">
 <figure class="k8s-scene k8s-job">
-<figcaption class="k8s-scene__head"><small>Finite work / Markata teaching model</small><h3 class="k8s-scene__question">%s</h3>
-<p class="k8s-scene__sim">Markata models Job conditions; Pod exits are observed from the engine, not a native Kubernetes Job.</p></figcaption>
-<div class="k8s-job__layout"><div>
+<div class="k8s-scene__main">
+<figcaption class="k8s-scene__head"><h3 class="k8s-scene__question">%s</h3>
+<p class="k8s-scene__sim">Markata Job model · observed Pod exits.</p>
+<output class="k8s-scene__status" data-job-status>Not started.</output></figcaption>
+<div class="k8s-scene__stage k8s-job__stage">
+<div class="k8s-job__score"><div><span class="k8s-scene__count" data-job-count>—</span> <span data-job-count-label>observed exits</span></div><span class="k8s-job__condition" data-job-condition>Not started</span></div>
+<div class="k8s-job__pods" data-job-pods aria-label="Observed native engine Pod attempts">Start to observe the first attempt.</div>
+</div>
+<div class="k8s-scene__tape k8s-job__timeline" data-job-timeline role="group" aria-label="Observed attempt timeline" hidden>
+<div class="k8s-job__markers" data-job-markers aria-label="Observed exits"></div>
+<div class="k8s-scene__tape-track" data-job-rows></div>
+<p class="k8s-job__axis"><span>0 s</span><span data-job-time>Observation clock steps</span></p>
+</div>
 <div class="k8s-scene__controls"><span data-control="Start Job" data-operation="start">Start Job</span><span data-control="Advance 250 ms" data-operation="advance">Advance 250 ms</span><span data-control="Reset" data-operation="reset">Reset</span></div>
-<p data-reason>JavaScript is required. Static example: Pending → Running → Succeeded, or Failed with bounded retries.</p>
-<output data-job-status>Markata model status: not started.</output>
-<div class="k8s-job__pods" data-job-pods aria-label="Observed native engine Pods">No live Pods observed.</div>
-<details><summary>Observed evidence (latest 16 changes)</summary><ol data-job-history></ol></details>
-</div><pre class="k8s-job__yaml"><code>%s</code></pre></div>
+<p class="k8s-scene__reason" data-reason>JavaScript is required. Recorded sequence: Pending → Running → Succeeded, or Failed with bounded retries.</p>
+<details class="k8s-scene__evidence"><summary>Observed evidence (latest 16 changes)</summary><ol class="k8s-scene__ledger" data-job-history></ol></details>
+</div>
+<details class="k8s-scene__yaml" open><summary>YAML <span class="k8s-scene__yaml-label">Teaching registry</span></summary><pre tabindex="0"><code>%s</code></pre></details>
 </figure></markata-k8s-job>`, j.Name, j.Outcome, j.Completions, j.Parallelism, j.BackoffLimit,
 		html.EscapeString(f.title), html.EscapeString(f.jobYAML()))
 }
