@@ -78,6 +78,21 @@ frontmatter.title, avoid duplicating it as the first body H1.
    it; custom `preserve` lists replace the defaults. Verify the *published*
    code.css still has `.md-code-copy` and `.md-code-enhanced` positioning.
 
+## Kubernetes lab fences
+
+The experimental site hook and standalone renderer are separate opt-ins.
+Standalone Go rendering defaults to inert `k8s-*` code; Go hosts can choose
+`StandaloneOptions.KubernetesLabs: "static"` for read-only fixture descriptions
+and recorded evidence without lab scripts. Inspect `kubernetes_labs_modes`
+before choosing a mode. Interactive core markup/assets are an integration
+seam, not advertised embedded-runtime support yet. Do not assume CLI, Python,
+stdio, or WASM option bindings are available merely because Go supports it.
+
+Standalone rendering never resolves `source`, even with workspace config.
+Use documented fixed fixtures or admitted inline fixture documents. Invalid
+enabled lab groups produce safe diagnostics for every lab fence, not partial
+live labs. See the Kubernetes selector lab guide and the embedding contract.
+
 ## Dropper-hosted STL models
 
 Use Markdown image syntax for STL files on a trusted Dropper host:
