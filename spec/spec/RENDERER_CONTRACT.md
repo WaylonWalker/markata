@@ -157,6 +157,47 @@ A separate internal [static SVG foundation](STATIC_VISUALIZATIONS.md) defines ba
 
 Config presets, strict offline verification, favicon controls, Mermaid SVG prerendering and static charts belong in [#1854](https://github.com/WaylonWalker/markata/issues/1854); this contract must be able to represent them without implying they already exist.
 
+## Specified extension: embedded Kubernetes labs
+
+The normative mode, markup, asset, CSP, ownership, teardown, and provisional
+budget contract is
+[KUBERNETES_LABS.md](KUBERNETES_LABS.md#standalone-and-embedded-rendering).
+This extension is specified, not implemented by the baseline renderer:
+`pkg/plugins/standalone_render.go` has no lab option or fence-processing step,
+and `pkg/plugins/standalone_capabilities.go` does not advertise labs.
+
+- Add `kubernetes_labs: off|static|interactive`, default `off`, to every
+  standalone adapter without loading the site lifecycle. Static means
+  script-free read-only lab HTML, not disabled live custom elements.
+- Retain schema v1; add capability option/feature `kubernetes_labs`, supported
+  `kubernetes_labs_modes`, and result booleans `kubernetes_labs` /
+  `kubernetes_labs_error`. Advertise only implemented runtime support.
+- Validate the whole scope before lab emission. Fence errors produce safe
+  inline diagnostics and successful surrounding Markdown, not partial live
+  output. Invalid mode values remain render errors. Site builds still fail
+  on invalid fences.
+- Preserve `html` as script-free renderer markup. Assets include stable
+  `assets/kubernetes-lab/` IDs, module scripts, and non-tagged `resource`
+  dependencies. `resource` already exists in `RenderAsset.tag()` and the STL
+  asset path (`pkg/plugins/standalone_render.go`); it is not a new schema kind.
+  Linked mode serves under `asset_base`; inline mode promotes the engine to
+  an inline module before the article module and resolves it through a
+  shared global, with the full per-document size cost.
+- Scope state and the two-cluster cap to the emitted
+  `data-markata-k8s-scope` root. Hosts replacing content must await
+  `markataKubernetesLabs.dispose(root)` and preserve draining ownership.
+  Repeated initialization must guard custom-element registration and reuse
+  the versioned registry.
+- `unsafe=false` suppresses authored HTML, not validated lab output.
+  Fixed-fixture interaction must work under `connect-src 'none'` without
+  eval, Workers, or WebAssembly in the lab runtime; this does not assert the
+  separate S7 ambient-network gate is implemented.
+
+Conformance must cover all adapters, both asset modes, default-off/static
+behavior, safe errors, CSP, and same-root preview replacement. This
+specification does not change current capability fixtures or user docs;
+those ship with the implementing slices.
+
 ## Compatibility and verification gates
 
 - Run the capability fixture and standalone render tests when changing capabilities or the result schema.

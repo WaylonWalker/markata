@@ -75,6 +75,37 @@ The shared render result stays at `schema_version:1`. The stdio envelope
 does not introduce a new Markdown renderer or change the legacy
 `markata render --json` command.
 
+## Specified extension: Kubernetes lab options
+
+The per-request option `kubernetes_labs` MUST accept
+`off|static|interactive`, defaulting to `off`, with the shared
+[standalone embedding semantics](KUBERNETES_LABS.md#standalone-and-embedded-rendering).
+This is not currently accepted: `Options` in
+`pkg/renderprotocol/protocol.go` has no such field and `DecodeRequest`
+rejects unknown fields. Capability discovery MUST advertise it only when
+implemented, without changing result schema v1 or existing framing limits.
+
+An implemented request has this form:
+
+```json
+{"id":"lab-1","op":"render","source":"# A fixed lab\n","options":{"kubernetes_labs":"static"}}
+```
+
+Mode selection MUST be part of the warm renderer cache key and remain isolated
+between requests. The existing session caches eight option variants
+(`pkg/renderprotocol/protocol.go`, `session.handle`); lab modes count within
+that same bound, not eight variants per mode. Alternating three modes may
+increase parser churn but MUST NOT increase the cache limit or mix semantics.
+A valid envelope with an invalid mode MUST return
+`render_failed` without killing the process. Invalid fence content in an
+enabled mode MUST instead return `ok:true` with safe inline diagnostics and
+`result.features.kubernetes_labs_error=true`, with no partial live lab.
+Inline responses may exceed the input-frame size because they carry the
+engine; the 1 MiB input limit MUST NOT be applied as a response truncation
+rule. Hosts should prefer linked/cached assets for repeated renders.
+No protocol operation starts or disposes browser clusters; `dispose(root)`
+belongs to the consuming document's JavaScript lifecycle.
+
 ## Verification
 
 ```sh

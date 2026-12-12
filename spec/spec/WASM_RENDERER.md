@@ -30,6 +30,40 @@ controlled origin, because opaque-origin sandbox requests bypass service workers
 The server supports gzip negotiation, loopback binding, and explicit port/output
 options. It does not serve a render API or receive document contents.
 
+## Specified extension: Kubernetes labs in worker results
+
+The shared
+[standalone embedding contract](KUBERNETES_LABS.md#standalone-and-embedded-rendering)
+applies to WASM through `plugins.NewStandaloneRenderer`, not a second
+JavaScript Markdown implementation. The current entrypoint accepts exactly
+one source string and constructs a content-omitting renderer with no lab
+option (`cmd/markata-wasm/main.go`); this section defines future behavior.
+
+The source-only call MUST remain compatible and default to `off`. An additive
+options argument and worker render-message option `kubernetes_labs` MUST
+select `off|static|interactive`, with the same validation, diagnostics,
+feature flags, and per-request isolation as native rendering. A host-provided
+mode MUST NOT be silently ignored. Static mode MUST work without scripts or
+custom elements in the preview.
+
+The Go rendering worker MUST NOT execute the lab engine, create clusters, or
+access DOM custom-element APIs. Interactive results describe components and
+asset dependencies for the preview document to initialize. That document,
+not the rendering worker, owns scopes, the per-root cap, and
+`markataKubernetesLabs.dispose(root)` on replacement. Terminating the
+rendering worker is not disposal of live preview clusters.
+
+The native export (`scripts/wasm-assets/main.go`) MUST include
+`appearance/assets/kubernetes-lab/{article.css,article.mjs,engine.mjs,LICENSES.txt}`
+for linked content-omitting results; it currently exports theme/appearance
+assets rather than the separate lab filesystem. An opaque-origin preview
+may use host-supplied inline asset bytes and CSP hashes/nonces instead of
+direct module URLs. In that case it MUST inline the engine before the article
+module, preserve notices, and avoid relative imports, blob URLs, or eval.
+The fixed simulation's `connect-src 'none'` requirement is independent of
+the host worker's own Worker/WebAssembly/CSP requirements. Offline acceptance
+must cache the engine as well as the initial article module.
+
 ## Hosted editor preview pilot
 
 The hosted Go editor may offer an opt-in worker preview after its first
