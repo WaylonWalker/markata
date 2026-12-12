@@ -42,20 +42,28 @@ func TestKubernetesLab_SceneYAMLMatchesFixture(t *testing.T) {
 	if got := decode(labSceneServiceYAML); !reflect.DeepEqual(got, fixture[1]) {
 		t.Errorf("scene Service YAML differs from the adapter fixture:\n%v\n%v", got, fixture[1])
 	}
-	want := map[string]any{"readinessProbe": fixtureValue(t, fixture[0], "spec", "template", "spec", "containers", 0, "readinessProbe")}
-	if got := decode(labSceneProbeYAML); !reflect.DeepEqual(got, want) {
-		t.Errorf("scene probe YAML differs from the adapter fixture:\n%v\n%v", got, want)
-	}
-	if got := decode(labSceneCompareYAML); !fixtureSubset(got, fixture[0]) {
-		t.Errorf("compare YAML is not an excerpt of the adapter Deployment:\n%v", got)
-	}
 	if fixtureValue(t, fixture[0], "spec", "replicas") != float64(2) {
 		t.Error("readiness-pair fixture must run two replicas")
 	}
-	lines := strings.Split(labSceneDeploymentYAML, "\n")
-	spec := labSceneSpecs[labSceneLifecycle]
-	if !spec.highlight(lines[17], 17) || strings.TrimSpace(lines[17]) != "readinessProbe:" || spec.highlight(lines[16], 16) {
-		t.Error("lifecycle highlight must start at the readinessProbe block")
+	if fixtureValue(t, fixture[0], "spec", "template", "spec", "containers", 0, "readinessProbe", "initialDelaySeconds") != float64(3) {
+		t.Error("readiness-pair fixture must delay its first probe by 3 seconds")
+	}
+	for moment, spec := range labSceneSpecs {
+		full := decode(spec.full)
+		if !reflect.DeepEqual(full, fixture[0]) && !reflect.DeepEqual(full, fixture[1]) {
+			t.Errorf("%s full manifest is not an adapter fixture document", moment)
+		}
+		within := full
+		if moment == labSceneProbe {
+			// The probe excerpt is the container's readinessProbe block.
+			within = fixtureValue(t, full, "spec", "template", "spec", "containers", 0)
+		}
+		if !fixtureSubset(decode(spec.excerpt), within) {
+			t.Errorf("%s excerpt is not an exact excerpt of its manifest", moment)
+		}
+		if !strings.Contains(labSceneYAMLLines(spec.excerpt, spec.highlight), " data-hl>") {
+			t.Errorf("%s excerpt highlights nothing", moment)
+		}
 	}
 }
 
@@ -124,16 +132,19 @@ func TestKubernetesLab_SceneArticle(t *testing.T) {
 	}
 	for _, expected := range []string{
 		"JavaScript is required to run this simulation.",
+		"Simulated in your browser. Every step on this page comes from the engine.",
 		"Recorded sequence, not a live cluster.",
 		`<span class="k8s-scene__line" data-hl>          readinessProbe:</span>`,
 		`<span class="k8s-scene__line" data-hl>  replicas: 2</span>`,
+		`<span class="k8s-scene__line" data-hl>            initialDelaySeconds: 3</span>`,
+		`<summary>Full manifest</summary>`,
+		`data-pod-label="B" data-phase="Running" data-ready="false"`,
 		`data-lane="probe" data-cluster="opening"`,
 		`data-lane="baseline" data-cluster="steady"`,
 		`data-kubelet>kubelet</span>`,
 		`<span class="k8s-scene__line" data-hl>      nodePort: 31003</span>`,
-		`data-operation="fail-readiness" aria-disabled="true">Fail one probe (right)`,
+		`data-operation="fail-readiness" aria-disabled="true">Fail Pod B's probe (right)`,
 		`data-operation="traffic" aria-disabled="true"`,
-		"Simulated in your browser",
 	} {
 		if !strings.Contains(html, expected) {
 			t.Errorf("scene article is missing %q", expected)

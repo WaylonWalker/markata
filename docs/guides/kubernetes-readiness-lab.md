@@ -153,10 +153,10 @@ Each `moment` answers one question:
 
 | Moment | Shows | Controls |
 | --- | --- | --- |
-| `lifecycle` | Two Pods move from Unscheduled to the node lanes the scheduler chose, through `Pending` and `Running`. Each kubelet's probe then flies to its Pod and the Ready lamp lights | Start the cluster, Start over |
-| `traffic` | Request packets travel from the client to the Service and on to the Pod that answered. The tape gives each Pod its own row | Send traffic, Pause traffic |
-| `probe` | Fail one Pod's probe: its endpoint wire unplugs and traffic shifts to the other Pod while requests keep flowing | Fail probe or Restore probe on each Pod, Send traffic, Pause view and scrub |
-| `compare` | The same traffic schedule runs in two clusters. Fail one probe on the right and compare who answered | Start both clusters, Send the same traffic to both, Fail one probe (right) |
+| `lifecycle` | Pod A and Pod B move to the node lanes the scheduler chose, through `Pending` and `Running`. An amber chip counts the three seconds before the first probe passes, then the Ready lamp turns green | Start the cluster, Start over |
+| `traffic` | Request packets travel from the client to the Service and on to the Pod that answered. The chart gives each Pod its own row | Send traffic, Pause traffic |
+| `probe` | Fail one Pod's probe: its endpoint wire unplugs and traffic shifts to the other Pod while requests keep flowing | Fail probe or Restore probe on each Pod, Send traffic, Scrub recording |
+| `compare` | The same traffic schedule runs in two clusters, drawn on one chart. Fail Pod B's probe on the right and compare who answered | Start both clusters, Send the same traffic to both, Fail Pod B's probe (right) |
 
 Add an optional plain-text `title` to replace the default question. Only
 `compare` accepts `baseline`, and that cluster must be a different
@@ -170,6 +170,8 @@ Every animated step comes from the engine:
 - Each probe pulse is a real kubelet readiness result.
 - A packet reaches a Pod only when the response names that Pod. Otherwise it
   stops at the Service, labeled **Pod unknown**.
+- A result is counted, and its chart tick fills in, only when its packet
+  lands.
 - Refused requests drop below the Service.
 
 **Send traffic** sends up to 40 requests, about three each second, then
@@ -180,14 +182,19 @@ watch the change. While a probe change is in progress, the scene keeps
 sending: one request at a time, at least 350 ms apart. Other lab components
 keep their stricter rules.
 
-In the probe scene, **Pause view** freezes the picture. You can then drag the
+In the probe scene, **Scrub recording** freezes the picture. You can then drag the
 slider back through the recorded evidence, for example to the moment the
 probe failed but the Pod was still listed. The cluster keeps running while
 you look. **Back to live** returns to the present.
 
+The Pods are shown as Pod A and Pod B, with one colour each. Their generated
+names are in **Observed evidence**. Each scene shows a short YAML excerpt
+beside it; **Full manifest** shows the whole document, and the reader can
+close the YAML drawer.
+
 All scenes that name a cluster share it. **Start over** restarts only the
 clusters that scene uses. With reduced motion, packets and probe pulses do
-not travel; the path shows the latest result instead.
+not travel; the Pod that answered last stays highlighted instead.
 
 ## Scope and fallback
 

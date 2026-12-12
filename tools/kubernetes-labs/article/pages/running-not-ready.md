@@ -19,10 +19,12 @@ The Deployment below asks for two Pods. The scheduler picks a node for each.
 The kubelet on that node starts the container, and the Pod's phase moves from
 `Pending` to `Running`. That only means the process is up.
 
-Each Pod also has a readiness probe. Once a second, the kubelet sends
-`GET /readyz` to port 8080. The Pod's `Ready` condition becomes `True` only
-after a probe passes. Start the cluster and watch for the gap: each kubelet's
-probe flies to its Pod, and only then does the lamp light.
+Each Pod also has a readiness probe. The kubelet waits three seconds
+(`initialDelaySeconds: 3`), then sends `GET /readyz` to port 8080 once a
+second. The Pod's `Ready` condition becomes `True` only after a probe passes.
+Start the cluster and watch the amber chip count the time each Pod spends
+Running but not Ready. Then each kubelet's probe flies to its Pod, and the
+lamp turns green.
 
 ```k8s-scene
 cluster: opening
@@ -31,7 +33,8 @@ moment: lifecycle
 
 Each step appears only after the engine reports it. The node lanes are the
 cluster's real nodes, and each Pod lands on the node the scheduler chose. The
-times in **Observed evidence** are measured from the moment you pressed Start.
+Pods are called A and B here; their generated names are in **Observed
+evidence**, with engine times measured from the moment you pressed Start.
 Once a Pod is `Ready`, its address is published in the Service's
 EndpointSlice. That is the step everything else depends on.
 
@@ -42,8 +45,9 @@ Pods always match. Matching is not enough. The Service routes only to
 endpoints marked ready, and the readiness probe decides that mark.
 
 Send traffic below. Each packet is one real simulated request to the node's
-port 31003. It ends at the Pod that the response says answered it. The tape
-underneath gives each Pod its own row, so you can see the two Pods take turns.
+port 31003. It ends at the Pod that the response says answered it. The chart
+underneath gives Pod A and Pod B their own rows, so you can see them take
+turns. A result is counted only when its packet lands.
 If you send traffic before both Pods are Ready, the early requests are refused
 or all go to the one Pod that is ready.
 
@@ -69,6 +73,10 @@ cluster: opening
 moment: probe
 ```
 
+**Scrub recording** stops following the clock and lets you drag back through
+what was observed. Find the moment the red probe is in flight while the Pod
+is still listed. The cluster keeps running while you look.
+
 Look at what did not change. The failing Pod stays `Running`, its restart count
 stays at zero, and its UID is the same before and after. Kubernetes did not
 kill or replace anything. It stopped sending that Pod traffic until a probe
@@ -78,8 +86,8 @@ time.
 ## The same traffic, side by side
 
 To see the effect cleanly, run two identical clusters with the same request
-schedule. The left cluster is left alone. In the right cluster, fail one Pod's
-probe. The counters underneath each cluster show who answered.
+schedule. The left cluster is left alone. In the right cluster, fail Pod B's
+probe. One chart holds both clusters, so the rows can be read side by side.
 
 ```k8s-scene
 cluster: opening
@@ -87,8 +95,8 @@ baseline: steady
 moment: compare
 ```
 
-On the left, both Pods keep answering in turn. On the right, the answers move
-to one Pod and the error count stays at zero. Readiness did not make the
+On the left, Pod A and Pod B keep answering in turn. On the right, the answers
+move to Pod A and the refused count stays at zero. Readiness did not make the
 failing Pod better. It kept clients away from it.
 
 The first three views share the cluster named `opening`, which is also the
