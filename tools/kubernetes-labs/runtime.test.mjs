@@ -78,9 +78,13 @@ test("two actual clusters converge, route, repair, scale, replace a Pod and clos
     assert.ok(changes.healthy.some(change => change.kind === "pods" && change.type === "add"));
     assert.ok(changes.healthy.some(change => change.kind === "deployments" && change.type === "add"));
 
-    assert.deepEqual(await healthy.request(), {
+    const healthyResult = await healthy.request();
+    assert.deepEqual(healthyResult, {
       status: 200, body: "hello from Markata's simulated HTTP server\n", error: null, code: null,
+      servedBy: healthyResult.servedBy,
     });
+    assert.ok(healthy.snapshot().some(pod => pod.uid === healthyResult.servedBy?.uid
+      && pod.name === healthyResult.servedBy.name));
     const failed = await broken.request();
     assert.equal(failed.status, null);
     assert.equal(failed.code, "ECONNREFUSED");
@@ -160,10 +164,11 @@ test("two actual clusters converge, route, repair, scale, replace a Pod and clos
 
 function controlledLab(options = {}) {
   const callbacks = new Map();
+  const events = new Map();
   const cluster = {
     servers: [],
     registerImage() {},
-    on() {},
+    on(kind, callback) { events.set(kind, callback); },
     async init() {},
     informer(kind, callback) {
       callbacks.set(kind, callback);
@@ -178,8 +183,177 @@ function controlledLab(options = {}) {
     metadata: { name: `web-${uid}`, uid, labels: { app: "web" } },
     status: { conditions: [{ type: "Ready", status: "True" }] },
   });
-  return { lab, cluster, callbacks, pod };
+  return { lab, cluster, callbacks, events, pod };
 }
+
+for (const replicas of [1, 3]) {
+  test(`${replicas} replica traffic identity matches response chains for six sequential requests`, { timeout: 60000 }, async () => {
+    const responses = [];
+    const lab = openLab({ replicas, clusterFactory: options => {
+      const cluster = new Cluster(options);
+      cluster.on("response", event => {
+        if (event.request.url.href === "http://192.168.1.1:31003/") responses.push(event);
+      });
+      return cluster;
+    } });
+    try {
+      await lab.ready;
+      await lab.waitForConvergence();
+      await until(() => lab.snapshot().filter(pod => pod.ready).length === replicas);
+      for (let index = 0; index < 6; index++) {
+        const result = await lab.request();
+        assert.equal(result.status, 200);
+        assert.ok(result.servedBy, `request ${index + 1} must identify its answering Pod`);
+        const answeringPod = responses[index].chain.find(hop => hop.type === "pod").resource;
+        assert.deepEqual(result.servedBy, { uid: answeringPod.metadata.uid, name: answeringPod.metadata.name });
+        assert.ok(lab.snapshot().some(pod => pod.uid === result.servedBy.uid && pod.name === result.servedBy.name));
+      }
+    } finally { await lab.close(); }
+  });
+}
+
+test("correlated identity is frozen, serializable and retained after Pod observations change", async () => {
+  const { lab, cluster, callbacks, events, pod } = controlledLab({ readinessProbe: true });
+  await lab.ready;
+  const answeringPod = pod("answer");
+  const url = new URL("http://192.168.1.1:31003/");
+  callbacks.get("pods")("add", answeringPod);
+  callbacks.get("services")("add", { metadata: { name: "web", uid: "service" } });
+  callbacks.get("endpointslices")("add", {
+    metadata: { name: "web", uid: "slice", labels: { "kubernetes.io/service-name": "web" },
+      ownerReferences: [{ kind: "Service", name: "web", uid: "service" }] }, endpoints: [],
+  });
+  cluster.fetch = async () => {
+    events.get("request")({ request: { url, header: { "x-webernetes-request-id": ["user"] } } });
+    events.get("response")({ request: { url, header: { "X-Webernetes-Request-Id": ["user"] } },
+      chain: [{ type: "pod", resource: answeringPod }] });
+    return { status: 200, body: "hello" };
+  };
+  try {
+    const result = await lab.request();
+    assert.deepEqual(result.servedBy, { uid: "answer", name: "web-answer" });
+    assert.ok(Object.isFrozen(result));
+    assert.ok(Object.isFrozen(result.servedBy));
+    assert.throws(() => { result.servedBy.name = "changed"; }, TypeError);
+    assert.deepEqual(JSON.parse(JSON.stringify(result)), {
+      status: 200, body: "hello", error: null, code: null, servedBy: { uid: "answer", name: "web-answer" },
+    });
+    callbacks.get("pods")("delete", answeringPod);
+    assert.deepEqual(lab.state().lastRequest, result);
+    assert.ok(Object.isFrozen(lab.state().lastRequest.servedBy));
+  } finally { await lab.close(); }
+});
+
+test("missing, competing and ambiguous response evidence keeps answering identity unknown", async () => {
+  const { lab, cluster, callbacks, events, pod } = controlledLab();
+  await lab.ready;
+  const answeringPod = pod("answer");
+  callbacks.get("pods")("add", answeringPod);
+  callbacks.get("services")("add", { metadata: { name: "web", uid: "service" } });
+  callbacks.get("endpointslices")("add", {
+    metadata: { name: "web", uid: "slice", labels: { "kubernetes.io/service-name": "web" },
+      ownerReferences: [{ kind: "Service", name: "web", uid: "service" }] }, endpoints: [],
+  });
+  const request = (id = "user", target = "http://192.168.1.1:31003/") =>
+    ({ url: new URL(target), header: id === null ? {} : { "X-Webernetes-Request-Id": [id] } });
+  const cases = [
+    { name: "no response event", responses: [] },
+    { name: "missing request ID", id: null },
+    { name: "conflicting header IDs", header: { "X-Webernetes-Request-Id": ["user", "other"] } },
+    { name: "conflicting header casing", header: { "X-Webernetes-Request-Id": ["user"], "x-webernetes-request-id": ["other"] } },
+    { name: "wrong response ID", responseRequest: request("other") },
+    { name: "probe response", responseRequest: request("user", "http://10.0.0.2:8080/readyz") },
+    { name: "competing same-target request", competing: true },
+    { name: "missing Pod chain", chain: [] },
+    { name: "multiple Pod hops", chain: [answeringPod, pod("other")].map(resource => ({ type: "pod", resource })) },
+    { name: "unobserved UID", chain: [{ type: "pod", resource: pod("other") }] },
+    { name: "wrong name", chain: [{ type: "pod", resource: { metadata: { uid: "answer", name: "wrong" } } }] },
+    { name: "multiple matching responses", duplicate: true },
+  ];
+  try {
+    for (const scenario of cases) {
+      cluster.fetch = async () => {
+        const userRequest = request(scenario.id === null ? null : "user");
+        if (scenario.header) userRequest.header = scenario.header;
+        events.get("request")({ request: userRequest });
+        if (scenario.competing) events.get("request")({ request: request("other") });
+        const response = { request: scenario.responseRequest ?? request(),
+          chain: scenario.chain ?? [{ type: "pod", resource: answeringPod }] };
+        if (scenario.responses === undefined) events.get("response")(response);
+        if (scenario.duplicate) events.get("response")(response);
+        return { status: 200, body: "hello" };
+      };
+      assert.equal((await lab.request()).servedBy, null, scenario.name);
+    }
+    cluster.fetch = async () => { throw Object.assign(new Error("refused"), { code: "ECONNREFUSED" }); };
+    assert.equal((await lab.request()).servedBy, null, "routing failure has no answering Pod");
+  } finally { await lab.close(); }
+});
+
+test("a pending fetch rejects concurrent user requests and releases the correlation lock", async () => {
+  const { lab, cluster, callbacks, events, pod } = controlledLab();
+  await lab.ready;
+  const answeringPod = pod("answer");
+  callbacks.get("pods")("add", answeringPod);
+  callbacks.get("services")("add", { metadata: { name: "web", uid: "service" } });
+  callbacks.get("endpointslices")("add", {
+    metadata: { name: "web", uid: "slice", labels: { "kubernetes.io/service-name": "web" },
+      ownerReferences: [{ kind: "Service", name: "web", uid: "service" }] }, endpoints: [],
+  });
+  let release;
+  let started;
+  const gate = new Promise(resolve => { release = resolve; });
+  const dispatch = new Promise(resolve => { started = resolve; });
+  cluster.fetch = async () => {
+    const request = { url: new URL("http://192.168.1.1:31003/"), header: { "X-Webernetes-Request-Id": ["user"] } };
+    events.get("request")({ request });
+    started();
+    await gate;
+    events.get("response")({ request, chain: [{ type: "pod", resource: answeringPod }] });
+    return { status: 200, body: "hello" };
+  };
+  try {
+    const first = lab.request();
+    await dispatch;
+    const second = assert.rejects(lab.request(), /A simulated request is already in flight/);
+    await new Promise(resolve => setImmediate(resolve));
+    release();
+    await second;
+    assert.deepEqual((await first).servedBy, { uid: "answer", name: "web-answer" });
+    assert.deepEqual((await lab.request()).servedBy, { uid: "answer", name: "web-answer" });
+  } finally { release(); await lab.close(); }
+});
+
+test("real readiness probes overlap a pending user fetch without supplying its identity", { timeout: 60000 }, async () => {
+  let release;
+  let started;
+  const gate = new Promise(resolve => { release = resolve; });
+  const dispatch = new Promise(resolve => { started = resolve; });
+  const responses = [];
+  const lab = openLab({ readinessProbe: true, clusterFactory: options => {
+    const cluster = new Cluster(options);
+    cluster.on("response", event => responses.push(event));
+    const fetch = cluster.fetch.bind(cluster);
+    cluster.fetch = async (...args) => { started(); await gate; return fetch(...args); };
+    return cluster;
+  } });
+  try {
+    await lab.ready;
+    await lab.waitForConvergence();
+    const pending = lab.request();
+    await dispatch;
+    const before = responses.length;
+    await until(() => responses.slice(before).some(event => event.request.url.pathname === "/readyz"));
+    const probe = responses.slice(before).find(event => event.request.url.pathname === "/readyz");
+    release();
+    const result = await pending;
+    const user = responses.find(event => event.request.url.href === "http://192.168.1.1:31003/");
+    assert.ok(user);
+    assert.notEqual(probe.request.header["X-Webernetes-Request-Id"][0], user.request.header["X-Webernetes-Request-Id"][0]);
+    const answeringPod = user.chain.find(hop => hop.type === "pod").resource;
+    assert.deepEqual(result.servedBy, { uid: answeringPod.metadata.uid, name: answeringPod.metadata.name });
+  } finally { release(); await lab.close(); }
+});
 
 test("definition options reject unsupported and conflicting inputs before construction", () => {
   const invalid = [
@@ -818,7 +992,7 @@ test("Service and EndpointSlice observations must belong to the current Service 
     callbacks.get("endpointslices")("add", endpointSliceB);
     assert.equal(lab.state().ready, true, "a fresh EndpointSlice observation restores route readiness");
     assert.equal(lab.state().endpointCount, 1);
-    assert.deepEqual(await pendingRequest, { status: 200, body: "ok", error: null, code: null });
+    assert.deepEqual(await pendingRequest, { status: 200, body: "ok", error: null, code: null, servedBy: null });
     assert.equal(fetchCalls, 1, "the request runs after current EndpointSlice evidence arrives");
     assert.equal(lab.state().ready, true, "a delayed delete for the previous Service UID cannot invalidate its replacement route");
     assert.equal(lab.state().selectorApp, "web");
@@ -924,7 +1098,7 @@ test("request rechecks route evidence immediately before dispatch", async () => 
     await until(() => injected && lab.resourceSnapshot("services")[0]?.metadata.uid === "service-uid-b");
     assert.equal(fetchCalls, 0, "the request continuation observes the invalidated route before dispatch");
     callbacks.get("endpointslices")("add", sliceB);
-    assert.deepEqual(await pendingRequest, { status: 200, body: "ok", error: null, code: null });
+    assert.deepEqual(await pendingRequest, { status: 200, body: "ok", error: null, code: null, servedBy: null });
     assert.equal(fetchCalls, 1, "the request dispatches once after replacement route evidence arrives");
   } finally {
     globalThis.setTimeout = realSetTimeout;

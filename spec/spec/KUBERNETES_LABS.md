@@ -78,6 +78,30 @@ turn as the engine fetch. If routing changed while the request was waiting, it
 waits again under the original request deadline instead of dispatching against
 stale state.
 
+### Correlated answering-Pod identity (#2304, #2267, #2298)
+
+Every completed `request()` result includes `servedBy`, either a frozen
+`{ uid, name }` record or `null` (unknown). The result itself is frozen and
+JSON-serializable. The readiness fixture's `state().lastRequest` retains the
+same event-time result; later Pod, Service, or probe changes must not relabel it.
+
+Only the real fixed NodePort request's `X-Webernetes-Request-Id` header may
+correlate a response. The response must have the same target and request ID,
+and its response chain must identify exactly one Pod whose UID and name match
+the observed fixed-workload Pod snapshot. Header names are case-insensitive.
+Never infer the answering Pod from endpoint membership, replica count, or
+selection order. Missing or conflicting IDs, multiple same-target requests or
+matching responses, ambiguous Pod chains, and unrecognized UID/name pairs
+yield `servedBy: null`; routing failures also retain unknown identity.
+
+The adapter rejects a second user request while the first owns its request
+correlation state, including while waiting for startup or route convergence.
+Readiness probes may overlap a user fetch: their different URLs and request
+IDs cannot supply or overwrite user-response evidence. Correlation state is
+cleared after every attempt, including timeout, error, and close. These rules
+do not bypass shared article mutation-generation admission or the current
+Service-owner routing guard, and use the existing absolute request deadline.
+
 The typed `deletePod(name)` operation only accepts a Pod name in the current
 observed fixed workload. It waits for the informer delete before resolving;
 one convergence deadline covers both the API delete request and the observed
