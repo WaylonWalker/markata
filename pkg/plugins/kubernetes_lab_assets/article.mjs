@@ -9,12 +9,14 @@ let nextReasonId = 0;
 let nextReadinessDescriptionID = 0;
 let nextWorkspaceDiagnosticID = 0;
 let nextSceneID = 0;
+const probeRecordLimit = 48;
 // Scene evidence is bounded per cluster generation.
 const timelineLimit = 64;
 const trafficRecordLimit = 64;
 const trafficBatchSize = 40;
 const trafficGenerationLimit = 240;
 const trafficIntervalMs = 350;
+const trafficBlockedLimitMs = 15000;
 
 function notifyArticles() {
   const views = new Set();
@@ -63,7 +65,7 @@ class ClusterStore {
   constructor(article, fixture) {
     this.article = article;
     this.fixture = fixture;
-    this.readinessProbe = fixture === "readiness-probe";
+    this.readinessProbe = fixture === "readiness-probe" || fixture === "readiness-pair";
     this.views = new Set();
     this.lab = null;
     this.busy = false;
@@ -87,7 +89,7 @@ class ClusterStore {
     this.podSnapshotObserved = false;
     this.initialPodUID = null;
     this.probeChanged = false;
-    this.appliedReplicas = fixture === "selector-match" || fixture === "selector-mismatch" ? 2 : 1;
+    this.appliedReplicas = fixture === "selector-match" || fixture === "selector-mismatch" || fixture === "readiness-pair" ? 2 : 1;
     this.resourceSnapshots = Object.create(null);
     this.unsubscribeResources = null;
     this.mutationGeneration = 0;
@@ -101,7 +103,21 @@ class ClusterStore {
     this.timeline = [];
     this.timelineDropped = 0;
     this.lastObservationKey = "";
-    this.traffic = { running: false, inFlight: false, sent: 0, batch: 0, nextID: 0, records: [], dropped: 0, stopReason: "" };
+    this.traffic = { running: false, inFlight: false, maxInFlight: 0, sent: 0, batch: 0, nextID: 0, records: [], dropped: 0, stopReason: "", lastDispatchAt: -Infinity, streamStartID: 0 };
+    this.probes = [];
+    this.nodeNames = [];
+    // Each readiness change's in-progress interval, for the scene admission exception.
+    this.readinessWindows = [];
+    this.unsubscribeProbes?.();
+    this.unsubscribeProbes = null;
+  }
+
+  // Kubelet readiness results for observed Pods, bounded per generation.
+  recordProbe(result) {
+    if (this.startedAt === null) return;
+    const time = performance.now();
+    this.probes.push(Object.freeze({ ...result, time, at: time - this.startedAt }));
+    if (this.probes.length > probeRecordLimit) this.probes.shift();
   }
 
   pushTimeline(entry) {
@@ -118,14 +134,14 @@ class ClusterStore {
   recordObservation(pods) {
     if (this.startedAt === null) return;
     const state = this.lab?.state();
-    const pod = pods[0] ?? null;
+    if (!this.nodeNames.length && this.lab) this.nodeNames = [...this.lab.nodeNames()];
     const endpointUIDs = state?.endpointSliceObserved
       ? (this.resourceSnapshots.endpointslices || []).flatMap(slice => slice.endpoints || [])
         .filter(endpoint => endpoint.conditions?.ready !== false && endpoint.targetRef?.uid)
         .map(endpoint => endpoint.targetRef.uid).sort()
       : null;
     const sample = {
-      pod: pod && { name: pod.name, uid: pod.uid, phase: pod.phase, ready: pod.ready, node: pod.node, restartCount: pod.restartCount },
+      pods: pods.map(pod => ({ name: pod.name, uid: pod.uid, phase: pod.phase, ready: pod.ready, node: pod.node, restartCount: pod.restartCount })),
       endpoints: state?.endpointSliceObserved ? state.endpointCount : null,
       endpointUIDs,
       nodeCount: state?.nodeCount ?? null,
@@ -136,26 +152,47 @@ class ClusterStore {
     this.pushTimeline({ type: "observed", ...sample });
   }
 
-  // Bounded traffic keeps sending through probe transitions so readers see
-  // requests while routing changes. The adapter still guards each dispatch
-  // with current Service and EndpointSlice evidence.
-  trafficAdmission() {
-    if (this.closed) return { allowed: false, code: "closed", reason: "This cluster has closed." };
-    const cleanupReason = this.article.resetReason || this.cleanupReason;
-    if (cleanupReason) return { allowed: false, code: "cleanup", reason: cleanupReason };
-    if (!this.lab) return { allowed: false, code: "not-started", reason: "Start the cluster before sending traffic." };
-    if (!this.startConverged) return { allowed: false, code: "starting", reason: "Waiting for the cluster to start." };
-    if (this.requestPending) return { allowed: false, code: "request-pending", reason: "A single simulated request is in progress." };
+  // Scene traffic uses strict request admission, with one bounded exception:
+  // while a readiness change is in progress it may still send, one request at
+  // a time and at least trafficIntervalMs apart. That shows the real window in
+  // which a failing Pod has not yet left the EndpointSlice. The adapter still
+  // checks current Service and EndpointSlice evidence before each dispatch.
+  // Non-scene components never use this path.
+  sceneRequestAdmission(now = performance.now()) {
+    if (this.traffic.inFlight || this.requestPending) {
+      return { allowed: false, code: "request-pending", reason: "A simulated request is in progress." };
+    }
     if (this.traffic.sent >= trafficGenerationLimit) {
       return { allowed: false, code: "limit-exceeded", reason: `This cluster sent its ${trafficGenerationLimit}-request limit. Start over to send more.` };
     }
+    if (now - this.traffic.lastDispatchAt < trafficIntervalMs) {
+      return { allowed: false, code: "spacing", reason: "Waiting for the next traffic interval." };
+    }
+    const strict = this.requestAdmission({ sceneTraffic: true });
+    if (strict.allowed) return { ...strict, exception: false };
+    const readinessChange = this.busy && ["fail-readiness", "restore-readiness"].includes(this.activeOperation);
+    if (!readinessChange || !this.lab || !this.startConverged || this.closed || this.cleanupReason || this.article.resetReason) return strict;
     if (!this.lab.state()?.ready) return { allowed: false, code: "routing-not-ready", reason: "Waiting for Service routing state." };
-    return { allowed: true, code: "ready", reason: "" };
+    return { allowed: true, code: "readiness-transition", reason: "", exception: true };
+  }
+
+  // Codes that clear on their own while traffic waits for the next tick.
+  static transientTrafficCodes = new Set(["spacing", "busy", "request-pending", "mutation-not-converged", "routing-not-ready",
+    "endpoint-snapshot-missing", "pod-snapshot-missing", "pod-snapshot-incomplete", "pod-observation-stale",
+    "resource-observation-stale", "deployment-convergence", "service-convergence", "endpoint-convergence", "endpoint-count-invalid"]);
+
+  get trafficStartReason() {
+    if (this.closed) return "This cluster has closed.";
+    if (this.article.resetReason || this.cleanupReason) return this.article.resetReason || this.cleanupReason;
+    if (!this.lab) return "Start the cluster before sending traffic.";
+    if (!this.startConverged) return "Waiting for the cluster to start.";
+    if (this.traffic.sent >= trafficGenerationLimit) return `This cluster sent its ${trafficGenerationLimit}-request limit. Start over to send more.`;
+    return "";
   }
 
   startTraffic() {
-    if (this.traffic.running || !this.trafficAdmission().allowed) return false;
-    Object.assign(this.traffic, { running: true, batch: 0, stopReason: "" });
+    if (this.traffic.running || this.trafficStartReason) return false;
+    Object.assign(this.traffic, { running: true, batch: 0, stopReason: "", streamStartID: this.traffic.nextID });
     void this.runTraffic(this.lab).catch(console.error);
     this.notify();
     return true;
@@ -171,16 +208,31 @@ class ClusterStore {
   async runTraffic(lab) {
     const traffic = this.traffic;
     const current = () => this.traffic === traffic && this.lab === lab && !this.closed && this.article.connected;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    let blockedSince = null;
     while (traffic.running && current()) {
       if (traffic.batch >= trafficBatchSize) { this.stopTraffic("batch"); break; }
-      const admission = this.trafficAdmission();
-      if (!admission.allowed) { this.stopTraffic(admission.code); break; }
+      const now = performance.now();
+      const admission = this.sceneRequestAdmission(now);
+      if (!admission.allowed) {
+        if (!ClusterStore.transientTrafficCodes.has(admission.code)) { this.stopTraffic(admission.code); break; }
+        blockedSince ??= now;
+        if (now - blockedSince > trafficBlockedLimitMs) { this.stopTraffic("blocked"); break; }
+        await wait(admission.code === "spacing" ? Math.max(4, trafficIntervalMs - (now - traffic.lastDispatchAt)) : 60);
+        continue;
+      }
+      blockedSince = null;
       const state = lab.state();
       const record = {
         id: ++traffic.nextID,
-        dispatchedAt: performance.now(),
-        at: performance.now() - this.startedAt,
-        context: Object.freeze({ endpoints: state.endpointCount, podReady: this.pods[0]?.ready ?? null, probeResponseStatus: state.probeResponseStatus ?? null }),
+        dispatchedAt: now,
+        at: now - this.startedAt,
+        exception: admission.exception,
+        context: Object.freeze({
+          endpoints: state.endpointCount,
+          readyPods: Object.freeze(this.pods.filter(pod => pod.ready).map(pod => pod.uid)),
+          failingProbePods: state.failingProbePods ?? Object.freeze([]),
+        }),
         outcome: null,
         resolvedAt: null,
       };
@@ -188,7 +240,9 @@ class ClusterStore {
       if (traffic.records.length > trafficRecordLimit) { traffic.records.shift(); traffic.dropped++; }
       traffic.sent++;
       traffic.batch++;
+      traffic.lastDispatchAt = now;
       traffic.inFlight = true;
+      traffic.maxInFlight = Math.max(traffic.maxInFlight, 1);
       this.notify();
       try {
         const response = await lab.request();
@@ -208,7 +262,7 @@ class ClusterStore {
       this.lastAttempt = { result: status ? `HTTP ${status}` : code === "ECONNREFUSED" ? `Connection refused (${code})` : record.outcome.error || code, state: this.resultState };
       if (this.resultState === "success") this.lastSuccess = this.result;
       this.notify();
-      await new Promise(resolve => setTimeout(resolve, Math.max(0, trafficIntervalMs - (performance.now() - record.dispatchedAt))));
+      await wait(Math.max(0, trafficIntervalMs - (performance.now() - record.dispatchedAt)));
     }
   }
 
@@ -254,7 +308,7 @@ class ClusterStore {
     if (generation === this.mutationGeneration) this.convergedMutationGeneration = generation;
   }
 
-  requestAdmission() {
+  requestAdmission({ sceneTraffic = false } = {}) {
     if (this.closed) return { allowed: false, code: "closed", reason: "This cluster has closed." };
     const cleanupReason = this.article.resetReason || this.cleanupReason;
     if (cleanupReason) return { allowed: false, code: "cleanup", reason: cleanupReason };
@@ -263,7 +317,7 @@ class ClusterStore {
     }
     if (this.busy) return { allowed: false, code: "busy", reason: "A cluster operation is already in progress." };
     if (this.requestPending) return { allowed: false, code: "request-pending", reason: "A simulated request is already in progress." };
-    if (this.traffic.running || this.traffic.inFlight) return { allowed: false, code: "traffic-running", reason: "Traffic is running. Pause it to send a single request." };
+    if (!sceneTraffic && (this.traffic.running || this.traffic.inFlight)) return { allowed: false, code: "traffic-running", reason: "Traffic is running. Pause it to send a single request." };
     if (!this.lab) return { allowed: false, code: "not-started", reason: "Start the cluster before sending a request." };
     if (this.mutationGeneration !== this.convergedMutationGeneration) {
       return { allowed: false, code: "mutation-not-converged", reason: "Waiting for the current cluster mutation to be observed before sending a request." };
@@ -273,7 +327,7 @@ class ClusterStore {
     if (!state?.ready) return { allowed: false, code: "routing-not-ready", reason: "Waiting for Service routing state." };
     if (!state.endpointSliceObserved) return { allowed: false, code: "endpoint-snapshot-missing", reason: "Waiting for the EndpointSlice snapshot before sending a request." };
     if (!this.podSnapshotObserved) return { allowed: false, code: "pod-snapshot-missing", reason: "Waiting for the Pod snapshot before sending a request." };
-    const expectedPodCount = this.fixture === "readiness-probe" ? 1
+    const expectedPodCount = this.fixture === "readiness-probe" ? 1 : this.fixture === "readiness-pair" ? 2
       : this.fixture === "selector-match" || this.fixture === "selector-mismatch" ? this.appliedReplicas
         : null;
     if (expectedPodCount === null) {
@@ -359,7 +413,7 @@ class ClusterStore {
     for (const view of this.views) view.render();
   }
 
-  async perform(operation) {
+  async perform(operation, { pod } = {}) {
     if (this.busy || this.closed || !this.article.connected) return;
     if (this.batchRunning && (!this.batchRequestActive || operation !== "request")) return;
     if (operation !== "reset" && (this.article.resetPhase || this.cleanupReason)) return;
@@ -380,6 +434,12 @@ class ClusterStore {
     this.activeOperation = operation;
     this.operationError = null;
     if (operation === "request") this.requestPending = true;
+    const readinessWindow = this.readinessProbe && (operation === "fail-readiness" || operation === "restore-readiness")
+      ? { start: performance.now(), end: null, pod: pod ?? null } : null;
+    if (readinessWindow) {
+      this.readinessWindows.push(readinessWindow);
+      if (this.readinessWindows.length > timelineLimit) this.readinessWindows.shift();
+    }
     this.notify();
     try {
       if (operation === "start") {
@@ -394,6 +454,7 @@ class ClusterStore {
         const lab = openLab({
           broken: this.fixture === "selector-mismatch",
           readinessProbe: this.readinessProbe,
+          ...(this.fixture === "readiness-pair" && { readinessReplicas: 2 }),
           onChange: pods => {
             if (this.closed || !this.article.connected || this.cleanup || this.cleanupError !== null) return;
             this.pods = pods;
@@ -414,6 +475,11 @@ class ClusterStore {
         });
         this.lab = lab;
         ownedLabs.add(this);
+        this.unsubscribeProbes = lab.subscribeProbeResults(result => {
+          if (this.closed || !this.article.connected || this.cleanup || this.cleanupError !== null) return;
+          this.recordProbe(result);
+          this.notify();
+        });
         const resourceKinds = ["deployments", "replicasets", "pods", "services", "endpointslices"];
         for (const kind of resourceKinds) this.resourceSnapshots[kind] = lab.resourceSnapshot(kind);
         this.unsubscribeResources = lab.subscribeResourceChanges(change => {
@@ -453,8 +519,8 @@ class ClusterStore {
         if (ownsBusyState) this.message = "Request complete";
       } else if (operation === "fail-readiness" && this.lab && this.readinessProbe) {
         this.message = "Failing readiness probe…";
-        const failing = this.lab.setProbeFailed(true);
-        this.pushTimeline({ type: "input", probeResponseStatus: 503 });
+        const failing = pod === undefined ? this.lab.setProbeFailed(true) : this.lab.setProbeFailed(true, pod);
+        this.pushTimeline({ type: "input", probeResponseStatus: 503, pod: pod ?? null });
         this.notify();
         await failing;
         if (this.closed) return;
@@ -463,8 +529,8 @@ class ClusterStore {
         this.message = "Readiness probe failed";
       } else if (operation === "restore-readiness" && this.lab && this.readinessProbe) {
         this.message = "Restoring readiness probe…";
-        const restoring = this.lab.setProbeFailed(false);
-        this.pushTimeline({ type: "input", probeResponseStatus: 200 });
+        const restoring = pod === undefined ? this.lab.setProbeFailed(false) : this.lab.setProbeFailed(false, pod);
+        this.pushTimeline({ type: "input", probeResponseStatus: 200, pod: pod ?? null });
         this.notify();
         await restoring;
         if (this.closed) return;
@@ -522,6 +588,7 @@ class ClusterStore {
       }
     } finally {
       if (operation === "request") this.requestPending = false;
+      if (readinessWindow) readinessWindow.end = performance.now();
       if (ownsBusyState) {
         this.busy = false;
         this.activeOperation = null;
@@ -2115,38 +2182,75 @@ class ReadinessComponent extends HTMLElement {
   }
 }
 
-// Scenes animate observed engine evidence. Each step, wire, and dot starts from
-// a timeline entry or request record; motion only paces what already happened.
+// Scenes animate observed engine evidence. Every Pod step, wire, probe pulse,
+// and packet starts from a timeline entry, probe result, or request record;
+// motion only paces what already happened, and never runs ahead of it.
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-const sceneDwellMs = 560;
+const sceneDwellMs = 480;
+// Only changes a reader can see consume a lifecycle hold.
+const visibleKey = sample => JSON.stringify([sample.endpoints, sample.pods.map(pod => [pod.uid, pod.node, pod.phase, pod.ready])]);
+// Route scenes show observations this long after they arrive, so a probe
+// pulse can land before the Ready change it caused.
+const sceneLagMs = 300;
 const tapeWindowMs = 20000;
-const dot = Object.freeze({ gather: 180, toService: 560, toPod: 380, react: 120, back: 820, fall: 700, ring: 720 });
+const motion = Object.freeze({ gather: 200, toService: 520, toPod: 420, react: 110, back: 760, fall: 760, ring: 720, pulse: 260, wire: 520, twang: 620 });
 
-const smootherstep = t => { t = Math.min(1, Math.max(0, t)); return t * t * t * (t * (t * 6 - 15) + 10); };
-const cubicOut = t => 1 - (1 - Math.min(1, Math.max(0, t))) ** 3;
+const clamp01 = t => Math.min(1, Math.max(0, t));
+const smootherstep = t => { t = clamp01(t); return t * t * t * (t * (t * 6 - 15) + 10); };
+const cubicOut = t => 1 - (1 - clamp01(t)) ** 3;
 // cubic-bezier(.45, 0, .2, 1) for wire draw-on, solved by bisection on x.
 function drawOn(t) {
-  t = Math.min(1, Math.max(0, t));
+  t = clamp01(t);
   const bez = (u, a, b) => 3 * a * u * (1 - u) ** 2 + 3 * b * u * u * (1 - u) + u ** 3;
   let lo = 0, hi = 1;
   for (let i = 0; i < 18; i++) { const mid = (lo + hi) / 2; if (bez(mid, .45, .2) < t) lo = mid; else hi = mid; }
   return bez((lo + hi) / 2, 0, 1);
 }
 const lerp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
-function along(points, t) {
-  const lengths = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y));
-  let distance = smootherstep(t) * lengths.reduce((sum, length) => sum + length, 0);
-  for (let i = 0; i < lengths.length; i++) {
-    if (distance <= lengths[i] || i === lengths.length - 1) return lerp(points[i], points[i + 1], lengths[i] ? Math.min(1, distance / lengths[i]) : 1);
-    distance -= lengths[i];
+function pathLength(points) {
+  let length = 0;
+  for (let i = 1; i < points.length; i++) length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+  return length;
+}
+// Position at a fraction of arc length. Callers choose the easing.
+function at(points, t) {
+  let distance = clamp01(t) * pathLength(points);
+  for (let i = 1; i < points.length; i++) {
+    const length = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+    if (distance <= length || i === points.length - 1) return lerp(points[i - 1], points[i], length ? Math.min(1, distance / length) : 1);
+    distance -= length;
   }
   return points.at(-1);
 }
+function slice(points, t) {
+  const total = pathLength(points) * clamp01(t);
+  const out = [points[0]];
+  let walked = 0;
+  for (let i = 1; i < points.length; i++) {
+    const length = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+    if (walked + length >= total) { out.push(lerp(points[i - 1], points[i], length ? (total - walked) / length : 1)); break; }
+    out.push(points[i]);
+    walked += length;
+  }
+  return out;
+}
+function bezier(a, c1, c2, b, steps = 22) {
+  const out = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps, u = 1 - t;
+    out.push({ x: u ** 3 * a.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t ** 3 * b.x, y: u ** 3 * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t ** 3 * b.y });
+  }
+  return out;
+}
 
-function outcomeKind(record, podUID) {
+const shortName = name => name ? `…${name.slice(name.lastIndexOf("-") + 1)}` : "";
+const seconds = ms => `+${(ms / 1000).toFixed(2)} s`;
+const phaseLabel = pod => !pod ? "Not observed" : pod.phase === "Unknown" ? "No phase yet" : pod.phase;
+
+function outcomeKind(record, podUIDs) {
   const outcome = record.outcome;
   if (!outcome) return "pending";
-  if (outcome.status >= 200 && outcome.status < 300) return outcome.servedBy?.uid && outcome.servedBy.uid === podUID ? "answered" : "unattributed";
+  if (outcome.status >= 200 && outcome.status < 300) return outcome.servedBy?.uid && podUIDs.has(outcome.servedBy.uid) ? "answered" : "unattributed";
   if (outcome.status) return "error-response";
   return "refused";
 }
@@ -2155,43 +2259,618 @@ function describeOutcome(record) {
   const outcome = record?.outcome;
   if (!record) return "Not sent";
   if (!outcome) return "In flight";
-  if (outcome.status) return `HTTP ${outcome.status} · ${outcome.servedBy ? outcome.servedBy.name : "Pod unknown"}`;
+  if (outcome.status) return `HTTP ${outcome.status} · ${outcome.servedBy ? shortName(outcome.servedBy.name) : "Pod unknown"}`;
   return outcome.code === "ECONNREFUSED" ? "Refused (ECONNREFUSED)" : `Failed (${outcome.code})`;
 }
-
-function phaseLabel(pod) {
-  if (!pod) return "Not observed";
-  return pod.phase === "Unknown" ? "No phase yet" : pod.phase;
-}
-
-function seconds(ms) { return `+${(ms / 1000).toFixed(2)} s`; }
 
 // Describe what changed between two observed samples, in reading order.
 function observedChanges(previous, sample) {
   const changes = [];
-  const before = previous?.pod, pod = sample.pod;
-  if (pod && (!before || before.uid !== pod.uid)) changes.push(`Pod ${pod.name} observed${pod.phase === "Unknown" ? ", no phase yet" : ""}`);
-  if (!pod && before) changes.push("Pod no longer observed");
-  if (pod?.node && pod.node !== before?.node) changes.push(`Assigned to ${pod.node}`);
-  if (pod && pod.phase !== "Unknown" && pod.phase !== before?.phase) changes.push(`Phase ${pod.phase}`);
-  if (pod && before && pod.uid === before.uid && pod.ready !== before.ready) changes.push(`Ready ${pod.ready ? "True" : "False"}`);
-  if (pod && (!before || before.uid !== pod.uid) && pod.ready) changes.push("Ready True");
-  if (pod && before?.restartCount != null && pod.restartCount !== before.restartCount && before.uid === pod.uid) changes.push(`restartCount ${pod.restartCount}`);
+  const before = new Map((previous?.pods ?? []).map(pod => [pod.uid, pod]));
+  for (const pod of sample.pods) {
+    const old = before.get(pod.uid);
+    const name = shortName(pod.name);
+    if (!old) changes.push({ pod: pod.uid, text: `Pod ${pod.name} observed${pod.phase === "Unknown" ? ", no phase yet" : ""}` });
+    if (pod.node && pod.node !== old?.node) changes.push({ pod: pod.uid, kind: "node", text: `${name} scheduled to ${pod.node}` });
+    if (pod.phase !== "Unknown" && pod.phase !== old?.phase) changes.push({ pod: pod.uid, kind: "phase", text: `${name} phase ${pod.phase}` });
+    if (old && pod.ready !== old.ready) changes.push({ pod: pod.uid, kind: "ready", text: `${name} Ready ${pod.ready ? "True" : "False"}` });
+    if (!old && pod.ready) changes.push({ pod: pod.uid, kind: "ready", text: `${name} Ready True` });
+    if (old?.restartCount != null && pod.restartCount !== old.restartCount) changes.push({ pod: pod.uid, text: `${name} restartCount ${pod.restartCount}` });
+  }
+  const now = new Set(sample.pods.map(pod => pod.uid));
+  for (const old of before.values()) if (!now.has(old.uid)) changes.push({ pod: old.uid, text: `${shortName(old.name)} no longer observed` });
   if (sample.endpoints !== null && sample.endpoints !== (previous?.endpoints ?? null)) {
-    changes.push(`EndpointSlice: ${sample.endpoints} ready endpoint${sample.endpoints === 1 ? "" : "s"}`);
+    changes.push({ kind: previous?.endpoints == null ? "initial-endpoints" : "endpoints", text: `EndpointSlice: ${sample.endpoints} ready endpoint${sample.endpoints === 1 ? "" : "s"}` });
   }
   return changes;
+}
+
+// One cluster's stage: node lanes, Pods, wires, packets, probe pulses, tape.
+class SceneStage {
+  constructor(host, root, store, options) {
+    this.host = host;
+    this.root = root;
+    this.store = store;
+    this.route = options.route;
+    this.probeControls = options.probeControls;
+    this.stage = root.querySelector("[data-stage]");
+    for (const node of this.stage.querySelectorAll("[data-static]")) node.remove();
+    this.dock = this.stage.querySelector("[data-dock] [data-lane-pods]");
+    this.lanes = [...this.stage.querySelectorAll("[data-node-slot]")];
+    this.readout = Object.fromEntries([...root.querySelectorAll("[data-readout]")].map(node => [node.dataset.readout, node]));
+    this.endpointLabel = root.querySelector("[data-endpoint-label]");
+    this.tally = root.querySelector("[data-tally]");
+    this.pods = new Map();
+    this.canvas = document.createElement("canvas");
+    this.canvas.className = "k8s-scene__canvas";
+    this.canvas.setAttribute("aria-hidden", "true");
+    this.stage.append(this.canvas);
+    const track = root.querySelector("[data-tape-track]");
+    if (track) {
+      track.replaceChildren();
+      this.tape = document.createElement("canvas");
+      this.tape.setAttribute("role", "img");
+      track.append(this.tape);
+    }
+    if (this.route) this.actors = Object.fromEntries([...this.stage.querySelectorAll("[data-actor]")].map(node => [node.dataset.actor, node]));
+    this.displayed = -1;
+    this.displayedAt = -Infinity;
+    this.generation = undefined;
+  }
+
+  get motion() { return this.host.motion; }
+
+  samples() { return this.store.timeline.filter(entry => entry.type === "observed"); }
+
+  // Lifecycle steps hold so fast informer bursts stay readable; route scenes
+  // trail observations by a fixed lag. Neither shows a step before it happened.
+  currentSample(now) {
+    const samples = this.samples();
+    if (this.generation !== this.store.startedAt) {
+      this.generation = this.store.startedAt;
+      this.displayed = -1;
+      this.displayedAt = -Infinity;
+    }
+    if (this.route) {
+      let index = samples.length - 1;
+      while (index >= 0 && samples[index].time > now - this.lag) index--;
+      if (index < samples.length - 1 && !this.host.view.paused) this.host.wake(samples[index + 1].time + sceneLagMs - now);
+      this.displayed = index;
+      return samples[index] ?? null;
+    }
+    if (!this.motion || !this.host.visible) {
+      this.displayed = samples.length - 1;
+      return samples.at(-1) ?? null;
+    }
+    if (this.displayed > samples.length - 1) this.displayed = samples.length - 1;
+    if (this.displayed < samples.length - 1 && now - this.displayedAt >= sceneDwellMs) {
+      const shown = this.displayed >= 0 ? visibleKey(samples[this.displayed]) : null;
+      this.displayed++;
+      while (this.displayed < samples.length - 1 && visibleKey(samples[this.displayed]) === shown) this.displayed++;
+      this.displayedAt = now;
+    }
+    if (this.displayed < samples.length - 1) this.host.wake(sceneDwellMs - (now - this.displayedAt));
+    return samples[this.displayed] ?? null;
+  }
+
+  render(now) {
+    const store = this.store;
+    const started = Boolean(store.lab) && !store.cleanupReason;
+    const sample = started ? this.currentSample(now) : null;
+    this.sample = sample;
+    const nodeNames = started ? store.nodeNames : [];
+    this.lanes.forEach((lane, index) => {
+      const name = nodeNames[index];
+      lane.dataset.node = name ?? "";
+      lane.hidden = Boolean(nodeNames.length) && !name;
+      this.host.setText(lane.querySelector(".k8s-scene__node-name"), name ?? "node");
+    });
+    const pods = sample?.pods ?? [];
+    const seen = new Set();
+    let moved = false;
+    for (const pod of pods) {
+      seen.add(pod.uid);
+      const card = this.podCard(pod);
+      const listed = Boolean(sample.endpointUIDs?.includes(pod.uid));
+      card.dataset.phase = pod.phase;
+      card.dataset.ready = String(pod.ready);
+      card.dataset.endpoint = String(listed);
+      const failing = (store.observedState?.failingProbePods ?? []).includes(pod.name);
+      card.dataset.probeInput = failing ? "503" : "200";
+      this.host.setText(card.querySelector(".k8s-pod__phase"), phaseLabel(pod));
+      this.host.setText(card.querySelector(".k8s-pod__lamp"), pod.phase === "Running" && !pod.ready ? "Not Ready" : "Ready");
+      this.host.setText(card.querySelector(".k8s-pod__meta"), `${pod.node ?? "Not scheduled"} · restarts ${pod.restartCount ?? 0}`);
+      const button = card.querySelector("button");
+      if (button) {
+        const busy = store.busy || Boolean(this.host.article.resetPhase);
+        const settled = pod.phase === "Running" && pod.ready === listed && pod.ready === !failing;
+        this.host.setText(button, failing ? "Restore probe" : "Fail probe");
+        button.dataset.operation = failing ? "restore-readiness" : "fail-readiness";
+        button.setAttribute("aria-label", `${failing ? "Restore" : "Fail"} the readiness probe of Pod ${pod.name}`);
+        button.setAttribute("aria-disabled", String(busy || !settled || !store.startConverged));
+      }
+      const target = pod.node ? this.lanes.find(lane => lane.dataset.node === pod.node)?.querySelector("[data-lane-pods]") : this.dock;
+      if (target && card.parentElement !== target) moved = this.place(card, target) || moved;
+      else if (!target && card.parentElement) { card.remove(); moved = true; }
+    }
+    for (const [uid, card] of this.pods) {
+      if (seen.has(uid)) continue;
+      card.remove();
+      this.pods.delete(uid);
+      moved = true;
+    }
+    const ready = pods.filter(pod => pod.ready).length;
+    if (this.readout.ready) {
+      this.host.setText(this.readout.ready, sample && pods.length ? `${ready} of ${pods.length}` : "Not observed");
+      this.readout.ready.dataset.tone = !pods.length ? "neutral" : ready === pods.length ? "ok" : "wait";
+    }
+    if (this.readout.endpoints) {
+      const count = sample?.endpoints;
+      this.host.setText(this.readout.endpoints, count ?? "Not observed");
+      this.readout.endpoints.dataset.tone = count == null ? "neutral" : count === pods.length && count ? "ok" : "wait";
+    }
+    if (this.endpointLabel) {
+      this.host.setText(this.endpointLabel, sample?.endpoints == null ? "Endpoints not observed" : `${sample.endpoints} ready endpoint${sample.endpoints === 1 ? "" : "s"}`);
+    }
+    const last = store.traffic.records.findLast(record => record.outcome && record.resolvedAt <= now) ?? null;
+    if (this.readout.request) {
+      this.host.setText(this.readout.request, describeOutcome(last));
+      this.readout.request.dataset.tone = !last ? "neutral" : last.outcome.status >= 200 && last.outcome.status < 300 ? "ok" : "fail";
+    }
+    if (this.tally) this.host.setText(this.tally, this.tallyText());
+    if (moved) this.layout();
+  }
+
+  tallyText() {
+    const traffic = this.store.traffic;
+    const view = this.host.viewNow();
+    const records = traffic.records.filter(record => record.id > traffic.streamStartID && record.outcome && record.resolvedAt <= view);
+    if (!records.length) return "No traffic yet.";
+    const counts = new Map();
+    let refused = 0;
+    for (const record of records) {
+      if (record.outcome.status >= 200 && record.outcome.status < 300) {
+        const name = record.outcome.servedBy ? shortName(record.outcome.servedBy.name) : "Pod unknown";
+        counts.set(name, (counts.get(name) ?? 0) + 1);
+      } else refused++;
+    }
+    const names = [...new Set([...(this.sample?.pods ?? []).map(pod => shortName(pod.name)), ...counts.keys()])].sort();
+    return `${records.length} sent · ${names.map(name => `${name} answered ${counts.get(name) ?? 0}`).join(" · ")} · refused ${refused}`;
+  }
+
+  podCard(pod) {
+    let card = this.pods.get(pod.uid);
+    if (card) return card;
+    card = document.createElement("article");
+    card.className = `k8s-pod ${this.route ? "k8s-pod--compact" : "k8s-pod--large"}`;
+    card.dataset.podUid = pod.uid;
+    const cut = pod.name.lastIndexOf("-") + 1;
+    card.innerHTML = `<p class="k8s-pod__head"><span class="k8s-pod__kind">Pod</span> <span class="k8s-pod__name"><span class="k8s-pod__prefix"></span><span class="k8s-pod__suffix"></span></span></p>`
+      + (this.route ? `<p class="k8s-pod__state"><span class="k8s-pod__phase"></span> <span class="k8s-pod__lamp"></span></p>`
+        : `<ol class="k8s-pod__rail" aria-label="Pod phase and Ready condition"><li data-step="Pending">Pending</li><li data-step="Running">Running</li><li data-step="Ready" class="k8s-pod__lamp"></li></ol><span class="k8s-pod__phase" hidden></span>`)
+      + `<p class="k8s-pod__meta"></p>`;
+    card.querySelector(".k8s-pod__prefix").textContent = pod.name.slice(0, cut);
+    card.querySelector(".k8s-pod__suffix").textContent = pod.name.slice(cut);
+    card.querySelector(".k8s-pod__name").title = pod.name;
+    if (this.probeControls) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "k8s-pod__probe";
+      button.dataset.pod = pod.name;
+      button.addEventListener("click", this.host);
+      card.append(button);
+    }
+    this.pods.set(pod.uid, card);
+    return card;
+  }
+
+  // Pods move to the node the scheduler chose; the move tweens from the old box.
+  place(card, target) {
+    const first = card.isConnected ? card.getBoundingClientRect() : null;
+    target.append(card);
+    if (!first || !this.motion || !this.host.visible) return true;
+    const last = card.getBoundingClientRect();
+    card.animate([
+      { transform: `translate(${first.left - last.left}px, ${first.top - last.top}px) scale(1.02)` },
+      { transform: "translate(0, 0) scale(1)" },
+    ], { duration: 680, easing: "cubic-bezier(.22, 1, .36, 1)" });
+    this.settleUntil = performance.now() + 700;
+    return true;
+  }
+
+  get lag() { return this.motion && this.host.visible ? sceneLagMs : 0; }
+
+  // Endpoint wires are a pure function of view time: the last listing change
+  // shown by then, and how long ago it was shown. Scrubbing reuses this.
+  wireState(uid, now) {
+    let listed = false, changed = -Infinity;
+    for (const sample of this.samples()) {
+      if (sample.time > now - this.lag) break;
+      const next = Boolean(sample.endpointUIDs?.includes(uid));
+      if (next !== listed) { listed = next; changed = sample.time + this.lag; }
+    }
+    const t = this.motion ? drawOn((now - changed) / motion.wire) : 1;
+    return { value: listed ? t : 1 - t, moving: this.motion && now - changed < motion.wire };
+  }
+
+  frontWireValue(now) {
+    const first = this.samples().find(sample => sample.endpoints !== null);
+    if (!first || first.time > now - this.lag) return 0;
+    return this.motion ? drawOn((now - first.time - this.lag) / motion.wire) : 1;
+  }
+
+  landingTime(record) {
+    const atService = motion.gather + motion.toService;
+    const resolved = record.resolvedAt === null ? Infinity : record.resolvedAt - record.dispatchedAt;
+    return record.dispatchedAt + Math.max(atService, resolved) + motion.toPod;
+  }
+
+  layout() {
+    const box = this.stage.getBoundingClientRect();
+    if (!box.width) return;
+    const ratio = window.devicePixelRatio || 1;
+    this.canvas.width = Math.round(box.width * ratio);
+    this.canvas.height = Math.round(box.height * ratio);
+    const rect = node => {
+      const r = node.getBoundingClientRect();
+      return { radius: parseFloat(getComputedStyle(node).borderTopLeftRadius) || 6, left: r.left - box.left, right: r.right - box.left, top: r.top - box.top, bottom: r.bottom - box.top, cx: (r.left + r.right) / 2 - box.left, cy: (r.top + r.bottom) / 2 - box.top };
+    };
+    const g = { ratio, width: box.width, height: box.height, pods: new Map() };
+    if (this.route) {
+      g.client = rect(this.actors.client);
+      g.service = rect(this.actors.service);
+      g.vertical = g.service.top >= g.client.bottom - 4 || this.lanes[0].getBoundingClientRect().top - box.top >= g.service.bottom - 4;
+      g.clientOut = g.vertical && g.service.top >= g.client.bottom - 4 ? { x: g.client.cx, y: g.client.bottom } : { x: g.client.right, y: g.client.cy };
+      g.serviceIn = g.vertical && g.service.top >= g.client.bottom - 4 ? { x: g.service.cx, y: g.service.top } : { x: g.service.left, y: g.service.cy };
+      g.serviceOut = g.vertical ? { x: g.service.cx, y: g.service.bottom } : { x: g.service.right, y: g.service.cy };
+    }
+    for (const [uid, card] of this.pods) {
+      if (!card.isConnected) continue;
+      const lane = card.closest("[data-node-slot]");
+      const r = rect(card);
+      const lamp = rect(card.querySelector(".k8s-pod__lamp"));
+      const kubelet = lane ? rect(lane.querySelector("[data-kubelet]")) : null;
+      const socket = g.vertical ? { x: r.cx, y: r.top } : { x: r.left, y: r.cy };
+      let path = null;
+      if (this.route) {
+        const s = g.serviceOut;
+        const c1 = g.vertical ? { x: s.x, y: s.y + (socket.y - s.y) * .55 } : { x: s.x + (socket.x - s.x) * .55, y: s.y };
+        const c2 = g.vertical ? { x: socket.x, y: socket.y - (socket.y - s.y) * .55 } : { x: socket.x - (socket.x - s.x) * .55, y: socket.y };
+        path = { a: s, c1, c2, b: socket };
+      }
+      g.pods.set(uid, { rect: r, lamp, kubelet, socket, path });
+    }
+    this.geometry = g;
+    if (this.tape) {
+      const tapeBox = this.tape.parentElement.getBoundingClientRect();
+      this.tape.width = Math.round(tapeBox.width * ratio);
+      this.tape.height = Math.round(tapeBox.height * ratio);
+    }
+  }
+
+  // The endpoint wire bows briefly when a packet lands: an underdamped spring.
+  wirePoints(uid, now) {
+    const pod = this.geometry.pods.get(uid);
+    if (!pod?.path) return null;
+    const { a, c1, c2, b } = pod.path;
+    let hit = -Infinity;
+    for (const record of this.store.traffic.records) {
+      if (record.outcome?.servedBy?.uid !== uid || !(record.outcome.status >= 200 && record.outcome.status < 300)) continue;
+      const landed = this.landingTime(record);
+      if (landed <= now && landed > hit) hit = landed;
+    }
+    const age = (now - hit) / 1000;
+    let bow = 0;
+    if (age < motion.twang / 1000) bow = 5 * Math.exp(-age / .16) * Math.sin(age * 2 * Math.PI * 5.5);
+    const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy) || 1;
+    const n = { x: -dy / length * bow, y: dx / length * bow };
+    return bezier(a, { x: c1.x + n.x, y: c1.y + n.y }, { x: c2.x + n.x, y: c2.y + n.y }, b);
+  }
+
+  // One request's position at a given age. A pure function of its record.
+  packet(record, age, now) {
+    const g = this.geometry;
+    const kind = outcomeKind(record, new Set(g.pods.keys()));
+    const atService = motion.gather + motion.toService;
+    const resolved = record.resolvedAt === null ? Infinity : record.resolvedAt - record.dispatchedAt;
+    const decision = Math.max(atService, resolved);
+    const toService = [g.clientOut, g.serviceIn];
+    if (age < motion.gather) return { phase: "gather", point: g.clientOut, g: cubicOut(age / motion.gather), kind };
+    if (age < atService) return { phase: "travel", path: toService, t: smootherstep((age - motion.gather) / motion.toService), start: motion.gather, duration: motion.toService, kind, tone: "request" };
+    if (age < decision) return { phase: "hold", point: g.serviceIn, kind };
+    const since = age - decision;
+    if (kind === "answered") {
+      const uid = record.outcome.servedBy.uid;
+      const toPod = this.wirePoints(uid, now) ?? [g.serviceOut, g.pods.get(uid).socket];
+      const landAt = decision + motion.toPod;
+      if (since < motion.toPod) return { phase: "travel", path: toPod, t: smootherstep(since / motion.toPod), start: decision, duration: motion.toPod, kind, tone: "request", uid };
+      const back = [...toPod].reverse().concat([g.serviceIn, g.clientOut]);
+      const returning = since - motion.toPod - motion.react;
+      if (returning < 0) return { phase: "land", point: toPod.at(-1), landed: { at: landAt, point: toPod.at(-1), uid }, kind };
+      if (returning < motion.back) return { phase: "travel", path: back, t: smootherstep(returning / motion.back), start: landAt + motion.react, duration: motion.back, kind, tone: "response", landed: { at: landAt, point: toPod.at(-1), uid } };
+      return { phase: "done", landed: { at: landAt + motion.react + motion.back, point: g.clientOut }, kind, end: landAt + motion.react + motion.back + motion.ring };
+    }
+    if (kind === "unattributed" || kind === "error-response") {
+      const back = [g.serviceIn, g.clientOut];
+      const landed = { at: decision, point: g.serviceIn, dashed: kind === "unattributed" };
+      const returning = since - motion.react;
+      const duration = motion.back * .6;
+      if (returning < 0) return { phase: "land", point: g.serviceIn, landed, kind };
+      if (returning < duration) return { phase: "travel", path: back, t: smootherstep(returning / duration), start: decision + motion.react, duration, kind, tone: kind === "unattributed" ? "response" : "fail", landed };
+      return { phase: "done", landed: { at: decision + motion.react + duration, point: g.clientOut }, kind, end: decision + motion.react + duration + motion.ring };
+    }
+    // Refused: the request drops below the Service it could not pass.
+    const landed = { at: decision, point: g.serviceIn, hit: true };
+    if (since < motion.fall) {
+      const s = since / 1000;
+      return { phase: "fall", point: { x: g.serviceIn.x - (g.vertical ? -18 : 30) * s, y: g.serviceIn.y + 460 * s * s }, fade: 1 - since / motion.fall, landed, kind };
+    }
+    return { phase: "done", landed, kind, end: decision + motion.ring };
+  }
+
+  draw(now) {
+    if (!this.geometry || this.layoutStale) { this.layout(); this.layoutStale = false; }
+    const g = this.geometry;
+    if (!g) return false;
+    const ctx = this.canvas.getContext("2d");
+    const c = this.host.colors();
+    const store = this.store;
+    ctx.setTransform(g.ratio, 0, 0, g.ratio, 0, 0);
+    ctx.clearRect(0, 0, g.width, g.height);
+    const started = Boolean(store.lab) && !store.cleanupReason;
+    let active = this.settleUntil > now;
+    const stroke = (points, color, width, dash = []) => {
+      if (points.length < 2) return;
+      ctx.beginPath(); ctx.setLineDash(dash); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = "round";
+      ctx.moveTo(points[0].x, points[0].y);
+      for (const point of points.slice(1)) ctx.lineTo(point.x, point.y);
+      ctx.stroke(); ctx.setLineDash([]);
+    };
+    const ring = (point, age, color, dashed) => {
+      const q = age / motion.ring;
+      if (q < 0 || q >= 1) return;
+      const opening = smootherstep(q / .24);
+      ctx.beginPath(); ctx.setLineDash(dashed ? [2, 3] : []);
+      ctx.strokeStyle = color; ctx.globalAlpha = (1 - .734 * opening) * (1 - q) ** 2.52;
+      ctx.lineWidth = 4 - 2.5 * opening;
+      ctx.arc(point.x, point.y, 2 + 2 * opening + 9.1 * (1 - (1 - q) ** 2), 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 1; ctx.setLineDash([]);
+    };
+    const glows = [];
+    const flash = (point, amount) => glows.push({ point, amount });
+
+    if (this.route) {
+      // NodePort path from client to Service draws on once the Service is observed.
+      const front = this.frontWireValue(now);
+      if (front > 0 && front < 1) active = true;
+      stroke([g.clientOut, g.serviceIn], c.line, 1.25, started ? [] : [3, 5]);
+      if (front > 0) stroke(slice([g.clientOut, g.serviceIn], front), c.muted, 1.5);
+      const labels = new Map((store.resourceSnapshots.pods ?? []).map(pod => [pod.metadata?.uid, pod.metadata?.labels]));
+      const selector = store.resourceSnapshots.services?.find(item => item.metadata?.name === "web")?.spec?.selector;
+      for (const [uid, pod] of g.pods) {
+        const points = this.wirePoints(uid, now);
+        const podLabels = labels.get(uid);
+        if (selector && podLabels && Object.entries(selector).every(([key, value]) => podLabels[key] === value)) stroke(points, c.muted, 1, [2, 5]);
+        const { value, moving } = this.wireState(uid, now);
+        if (moving) active = true;
+        if (value > .001) {
+          const drawn = slice(points, value);
+          stroke(drawn, c.ok, 2.25);
+          const end = drawn.at(-1);
+          ctx.beginPath(); ctx.fillStyle = c.ok; ctx.arc(end.x, end.y, 2.6, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }
+
+    // Kubelet probe pulses: each observed result travels from the node's
+    // kubelet to the Pod's lamp, landing sceneLagMs after it was observed.
+    if (started && this.motion) {
+      for (const probe of store.probes) {
+        const pod = g.pods.get(probe.pod.uid);
+        if (!pod?.kubelet) continue;
+        const landAt = probe.time + sceneLagMs;
+        const age = now - (landAt - motion.pulse);
+        if (probe.time > now) continue;
+        if (age < 0) { active = true; continue; }
+        if (age > motion.pulse + motion.ring) continue;
+        active = true;
+        const tone = probe.status === 200 ? c.ok : c.fail;
+        const from = { x: pod.kubelet.cx, y: pod.kubelet.bottom };
+        const to = { x: pod.lamp.left + 6, y: pod.lamp.cy };
+        const path = [from, { x: from.x, y: to.y }, to];
+        if (age < motion.pulse) {
+          const t = smootherstep(age / motion.pulse);
+          for (let i = 5; i >= 1; i--) {
+            ctx.globalAlpha = .6 * (1 - i / 6) ** 1.6;
+            stroke([at(path, Math.max(0, t - i * .05)), at(path, Math.max(0, t - (i - 1) * .05))], tone, 1.4);
+          }
+          ctx.globalAlpha = 1;
+          const point = at(path, t);
+          ctx.beginPath(); ctx.fillStyle = tone; ctx.arc(point.x, point.y, 2.4, 0, Math.PI * 2); ctx.fill();
+        } else ring(to, age - motion.pulse, tone);
+      }
+    }
+
+    if (this.route && started && this.motion) {
+      for (const record of store.traffic.records) {
+        const age = now - record.dispatchedAt;
+        if (age < 0 || (age > 4200 && record.outcome)) continue;
+        const frame = this.packet(record, age, now);
+        if (frame.landed) {
+          const since = age - frame.landed.at;
+          ring(frame.landed.point, since, frame.landed.hit ? c.fail : frame.kind === "answered" ? c.ok : c.muted, frame.landed.dashed);
+          if (since >= 0 && since < 500) flash(frame.landed.point, (1 - since / 500) ** 2);
+          if (frame.landed.dashed && since < 900) {
+            ctx.font = c.font; ctx.fillStyle = c.muted; ctx.textAlign = "center";
+            ctx.fillText("Pod unknown", g.service.cx, g.service.top - 6);
+          }
+        }
+        if (frame.phase === "done") { if (age < frame.end) active = true; continue; }
+        active = true;
+        const tone = frame.tone === "fail" || frame.kind === "refused" ? c.fail : frame.tone === "response" ? c.ok : c.accent;
+        let point = frame.point;
+        if (frame.path) {
+          point = at(frame.path, frame.t);
+          // The trail cools behind the packet: its own recent positions.
+          for (let i = 7; i >= 1; i--) {
+            const t0 = smootherstep((age - frame.start - i * 24) / frame.duration);
+            const t1 = smootherstep((age - frame.start - (i - 1) * 24) / frame.duration);
+            if (t1 <= 0) continue;
+            ctx.globalAlpha = .7 * (1 - i / 8) ** 1.7;
+            stroke([at(frame.path, t0), at(frame.path, t1)], tone, 1.8);
+          }
+          ctx.globalAlpha = 1;
+        }
+        if (frame.phase === "gather") {
+          ctx.beginPath(); ctx.globalAlpha = .5 * Math.sin(Math.PI * frame.g); ctx.fillStyle = c.accent;
+          ctx.arc(point.x, point.y, 4 + 12 * (1 - frame.g), 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+        }
+        if (frame.phase === "hold") {
+          ctx.beginPath(); ctx.strokeStyle = c.accent; ctx.lineWidth = 1;
+          ctx.arc(point.x, point.y, 6 + 2 * Math.sin(age / 160), 0, Math.PI * 2); ctx.stroke();
+        }
+        ctx.globalAlpha = frame.phase === "gather" ? frame.g ** 1.5 : frame.fade ?? 1;
+        ctx.beginPath(); ctx.fillStyle = frame.kind === "refused" && frame.phase === "fall" ? c.fail : c.signal;
+        ctx.arc(point.x, point.y, frame.phase === "gather" ? 4.2 * frame.g : 4.2, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 1;
+        flash(point, frame.phase === "fall" ? .35 : .85);
+      }
+    } else if (this.route && started) {
+      // Reduced motion: mark the latest outcome on its path without travel.
+      const record = store.traffic.records.findLast(item => item.outcome && item.resolvedAt <= now);
+      if (record) {
+        const kind = outcomeKind(record, new Set(g.pods.keys()));
+        if (kind === "answered") {
+          stroke([g.clientOut, g.serviceIn], c.ok, 2.25);
+          const points = this.wirePoints(record.outcome.servedBy.uid, now);
+          if (points) stroke(points, c.ok, 3);
+        } else if (kind === "refused") {
+          stroke([g.clientOut, g.serviceIn], c.fail, 2.25);
+          ctx.font = c.font; ctx.fillStyle = c.fail; ctx.textAlign = "center";
+          ctx.fillText("refused", g.service.cx, g.service.bottom + 14);
+        } else stroke([g.clientOut, g.serviceIn], c.ok, 2.25);
+      }
+    }
+
+    // Light is local: a packet lights only the borders nearest to it.
+    const boxes = this.route ? [g.client, g.service, ...[...g.pods.values()].map(pod => pod.rect)] : [];
+    for (const { point, amount } of glows) {
+      for (const r of boxes) {
+        const dx = Math.max(r.left - point.x, 0, point.x - r.right), dy = Math.max(r.top - point.y, 0, point.y - r.bottom);
+        if (Math.hypot(dx, dy) > 56) continue;
+        const light = ctx.createRadialGradient(point.x, point.y, 0, point.x, point.y, 56);
+        light.addColorStop(0, c.accent); light.addColorStop(.3, c.accent); light.addColorStop(1, "transparent");
+        ctx.globalAlpha = .6 * amount; ctx.strokeStyle = light; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.roundRect(r.left + .5, r.top + .5, r.right - r.left - 1, r.bottom - r.top - 1, r.radius); ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+    }
+    if (this.tape && this.drawTape(now)) active = true;
+    return active;
+  }
+
+  // Requests over time, one row per answering Pod. Ticks sit at dispatch time;
+  // markers are observed changes or probe inputs on the same axis.
+  drawTape(now) {
+    const store = this.store;
+    const ratio = this.geometry.ratio;
+    const width = this.tape.width / ratio, height = this.tape.height / ratio;
+    if (!width) return false;
+    const ctx = this.tape.getContext("2d");
+    const c = this.host.colors();
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    const records = store.traffic.records;
+    const lastEvent = Math.max(records.at(-1)?.resolvedAt ?? 0, records.at(-1)?.dispatchedAt ?? 0, store.timeline.at(-1)?.time ?? 0);
+    const windowMs = width < 420 ? tapeWindowMs * .6 : tapeWindowMs;
+    // Paired lanes share one clock so their ticks line up.
+    const head = this.motion || this.host.view.paused ? now : this.host.tapeHead?.() ?? (lastEvent || now);
+    const gutter = 52;
+    const x = time => width - 8 - (head - time) / windowMs * (width - gutter - 8);
+    const pods = [...(this.sample?.pods ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+    const rows = [...pods.map(pod => ({ key: pod.uid, label: shortName(pod.name) })), { key: "refused", label: "refused" }];
+    const top = 40, rowHeight = Math.max(12, Math.min(18, (height - top - 14) / rows.length));
+    ctx.font = c.font; ctx.textBaseline = "middle";
+    rows.forEach((row, index) => {
+      const y = top + index * rowHeight + rowHeight / 2;
+      ctx.fillStyle = row.key === "refused" ? c.fail : c.muted; ctx.textAlign = "left";
+      ctx.fillText(row.label, 4, y);
+      ctx.strokeStyle = c.line; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(gutter, Math.round(y) + .5); ctx.lineTo(width, Math.round(y) + .5); ctx.stroke();
+      row.y = y;
+    });
+    const rowFor = new Map(rows.map(row => [row.key, row]));
+    // Markers: merge changes observed within one burst; skip initial state.
+    const markers = [];
+    let previous = null;
+    for (const entry of store.timeline) {
+      if (entry.time > now || (entry.type === "observed" && entry.time > now - this.lag)) continue;
+      let text = "";
+      if (entry.type === "input") text = `${entry.pod ? shortName(entry.pod) : "all"} probe → ${entry.probeResponseStatus}`;
+      else {
+        const initial = previous === null;
+        const changes = observedChanges(previous, entry).filter(change => change.kind === "ready" || change.kind === "endpoints");
+        previous = entry;
+        if (initial || !changes.length) continue;
+        text = changes.map(change => change.text.replace("EndpointSlice: ", "").replace(" ready endpoint", " endpoint")).join(" · ");
+      }
+      const input = entry.type === "input";
+      const last = markers.at(-1);
+      if (last && !input && !last.input && entry.time - last.time < 120) last.text += ` · ${text}`;
+      else markers.push({ time: entry.time, text, input });
+    }
+    ctx.textBaseline = "alphabetic";
+    const labelRows = [-Infinity, -Infinity, -Infinity];
+    for (const marker of markers) {
+      const mx = x(marker.time);
+      if (mx < gutter - 200) continue;
+      if (mx >= gutter) {
+        ctx.strokeStyle = marker.input ? c.wait : c.muted;
+        ctx.setLineDash(marker.input ? [3, 3] : []);
+        ctx.beginPath(); ctx.moveTo(Math.round(mx) + .5, 2); ctx.lineTo(Math.round(mx) + .5, height - 12); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      const w = ctx.measureText(marker.text).width;
+      const left = mx + 4 + w < width - 2 ? mx + 4 : mx - 4 - w;
+      if (left < gutter) continue;
+      const row = labelRows.findIndex(end => left > end + 6);
+      if (row < 0) continue;
+      labelRows[row] = left + w;
+      ctx.fillStyle = marker.input ? c.wait : c.ink; ctx.textAlign = "left";
+      ctx.fillText(marker.text, left, 10 + row * 12);
+    }
+    for (const record of records) {
+      const rx = x(record.dispatchedAt);
+      if (rx < gutter || record.dispatchedAt > now) continue;
+      const kind = record.resolvedAt !== null && record.resolvedAt <= now ? outcomeKind(record, new Set(rowFor.keys())) : "pending";
+      if (kind === "pending") { ctx.fillStyle = c.muted; ctx.fillRect(rx - 1, rows[0].y - 2, 2, 4); continue; }
+      const row = kind === "answered" ? rowFor.get(record.outcome.servedBy.uid) : rowFor.get("refused");
+      ctx.fillStyle = kind === "answered" ? c.ok : kind === "unattributed" ? c.muted : c.fail;
+      ctx.fillRect(rx - 1.5, row.y - rowHeight * .36, 3, rowHeight * .72);
+    }
+    ctx.fillStyle = c.muted; ctx.textAlign = "right";
+    ctx.fillText("now", width - 4, height - 2);
+    ctx.textAlign = "left";
+    ctx.fillText(`−${Math.round(windowMs / 1000)} s`, gutter, height - 2);
+    const answered = records.filter(record => record.outcome?.status >= 200 && record.outcome.status < 300).length;
+    const refused = records.filter(record => record.outcome && !record.outcome.status).length;
+    const label = records.length ? `Recent requests: ${answered} answered, ${refused} refused. ${this.tally ? "" : this.tallyText()}` : "No requests sent yet.";
+    if (this.tape.getAttribute("aria-label") !== label) this.tape.setAttribute("aria-label", label);
+    return !this.host.view.paused && (store.traffic.running || (lastEvent && now - lastEvent < windowMs));
+  }
 }
 
 class SceneComponent extends HTMLElement {
   connectedCallback() {
     this.article = articleStoreFor(this);
-    this.store = storeForCluster(this.article, this.dataset.cluster, this.dataset.fixture);
     this.moment = this.dataset.moment;
-    this.route = this.moment !== "lifecycle";
+    this.compare = this.moment === "compare";
+    this.store = storeForCluster(this.article, this.dataset.cluster, this.dataset.fixture);
+    this.baseline = this.compare ? storeForCluster(this.article, this.dataset.baseline, this.dataset.fixture) : null;
+    this.stores = this.compare ? [this.baseline, this.store] : [this.store];
     this.figure = this.querySelector(".k8s-scene");
     const id = `k8s-scene-${++nextSceneID}`;
-    for (const placeholder of this.querySelectorAll("span[data-control]")) {
+    for (const placeholder of this.querySelectorAll("[data-controls] span[data-control]")) {
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.operation = placeholder.dataset.operation;
@@ -2199,7 +2878,7 @@ class SceneComponent extends HTMLElement {
       button.hidden = placeholder.hidden;
       placeholder.replaceWith(button);
     }
-    this.buttons = new Map([...this.querySelectorAll("button[data-operation]")].map(button => [button.dataset.operation, button]));
+    this.buttons = new Map([...this.querySelectorAll("[data-controls] button[data-operation]")].map(button => [button.dataset.operation, button]));
     this.reason = document.createElement("p");
     this.reason.className = "k8s-scene__reason";
     this.reason.id = `${id}-reason`;
@@ -2208,35 +2887,19 @@ class SceneComponent extends HTMLElement {
     this.status.tabIndex = -1;
     this.ledger = this.querySelector("[data-ledger]");
     this.ledgerNote = this.querySelector("[data-ledger-note]");
-    this.pod = this.querySelector("[data-pod]");
-    this.stage = this.querySelector("[data-stage]");
-    this.readout = Object.fromEntries([...this.querySelectorAll("[data-readout]")].map(node => [node.dataset.readout, node]));
-    this.figure.dataset.state = "idle";
     this.querySelector("[data-evidence]").open = false;
+    this.figure.dataset.state = "idle";
     this.querySelector(".k8s-scene__sim").append(" · each step comes from the engine");
-    if (this.route) {
-      this.canvas = document.createElement("canvas");
-      this.canvas.className = "k8s-scene__canvas";
-      this.canvas.setAttribute("aria-hidden", "true");
-      this.stage.append(this.canvas);
-      this.actors = Object.fromEntries([...this.stage.querySelectorAll("[data-actor]")].map(node => [node.dataset.actor, node]));
-      this.endpointLabel = this.querySelector("[data-endpoint-label]");
-      const track = this.querySelector("[data-tape-track]");
-      track.replaceChildren();
-      this.tape = document.createElement("canvas");
-      this.tape.setAttribute("role", "img");
-      track.append(this.tape);
-      this.wire = { value: 0, from: 0, to: 0, start: -Infinity };
-    } else {
-      this.dock = this.querySelector("[data-dock]");
-      this.slots = [...this.querySelectorAll("[data-node-slot]")];
-    }
-    this.displayed = -1;
-    this.displayedAt = -Infinity;
-    this.generation = null;
-    this.ledgerKey = "";
+    const route = this.moment !== "lifecycle";
+    this.stages = this.compare
+      ? [this.querySelector('[data-lane="baseline"]'), this.querySelector('[data-lane="probe"]')].map((lane, index) =>
+        new SceneStage(this, lane, this.stores[index], { route, probeControls: false }))
+      : [new SceneStage(this, this.figure, this.store, { route, probeControls: this.moment === "probe" })];
     this.statusText = "";
+    this.ledgerKey = "";
     this.visible = true;
+    this.view = { paused: false, time: 0, generation: null };
+    if (this.moment === "probe") this.createScrubber(id);
     for (const button of this.buttons.values()) button.addEventListener("click", this);
     this.onMotionChange = () => { this.render(); };
     reducedMotion.addEventListener("change", this.onMotionChange);
@@ -2245,293 +2908,155 @@ class SceneComponent extends HTMLElement {
       if (this.visible) this.render();
     });
     this.intersection.observe(this);
-    this.resize = new ResizeObserver(() => { this.layout(); this.render(); });
-    this.resize.observe(this.stage);
-    this.store.views.add(this);
+    this.resize = new ResizeObserver(() => { for (const stage of this.stages) stage.layout(); this.render(); });
+    for (const stage of this.stages) this.resize.observe(stage.stage);
+    for (const store of this.stores) store.views.add(this);
     this.render();
   }
 
   disconnectedCallback() {
     for (const button of this.buttons?.values() || []) button.removeEventListener("click", this);
+    if (this.scrub) {
+      for (const button of [this.scrub.pause, this.scrub.live]) button.removeEventListener("click", this);
+      this.scrub.range.removeEventListener("input", this);
+    }
     reducedMotion.removeEventListener("change", this.onMotionChange);
     this.intersection?.disconnect();
     this.resize?.disconnect();
     cancelAnimationFrame(this.frame);
-    clearTimeout(this.dwellTimer);
+    clearTimeout(this.wakeTimer);
     this.frame = 0;
-    this.store?.views.delete(this);
+    for (const store of this.stores || []) store.views.delete(this);
+  }
+
+  // Pause and scrub replay only recorded evidence. The engine and any traffic
+  // keep running; the view time just stops following the clock.
+  createScrubber(id) {
+    const group = document.createElement("div");
+    group.className = "k8s-scene__scrub";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", "Replay recorded evidence");
+    group.innerHTML = `<button type="button" data-view="pause">Pause view</button><label><span>View time</span><input type="range" min="0" max="0" step="20" value="0" disabled></label><output></output><button type="button" data-view="live" hidden>Back to live</button>`;
+    this.querySelector("[data-tape]").after(group);
+    this.scrub = { group, pause: group.querySelector('[data-view="pause"]'), live: group.querySelector('[data-view="live"]'), range: group.querySelector("input"), output: group.querySelector("output") };
+    this.scrub.range.id = `${id}-scrub`;
+    for (const button of [this.scrub.pause, this.scrub.live]) button.addEventListener("click", this);
+    this.scrub.range.addEventListener("input", this);
+  }
+
+  viewNow() { return this.view.paused ? this.view.time : performance.now(); }
+
+  evidenceStart(store) {
+    const times = [store.timeline[0]?.time, store.traffic.records[0]?.dispatchedAt, store.probes[0]?.time].filter(time => time !== undefined);
+    return times.length ? Math.min(...times) : store.startedAt ?? 0;
+  }
+
+  setView(paused, time) {
+    const store = this.store;
+    this.view.paused = paused && store.startedAt !== null;
+    this.view.generation = store.startedAt;
+    if (this.view.paused) {
+      const start = this.evidenceStart(store);
+      this.view.time = Math.min(Math.max(time, start), this.view.max ?? time);
+    }
+    this.render();
+  }
+
+  renderScrubber() {
+    const { scrub, view, store } = this;
+    if (!scrub) return;
+    if (view.paused && view.generation !== store.startedAt) { view.paused = false; view.max = undefined; }
+    const started = Boolean(store.lab) && store.startedAt !== null;
+    scrub.group.hidden = !started;
+    scrub.pause.hidden = view.paused;
+    scrub.live.hidden = !view.paused;
+    scrub.range.disabled = !view.paused;
+    if (!started) return;
+    const origin = store.startedAt;
+    const max = view.paused ? view.max : performance.now();
+    const min = this.evidenceStart(store);
+    if (view.paused && view.time < min) view.time = min;
+    scrub.range.min = String(Math.round(min - origin));
+    scrub.range.max = String(Math.round(max - origin));
+    scrub.range.value = String(Math.round((view.paused ? view.time : max) - origin));
+    const label = view.paused ? `Viewing ${seconds(view.time - origin)} · recorded` : "Live";
+    this.setText(scrub.output, label);
+    scrub.range.setAttribute("aria-valuetext", view.paused ? `${((view.time - origin) / 1000).toFixed(2)} seconds after Start, recorded evidence` : "Live");
   }
 
   handleEvent(event) {
+    if (event.type === "input" && this.scrub && event.currentTarget === this.scrub.range) {
+      this.setView(true, this.store.startedAt + Number(this.scrub.range.value));
+      return;
+    }
     const button = event.currentTarget;
+    if (button.dataset.view === "pause") {
+      this.view.max = performance.now();
+      this.setView(true, this.view.max);
+      this.scrub.range.focus();
+      return;
+    }
+    if (button.dataset.view === "live") {
+      this.view.max = undefined;
+      this.setView(false, 0);
+      this.scrub.pause.focus();
+      return;
+    }
     if (button.getAttribute("aria-disabled") === "true") return;
-    const store = this.store;
     const operation = button.dataset.operation;
-    if (operation === "start") void store.perform("start").catch(console.error);
-    else if (operation === "restart") void this.restart().catch(console.error);
+    const probeStore = this.store;
+    if (operation === "start") {
+      for (const store of this.stores) if (!store.lab) void store.perform("start").catch(console.error);
+    } else if (operation === "restart") void this.restart().catch(console.error);
     else if (operation === "traffic") {
-      if (store.traffic.running) store.stopTraffic("paused");
-      else store.startTraffic();
+      const running = this.stores.some(store => store.traffic.running);
+      // Paired streams start in the same tick so both lanes share a schedule.
+      for (const store of this.stores) running ? store.stopTraffic("paused") : store.startTraffic();
     } else if (operation === "fail-readiness" || operation === "restore-readiness") {
       // The change is the point of this scene, so traffic runs through it.
-      if (!store.traffic.running && store.startTraffic()) this.trafficAutoStarted = true;
-      void store.perform(operation).catch(console.error);
+      if (!this.stores.some(store => store.traffic.running)) {
+        let started = false;
+        for (const store of this.stores) started = store.startTraffic() || started;
+        this.trafficAutoStarted = started;
+      }
+      const pod = button.dataset.pod ?? this.comparePod()?.name;
+      void probeStore.perform(operation, pod ? { pod } : {}).catch(console.error);
     }
   }
 
+  // The compare scene fails the second observed Pod by name in the right lane.
+  comparePod() {
+    const pods = [...(this.stages[1]?.sample?.pods ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+    const failing = this.store.observedState?.failingProbePods ?? [];
+    return pods.find(pod => failing.includes(pod.name)) ?? pods[1] ?? null;
+  }
+
   async restart() {
-    await this.article.reset();
-    if (!this.store.lab && !this.store.cleanupReason) await this.store.perform("start");
+    await Promise.all(this.stores.map(store => store.perform("reset")));
+    await Promise.all(this.stores.map(store => !store.lab && !store.cleanupReason ? store.perform("start") : null));
   }
 
   get motion() { return !reducedMotion.matches; }
 
-  observedSamples() {
-    return this.store.timeline.filter(entry => entry.type === "observed");
+  wake(ms) {
+    const at = performance.now() + Math.max(16, ms);
+    if (this.wakeAt && this.wakeAt <= at && this.wakeAt > performance.now()) return;
+    clearTimeout(this.wakeTimer);
+    this.wakeAt = at;
+    this.wakeTimer = setTimeout(() => { this.wakeAt = 0; this.render(); }, Math.max(16, ms));
   }
 
-  // Lifecycle steps hold briefly so fast informer updates stay readable.
-  // The queue never runs ahead of an observation.
-  currentSample(now) {
-    const samples = this.observedSamples();
-    if (this.generation !== this.store.startedAt) {
-      this.generation = this.store.startedAt;
-      this.displayed = -1;
-      this.displayedAt = -Infinity;
+  tapeHead() {
+    let head = 0;
+    for (const store of this.stores) {
+      head = Math.max(head, store.traffic.records.at(-1)?.resolvedAt ?? 0, store.traffic.records.at(-1)?.dispatchedAt ?? 0, store.timeline.at(-1)?.time ?? 0);
     }
-    if (this.route || !this.motion || !this.visible) {
-      this.displayed = samples.length - 1;
-      return samples.at(-1) ?? null;
-    }
-    if (this.displayed > samples.length - 1) this.displayed = samples.length - 1;
-    if (this.displayed < samples.length - 1 && now - this.displayedAt >= sceneDwellMs) {
-      this.displayed++;
-      this.displayedAt = now;
-    }
-    clearTimeout(this.dwellTimer);
-    if (this.displayed < samples.length - 1) {
-      this.dwellTimer = setTimeout(() => this.render(), Math.max(16, sceneDwellMs - (now - this.displayedAt)));
-    }
-    return samples[this.displayed] ?? null;
-  }
-
-  render() {
-    if (!this.isConnected) return;
-    const now = performance.now();
-    const store = this.store;
-    const started = Boolean(store.lab) && !store.cleanupReason;
-    const state = started ? store.observedState : null;
-    const sample = started ? this.currentSample(now) : null;
-    const pod = sample?.pod ?? null;
-    const endpointListed = Boolean(pod && sample.endpointUIDs?.includes(pod.uid));
-    this.figure.dataset.state = store.cleanupReason ? "closed" : !store.lab ? "idle" : !store.startConverged ? "starting" : "live";
-    this.figure.dataset.probe = String(state?.probeResponseStatus ?? 200);
-    this.figure.dataset.traffic = store.traffic.running ? "running" : "stopped";
-
-    this.pod.dataset.phase = pod?.phase ?? "none";
-    this.pod.dataset.ready = String(Boolean(pod?.ready));
-    this.pod.dataset.endpoint = String(endpointListed);
-    this.setText(this.pod.querySelector("[data-pod-name]"), pod?.name ?? "web");
-    this.setText(this.pod.querySelector(".k8s-pod__lamp"), pod?.phase === "Running" && !pod.ready ? "Not Ready" : "Ready");
-    this.setText(this.pod.querySelector("[data-pod-meta]"), !pod ? (store.lab ? "Waiting for the Pod" : "Not started")
-      : `${pod.node ?? "Not scheduled"} · restarts ${pod.restartCount ?? 0}`);
-    this.setText(this.readout.phase, phaseLabel(pod));
-    this.setText(this.readout.ready, pod ? (pod.ready ? "True" : "False") : "Not observed");
-    this.setText(this.readout.endpoints, sample?.endpoints ?? "Not observed");
-    const lastRecord = store.traffic.records.findLast(record => record.outcome) ?? null;
-    if (this.readout.request) this.setText(this.readout.request, describeOutcome(lastRecord));
-    for (const [key, node] of Object.entries(this.readout)) {
-      node.dataset.tone = key === "ready" && pod ? (pod.ready ? "ok" : "wait")
-        : key === "endpoints" && sample?.endpoints !== null && sample ? (sample.endpoints ? "ok" : "wait")
-          : key === "request" && lastRecord ? (outcomeKind(lastRecord, pod?.uid) === "refused" || lastRecord.outcome?.status >= 400 ? "fail" : "ok")
-            : "neutral";
-    }
-    if (this.route) {
-      this.setText(this.endpointLabel, sample?.endpoints === null || !sample ? "Ready endpoints: not observed"
-        : `${sample.endpoints} ready endpoint${sample.endpoints === 1 ? "" : "s"}`);
-      if (this.wire.to !== Number(endpointListed)) {
-        this.wire.from = this.wireValue(now);
-        this.wire.to = Number(endpointListed);
-        this.wire.start = this.motion ? now : -Infinity;
-      }
-    } else {
-      this.placePod(pod);
-    }
-    this.renderControls(store, state, started, pod);
-    this.renderStatus(store, state, pod, sample);
-    this.renderLedger(store);
-    this.requestFrame();
+    return head || performance.now();
   }
 
   setText(node, text) {
     text = String(text);
     if (node && node.textContent !== text) node.textContent = text;
-  }
-
-  placePod(pod) {
-    const slotIndex = pod?.node ? 0 : -1;
-    const target = slotIndex >= 0 ? this.slots[slotIndex] : this.dock;
-    const nodeCount = this.store.observedState?.nodeCount ?? 3;
-    this.slots.forEach((slot, index) => {
-      slot.hidden = index >= nodeCount;
-      this.setText(slot.querySelector("span"), index === slotIndex ? pod.node : "node");
-      slot.dataset.occupied = String(index === slotIndex);
-    });
-    if (this.pod.parentElement === target) return;
-    const first = this.pod.getBoundingClientRect();
-    target.append(this.pod);
-    if (!this.motion || !this.visible || !first.width) return;
-    const last = this.pod.getBoundingClientRect();
-    this.pod.animate([
-      { transform: `translate(${first.left - last.left}px, ${first.top - last.top}px)` },
-      { transform: "translate(0, 0)" },
-    ], { duration: 620, easing: "cubic-bezier(.22, 1, .36, 1)" });
-  }
-
-  renderControls(store, state, started, pod) {
-    const busy = store.busy || Boolean(this.article.resetPhase);
-    const startReason = store.lab ? "" : store.startBlockReason();
-    const reasons = [];
-    const set = (operation, { hidden = false, disabled = false, label, reason = "" } = {}) => {
-      const button = this.buttons.get(operation);
-      if (!button) return;
-      const hadFocus = document.activeElement === button;
-      button.hidden = hidden;
-      button.setAttribute("aria-disabled", String(disabled));
-      if (label) this.setText(button, label);
-      if (!hidden && disabled && reason) {
-        reasons.push(reason);
-        button.setAttribute("aria-describedby", this.reason.id);
-      } else button.removeAttribute("aria-describedby");
-      if (hadFocus && hidden) this.focusAfter = true;
-    };
-    set("start", { hidden: Boolean(store.lab), disabled: busy || Boolean(startReason), reason: startReason || (busy ? "Working…" : "") });
-    set("restart", { hidden: !store.lab && !store.cleanupReason, disabled: busy || Boolean(store.cleanupReason && !store.lab), reason: busy ? "Wait for the current change to finish." : "" });
-    const traffic = store.traffic;
-    const admission = store.trafficAdmission();
-    set("traffic", {
-      hidden: !store.lab,
-      disabled: !traffic.running && !admission.allowed,
-      label: traffic.running ? "Pause traffic" : traffic.sent ? "Send more traffic" : "Send traffic",
-      reason: admission.reason,
-    });
-    const settled = Boolean(pod && state?.ready && pod.phase === "Running" && state.endpointCount === (pod.ready ? 1 : 0));
-    const failing = (state?.probeResponseStatus ?? 200) === 503;
-    const probeOperation = store.busy && ["fail-readiness", "restore-readiness"].includes(store.activeOperation) ? store.activeOperation : null;
-    const probeReason = !store.lab ? "" : busy ? "Waiting for the readiness change to be observed." : !settled ? "Waiting for the Pod to be Running with a matching EndpointSlice." : "";
-    set("fail-readiness", { hidden: !store.lab || (probeOperation ? probeOperation !== "fail-readiness" : failing), disabled: busy || !settled, reason: probeReason });
-    set("restore-readiness", { hidden: !store.lab || (probeOperation ? probeOperation !== "restore-readiness" : !failing), disabled: busy || !settled, reason: probeReason });
-    this.setText(this.reason, [...new Set(reasons)].join(" "));
-    this.reason.hidden = !reasons.length;
-    if (this.focusAfter) {
-      this.focusAfter = false;
-      const next = [...this.buttons.values()].find(button => !button.hidden && button.getAttribute("aria-disabled") !== "true");
-      (next || this.status).focus();
-    }
-  }
-
-  renderStatus(store, state, pod, sample) {
-    let text;
-    const traffic = store.traffic;
-    const failing = (state?.probeResponseStatus ?? 200) === 503;
-    if (store.cleanupReason) text = store.cleanupReason;
-    else if (this.article.resetPhase) text = this.article.resetReason;
-    else if (store.operationError) text = `${store.operationError.operation === "start" ? "Cluster start failed" : "Lab action failed"}: ${store.operationError.message}`;
-    else if (!store.lab) text = this.route ? "Start the cluster, then send traffic." : "Start the cluster to watch the Pod come up.";
-    else if (!pod) text = "Starting the simulated cluster…";
-    else if (pod.phase !== "Running") text = `Pod ${phaseLabel(pod).toLowerCase()}.`;
-    else if (!pod.ready) text = failing ? "Readiness input is HTTP 503. The Pod is Running but not Ready." : "The Pod is Running but not Ready yet.";
-    else text = sample.endpoints ? "The Pod is Ready and listed as a Service endpoint." : "The Pod is Ready. Waiting for the EndpointSlice.";
-    if (this.route && store.lab && !store.cleanupReason) {
-      if (traffic.running) text += this.trafficAutoStarted ? " Traffic started so you can watch the change." : " Traffic is running.";
-      else if (traffic.stopReason === "batch") text += ` Traffic paused after ${trafficBatchSize} requests.`;
-      else if (traffic.stopReason === "limit-exceeded") text += " Traffic limit reached. Start over to send more.";
-      else if (traffic.stopReason === "paused") text += " Traffic paused; the cluster keeps running.";
-    }
-    if (!traffic.running) this.trafficAutoStarted = false;
-    if (text !== this.statusText) {
-      this.statusText = text;
-      this.status.textContent = text;
-    }
-  }
-
-  renderLedger(store) {
-    const records = this.route ? store.traffic.records.filter(record => record.outcome) : [];
-    const key = `${store.startedAt}:${store.timeline.length}:${store.timelineDropped}:${records.length}:${records.at(-1)?.id}:${this.displayed}`;
-    if (key === this.ledgerKey) return;
-    this.ledgerKey = key;
-    if (!store.lab && store.startedAt === null) {
-      this.ledgerNote.textContent = "Nothing observed yet. Start the cluster to record evidence.";
-      this.ledger.replaceChildren();
-      return;
-    }
-    const items = [];
-    let previous = null;
-    store.timeline.forEach(entry => {
-      if (entry.type === "input") {
-        items.push({ at: entry.at, kind: "input", text: `Readiness input set to HTTP ${entry.probeResponseStatus}` });
-        return;
-      }
-      const index = this.observedSamples().indexOf(entry);
-      if (!this.route && index > this.displayed) return;
-      for (const text of observedChanges(previous, entry)) items.push({ at: entry.at, kind: "observed", text });
-      previous = entry;
-    });
-    for (const record of records) {
-      const context = record.context;
-      items.push({ at: record.at, kind: outcomeKind(record, record.outcome.servedBy?.uid) === "refused" ? "refused" : "request",
-        text: `Request ${record.id}: ${describeOutcome(record)} (sent with ${context.endpoints} ready endpoint${context.endpoints === 1 ? "" : "s"})` });
-    }
-    items.sort((a, b) => a.at - b.at);
-    const shown = items.slice(-16);
-    this.ledger.replaceChildren(...shown.map(item => {
-      const li = document.createElement("li");
-      li.dataset.kind = item.kind;
-      const time = document.createElement("span");
-      time.className = "k8s-scene__time";
-      time.textContent = seconds(item.at);
-      li.append(time, ` ${item.text}`);
-      return li;
-    }));
-    this.ledger.scrollTop = this.ledger.scrollHeight;
-    const omitted = items.length - shown.length + store.timelineDropped + (this.route ? store.traffic.dropped : 0);
-    this.ledgerNote.textContent = `Times are from Start. Engine informer and request results only${omitted ? `; ${omitted} older entries omitted` : ""}.`;
-  }
-
-  // Animation frames run only while something moves and the scene is visible.
-  requestFrame() {
-    if (!this.route || this.frame) return;
-    this.frame = requestAnimationFrame(() => {
-      this.frame = 0;
-      if (!this.isConnected) return;
-      const active = this.draw(performance.now());
-      if (active && this.visible && this.motion) this.requestFrame();
-    });
-  }
-
-  layout() {
-    if (!this.route) return;
-    const box = this.stage.getBoundingClientRect();
-    const ratio = window.devicePixelRatio || 1;
-    this.canvas.width = Math.round(box.width * ratio);
-    this.canvas.height = Math.round(box.height * ratio);
-    const rect = name => {
-      const node = name === "pod" ? this.pod : this.actors[name];
-      const r = node.getBoundingClientRect();
-      return { radius: parseFloat(getComputedStyle(node).borderTopLeftRadius) || 6, left: r.left - box.left, right: r.right - box.left, top: r.top - box.top, bottom: r.bottom - box.top, cx: (r.left + r.right) / 2 - box.left, cy: (r.top + r.bottom) / 2 - box.top };
-    };
-    const client = rect("client"), service = rect("service"), pod = rect("pod");
-    const vertical = Math.abs(client.cy - service.cy) > 12;
-    this.geometry = {
-      ratio, width: box.width, height: box.height, vertical, client, service, pod,
-      clientOut: vertical ? { x: client.cx, y: client.bottom } : { x: client.right, y: client.cy },
-      serviceIn: vertical ? { x: service.cx, y: service.top } : { x: service.left, y: service.cy },
-      serviceOut: vertical ? { x: service.cx, y: service.bottom } : { x: service.right, y: service.cy },
-      podIn: vertical ? { x: pod.cx, y: pod.top } : { x: pod.left, y: pod.cy },
-    };
-    const tapeBox = this.tape.parentElement.getBoundingClientRect();
-    this.tape.width = Math.round(tapeBox.width * ratio);
-    this.tape.height = Math.round(tapeBox.height * ratio);
   }
 
   colors() {
@@ -2547,251 +3072,182 @@ class SceneComponent extends HTMLElement {
     return this.palette;
   }
 
-  wireValue(now) {
-    const wire = this.wire;
-    return wire.from + (wire.to - wire.from) * drawOn((now - wire.start) / 480);
-  }
-
-  // Position of one request at a given age. Pure function of its record and time.
-  dotFrame(record, age, podUID) {
-    const g = this.geometry;
-    const kind = outcomeKind(record, podUID);
-    const atService = dot.gather + dot.toService;
-    const resolved = record.resolvedAt === null ? Infinity : record.resolvedAt - record.dispatchedAt;
-    const decision = Math.max(atService, resolved);
-    const toService = [g.clientOut, g.serviceIn];
-    if (age < dot.gather) return { phase: "gather", point: g.clientOut, g: cubicOut(age / dot.gather), kind };
-    if (age < atService) return { phase: "out", point: along(toService, (age - dot.gather) / dot.toService), progress: (age - dot.gather) / dot.toService, path: toService, start: dot.gather, duration: dot.toService, kind };
-    if (age < decision) return { phase: "hold", point: g.serviceIn, kind };
-    const since = age - decision;
-    if (kind === "answered") {
-      const toPod = [g.serviceOut, g.podIn];
-      if (since < dot.toPod) return { phase: "out", point: along(toPod, since / dot.toPod), path: toPod, start: decision, duration: dot.toPod, kind };
-      const back = [g.podIn, g.serviceOut, g.serviceIn, g.clientOut];
-      const returning = since - dot.toPod - dot.react;
-      const landedPod = { at: decision + dot.toPod, point: g.podIn };
-      if (returning < 0) return { phase: "land", point: g.podIn, landed: landedPod, kind };
-      if (returning < dot.back) return { phase: "back", point: along(back, returning / dot.back), path: back, start: decision + dot.toPod + dot.react, duration: dot.back, landed: landedPod, kind };
-      return { phase: "done", landed: { at: decision + dot.toPod + dot.react + dot.back, point: g.clientOut }, kind, end: decision + dot.toPod + dot.react + dot.back + dot.ring };
-    }
-    if (kind === "unattributed" || kind === "error-response") {
-      const back = [g.serviceIn, g.clientOut];
-      const landed = { at: decision, point: g.serviceIn, dashed: kind === "unattributed" };
-      const returning = since - dot.react;
-      if (returning < 0) return { phase: "land", point: g.serviceIn, landed, kind };
-      if (returning < dot.back * .6) return { phase: "back", point: along(back, returning / (dot.back * .6)), path: back, start: decision + dot.react, duration: dot.back * .6, landed, kind };
-      return { phase: "done", landed: { at: decision + dot.react + dot.back * .6, point: g.clientOut }, kind, end: decision + dot.react + dot.back * .6 + dot.ring };
-    }
-    // Refused: the request drops below the Service it could not pass.
-    const landed = { at: decision, point: g.serviceIn, hit: true };
-    if (since < dot.fall) {
-      const s = since / 1000;
-      const drift = g.vertical ? { x: 24 * s, y: -10 * s } : { x: -36 * s, y: 0 };
-      return { phase: "fall", point: { x: g.serviceIn.x + drift.x, y: g.serviceIn.y + drift.y + 420 * s * s }, fade: 1 - since / dot.fall, landed, kind };
-    }
-    return { phase: "done", landed, kind, end: decision + dot.ring };
-  }
-
-  draw(now) {
-    if (!this.geometry) this.layout();
-    const g = this.geometry;
-    const ctx = this.canvas.getContext("2d");
-    const c = this.colors();
+  render() {
+    if (!this.isConnected) return;
+    this.renderScrubber();
+    const now = this.viewNow();
     const store = this.store;
-    ctx.setTransform(g.ratio, 0, 0, g.ratio, 0, 0);
-    ctx.clearRect(0, 0, g.width, g.height);
-    const started = Boolean(store.lab) && !store.cleanupReason;
-    const sample = started ? this.observedSamples().at(-1) : null;
-    const pod = sample?.pod;
-    let active = false;
+    this.figure.dataset.state = this.stores.some(item => item.cleanupReason) ? "closed"
+      : this.stores.every(item => !item.lab) ? "idle" : this.stores.some(item => !item.startConverged) ? "starting" : "live";
+    this.figure.dataset.traffic = this.stores.some(item => item.traffic.running) ? "running" : "stopped";
+    for (const stage of this.stages) stage.render(now);
+    this.renderControls(store);
+    this.renderStatus(store);
+    this.renderLedger();
+    this.requestFrame();
+  }
 
-    const line = (a, b, color, width, dash = []) => {
-      ctx.beginPath(); ctx.setLineDash(dash); ctx.strokeStyle = color; ctx.lineWidth = width;
-      ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.setLineDash([]);
+  renderControls(store) {
+    const stores = this.stores;
+    const busy = stores.some(item => item.busy) || Boolean(this.article.resetPhase);
+    const startReason = stores.map(item => item.lab ? "" : item.startBlockReason()).find(Boolean) ?? "";
+    const reasons = [];
+    const set = (operation, { hidden = false, disabled = false, label, reason = "" } = {}) => {
+      const button = this.buttons.get(operation);
+      if (!button) return;
+      const hadFocus = document.activeElement === button;
+      button.hidden = hidden;
+      button.setAttribute("aria-disabled", String(disabled));
+      if (label) this.setText(button, label);
+      if (!hidden && disabled && reason) {
+        reasons.push(reason);
+        button.setAttribute("aria-describedby", this.reason.id);
+      } else button.removeAttribute("aria-describedby");
+      if (hadFocus && hidden) this.focusAfter = true;
     };
-    // NodePort path from the client to the Service.
-    line(g.clientOut, g.serviceIn, c.line, 1.25, started ? [] : [3, 5]);
-    // A dashed line means the selector matches; the solid wire is the published endpoint.
-    const labels = store.resourceSnapshots.pods?.find(item => item.metadata?.uid === pod?.uid)?.metadata?.labels;
-    const selector = store.resourceSnapshots.services?.find(item => item.metadata?.name === "web")?.spec?.selector;
-    if (pod && labels && selector && Object.entries(selector).every(([key, value]) => labels[key] === value)) {
-      line(g.serviceOut, g.podIn, c.muted, 1, [2, 5]);
+    const allStarted = stores.every(item => item.lab);
+    const anyStarted = stores.some(item => item.lab || item.cleanupReason);
+    set("start", { hidden: allStarted, disabled: busy || Boolean(startReason), reason: startReason || (busy ? "Working…" : "") });
+    set("restart", { hidden: !anyStarted, disabled: busy, reason: busy ? "Wait for the current change to finish." : "" });
+    const running = stores.some(item => item.traffic.running);
+    const trafficReason = stores.map(item => item.trafficStartReason).find(Boolean) ?? "";
+    const sent = stores.some(item => item.traffic.sent);
+    set("traffic", {
+      hidden: !allStarted,
+      disabled: !running && Boolean(trafficReason),
+      label: running ? (this.compare ? "Pause traffic to both" : "Pause traffic") : this.compare ? (sent ? "Send more traffic to both" : "Send the same traffic to both") : sent ? "Send more traffic" : "Send traffic",
+      reason: trafficReason,
+    });
+    if (this.compare) {
+      const pod = this.comparePod();
+      const failing = pod && (store.observedState?.failingProbePods ?? []).includes(pod.name);
+      const lane = this.stages[1];
+      const listed = pod && lane.sample?.endpointUIDs?.includes(pod.uid);
+      const settled = Boolean(pod && pod.phase === "Running" && pod.ready === listed && pod.ready === !failing && store.startConverged);
+      const probeOperation = store.busy && ["fail-readiness", "restore-readiness"].includes(store.activeOperation) ? store.activeOperation : null;
+      const reason = !store.lab ? "" : busy ? "Waiting for the readiness change to be observed." : !settled ? "Waiting for both Pods to be Running with a matching EndpointSlice." : "";
+      const name = pod ? shortName(pod.name) : "one Pod";
+      set("fail-readiness", { hidden: !allStarted || (probeOperation ? probeOperation !== "fail-readiness" : failing), disabled: busy || !settled, label: `Fail ${name}'s probe (right)`, reason });
+      set("restore-readiness", { hidden: !allStarted || (probeOperation ? probeOperation !== "restore-readiness" : !failing), disabled: busy || !settled, label: `Restore ${name}'s probe (right)`, reason });
     }
-    const wire = this.wireValue(now);
-    if (now - this.wire.start < 480) active = true;
-    if (wire > 0.001) {
-      const end = lerp(g.serviceOut, g.podIn, wire);
-      line(g.serviceOut, end, c.ok, 2.25);
-      ctx.beginPath(); ctx.fillStyle = c.ok; ctx.arc(end.x, end.y, 2.6, 0, Math.PI * 2); ctx.fill();
+    this.setText(this.reason, [...new Set(reasons)].join(" "));
+    this.reason.hidden = !reasons.length;
+    if (this.focusAfter) {
+      this.focusAfter = false;
+      const next = [...this.querySelectorAll("button")].find(button => !button.hidden && button.getAttribute("aria-disabled") !== "true");
+      (next || this.status).focus();
     }
+  }
 
-    // Light is local: a dot lights only the border nearest to it.
-    const glows = [];
-    const warm = (point, amount) => glows.push({ point, amount });
-    const drawGlows = () => {
-      for (const { point, amount } of glows) {
-        for (const name of ["client", "service", "pod"]) {
-          const r = g[name];
-          const dx = Math.max(r.left - point.x, 0, point.x - r.right), dy = Math.max(r.top - point.y, 0, point.y - r.bottom);
-          if (Math.hypot(dx, dy) > 56) continue;
-          const light = ctx.createRadialGradient(point.x, point.y, 0, point.x, point.y, 56);
-          light.addColorStop(0, c.accent); light.addColorStop(.3, c.accent); light.addColorStop(1, "transparent");
-          ctx.globalAlpha = .6 * amount; ctx.strokeStyle = light; ctx.lineWidth = 1.5;
-          ctx.beginPath(); ctx.roundRect(r.left + .5, r.top + .5, r.right - r.left - 1, r.bottom - r.top - 1, r.radius); ctx.stroke();
-          ctx.globalAlpha = 1;
-        }
-      }
-    };
-    const ring = (point, age, color, dashed) => {
-      const q = age / dot.ring;
-      if (q < 0 || q >= 1) return;
-      const opening = smootherstep(q / .24);
-      ctx.beginPath(); ctx.setLineDash(dashed ? [2, 3] : []);
-      ctx.strokeStyle = color; ctx.globalAlpha = (1 - .734 * opening) * (1 - q) ** 2.52;
-      ctx.lineWidth = 4 - 2.5 * opening;
-      ctx.arc(point.x, point.y, 2 + 2 * opening + 9.1 * (1 - (1 - q) ** 2), 0, Math.PI * 2); ctx.stroke();
-      ctx.globalAlpha = 1; ctx.setLineDash([]);
-    };
+  renderStatus(store) {
+    let text;
+    const pods = this.stages.at(-1).sample?.pods ?? [];
+    const sample = this.stages.at(-1).sample;
+    const failing = store.observedState?.failingProbePods ?? [];
+    const cleanup = this.stores.map(item => item.cleanupReason).find(Boolean);
+    const error = this.stores.map(item => item.operationError).find(Boolean);
+    if (cleanup) text = cleanup;
+    else if (error) text = `${error.operation === "start" ? "Cluster start failed" : "Lab action failed"}: ${error.message}`;
+    else if (this.stores.every(item => !item.lab)) {
+      text = this.compare ? "Start both clusters, then send the same traffic to both." : this.moment === "lifecycle" ? "Start the cluster to watch both Pods come up." : "Start the cluster, then send traffic.";
+    } else if (!pods.length) text = "Starting the simulated cluster…";
+    else {
+      const ready = pods.filter(pod => pod.ready);
+      const running = pods.filter(pod => pod.phase === "Running");
+      if (running.length < pods.length) text = `${running.length} of ${pods.length} Pods Running.`;
+      else if (!ready.length) text = "Both Pods are Running but not Ready yet.";
+      else if (ready.length < pods.length) {
+        const notReady = pods.find(pod => !pod.ready);
+        text = failing.includes(notReady.name)
+          ? `${shortName(notReady.name)}'s readiness probe returns HTTP 503. It is Running but not Ready; ${sample.endpoints} ready endpoint${sample.endpoints === 1 ? "" : "s"}.`
+          : `${ready.length} of ${pods.length} Pods Ready.`;
+      } else text = sample.endpoints === pods.length ? "Both Pods are Ready and listed as Service endpoints." : "Both Pods are Ready. Waiting for the EndpointSlice.";
+      if (this.compare) text = `Right cluster: ${text}`;
+    }
+    if (this.moment !== "lifecycle" && this.stores.every(item => item.lab) && !cleanup) {
+      const traffic = store.traffic;
+      if (traffic.running) text += this.trafficAutoStarted ? " Traffic started so you can watch the change." : " Traffic is running.";
+      else if (traffic.stopReason === "batch") text += ` Traffic paused after ${trafficBatchSize} requests.`;
+      else if (traffic.stopReason === "limit-exceeded") text += " Traffic limit reached. Start over to send more.";
+      else if (traffic.stopReason === "paused") text += " Traffic paused; the cluster keeps running.";
+      else if (traffic.stopReason === "blocked") text += " Traffic paused while the cluster could not take requests.";
+    }
+    if (!this.stores.some(item => item.traffic.running)) this.trafficAutoStarted = false;
+    if (this.view?.paused) text = `View paused at ${seconds(this.view.time - store.startedAt)}: showing recorded evidence. The cluster keeps running.`;
+    if (text !== this.statusText) {
+      this.statusText = text;
+      this.status.textContent = text;
+    }
+  }
 
-    if (this.motion && started) {
-      for (const record of store.traffic.records) {
-        const age = now - record.dispatchedAt;
-        if (age > 4000 && record.outcome) continue;
-        const frame = this.dotFrame(record, age, pod?.uid);
-        const tone = frame.kind === "refused" || frame.kind === "error-response" ? c.fail : frame.phase === "back" || frame.phase === "done" ? c.ok : c.accent;
-        if (frame.landed) {
-          ring(frame.landed.point, age - frame.landed.at, frame.landed.hit ? c.fail : tone, frame.landed.dashed);
-          if (frame.landed.dashed && age - frame.landed.at < 900) {
-            ctx.font = c.font; ctx.fillStyle = c.muted; ctx.textAlign = "center";
-            ctx.fillText("Pod unknown", g.service.cx, g.service.top - 6);
-          }
-        }
-        if (frame.phase === "done") {
-          if (age < frame.end) active = true;
+  renderLedger() {
+    const parts = this.stores.map(store => `${store.startedAt}:${store.timeline.length}:${store.timelineDropped}:${store.traffic.records.length}:${store.traffic.records.findLast(record => record.outcome)?.id}:${store.probes.filter(probe => probe.status !== 200).length}`);
+    const key = `${parts.join("|")}:${this.stages.map(stage => stage.displayed).join(",")}`;
+    if (key === this.ledgerKey) return;
+    this.ledgerKey = key;
+    if (this.stores.every(store => store.startedAt === null)) {
+      this.ledgerNote.textContent = "Nothing observed yet. Start the cluster to record evidence.";
+      this.ledger.replaceChildren();
+      return;
+    }
+    const items = [];
+    let omitted = 0;
+    this.stages.forEach((stage, index) => {
+      const store = stage.store;
+      const prefix = this.compare ? (index === 0 ? "Left: " : "Right: ") : "";
+      let previous = null;
+      const samples = stage.samples();
+      for (const entry of store.timeline) {
+        if (entry.type === "input") {
+          items.push({ time: entry.time, at: entry.at, kind: "input", text: `${prefix}Readiness input for ${entry.pod ? shortName(entry.pod) : "all Pods"} set to HTTP ${entry.probeResponseStatus}` });
           continue;
         }
-        active = true;
-        if (frame.path) {
-          // The trail cools behind the dot: sample its own past positions.
-          ctx.lineCap = "round";
-          for (let i = 8; i >= 1; i--) {
-            const a = (age - frame.start - i * 22) / frame.duration, b = (age - frame.start - (i - 1) * 22) / frame.duration;
-            if (b <= 0) continue;
-            const p0 = along(frame.path, Math.max(0, a)), p1 = along(frame.path, Math.min(1, b));
-            ctx.globalAlpha = .7 * (1 - i / 9) ** 1.7;
-            line(p0, p1, tone, 1.8);
-          }
-          ctx.globalAlpha = 1;
-        }
-        const radius = frame.phase === "gather" ? 4 * frame.g : 4;
-        ctx.globalAlpha = frame.phase === "gather" ? frame.g ** 1.5 : frame.fade ?? 1;
-        if (frame.phase === "hold") {
-          ctx.beginPath(); ctx.strokeStyle = c.accent; ctx.lineWidth = 1;
-          ctx.arc(frame.point.x, frame.point.y, 6 + 2 * Math.sin(age / 160), 0, Math.PI * 2); ctx.stroke();
-        }
-        ctx.beginPath(); ctx.fillStyle = frame.kind === "refused" && frame.phase === "fall" ? c.fail : c.signal;
-        ctx.arc(frame.point.x, frame.point.y, radius, 0, Math.PI * 2); ctx.fill();
-        ctx.globalAlpha = 1;
-        warm(frame.point, frame.phase === "fall" ? .4 : .9);
+        if (samples.indexOf(entry) > stage.displayed) continue;
+        for (const change of observedChanges(previous, entry)) items.push({ time: entry.time, at: entry.at, kind: "observed", text: prefix + change.text });
+        previous = entry;
       }
-    } else if (started) {
-      // Reduced motion: mark the latest outcome on the path without travel.
-      const record = store.traffic.records.findLast(item => item.outcome);
-      if (record) {
-        const kind = outcomeKind(record, pod?.uid);
-        if (kind === "answered") { line(g.clientOut, g.serviceIn, c.ok, 2.25); line(g.serviceOut, g.podIn, c.ok, 2.25); }
-        else if (kind === "refused") {
-          line(g.clientOut, g.serviceIn, c.fail, 2.25);
-          ctx.font = c.font; ctx.fillStyle = c.fail; ctx.textAlign = "center";
-          ctx.fillText("refused", g.serviceIn.x, g.vertical ? g.serviceIn.y - 6 : g.service.bottom + 14);
-        } else line(g.clientOut, g.serviceIn, c.ok, 2.25);
+      // Passing probes repeat every second; record the first and every failure.
+      const firstPass = new Set();
+      for (const probe of store.probes) {
+        if (probe.status === 200 && firstPass.has(probe.pod.uid)) continue;
+        firstPass.add(probe.pod.uid);
+        items.push({ time: probe.time, at: probe.at, kind: probe.status === 200 ? "probe" : "refused", text: `${prefix}kubelet probe ${shortName(probe.pod.name)} → HTTP ${probe.status ?? probe.code}` });
       }
-    }
-    drawGlows();
-    if (this.drawTape(now)) active = true;
-    return active;
+      if (stage.route) {
+        for (const record of store.traffic.records.filter(item => item.outcome)) {
+          items.push({ time: record.dispatchedAt, at: record.at, kind: record.outcome.status ? "request" : "refused",
+            text: `${prefix}Request ${record.id}: ${describeOutcome(record)} (sent with ${record.context.endpoints} ready endpoint${record.context.endpoints === 1 ? "" : "s"}${record.exception ? ", during a readiness change" : ""})` });
+        }
+      }
+      omitted += store.timelineDropped + (stage.route ? store.traffic.dropped : 0);
+    });
+    items.sort((a, b) => a.time - b.time);
+    const shown = items.slice(-24);
+    this.ledger.replaceChildren(...shown.map(item => {
+      const li = document.createElement("li");
+      li.dataset.kind = item.kind;
+      const time = document.createElement("span");
+      time.className = "k8s-scene__time";
+      time.textContent = seconds(item.at);
+      li.append(time, ` ${item.text}`);
+      return li;
+    }));
+    this.ledger.scrollTop = this.ledger.scrollHeight;
+    omitted += items.length - shown.length;
+    this.ledgerNote.textContent = `Times are from Start. Engine informer, kubelet probe, and request results only${omitted ? `; ${omitted} older entries omitted` : ""}.`;
   }
 
-  // Requests over time. Ticks sit at dispatch time; markers are observed
-  // changes or probe inputs, so causes and effects share one axis.
-  drawTape(now) {
-    const store = this.store;
-    const ratio = this.geometry.ratio;
-    const width = this.tape.width / ratio, height = this.tape.height / ratio;
-    if (!width) return false;
-    const ctx = this.tape.getContext("2d");
-    const c = this.colors();
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    ctx.clearRect(0, 0, width, height);
-    const records = store.traffic.records;
-    const lastEvent = Math.max(records.at(-1)?.resolvedAt ?? 0, records.at(-1)?.dispatchedAt ?? 0, store.timeline.at(-1)?.time ?? 0);
-    const windowMs = width < 420 ? tapeWindowMs * .6 : tapeWindowMs;
-    const head = this.motion ? now : lastEvent || now;
-    const x = time => width - 8 - (head - time) / windowMs * (width - 16);
-    // Fixed bands: three label rows, answered ticks, baseline, refused ticks, axis.
-    const base = Math.round(height - 32) + .5;
-    const tick = Math.min(20, height - 62);
-    ctx.strokeStyle = c.line; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(0, base); ctx.lineTo(width, base); ctx.stroke();
-    // Merge changes observed within one burst, and skip the initial observation.
-    const markers = [];
-    let previous = null;
-    for (const entry of store.timeline) {
-      let text = "";
-      if (entry.type === "input") text = `probe → ${entry.probeResponseStatus}`;
-      else {
-        const initial = previous === null;
-        const changes = observedChanges(previous, entry).filter(change => change.startsWith("Ready")
-          || (change.startsWith("EndpointSlice") && previous?.endpoints !== null));
-        previous = entry;
-        if (initial || !changes.length) continue;
-        text = changes.map(change => change.replace("EndpointSlice: ", "").replace(" ready endpoint", " endpoint")).join(" · ");
-      }
-      const input = entry.type === "input";
-      const last = markers.at(-1);
-      if (last && !input && !last.input && entry.time - last.time < 120) last.text += ` · ${text}`;
-      else markers.push({ time: entry.time, text, input });
-    }
-    ctx.font = c.font; ctx.textAlign = "left";
-    const rows = [-Infinity, -Infinity, -Infinity];
-    for (const marker of markers) {
-      const at = x(marker.time);
-      if (at < -200) continue;
-      ctx.strokeStyle = marker.input ? c.wait : c.muted;
-      ctx.setLineDash(marker.input ? [3, 3] : []);
-      ctx.beginPath(); ctx.moveTo(Math.round(at) + .5, 2); ctx.lineTo(Math.round(at) + .5, base + tick); ctx.stroke();
-      ctx.setLineDash([]);
-      // Labels sit right of their marker, or left of it near the "now" edge.
-      const w = ctx.measureText(marker.text).width;
-      const left = at + 4 + w < width - 2 ? at + 4 : at - 4 - w;
-      if (left < 2) continue;
-      const row = rows.findIndex(end => left > end + 6);
-      if (row < 0) continue;
-      rows[row] = left + w;
-      ctx.fillStyle = marker.input ? c.wait : c.ink;
-      ctx.fillText(marker.text, left, 10 + row * 12);
-    }
-    ctx.fillStyle = c.muted; ctx.textAlign = "right";
-    ctx.fillText("now", width - 4, height - 3);
-    ctx.textAlign = "left";
-    ctx.fillText(`−${Math.round(windowMs / 1000)} s`, 4, height - 3);
-    for (const record of records) {
-      const at = x(record.dispatchedAt);
-      if (at < -4) continue;
-      const kind = outcomeKind(record, record.outcome?.servedBy?.uid);
-      if (kind === "pending") {
-        ctx.fillStyle = c.muted; ctx.fillRect(at - 1, base - 4, 2, 3);
-      } else if (kind === "refused" || kind === "error-response") {
-        ctx.fillStyle = c.fail; ctx.fillRect(at - 1.5, base + 2, 3, tick * .8);
-      } else {
-        ctx.fillStyle = kind === "answered" ? c.ok : c.muted; ctx.fillRect(at - 1.5, base - 1 - tick, 3, tick);
-      }
-    }
-    const answered = records.filter(record => record.outcome?.status >= 200 && record.outcome.status < 300).length;
-    const refused = records.filter(record => record.outcome && !record.outcome.status).length;
-    const label = records.length ? `Recent requests: ${answered} answered, ${refused} refused.` : "No requests sent yet.";
-    if (this.tape.getAttribute("aria-label") !== label) this.tape.setAttribute("aria-label", label);
-    return store.traffic.running || (lastEvent && now - lastEvent < windowMs);
+  // Animation frames run only while something moves and the scene is visible.
+  requestFrame() {
+    if (this.frame) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      if (!this.isConnected) return;
+      const now = this.viewNow();
+      let active = false;
+      for (const stage of this.stages) active = stage.draw(now) || active;
+      if (active && this.visible && this.motion && !this.view.paused) this.requestFrame();
+    });
   }
 }
 

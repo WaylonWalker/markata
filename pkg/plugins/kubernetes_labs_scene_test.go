@@ -15,9 +15,9 @@ func TestKubernetesLab_SceneYAMLMatchesFixture(t *testing.T) {
 	if err := json.Unmarshal(labFixtureJSON, &fixtures); err != nil {
 		t.Fatal(err)
 	}
-	fixture, ok := fixtures[labReadinessFixture]
+	fixture, ok := fixtures[labReadinessPairFixture]
 	if !ok {
-		t.Fatal("generated fixture JSON has no readiness-probe fixture")
+		t.Fatal("generated fixture JSON has no readiness-pair fixture")
 	}
 	decode := func(source string) any {
 		t.Helper()
@@ -46,10 +46,46 @@ func TestKubernetesLab_SceneYAMLMatchesFixture(t *testing.T) {
 	if got := decode(labSceneProbeYAML); !reflect.DeepEqual(got, want) {
 		t.Errorf("scene probe YAML differs from the adapter fixture:\n%v\n%v", got, want)
 	}
+	if got := decode(labSceneCompareYAML); !fixtureSubset(got, fixture[0]) {
+		t.Errorf("compare YAML is not an excerpt of the adapter Deployment:\n%v", got)
+	}
+	if fixtureValue(t, fixture[0], "spec", "replicas") != float64(2) {
+		t.Error("readiness-pair fixture must run two replicas")
+	}
 	lines := strings.Split(labSceneDeploymentYAML, "\n")
 	spec := labSceneSpecs[labSceneLifecycle]
 	if !spec.highlight(lines[17], 17) || strings.TrimSpace(lines[17]) != "readinessProbe:" || spec.highlight(lines[16], 16) {
 		t.Error("lifecycle highlight must start at the readinessProbe block")
+	}
+}
+
+// fixtureSubset reports whether every key in part appears in full with the same value.
+func fixtureSubset(part, full any) bool {
+	switch value := part.(type) {
+	case map[string]any:
+		object, ok := full.(map[string]any)
+		if !ok {
+			return false
+		}
+		for key, item := range value {
+			if !fixtureSubset(item, object[key]) {
+				return false
+			}
+		}
+		return true
+	case []any:
+		list, ok := full.([]any)
+		if !ok || len(list) != len(value) {
+			return false
+		}
+		for i := range value {
+			if !fixtureSubset(value[i], list[i]) {
+				return false
+			}
+		}
+		return true
+	default:
+		return reflect.DeepEqual(part, full)
 	}
 }
 
@@ -78,17 +114,24 @@ func TestKubernetesLab_SceneArticle(t *testing.T) {
 		t.Fatalf("render scene article: live=%v err=%v", live, err)
 	}
 	for _, moment := range []string{labSceneLifecycle, labSceneTraffic, labSceneProbe} {
-		tag := `<markata-k8s-scene data-cluster="opening" data-fixture="readiness-probe" data-moment="` + moment + `">`
+		tag := `<markata-k8s-scene data-cluster="opening" data-fixture="readiness-pair" data-moment="` + moment + `">`
 		if strings.Count(html, tag) != 1 {
 			t.Errorf("want one %s scene", moment)
 		}
+	}
+	if !strings.Contains(html, `<markata-k8s-scene data-cluster="opening" data-fixture="readiness-pair" data-moment="compare" data-baseline="steady">`) {
+		t.Error("want one compare scene with the steady baseline")
 	}
 	for _, expected := range []string{
 		"JavaScript is required to run this simulation.",
 		"Recorded sequence, not a live cluster.",
 		`<span class="k8s-scene__line" data-hl>          readinessProbe:</span>`,
+		`<span class="k8s-scene__line" data-hl>  replicas: 2</span>`,
+		`data-lane="probe" data-cluster="opening"`,
+		`data-lane="baseline" data-cluster="steady"`,
+		`data-kubelet>kubelet</span>`,
 		`<span class="k8s-scene__line" data-hl>      nodePort: 31003</span>`,
-		`data-operation="fail-readiness" aria-disabled="true"`,
+		`data-operation="fail-readiness" aria-disabled="true">Fail one probe (right)`,
 		`data-operation="traffic" aria-disabled="true"`,
 		"Simulated in your browser",
 	} {
@@ -104,19 +147,27 @@ func TestKubernetesLab_SceneArticle(t *testing.T) {
 }
 
 func TestKubernetesLab_SceneFenceAdmission(t *testing.T) {
-	const readiness = "```k8s-cluster\nname: demo\nfixture: readiness-probe\n```\n"
+	const pair = "```k8s-cluster\nname: demo\nfixture: readiness-pair\n```\n"
+	const peer = "```k8s-cluster\nname: peer\nfixture: readiness-pair\n```\n"
+	const single = "```k8s-cluster\nname: demo\nfixture: readiness-probe\n```\n"
 	const selector = "```k8s-cluster\nname: demo\nfixture: selector-match\n```\n"
 	tests := []struct {
 		name, source, wantError string
 	}{
-		{"lifecycle", readiness + "```k8s-scene\ncluster: demo\nmoment: lifecycle\n```", ""},
-		{"all moments share one cluster", readiness + "```k8s-scene\ncluster: demo\nmoment: lifecycle\n```\n```k8s-scene\ncluster: demo\nmoment: traffic\n```\n```k8s-scene\ncluster: demo\nmoment: probe\ntitle: Custom <title>\n```", ""},
-		{"read-only mirror of scene cluster", readiness + "```k8s-scene\ncluster: demo\nmoment: probe\n```\n```k8s-view\ncluster: demo\n```", ""},
-		{"unknown moment", readiness + "```k8s-scene\ncluster: demo\nmoment: liveness\n```", "scene moment must be lifecycle, traffic, or probe"},
-		{"unknown field", readiness + "```k8s-scene\ncluster: demo\nmoment: probe\nreplicas: 2\n```", "field replicas not found"},
-		{"selector fixture rejected", selector + "```k8s-scene\ncluster: demo\nmoment: traffic\n```", `must use the readiness-probe fixture`},
-		{"unknown cluster", readiness + "```k8s-view\ncluster: demo\n```\n```k8s-scene\ncluster: other\nmoment: traffic\n```", `unknown cluster "other"`},
-		{"scene cluster cannot be a readiness lane", readiness + "```k8s-cluster\nname: peer\nfixture: readiness-probe\n```\n```k8s-scene\ncluster: demo\nmoment: probe\n```\n```k8s-readiness\nbaseline: peer\nprobe: demo\n```", "cannot also be a readiness lane"},
+		{"lifecycle", pair + "```k8s-scene\ncluster: demo\nmoment: lifecycle\n```", ""},
+		{"all moments share one cluster", pair + "```k8s-scene\ncluster: demo\nmoment: lifecycle\n```\n```k8s-scene\ncluster: demo\nmoment: traffic\n```\n```k8s-scene\ncluster: demo\nmoment: probe\ntitle: Custom <title>\n```", ""},
+		{"compare", pair + peer + "```k8s-scene\ncluster: demo\nbaseline: peer\nmoment: compare\n```", ""},
+		{"compare needs baseline", pair + "```k8s-scene\ncluster: demo\nmoment: compare\n```", "compare scene requires a baseline"},
+		{"compare baseline must differ", pair + "```k8s-scene\ncluster: demo\nbaseline: demo\nmoment: compare\n```", "must be independent"},
+		{"compare baseline must exist", pair + "```k8s-scene\ncluster: demo\nbaseline: peer\nmoment: compare\n```", `unknown cluster "peer"`},
+		{"baseline only for compare", pair + peer + "```k8s-scene\ncluster: demo\nbaseline: peer\nmoment: probe\n```", "only the compare scene accepts a baseline"},
+		{"unknown moment", pair + "```k8s-scene\ncluster: demo\nmoment: liveness\n```", "scene moment must be lifecycle, traffic, probe, or compare"},
+		{"unknown field", pair + "```k8s-scene\ncluster: demo\nmoment: probe\nreplicas: 2\n```", "field replicas not found"},
+		{"single readiness fixture rejected", single + "```k8s-scene\ncluster: demo\nmoment: traffic\n```", "must use the readiness-pair fixture"},
+		{"selector fixture rejected", selector + "```k8s-scene\ncluster: demo\nmoment: traffic\n```", "must use the readiness-pair fixture"},
+		{"pair is scene-only", pair + "```k8s-scene\ncluster: demo\nmoment: probe\n```\n```k8s-view\ncluster: demo\n```", "readiness-pair clusters are available only to k8s-scene"},
+		{"pair traffic transcript rejected", pair + "```k8s-scene\ncluster: demo\nmoment: probe\n```\n```k8s-traffic\ncluster: demo\n```", "readiness-pair clusters are available only to k8s-scene"},
+		{"unknown cluster", selector + "```k8s-view\ncluster: demo\n```\n```k8s-scene\ncluster: other\nmoment: traffic\n```", `unknown cluster "other"`},
 	}
 	renderer := NewRenderMarkdownPlugin()
 	for _, tc := range tests {

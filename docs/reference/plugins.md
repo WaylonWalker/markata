@@ -4911,12 +4911,14 @@ guide](/docs/guides/kubernetes-readiness-lab/) for the authoring example and
 limits. Arbitrary probe configuration, manifests, commands, and real cluster
 access are not supported.
 
-`k8s-scene` accepts `cluster`, `moment` (`lifecycle`, `traffic`, or `probe`),
-and an optional plain-text `title`. The cluster must use
-`fixture: readiness-probe` and cannot also be a `k8s-readiness` lane. Each
-scene animates observed Pod, EndpointSlice, and request evidence beside an
-exact excerpt of the fixture YAML. Scenes for one cluster share its state,
-traffic, and Start over control. See the [readiness lab
+`k8s-scene` accepts `cluster`, `moment` (`lifecycle`, `traffic`, `probe`, or
+`compare`), an optional plain-text `title`, and, for `compare` only, a
+`baseline` cluster. Scene clusters must use `fixture: readiness-pair` (two
+Pods with per-Pod readiness probes). Those clusters work only with
+`k8s-scene`, and a scene cluster cannot also be a `k8s-readiness` lane. Each
+scene animates observed Pod, node, kubelet probe, EndpointSlice, and request
+evidence beside an exact excerpt of the fixture YAML. Scenes for one cluster
+share its state, traffic, and Start over control. See the [readiness lab
 guide](/docs/guides/kubernetes-readiness-lab/#tell-the-story-with-motion-scenes).
 
 `k8s-workspace` renders the combined compatibility view for a fixed selector

@@ -761,6 +761,35 @@ Default readiness instances use different engine seeds. If callers supply
 explicit seeds, use different seeds for independent lanes. Compare a Pod
 UID across transitions only inside its own cluster.
 
+### Two-Pod readiness fixture and per-Pod probes (#2306)
+
+These additions are backward compatible. Callers that pass only
+`readinessProbe: true` keep one Pod and the all-Pods probe behavior.
+
+- `readinessReplicas` accepts `1` (default) or `2`, only with
+  `readinessProbe: true`. Other values, and use without `readinessProbe`, are
+  rejected before construction. `readinessProbe` with `replicas` stays
+  rejected. With `2`, the fixture is the same Deployment and Service with
+  `replicas: 2`. The article renderer calls it `readiness-pair`.
+- `setProbeFailed(failed, podName)` takes an optional Pod name. Without one,
+  every Pod's readiness response changes, as before. With one, only that
+  observed fixed-workload Pod's `/readyz` response changes; a name that is not
+  observed is rejected. Each container learns its Pod from the sandbox
+  metadata that the engine passes to the image, not from addresses. The wait
+  covers that Pod only: Running, the requested Ready value, and a matching
+  EndpointSlice endpoint condition, under one convergence deadline.
+- `state()` for readiness fixtures adds `failingProbePods`, a sorted, frozen
+  list of Pod names with a per-Pod failure. `probeResponseStatus` reports 503
+  when any Pod's readiness response is failing.
+- `subscribeProbeResults(listener)` delivers one frozen
+  `{ pod: { uid, name }, status, code }` record for each kubelet `/readyz`
+  response. The Pod is read from the response chain and must match the Pod
+  informer by UID and name; other responses are not delivered. The method
+  returns an unsubscribe function. Close clears all listeners. For
+  non-readiness fixtures it returns a no-op unsubscribe.
+- `nodeNames()` returns the cluster's simulated node names as a sorted,
+  frozen list.
+
 ## Readiness article component (#2269)
 
 The optional `k8s-readiness` fence accepts `baseline`, `probe`, and optional
@@ -991,81 +1020,109 @@ latency, production telemetry, or a real traffic path.
 
 Status: prototype. The `k8s-scene` fence renders one focused, animated
 experiment for the prose-first readiness essay. It accepts `cluster`,
-`moment`, and optional plain-text `title`; unknown fields are rejected. The
-cluster must use the `readiness-probe` fixture. A scene cluster cannot also be
-a `k8s-readiness` lane. Scenes and read-only `k8s-view` mirrors for one
-cluster share its article-scoped store.
+`moment`, optional plain-text `title`, and, only for `moment: compare`, a
+`baseline` cluster. Unknown fields are rejected. Every scene cluster must use
+the `readiness-pair` fixture, and `readiness-pair` clusters may be referenced
+only by `k8s-scene` fences. A scene cluster cannot also be a `k8s-readiness`
+lane. Scenes for one cluster share its article-scoped store.
 
 | Moment | Question | Reader controls |
 | --- | --- | --- |
 | `lifecycle` | What happens between Running and Ready? | Start, Start over |
 | `traffic` | Which Pod answers each request? | Start, Send/Pause traffic, Start over |
-| `probe` | What happens to traffic when readiness fails? | Start, Send/Pause traffic, Fail/Restore readiness probe, Start over |
+| `probe` | What happens to traffic when one probe fails? | Start, Send/Pause traffic, Fail/Restore probe on each Pod, Pause view and scrub, Start over |
+| `compare` | Same traffic, two clusters: what changes? | Start both, Send/Pause the same traffic to both, Fail/Restore one probe (right), Start over |
 
 Each scene shows an exact excerpt of the adapter fixture: the Deployment, the
-Service, or the container's `readinessProbe` block. The build writes the
-readiness fixture to `kubernetes_lab_fixtures.json` for this comparison only;
-inline `k8s-cluster` manifests still match only the selector fixtures.
+Service, the container's `readinessProbe` block, or (compare) a Deployment
+excerpt with the replica count and probe. The build writes the readiness
+fixtures to `kubernetes_lab_fixtures.json` for this comparison only; inline
+`k8s-cluster` manifests still match only the selector fixtures.
 
 ### Evidence rules
 
-- **Observations.** The store records each distinct tuple of observed Pod
-  (name, UID, phase, Ready, node, restart count), current EndpointSlice ready
-  count, and ready endpoint `targetRef` UIDs, with time since Start. It also
-  records each probe input change as an input, not an observation. At most 64
-  entries are retained per generation; older entries are counted as omitted.
-- **Lifecycle pacing.** The lifecycle scene steps through recorded
-  observations in order and holds each for at least 560 ms while motion is
-  allowed and the scene is visible. It never shows a step before its
-  observation. Reduced motion, or an offscreen scene, shows the latest
-  observation.
-- **Placement.** The Pod moves from the unscheduled lane to a node lane only
-  after `spec.nodeName` is observed. The lane shows the observed node name; the
-  other lanes are unnamed because node names are not otherwise observed.
-- **Endpoints.** The solid Service-to-Pod wire is drawn only while the current
-  EndpointSlice lists that Pod's UID as ready. A dashed line means the observed
-  Service selector matches the observed Pod labels.
-- **Requests.** Each dot is one completed or in-flight adapter request. Its
-  travel is presentational pacing of a recorded result: a dot holds at the
-  Service until its result is known, continues to the Pod only when
-  `servedBy` matches the drawn Pod UID, stops at the Service as **Pod unknown**
-  for an unattributed response, and drops below the Service when refused.
-  The tape places each request at its dispatch time and each marker at its
-  recorded observation or input time.
+- **Observations.** The store records each distinct tuple of observed Pods
+  (name, UID, phase, Ready, node, restart count), the current EndpointSlice
+  ready count, and the ready endpoint `targetRef` UIDs, with time since Start.
+  Each probe input change is recorded as an input, with its Pod, not as an
+  observation. At most 64 entries are kept per generation; older entries are
+  counted as omitted.
+- **Topology.** Node lanes are the names from `nodeNames()`. A Pod card moves
+  from the unscheduled lane into a node lane only after its `spec.nodeName`
+  is observed, and only into the lane with that name.
+- **Pacing.** The lifecycle scene steps through recorded observations in
+  order. It holds each visible change (node, phase, Ready, endpoint count) for
+  at least 480 ms while motion is allowed and the scene is visible; changes a
+  reader cannot see do not consume a hold. Route scenes show each observation
+  300 ms after it arrives. Neither shows a step before its observation.
+  Reduced motion, or an offscreen scene, shows the latest observation.
+- **Probe pulses.** Each kubelet result from `subscribeProbeResults` travels
+  from that node's kubelet marker to the Pod's Ready lamp. It lands 300 ms
+  after it was observed, so it lands before the Ready change it caused is
+  shown. It is green for HTTP 200 and red otherwise. At most 48 results are
+  kept per generation. No pulse is drawn from a timer.
+- **Endpoints.** Each solid Service-to-Pod wire is drawn only while the shown
+  EndpointSlice lists that Pod's UID as ready, and it draws on or retracts
+  from the shown change. A dashed line means the observed Service selector
+  matches that Pod's observed labels. Wires are a pure function of view time.
+- **Requests.** Each packet is one adapter request. Its travel is presentational
+  pacing of a recorded result. A packet holds at the Service until its result
+  is known. It continues to a Pod only when `servedBy` matches an observed Pod
+  UID. It stops at the Service as **Pod unknown** for an unattributed answer,
+  and drops below the Service when refused. A landing bows that Pod's wire
+  briefly. The tape gives each observed Pod one row, plus a refused row. It
+  places each request at its dispatch time and each marker at its recorded
+  observation or input time.
+- **Compare.** Both lanes start their streams in the same tick and use the
+  same interval, so the two tapes share a schedule. The tally counts only
+  results recorded in the current stream.
+- **Pause and scrub.** Pausing the view freezes view time and renders the
+  stage, tape, readouts, and packets from recorded evidence at the scrubbed
+  time. The slider covers only evidence still retained. The engine and any
+  traffic keep running, and the status says so. Back to live resumes the
+  clock. Start over returns the view to live.
 
-### Bounded traffic
+### Bounded traffic and the scene admission exception
 
 Send traffic starts a stream of sequential adapter requests, one at a time,
-about every 350 ms. A stream stops after 40 requests; a cluster generation
-stops at 240 traffic requests. At most 64 request records are retained.
-Pause stops dispatching new requests; it does not pause the engine clock.
+at least 350 ms apart. A stream stops after 40 requests; a cluster generation
+stops at 240 traffic requests. At most 64 request records are kept. Pause
+stops dispatching new requests; it does not pause the engine clock. Each
+record keeps the endpoint count, the Ready Pod UIDs, and the failing probe
+Pods observed at dispatch.
 
-Traffic admission requires a started, converged cluster, current Service
-routing state from the adapter, and no pending single request. Unlike single
-request admission (#2292), it does not wait for a readiness mutation to
-converge, because the probe scene exists to show requests during that
-transition. The adapter still checks current Service and EndpointSlice
-evidence synchronously before each dispatch. A single request is blocked
-with `traffic-running` while traffic runs. Each record keeps the endpoint
-count and Pod Ready value observed at dispatch.
-
-This allows one readiness mutation and one request to be active in one cluster
-at the same time. The proposed S7 budget in
-[KUBERNETES_LABS_SECURITY.md](KUBERNETES_LABS_SECURITY.md) allows one active
-mutation or request per cluster and 64 dispatched actions per generation. The
-scene traffic bound must be reconciled with S7 before release.
+Scene traffic uses the strict request admission predicate (#2292) with one
+specified, owner-approved exception. While a readiness change is in progress
+(`fail-readiness` or `restore-readiness` is the active store operation), a
+scene may still dispatch: at most one scene request in flight, at least 350 ms
+after the previous dispatch, and only with a started, converged cluster and
+current adapter routing state. This shows the real window in which a failing
+Pod has not yet left the EndpointSlice. Requests sent this way are marked
+`exception: true`, and the ledger labels them "during a readiness change".
+The exception never covers start, reset, selector, or other operations, and
+never applies to non-scene components. Single requests and `k8s-traffic`
+transcripts stay blocked with `traffic-running` while a scene stream runs, and
+with `busy` during any operation. While strict admission is temporarily
+blocked (for example, by convergence), the stream waits for the next tick.
+After 15 s blocked, it stops. Each readiness change's in-progress interval is
+recorded so tests can verify that every exception request falls inside one.
 
 ### Lifecycle, accessibility, and fallback
 
 Mounting or scrolling never starts a cluster. The engine loads on explicit
-Start. Start over closes the shared cluster, clears its evidence and traffic,
-and starts a new generation. Animation frames run only while the scene is
-visible and something moves. With `prefers-reduced-motion: reduce`, dots do
-not travel, the endpoint wire changes without drawing, and the tape advances
-only when evidence arrives.
+Start. Start over closes only the clusters that scene uses, clears their
+evidence and traffic, and starts new generations; other clusters keep running.
+Animation frames run only while the scene is visible, the view is live, and
+something moves. With `prefers-reduced-motion: reduce`, packets and pulses do
+not travel, wires change without drawing, and the tape advances only when
+evidence arrives.
 
-Text readouts, a polite status line, and the collapsed **Observed evidence**
-ledger carry the same evidence as the canvas, which is hidden from assistive
-technology. Buttons keep focus within the scene when a control hides. Without
-JavaScript, the scene keeps its diagram, YAML, and a recorded sequence list,
-and hides its controls.
+Text readouts, Pod cards, per-lane tallies, a polite status line, and the
+collapsed **Observed evidence** ledger carry the same evidence as the canvas.
+The canvas is hidden from assistive technology. Per-Pod probe buttons name
+their Pod. The scrubber is a native range input with a text value. Buttons
+keep focus within the scene when a control hides. Without JavaScript, the
+scene keeps its diagram, YAML, and a recorded sequence list, and hides its
+controls, readouts, tape, and tallies. On article pages the scene removes the
+fenced-code frame around it, and on wide screens it extends past the prose
+column.

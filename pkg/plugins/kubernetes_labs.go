@@ -29,6 +29,7 @@ const (
 	labKubectlKind             = "kubectl"
 	labSceneKind               = "scene"
 	labReadinessFixture        = "readiness-probe"
+	labReadinessPairFixture    = "readiness-pair"
 	labSelectorMatchFixture    = "selector-match"
 	labSelectorMismatchFixture = "selector-mismatch"
 	labRepairSelectorOperation = "repair-selector"
@@ -240,10 +241,10 @@ func parseLabCluster(decoder *yaml.Decoder, articleDir, cacheDir string) (labFen
 		f.fixture = fixture
 	}
 	switch f.fixture {
-	case labSelectorMatchFixture, labSelectorMismatchFixture, labReadinessFixture:
+	case labSelectorMatchFixture, labSelectorMismatchFixture, labReadinessFixture, labReadinessPairFixture:
 		return f, nil
 	default:
-		return labFence{}, errors.New("expected selector-match, selector-mismatch, or readiness-probe fixture")
+		return labFence{}, errors.New("expected selector-match, selector-mismatch, readiness-probe, or readiness-pair fixture")
 	}
 }
 
@@ -310,8 +311,8 @@ func matchInlineFixture(decoder *yaml.Decoder) (string, error) {
 		return "", err
 	}
 	for name, fixture := range fixtures {
-		// The readiness fixture is recorded for scene YAML evidence, not inline admission.
-		if name == labReadinessFixture {
+		// Readiness fixtures are recorded for scene YAML evidence, not inline admission.
+		if name == labReadinessFixture || name == labReadinessPairFixture {
 			continue
 		}
 		if reflect.DeepEqual(resources, fixture) {
@@ -346,7 +347,7 @@ func renderLabFencesWithSources(body, articleDir, cacheDir string) (rendered str
 	if err := validateReadinessRoles(fences); err != nil {
 		return "", false, err
 	}
-	if err := validateSceneClusters(fences); err != nil {
+	if err := validateSceneClusters(defs, fences); err != nil {
 		return "", false, err
 	}
 	rendered, err = renderLabComponents(body, matches, defs, fences)
@@ -400,12 +401,17 @@ func validateLabReferences(defs map[string]string, fences []labFence) error {
 		f := &fences[i]
 		switch f.kind {
 		case labSceneKind:
-			if _, ok := defs[f.cluster]; !ok {
-				return fmt.Errorf("k8s-scene fence %d: unknown cluster %q", i+1, f.cluster)
+			for _, name := range []string{f.cluster, f.baseline} {
+				if name == "" {
+					continue
+				}
+				if _, ok := defs[name]; !ok {
+					return fmt.Errorf("k8s-scene fence %d: unknown cluster %q", i+1, name)
+				}
+				referenced[name] = true
+				startable[name] = true
+				readinessManaged[name] = true
 			}
-			referenced[f.cluster] = true
-			startable[f.cluster] = true
-			readinessManaged[f.cluster] = true
 		case labViewKind, labTopologyKind, labActionKind, labTrafficKind, labWorkspaceKind, labYAMLKind, labKubectlKind:
 			if _, ok := defs[f.cluster]; !ok {
 				return fmt.Errorf("k8s-%s fence %d: unknown cluster %q", f.kind, i+1, f.cluster)
@@ -469,9 +475,6 @@ func validateStartableReferences(startable map[string]bool, fences []labFence) e
 func validateLabOperations(defs map[string]string, fences []labFence) error {
 	for i := range fences {
 		f := &fences[i]
-		if f.kind == labSceneKind && defs[f.cluster] != labReadinessFixture {
-			return fmt.Errorf("k8s-scene fence %d: referenced cluster %q must use the readiness-probe fixture", i+1, f.cluster)
-		}
 		if f.kind == labTopologyKind && defs[f.cluster] != labSelectorMatchFixture && defs[f.cluster] != labSelectorMismatchFixture {
 			return fmt.Errorf("k8s-topology fence %d: fixture %q is unsupported; expected selector-match or selector-mismatch", i+1, defs[f.cluster])
 		}

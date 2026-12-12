@@ -113,7 +113,8 @@ remain read-only.
 ## Tell the story with motion scenes
 
 A `k8s-scene` fence places one small animated experiment next to the
-paragraph that explains it. Use one readiness cluster for the whole story:
+paragraph that explains it. Scenes use the two-Pod `readiness-pair` fixture.
+Use one cluster for the whole story, plus a second one for the comparison:
 
 ````markdown
 ```k8s-scene
@@ -131,9 +132,20 @@ cluster: opening
 moment: probe
 ```
 
+```k8s-scene
+cluster: opening
+baseline: steady
+moment: compare
+```
+
 ```k8s-cluster
 name: opening
-fixture: readiness-probe
+fixture: readiness-pair
+```
+
+```k8s-cluster
+name: steady
+fixture: readiness-pair
 ```
 ````
 
@@ -141,28 +153,40 @@ Each `moment` answers one question:
 
 | Moment | Shows | Controls |
 | --- | --- | --- |
-| `lifecycle` | The Pod moves from unscheduled to a node, through `Pending` and `Running`, then lights `Ready` | Start the cluster, Start over |
-| `traffic` | Request dots travel from the client to the Service and on to the Pod that answered | Send traffic, Pause traffic |
-| `probe` | The endpoint wire unplugs while requests keep flowing, then reconnects | Send traffic, Fail and Restore readiness probe |
+| `lifecycle` | Two Pods move from Unscheduled to the node lanes the scheduler chose, through `Pending` and `Running`. Each kubelet's probe then flies to its Pod and the Ready lamp lights | Start the cluster, Start over |
+| `traffic` | Request packets travel from the client to the Service and on to the Pod that answered. The tape gives each Pod its own row | Send traffic, Pause traffic |
+| `probe` | Fail one Pod's probe: its endpoint wire unplugs and traffic shifts to the other Pod while requests keep flowing | Fail probe or Restore probe on each Pod, Send traffic, Pause view and scrub |
+| `compare` | The same traffic schedule runs in two clusters. Fail one probe on the right and compare who answered | Start both clusters, Send the same traffic to both, Fail one probe (right) |
 
-Add an optional plain-text `title` to replace the default question. Each
-scene shows the matching excerpt of the fixture YAML beside it.
+Add an optional plain-text `title` to replace the default question. Only
+`compare` accepts `baseline`, and that cluster must be a different
+`readiness-pair` cluster. Each scene shows the matching excerpt of the fixture
+YAML beside it. `readiness-pair` clusters work only with `k8s-scene`.
 
-Every animated step comes from the engine. Pod steps appear only after the Pod
-informer reports them; they hold for about half a second so fast changes stay
-readable. Each dot is one real simulated request. A dot reaches the Pod only
-when the response names that Pod; otherwise it stops at the Service and is
-labeled **Pod unknown**. Refused requests drop below the Service.
+Every animated step comes from the engine:
+
+- Pod steps appear only after the Pod informer reports them.
+- Node lanes are the simulated cluster's own nodes.
+- Each probe pulse is a real kubelet readiness result.
+- A packet reaches a Pod only when the response names that Pod. Otherwise it
+  stops at the Service, labeled **Pod unknown**.
+- Refused requests drop below the Service.
 
 **Send traffic** sends up to 40 requests, about three each second, then
 pauses. A cluster sends at most 240 traffic requests before you start over.
 Pausing traffic stops new requests; it does not pause the simulated cluster.
-Fail readiness probe starts traffic if it is not running, so you can watch
-the transition.
+Failing or restoring a probe starts traffic if it is not running, so you can
+watch the change. While a probe change is in progress, the scene keeps
+sending: one request at a time, at least 350 ms apart. Other lab components
+keep their stricter rules.
 
-All scenes that name a cluster share it. **Start over** closes that cluster
-and starts a new one, so every scene for that cluster restarts. A scene
-cluster cannot also be a `k8s-readiness` lane. With reduced motion, dots do
+In the probe scene, **Pause view** freezes the picture. You can then drag the
+slider back through the recorded evidence, for example to the moment the
+probe failed but the Pod was still listed. The cluster keeps running while
+you look. **Back to live** returns to the present.
+
+All scenes that name a cluster share it. **Start over** restarts only the
+clusters that scene uses. With reduced motion, packets and probe pulses do
 not travel; the path shows the latest result instead.
 
 ## Scope and fallback

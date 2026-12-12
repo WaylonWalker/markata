@@ -1212,58 +1212,143 @@ async function checkRunningNotReady({ command, evaluate, until, requests, origin
   await command("Page.navigate", { url: origin + "/running-not-ready/" });
   const scene = moment => `document.querySelector('markata-k8s-scene[data-moment=${moment}]')`;
   const store = `${scene("lifecycle")}.store`;
-  await until(`${scene("probe")}?.querySelector('button[data-operation="fail-readiness"]')`);
-  assert.equal(await evaluate(`document.querySelectorAll('markata-k8s-scene').length`), 3);
-  assert.equal(await evaluate(`new Set([...document.querySelectorAll('markata-k8s-scene')].map(e=>e.store)).size`), 1, "all scenes share one cluster store");
+  const steady = `${scene("compare")}.baseline`;
+  const settled = target => `${target}.lab && ${target}.pods.length===2 && ${target}.pods.every(p=>p.ready) && ${target}.lab.state().endpointCount===2 && !${target}.busy`;
+  await until(`${scene("compare")}?.querySelector('[data-controls] button[data-operation="fail-readiness"]')`);
+  assert.equal(await evaluate(`document.querySelectorAll('markata-k8s-scene').length`), 4);
+  assert.equal(await evaluate(`new Set(['lifecycle','traffic','probe'].map(m=>document.querySelector('markata-k8s-scene[data-moment='+m+']').store)).size`), 1, "the first three scenes share one cluster store");
+  assert.equal(await evaluate(`${scene("compare")}.store === ${store} && ${steady} !== ${store}`), true, "compare pairs the shared cluster with an independent baseline");
   assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, before, "mounting scenes must not load the engine");
   assert.equal(await evaluate(`${scene("traffic")}.querySelector('button[data-operation="traffic"]').hidden`), true, "traffic control waits for Start");
-  // Keyboard activation starts the cluster.
+
+  // Keyboard activation starts the cluster; focus stays in the scene.
   await evaluate(`${scene("lifecycle")}.querySelector('button[data-operation=start]').focus()`);
   await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", unmodifiedText: "\r", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
   await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
-  await until(`${store}.pods[0]?.ready && ${store}.lab.state().endpointCount===1 && !${store}.busy`);
-  assert.ok(await evaluate(`[...document.querySelectorAll('markata-k8s-scene')].some(e=>e.contains(document.activeElement)&&document.activeElement.matches('button,[data-status]'))`), "focus stays inside the scene after Start hides");
-  const lifecycle = await evaluate(`${store}.timeline.filter(e=>e.type==="observed"&&e.pod).map(e=>({phase:e.pod.phase,ready:e.pod.ready,endpoints:e.endpoints,listed:e.endpointUIDs?.includes(e.pod.uid)}))`);
-  const firstRunning = lifecycle.findIndex(step => step.phase === "Running");
-  const firstReady = lifecycle.findIndex(step => step.ready);
-  assert.ok(lifecycle.some(step => step.phase === "Pending"), "Pending is observed");
-  assert.ok(firstRunning >= 0 && firstReady > firstRunning, "Running is observed before Ready");
-  assert.equal(lifecycle[firstRunning].ready, false);
-  assert.ok(lifecycle.findIndex(step => step.listed) >= firstReady, "the endpoint is listed only after Ready");
-  await until(`${scene("lifecycle")}.querySelector('[data-pod]').dataset.ready==='true'`);
-  assert.match(await evaluate(`${scene("lifecycle")}.querySelector('[data-ledger]').textContent`), /Phase Running[\s\S]*Ready True/);
-  // Traffic: each answered dot names the observed Pod, never a guess.
+  await until(settled(store));
+  assert.ok(await evaluate(`${scene("lifecycle")}.contains(document.activeElement)`), "focus stays inside the scene after Start hides");
+
+  // Lifecycle: per-Pod order, real node placement, and probe-before-Ready.
+  const evidence = await evaluate(`(()=>{const s=${store};return {nodes:s.lab.nodeNames(),pods:s.pods.map(p=>({uid:p.uid,node:p.node})),
+    samples:s.timeline.filter(e=>e.type==="observed").map(e=>({time:e.time,pods:e.pods,listed:e.endpointUIDs})),
+    probes:s.probes.map(p=>({uid:p.pod.uid,status:p.status,time:p.time}))}})()`);
+  assert.equal(evidence.pods.length, 2);
+  await until(`${scene("lifecycle")}.querySelectorAll('.k8s-pod[data-ready="true"]').length===2`);
+  for (const pod of evidence.pods) {
+    const steps = evidence.samples.map(sample => ({ time: sample.time, pod: sample.pods.find(item => item.uid === pod.uid), listed: sample.listed?.includes(pod.uid) })).filter(step => step.pod);
+    const pending = steps.findIndex(step => step.pod.phase === "Pending");
+    const running = steps.findIndex(step => step.pod.phase === "Running");
+    const ready = steps.findIndex(step => step.pod.ready);
+    assert.ok(pending >= 0 && running > pending && ready > running, `Pending, Running, then Ready are observed for ${pod.uid}`);
+    assert.equal(steps[running].pod.ready, false, "a Pod is Running before it is Ready");
+    assert.ok(steps.findIndex(step => step.listed) >= ready, "the endpoint is listed only after Ready");
+    const firstPass = evidence.probes.find(probe => probe.uid === pod.uid && probe.status === 200);
+    assert.ok(firstPass && firstPass.time <= steps[ready].time + 50, "a passing kubelet probe is observed before Ready");
+    assert.ok(evidence.nodes.includes(pod.node), "the Pod runs on a reported node");
+    assert.equal(await evaluate(`${scene("lifecycle")}.querySelector('[data-pod-uid="${pod.uid}"]').closest('[data-node-slot]').dataset.node`), pod.node, "the Pod card sits in its scheduled node lane");
+  }
+  assert.deepEqual(await evaluate(`[...${scene("lifecycle")}.querySelectorAll('[data-node-slot]')].filter(l=>!l.hidden).map(l=>l.dataset.node)`), evidence.nodes, "lanes are the reported nodes");
+
+  // Traffic: answers name observed Pods, and both Pods answer.
   await evaluate(`${scene("traffic")}.querySelector('button[data-operation="traffic"]').click()`);
-  await until(`${store}.traffic.records.filter(r=>r.outcome).length>=4`);
+  await until(`${store}.traffic.records.filter(r=>r.outcome).length>=6`);
+  const podUIDs = evidence.pods.map(pod => pod.uid).sort();
   const answered = await evaluate(`${store}.traffic.records.filter(r=>r.outcome).map(r=>({status:r.outcome.status,uid:r.outcome.servedBy?.uid}))`);
-  const podUID = await evaluate(`${store}.pods[0].uid`);
-  assert.ok(answered.every(record => record.status === 200 && record.uid === podUID), "answered requests come from the observed Pod");
-  assert.equal(await evaluate(`${scene("traffic")}.querySelector('button[data-operation="traffic"]').textContent`), "Pause traffic");
-  assert.equal(await evaluate(`${store}.requestAdmission().code`), "traffic-running", "single requests wait while traffic owns request correlation");
-  // Probe failure while traffic keeps flowing, then recovery of the same Pod.
-  const restarts = await evaluate(`${store}.pods[0].restartCount`);
-  await evaluate(`${scene("probe")}.querySelector('button[data-operation="fail-readiness"]').click()`);
-  await until(`${store}.pods[0]?.ready===false && ${store}.traffic.records.filter(r=>r.outcome?.code==="ECONNREFUSED").length>=2`);
-  await until(`!${store}.busy`);
-  assert.equal(await evaluate(`${scene("probe")}.querySelector('[data-pod]').dataset.endpoint`), "false");
-  const during = await evaluate(`(()=>{const input=${store}.timeline.find(e=>e.type==="input"&&e.probeResponseStatus===503);return ${store}.traffic.records.filter(r=>r.dispatchedAt>input.time-400&&r.outcome).map(r=>r.outcome.code||r.outcome.status)})()`);
-  assert.ok(during.includes(200) && during.includes("ECONNREFUSED"), `requests span the transition: ${during.join(",")}`);
-  await evaluate(`${scene("probe")}.querySelector('button[data-operation="restore-readiness"]').click()`);
-  await until(`${store}.pods[0]?.ready && ${store}.lab.state().endpointCount===1 && !${store}.busy && ${store}.traffic.records.at(-1)?.outcome?.status===200`);
-  assert.equal(await evaluate(`${store}.pods[0].uid`), podUID, "the same Pod rejoins the endpoints");
-  assert.equal(await evaluate(`${store}.pods[0].restartCount`), restarts, "readiness failure does not restart the container");
+  assert.ok(answered.every(record => record.status === 200 && podUIDs.includes(record.uid)), "answered requests come from observed Pods");
+  assert.deepEqual([...new Set(answered.map(record => record.uid))].sort(), podUIDs, "both Ready Pods answer");
+  assert.equal(await evaluate(`${store}.requestAdmission().code`), "traffic-running", "single requests stay blocked while scene traffic owns correlation");
+
+  // Probe: fail one Pod; traffic shifts to the other, nothing is refused.
+  const victim = await evaluate(`[...${store}.pods].sort((a,b)=>a.name.localeCompare(b.name))[1]`);
+  const healthy = evidence.pods.find(pod => pod.uid !== victim.uid).uid;
+  const probeButton = `${scene("probe")}.querySelector('.k8s-pod__probe[data-pod="${victim.name}"]')`;
+  await until(`${probeButton}?.getAttribute('aria-disabled')==='false'`);
+  let exceptions = 0;
+  for (let attempt = 0; attempt < 5 && exceptions === 0; attempt++) {
+    await until(`${probeButton}.getAttribute('aria-disabled')==='false'`);
+    const duringChange = await evaluate(`(()=>{${probeButton}.click();return {busy:${store}.busy,strict:${store}.requestAdmission().allowed,code:${store}.requestAdmission().code}})()`);
+    assert.equal(duringChange.busy, true);
+    assert.equal(duringChange.strict, false, "non-scene requests stay blocked during a readiness change");
+    await until(`!${store}.busy && ${store}.pods.find(p=>p.uid===${JSON.stringify(victim.uid)})?.ready===(${store}.lab.state().failingProbePods.length===0)`);
+    exceptions = await evaluate(`${store}.traffic.records.filter(r=>r.exception).length`);
+    if (exceptions === 0) await new Promise(resolve => setTimeout(resolve, 400));
+  }
+  assert.ok(exceptions > 0, "scene traffic sent at least one request during a readiness change");
+  if (await evaluate(`${store}.lab.state().failingProbePods.length===0`)) {
+    await until(`${probeButton}.getAttribute('aria-disabled')==='false'`);
+    await evaluate(`${probeButton}.click()`);
+    await until(`!${store}.busy`);
+  }
+  const shiftedAt = await evaluate("performance.now()");
+  await until(`${store}.traffic.records.filter(r=>r.dispatchedAt>${shiftedAt}&&r.outcome).length>=4`);
+  const shifted = await evaluate(`${store}.traffic.records.filter(r=>r.dispatchedAt>${shiftedAt}&&r.outcome).map(r=>({status:r.outcome.status,uid:r.outcome.servedBy?.uid}))`);
+  assert.ok(shifted.every(record => record.status === 200 && record.uid === healthy), "only the Ready Pod answers while the other probe fails");
+  assert.equal(await evaluate(`${scene("probe")}.querySelector('[data-pod-uid="${victim.uid}"]').dataset.endpoint`), "false");
+  assert.ok(await evaluate(`${store}.probes.some(p=>p.pod.uid===${JSON.stringify(victim.uid)}&&p.status===503)`), "the failing kubelet probe result is observed");
+  // Admission bounds: one in flight, at least 350 ms apart, exceptions only inside readiness changes.
+  const bounds = await evaluate(`(()=>{const s=${store};const r=s.traffic.records;const gaps=r.slice(1).map((x,i)=>x.dispatchedAt-r[i].dispatchedAt);
+    const inWindow=x=>s.readinessWindows.some(w=>x.dispatchedAt>=w.start&&x.dispatchedAt<=(w.end??Infinity));
+    return {minGap:Math.min(...gaps),maxInFlight:s.traffic.maxInFlight,outside:r.filter(x=>x.exception&&!inWindow(x)).length}})()`);
+  assert.ok(bounds.minGap >= 349.5, `scene requests stay at least 350 ms apart (${bounds.minGap})`);
+  assert.equal(bounds.maxInFlight, 1, "at most one scene request is in flight");
+  assert.equal(bounds.outside, 0, "exception requests occur only during a readiness change");
+  // Pause and scrub: the view replays recorded evidence while the engine keeps running.
+  await evaluate(`${scene("probe")}.querySelector('[data-view="pause"]').click()`);
+  assert.equal(await evaluate("document.activeElement.type"), "range", "pausing moves focus to the scrubber");
+  const sentWhilePaused = await evaluate(`${store}.traffic.sent`);
+  const failStart = await evaluate(`${store}.readinessWindows.find(w=>w.pod===${JSON.stringify(victim.name)}).start - ${store}.startedAt`);
+  await evaluate(`(()=>{const r=${scene("probe")}.querySelector('.k8s-scene__scrub input');r.value=String(Math.round(${failStart}-200));r.dispatchEvent(new Event('input'))})()`);
+  assert.deepEqual(await evaluate(`(()=>{const c=${scene("probe")}.querySelector('[data-pod-uid="${victim.uid}"]');return [c.dataset.ready,c.dataset.endpoint]})()`), ["true", "true"], "scrubbing back shows the Pod as it was observed before the failure");
+  assert.match(await evaluate(`${scene("probe")}.querySelector('[data-status]').textContent`), /View paused .* The cluster keeps running/);
+  await until(`${store}.traffic.sent > ${sentWhilePaused} || !${store}.traffic.running`);
+  await evaluate(`${scene("probe")}.querySelector('[data-view="live"]').click()`);
+  await until(`${scene("probe")}.querySelector('[data-pod-uid="${victim.uid}"]').dataset.ready==='false'`);
+  const blockedDuringOther = await evaluate(`(()=>{const s=${store};s.busy=true;s.activeOperation="repair-selector";const result=s.sceneRequestAdmission(performance.now()+1000);s.busy=false;s.activeOperation=null;return result})()`);
+  assert.equal(blockedDuringOther.allowed, false, "the exception never covers other cluster operations");
+  await until(`${probeButton}.getAttribute('aria-disabled')==='false' && ${probeButton}.dataset.operation==='restore-readiness'`);
+  await evaluate(`${probeButton}.click()`);
+  await until(settled(store));
+  assert.deepEqual(await evaluate(`${store}.pods.map(p=>({uid:p.uid,restartCount:p.restartCount})).sort((a,b)=>a.uid.localeCompare(b.uid))`),
+    podUIDs.map(uid => ({ uid, restartCount: 0 })), "the same Pods rejoin with zero restarts");
+  await evaluate(`${store}.stopTraffic("paused")`);
+
+  // Compare: the same traffic schedule in two clusters, one probe failing.
+  await evaluate(`${scene("compare")}.querySelector('[data-controls] button[data-operation="start"]').click()`);
+  await until(`${settled(steady)} && ${settled(store)}`);
+  await evaluate(`${scene("compare")}.querySelector('[data-controls] button[data-operation="traffic"]').click()`);
+  await until(`${steady}.traffic.records.length>=2 && ${store}.traffic.running`);
+  const offset = await evaluate(`Math.abs(${steady}.traffic.records.find(r=>r.id>${steady}.traffic.streamStartID).dispatchedAt-${store}.traffic.records.find(r=>r.id>${store}.traffic.streamStartID).dispatchedAt)`);
+  assert.ok(offset < 60, `paired streams share a schedule (${offset} ms apart)`);
+  await until(`${scene("compare")}.querySelector('[data-controls] button[data-operation="fail-readiness"]').getAttribute('aria-disabled')==='false'`);
+  await evaluate(`${scene("compare")}.querySelector('[data-controls] button[data-operation="fail-readiness"]').click()`);
+  await until(`!${store}.busy && ${store}.pods.filter(p=>p.ready).length===1`);
+  const compareAt = await evaluate("performance.now()");
+  await until(`${store}.traffic.records.filter(r=>r.dispatchedAt>${compareAt}&&r.outcome).length>=4 && ${steady}.traffic.records.filter(r=>r.dispatchedAt>${compareAt}&&r.outcome).length>=4`);
+  const sides = await evaluate(`[${steady},${store}].map(s=>s.traffic.records.filter(r=>r.dispatchedAt>${compareAt}&&r.outcome).map(r=>r.outcome.servedBy?.uid??r.outcome.code))`);
+  assert.equal(new Set(sides[0]).size, 2, "the baseline keeps both Pods answering");
+  assert.equal(new Set(sides[1]).size, 1, "the failing side sends everything to one Pod");
+  assert.ok(![...sides[0], ...sides[1]].includes("ECONNREFUSED"), "neither side refuses requests");
+  assert.match(await evaluate(`${scene("compare")}.querySelector('[data-lane="probe"] [data-tally]').textContent`), /answered \d+ · .*refused 0/);
+  await evaluate(`${scene("compare")}.querySelector('[data-controls] button[data-operation="traffic"]').click()`);
+  await until(`!${steady}.traffic.running && !${store}.traffic.running`);
+
   // Mobile and reduced motion keep the layout inside the viewport.
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "scenes fit a 390px viewport");
   assert.ok(await evaluate(`${scene("probe")}.querySelector('.k8s-scene__yaml').getBoundingClientRect().top > ${scene("probe")}.querySelector('[data-stage]').getBoundingClientRect().bottom`), "YAML stacks below the stage on mobile");
-  // Start over closes the shared cluster, stops traffic, and starts a fresh generation.
+  assert.ok(await evaluate(`[...document.querySelectorAll('.k8s-pod__probe')].every(b=>b.getBoundingClientRect().height>=36)`), "per-Pod probe controls stay touch-sized");
+
+  // Start over closes only this view's clusters and starts fresh generations.
   const generation = await evaluate(`${store}.startedAt`);
-  await evaluate(`${scene("probe")}.querySelector('button[data-operation="restart"]').click()`);
+  const steadyGeneration = await evaluate(`${steady}.startedAt`);
+  const duringReset = await evaluate(`(()=>{${scene("probe")}.querySelector('[data-controls] button[data-operation="restart"]').click();return ${store}.sceneRequestAdmission(performance.now()+1000).allowed})()`);
+  assert.equal(duringReset, false, "scene traffic cannot send during reset");
   await until(`${store}.startedAt!==${generation} && ${store}.startConverged && !${store}.traffic.running && ${store}.traffic.records.length===0`);
-  await evaluate(`${store}.perform("reset")`);
-  await until(`!${store}.lab`);
+  assert.equal(await evaluate(`${steady}.startedAt`), steadyGeneration, "Start over leaves an unrelated cluster running");
+  await evaluate(`Promise.all([${store}.perform("reset"), ${steady}.perform("reset")])`);
+  await until(`!${store}.lab && !${steady}.lab`);
 }
 
 async function checkPreviewCleanup({ command, evaluate, until, origin }) {

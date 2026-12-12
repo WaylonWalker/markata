@@ -70,38 +70,51 @@ try {
 
   const scene = moment => `document.querySelector('markata-k8s-scene[data-moment=${moment}]')`;
   const store = `${scene("lifecycle")}.store`;
+  const steady = `${scene("compare")}.baseline`;
   const setView = async (view, mode, reduce = false) => {
-    await cmd("Emulation.setDeviceMetricsOverride", { width: view === "desktop" ? 1440 : 390, height: view === "desktop" ? 1000 : 844, deviceScaleFactor: view === "desktop" ? 1 : 2, mobile: view === "mobile" });
+    await cmd("Emulation.setDeviceMetricsOverride", { width: view === "desktop" ? 1440 : 390, height: view === "desktop" ? 1100 : 844, deviceScaleFactor: view === "desktop" ? 1 : 2, mobile: view === "mobile" });
     await cmd("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: mode }, { name: "prefers-reduced-motion", value: reduce ? "reduce" : "no-preference" }] });
     await evaluate(`(()=>{const r=document.documentElement;const p=getComputedStyle(r).getPropertyValue(${JSON.stringify(mode === "light" ? "--palette-light" : "--palette-dark")}).replace(/["']/g,'').trim();if(window.markata?.paletteSwitcher?.setColorMode)window.markata.paletteSwitcher.setColorMode(${JSON.stringify(mode)});else{r.dataset.theme=${JSON.stringify(mode)};r.classList.toggle('dark',${JSON.stringify(mode === "dark")});r.dataset.palette=p}document.querySelectorAll('.article-progress').forEach(e=>e.style.display='none')})()`);
     await until(`document.documentElement.dataset.theme===${JSON.stringify(mode)}`);
-    await sleep(120);
+    await sleep(150);
+  };
+  const box = async (moment, pad) => evaluate(`(()=>{const r=${scene(moment)}.getBoundingClientRect();return {x:Math.max(0,Math.round(r.left-${pad})),y:Math.max(0,Math.round(r.top-${pad})),w:Math.round(Math.min(innerWidth,r.width+${pad * 2})),h:Math.round(r.height+${pad * 2})}})()`);
+  const focusScene = async moment => {
+    await evaluate(`(()=>{const r=${scene(moment)}.getBoundingClientRect();scrollBy(0,r.top-Math.max(8,(innerHeight-r.height)/2))})()`);
+    await sleep(80);
   };
   const shoot = async (moment, name, pad = 16) => {
-    await evaluate(`${scene(moment)}.scrollIntoView({block:'center',behavior:'instant'})`);
-    await sleep(60);
-    const box = await evaluate(`(()=>{const r=${scene(moment)}.getBoundingClientRect();return {x:Math.max(0,r.left-${pad}),y:Math.max(0,r.top+scrollY-${pad}),width:Math.min(innerWidth,r.width+${pad * 2}),height:r.height+${pad * 2}}})()`);
-    const shot = await cmd("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { ...box, scale: 1 } });
+    await focusScene(moment);
+    const b = await evaluate(`(()=>{const r=${scene(moment)}.getBoundingClientRect();return {x:Math.max(0,r.left-${pad}),y:Math.max(0,r.top+scrollY-${pad}),width:Math.min(innerWidth,r.width+${pad * 2}),height:r.height+${pad * 2}}})()`);
+    const shot = await cmd("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { ...b, scale: 1 } });
     await writeFile(join(out, `${name}.png`), Buffer.from(shot.data, "base64"));
     console.log("captured", name);
   };
-  const click = (moment, operation) => evaluate(`${scene(moment)}.querySelector('button[data-operation="${operation}"]').click()`);
-  const settledReady = `${store}.pods[0]?.ready && ${store}.lab.state().endpointCount===1 && !${store}.busy`;
+  const click = (moment, operation) => evaluate(`${scene(moment)}.querySelector('[data-controls] button[data-operation="${operation}"]').click()`);
+  const clickPod = (moment, index) => evaluate(`[...${scene(moment)}.querySelectorAll('.k8s-pod__probe')].sort((a,b)=>a.dataset.pod.localeCompare(b.dataset.pod))[${index}].click()`);
+  const settled = target => `${target}.pods.length===2 && ${target}.pods.every(p=>p.ready) && ${target}.lab.state().endpointCount===2 && !${target}.busy`;
   const freshStart = async () => {
     if (await evaluate(`Boolean(${store}.lab)`)) await click("lifecycle", "restart");
     else await click("lifecycle", "start");
+    await until(`${store}.lab && ${store}.startedAt!==null`);
+  };
+  const stopTraffic = async () => {
+    for (const target of [store, steady]) if (await evaluate(`${target}.traffic.running`)) await evaluate(`${target}.stopTraffic("paused")`);
+  };
+  const waitReadyAfterProbe = async () => {
+    await until(`!${store}.busy`);
   };
 
   // No-JavaScript fallback first.
   await cmd("Emulation.setScriptExecutionDisabled", { value: true });
   await cmd("Page.navigate", { url: `${origin}/running-not-ready/` });
   await sleep(800);
-  // The site theme switcher needs JavaScript, so the static page has one theme.
-  for (const mode of ["default"]) {
-    await cmd("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
-    await sleep(150);
-    const shot = await cmd("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: await evaluate(`(()=>{const r=document.querySelector('markata-k8s-scene[data-moment=probe]').getBoundingClientRect();return {x:0,y:r.top+scrollY-12,width:innerWidth,height:r.height+24,scale:1}})()`) });
-    await writeFile(join(out, `rnr-static-nojs-probe-mobile.png`), Buffer.from(shot.data, "base64"));
+  await cmd("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await sleep(150);
+  for (const moment of ["probe", "compare"]) {
+    const clip = await evaluate(`(()=>{const r=document.querySelector('markata-k8s-scene[data-moment=${moment}]').getBoundingClientRect();return {x:0,y:r.top+scrollY-12,width:innerWidth,height:r.height+24,scale:1}})()`);
+    const shot = await cmd("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip });
+    await writeFile(join(out, `rnr-static-nojs-${moment}-mobile.png`), Buffer.from(shot.data, "base64"));
   }
   await cmd("Emulation.setScriptExecutionDisabled", { value: false });
   await cmd("Page.navigate", { url: `${origin}/running-not-ready/` });
@@ -111,38 +124,57 @@ try {
   for (const [view, mode] of combos) {
     await setView(view, mode);
     const tag = `${view}-${mode}`;
+    await stopTraffic();
     // Moment 1: catch the observed Running-but-not-Ready step, then Ready.
-    await evaluate(`${scene("lifecycle")}.scrollIntoView({block:'center',behavior:'instant'})`);
+    await focusScene("lifecycle");
     await freshStart();
-    await until(`${scene("lifecycle")}.querySelector('[data-pod]').dataset.phase==='Running' && ${scene("lifecycle")}.querySelector('[data-pod]').dataset.ready==='false'`);
-    await sleep(380);
+    await until(`[...${scene("lifecycle")}.querySelectorAll('.k8s-pod')].some(p=>p.dataset.phase==='Running'&&p.dataset.ready==='false')`);
+    await sleep(320);
     await shoot("lifecycle", `rnr-1-running-not-ready-${tag}`);
-    await until(`${scene("lifecycle")}.querySelector('[data-pod]').dataset.ready==='true' && ${settledReady}`);
+    await until(`[...${scene("lifecycle")}.querySelectorAll('.k8s-pod')].filter(p=>p.dataset.ready==='true').length===2 && ${settled(store)}`);
     await evaluate(`${scene("lifecycle")}.querySelector('[data-evidence]').open=true`);
     await sleep(1300);
     await shoot("lifecycle", `rnr-1-ready-${tag}`);
     await evaluate(`${scene("lifecycle")}.querySelector('[data-evidence]').open=false`);
-    // Moment 2: requests travel to the answering Pod.
-    await evaluate(`${scene("traffic")}.scrollIntoView({block:'center',behavior:'instant'})`);
+    // Moment 2: requests travel to the answering Pod; the tape alternates rows.
+    await focusScene("traffic");
     await click("traffic", "traffic");
-    await until(`${store}.traffic.records.filter(r=>r.outcome?.servedBy).length>=6`);
-    await sleep(170);
+    await until(`${store}.traffic.records.filter(r=>r.outcome?.servedBy).length>=8`);
+    await sleep(150);
     await shoot("traffic", `rnr-2-traffic-${tag}`);
-    // Moment 3: fail readiness while traffic keeps flowing.
-    await evaluate(`${scene("probe")}.scrollIntoView({block:'center',behavior:'instant'})`);
-    await until(`${scene("probe")}.querySelector('button[data-operation="fail-readiness"]').getAttribute('aria-disabled')==='false'`);
-    await click("probe", "fail-readiness");
-    await until(`${store}.pods[0]?.ready===false && ${store}.traffic.records.filter(r=>r.outcome&&!r.outcome.status).length>=3`);
-    await sleep(240);
-    await shoot("probe", `rnr-3-failing-${tag}`);
-    await until(`!${store}.busy`);
-    await click("probe", "restore-readiness");
-    await until(`${settledReady} && ${store}.traffic.records.at(-1)?.outcome?.status===200 && ${store}.traffic.records.filter(r=>r.outcome?.status===200).length>=1`);
-    await sleep(1100);
+    // Moment 3: fail one Pod's probe while traffic keeps flowing.
+    await focusScene("probe");
+    await until(`${scene("probe")}.querySelectorAll('.k8s-pod__probe[aria-disabled="false"]').length===2`);
+    await clickPod("probe", 1);
+    await until(`${store}.pods.filter(p=>p.ready).length===1 && ${store}.traffic.records.filter(r=>r.outcome?.status===200).length>=4 && !${store}.busy`);
+    await sleep(1600);
+    await shoot("probe", `rnr-3-shifted-${tag}`);
+    // Pause the view and scrub back to the readiness change: recorded evidence only.
+    await evaluate(`${scene("probe")}.querySelector('[data-view="pause"]').click()`);
+    await evaluate(`(()=>{const s=${store};const w=s.readinessWindows.at(-1);const r=${scene("probe")}.querySelector('.k8s-scene__scrub input');r.value=String(Math.round(w.end+260-s.startedAt));r.dispatchEvent(new Event('input'))})()`);
+    await sleep(200);
+    await shoot("probe", `rnr-3-scrubbed-${tag}`);
+    await evaluate(`${scene("probe")}.querySelector('[data-view="live"]').click()`);
+    await clickPod("probe", 1);
+    await until(`${settled(store)}`);
+    await sleep(1400);
     await evaluate(`${scene("probe")}.querySelector('[data-evidence]').open=true`);
     await shoot("probe", `rnr-3-recovered-${tag}`);
     await evaluate(`${scene("probe")}.querySelector('[data-evidence]').open=false`);
-    if (await evaluate(`${store}.traffic.running`)) await click("traffic", "traffic");
+    await stopTraffic();
+    // Moment 4: the same traffic to two clusters, one probe failing.
+    await focusScene("compare");
+    if (!(await evaluate(`Boolean(${steady}.lab)`))) await click("compare", "start");
+    await until(`${settled(steady)} && ${settled(store)}`);
+    await click("compare", "traffic");
+    await sleep(1500);
+    await click("compare", "fail-readiness");
+    await until(`!${store}.busy && ${store}.pods.filter(p=>p.ready).length===1`);
+    await sleep(2600);
+    await shoot("compare", `rnr-4-compare-${tag}`);
+    await click("compare", "restore-readiness");
+    await waitReadyAfterProbe();
+    await stopTraffic();
     const overflow = await evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth");
     if (overflow) throw new Error(`horizontal overflow at ${tag}`);
   }
@@ -150,53 +182,82 @@ try {
   if (!quick) {
     // Reduced motion: no travel, static path marks and stepped tape.
     await setView("desktop", "light", true);
+    await stopTraffic();
     await freshStart();
-    await until(settledReady);
+    await until(settled(store));
+    await focusScene("traffic");
     await click("traffic", "traffic");
     await until(`${store}.traffic.records.filter(r=>r.outcome).length>=4`);
     await shoot("traffic", "rnr-2-traffic-reduced-motion-desktop-light");
-    await click("traffic", "traffic");
+    await stopTraffic();
 
-    // Recording: a reader fails the probe while traffic flows, then restores it.
+    // One short recording per moment, cropped to that scene.
     await setView("desktop", "dark");
-    await freshStart();
-    await until(settledReady);
-    await evaluate(`${scene("probe")}.scrollIntoView({block:'center',behavior:'instant'})`);
-    await sleep(300);
-    const frameDir = join(profile, "frames");
-    await mkdir(frameDir);
-    const frames = [];
-    const box = await evaluate(`(()=>{const r=${scene("probe")}.getBoundingClientRect();return {x:Math.round(r.left-12),y:Math.round(r.top-12),w:Math.round(r.width+24),h:Math.round(r.height+24)}})()`);
-    listeners.set("Page.screencastFrame", async params => {
-      const file = join(frameDir, `f${String(frames.length).padStart(5, "0")}.jpg`);
-      frames.push({ file, time: params.metadata.timestamp });
-      await writeFile(file, Buffer.from(params.data, "base64"));
-      void cmd("Page.screencastFrameAck", { sessionId: params.sessionId }).catch(() => {});
+    const record = async (moment, name, steps) => {
+      await focusScene(moment);
+      await sleep(250);
+      const frameDir = join(profile, `frames-${name}`);
+      await mkdir(frameDir);
+      const frames = [];
+      const b = await box(moment, 12);
+      listeners.set("Page.screencastFrame", async params => {
+        const file = join(frameDir, `f${String(frames.length).padStart(5, "0")}.jpg`);
+        frames.push({ file, time: params.metadata.timestamp });
+        await writeFile(file, Buffer.from(params.data, "base64"));
+        void cmd("Page.screencastFrameAck", { sessionId: params.sessionId }).catch(() => {});
+      });
+      await cmd("Page.startScreencast", { format: "jpeg", quality: 88, everyNthFrame: 1 });
+      await steps();
+      await cmd("Page.stopScreencast");
+      listeners.delete("Page.screencastFrame");
+      await sleep(200);
+      await evaluate(`document.querySelector('[data-capture-caption]')?.remove()`);
+      const list = frames.map((frame, index) => `file '${frame.file}'\nduration ${Math.max(0.016, ((frames[index + 1]?.time ?? frame.time + 0.1) - frame.time)).toFixed(4)}`).join("\n");
+      await writeFile(join(frameDir, "list.txt"), `${list}\nfile '${frames.at(-1).file}'\n`);
+      const height = Math.min(b.h, 1100 - b.y);
+      const crop = `crop=${b.w}:${height}:${b.x}:${b.y},scale=trunc(iw/2)*2:trunc(ih/2)*2`;
+      const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", join(frameDir, "list.txt"), "-vf", `${crop},fps=30`, "-pix_fmt", "yuv420p", join(out, `${name}.mp4`)], { stdio: "inherit" });
+      await new Promise((ok, fail) => ff.on("exit", code => code === 0 ? ok() : fail(new Error(`ffmpeg exited ${code}`))));
+      console.log("recorded", name, frames.length, "frames");
+    };
+    const caption = (moment, text) => evaluate(`(()=>{const r=${scene(moment)}.getBoundingClientRect();let b=document.querySelector('[data-capture-caption]');if(!b){b=document.createElement('div');b.dataset.captureCaption='';document.body.append(b)}b.style='position:fixed;z-index:99999;left:'+(r.left+14)+'px;top:'+(Math.min(innerHeight,r.bottom)-44)+'px;padding:6px 10px;border-radius:5px;background:#000c;color:#fff;font:600 13px system-ui';b.textContent=${JSON.stringify(text)}})()`).catch(() => {});
+    await stopTraffic();
+    await focusScene("lifecycle");
+    await evaluate(`${store}.perform("reset")`);
+    await until(`!${store}.lab`);
+    await record("lifecycle", "rnr-1-lifecycle-desktop-dark", async () => {
+      await caption("lifecycle", "Reader starts the cluster");
+      await click("lifecycle", "start");
+      await until(`${settled(store)} && ${scene("lifecycle")}.querySelectorAll('.k8s-pod[data-ready="true"]').length===2`);
+      await sleep(1800);
     });
-    await cmd("Page.startScreencast", { format: "jpeg", quality: 88, everyNthFrame: 1 });
-    const caption = text => evaluate(`(()=>{let b=document.querySelector('[data-capture-caption]');if(!b){b=document.createElement('div');b.dataset.captureCaption='';b.style='position:fixed;z-index:99999;left:${box.x + 14}px;top:${box.y + box.h - 44}px;padding:6px 10px;border-radius:5px;background:#000c;color:#fff;font:600 13px system-ui';document.body.append(b)}b.textContent=${JSON.stringify(text)}})()`).catch(() => {});
-    await evaluate(`${scene("probe")}.querySelector('button[data-operation="traffic"]').focus()`);
-    await caption("Reader sends traffic");
-    await click("probe", "traffic");
-    await sleep(2600);
-    await evaluate(`${scene("probe")}.querySelector('button[data-operation="fail-readiness"]').focus()`);
-    await caption("Reader fails the readiness probe");
-    await click("probe", "fail-readiness");
-    await sleep(3800);
-    await until(`!${store}.busy`);
-    await evaluate(`${scene("probe")}.querySelector('button[data-operation="restore-readiness"]').focus()`);
-    await caption("Reader restores the probe");
-    await click("probe", "restore-readiness");
-    await sleep(4200);
-    await cmd("Page.stopScreencast");
-    listeners.delete("Page.screencastFrame");
-    await sleep(200);
-    const list = frames.map((frame, index) => `file '${frame.file}'\nduration ${Math.max(0.016, ((frames[index + 1]?.time ?? frame.time + 0.1) - frame.time)).toFixed(4)}`).join("\n");
-    await writeFile(join(frameDir, "list.txt"), `${list}\nfile '${frames.at(-1).file}'\n`);
-    const crop = `crop=${box.w}:${box.h}:${box.x}:${box.y},scale=trunc(iw/2)*2:trunc(ih/2)*2`;
-    const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", join(frameDir, "list.txt"), "-vf", `${crop},fps=30`, "-pix_fmt", "yuv420p", join(out, "rnr-probe-failure-recovery-desktop-dark.mp4")], { stdio: "inherit" });
-    await new Promise((ok, fail) => ff.on("exit", code => code === 0 ? ok() : fail(new Error(`ffmpeg exited ${code}`))));
-    console.log("recorded", frames.length, "frames");
+    await record("traffic", "rnr-2-traffic-desktop-dark", async () => {
+      await caption("traffic", "Reader sends traffic");
+      await click("traffic", "traffic");
+      await sleep(5200);
+    });
+    await record("probe", "rnr-3-probe-failure-desktop-dark", async () => {
+      await caption("probe", "Reader fails one Pod's probe");
+      await clickPod("probe", 1);
+      await sleep(4200);
+      await until(`!${store}.busy`);
+      await caption("probe", "Reader restores the probe");
+      await clickPod("probe", 1);
+      await sleep(3800);
+    });
+    await stopTraffic();
+    await focusScene("compare");
+    if (!(await evaluate(`Boolean(${steady}.lab)`))) { await click("compare", "start"); }
+    await until(`${settled(steady)} && ${settled(store)}`);
+    await record("compare", "rnr-4-compare-desktop-dark", async () => {
+      await caption("compare", "Same traffic to both clusters");
+      await click("compare", "traffic");
+      await sleep(2400);
+      await caption("compare", "Reader fails one probe on the right");
+      await click("compare", "fail-readiness");
+      await sleep(5200);
+    });
+    await stopTraffic();
   }
   const offsite = requests.filter(url => !url.startsWith(origin) && !url.startsWith("data:"));
   console.log(JSON.stringify({ offsiteRequests: offsite, exceptions }, null, 2));
