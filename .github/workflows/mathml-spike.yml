@@ -23,6 +23,7 @@ jobs:
       - name: Resolve pinned experimental dependency
         run: |
           go mod tidy
+          git diff --exit-code -- go.mod go.sum
           go mod verify
           cat go.sum
           go list -m all
