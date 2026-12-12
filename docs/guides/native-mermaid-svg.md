@@ -74,6 +74,24 @@ Native mode returns SVG immediately and does not require the Mermaid.js asset.
 The existing presentation CSS still applies. No extra subprocess is created
 per diagram; the warm pool's Go process renders each request.
 
+### Upgrading an application from 0.15
+
+In 0.15 the Python `render(...)` and `render_async(...)` APIs had no
+`mermaid_mode` option and always produced browser Mermaid. Native SVG is now the
+default, which changes two things an application may rely on:
+
+- Rendered diagrams are `<svg>` elements, not `<pre class="mermaid">` blocks,
+  so code that finds those blocks and runs `mermaid.initialize()` or
+  `mermaid.run()` on them finds nothing.
+- No Mermaid.js asset is listed in `result.assets`. An application that renders
+  a sample diagram to obtain the Mermaid.js file, or serves it at a fixed URL,
+  no longer gets it.
+
+To keep browser Mermaid, pass `mermaid_mode="client"` to `render`,
+`render_async` and `RendererPool.render`. Otherwise remove the application's
+own Mermaid start-up code and serve the SVG as is. Native SVG colors are fixed
+when rendered; use client mode if diagrams must follow a live theme switch.
+
 ## Compatibility, performance and CI
 
 Native SVG supports many common Mermaid families, but not every upstream

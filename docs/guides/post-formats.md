@@ -208,7 +208,19 @@ Use a Dropper file URL as a Markdown image to show a lightweight poster. The rea
 ![Bracket](https://dropper.waylonwalker.com/file/bracket.stl)
 ```
 
-The browser downloads the STL only after the reader selects **Load interactive 3D view**. Drag to tumble freely without pole locking, or use the arrow keys to rotate. The view cube snaps to six faces and eight isometric corners. Dragging the cursor down tilts the camera upward; dragging up tilts it downward, following CAD conventions. Choose SolidWorks, Fusion, Blender, Tinkercad, or Web / Three.js navigation in the footer; it highlights the active mouse chord. Select **Full screen** to expand the viewer. Select **Fit view** or press **F** to frame the model. Scroll or press **+**/**−** to zoom; press **0** for isometric, **1** for front, **2** for top, or **3** for right. The viewer uses orthographic projection by default. The `projection=perspective` and `rx`, `ry`, and `rz` query parameters set the initial camera view. Keep access query parameters on the file URL when the model requires them.
+The browser downloads the STL only after the reader selects **Load interactive
+3D view**. Drag to tumble freely without pole locking, or use the arrow keys to
+rotate. The view cube snaps to six faces and eight isometric corners. Dragging
+the cursor down tilts the camera upward; dragging up tilts it downward,
+following CAD conventions. Choose SolidWorks, Fusion, Blender, Tinkercad, or
+Web / Three.js navigation below the viewer, then expand **Help** to see its
+mouse chords and the active chord. Use **Home** to restore the isometric view.
+The stage overlay provides **Fit**, **Full screen**, and **Close**; press **F**
+to frame the model. Scroll or press **+**/**−** to zoom; press **0** for
+isometric, **1** for front, **2** for top, or **3** for right. The viewer uses
+orthographic projection by default. The `projection=perspective` and `rx`,
+`ry`, and `rz` query parameters set the initial camera view. Keep access query
+parameters on the file URL when the model requires them.
 
 Dropper must allow the page's origin through CORS so the browser can fetch the STL bytes. The same viewer works in editor previews when the editor can reach both the page assets and the Dropper file URL.
 

@@ -161,11 +161,30 @@ func TestMDVideoPlugin_ProcessPost_DropperSTLImage(t *testing.T) {
 		`data-markata-camera-view="iso-front-left-top"`,
 		`data-markata-nav-layout`,
 		`<option value="solidworks">SolidWorks</option>`,
-		`class="md-3d-model-fullscreen"`,
+		`<div class="md-3d-model-toolbar">`,
+		`<div class="md-3d-model-actions" role="group" aria-label="Viewport actions">`,
+		`<button class="md-3d-model-home" type="button" data-markata-camera-view="iso" aria-label="Home view" title="Home view">`,
+		`<span>Home</span>`,
+		`<button class="md-3d-model-fit" type="button" aria-label="Fit view" title="Fit view" disabled>`,
+		`<button class="md-3d-model-fullscreen"`,
+		`<button class="md-3d-model-close"`,
+		`<details class="md-3d-model-help"><summary aria-label="Navigation help">Help</summary>`,
+		`<div class="md-3d-model-bindings" data-markata-nav-bindings role="list" aria-label="Mouse navigation shortcuts">`,
 	} {
 		if !strings.Contains(post.ArticleHTML, want) {
 			t.Errorf("STL preview is missing %q: %s", want, post.ArticleHTML)
 		}
+	}
+	stageStart := strings.Index(post.ArticleHTML, `<div class="md-3d-model-stage">`)
+	actionsStart := strings.Index(post.ArticleHTML, `<div class="md-3d-model-actions"`)
+	toolbarStart := strings.Index(post.ArticleHTML, `<div class="md-3d-model-toolbar">`)
+	stageEnd := strings.Index(post.ArticleHTML, `</div></div><div class="md-3d-model-toolbar">`)
+	if stageStart < 0 ||
+		actionsStart < stageStart ||
+		toolbarStart < actionsStart ||
+		stageEnd < actionsStart ||
+		stageEnd > toolbarStart {
+		t.Errorf("viewport actions should be inside the stage and before the toolbar: %s", post.ArticleHTML)
 	}
 	if strings.Contains(post.ArticleHTML, "width=400") || strings.Contains(post.ArticleHTML, "model.STL?token=secret") {
 		t.Fatalf("source sizing should be replaced with poster dimensions: %s", post.ArticleHTML)

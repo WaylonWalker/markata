@@ -14,6 +14,13 @@ and author actual `chartjs` fenced JSON. Numerical charts complement
 The skill is vendor-neutral: do not copy proprietary chat-chart syntax
 into a Markata Markdown page.
 
+For writing checks, use `markata prose check path/to/post.md`. To include local
+Harper spelling and grammar suggestions, add `--harper` when Harper is
+installed. For intentional technical vocabulary, `markata prose dictionary
+add Word path/to/post.md` records a case-insensitive accepted word in the
+project's `.markata-prose.json`; it does not suppress grammar findings or edit
+the post.
+
 **A visually designed article is neither Mermaid-plus-table nor
 a wall of cards, but a balanced sequence of useful visual roles.** A workflow
 may need a compact overview, a `road steps` sequence, a distinct
@@ -82,9 +89,12 @@ Use Markdown image syntax for STL files on a trusted Dropper host:
 Markata renders a WebP poster from Dropper's preview API. Selecting the poster
 loads the STL and an interactive browser viewer in the same page. Drag or use
 arrow keys to rotate. Scroll or press **+**/**−** to zoom; press **0** to
-reset. The site build and editor preview use the same rendering. Dropper must
-allow the page origin through CORS. Local STL files and files on untrusted
-hosts stay unchanged.
+reset to isometric. Use **Home** to restore the isometric view; the stage
+overlay provides **Fit**, **Full screen**, and **Close**. Choose a mouse layout
+below the viewer and expand **Help** to see its chords and the active chord.
+The site build and editor preview use the same rendering. Dropper must allow
+the page origin through CORS. Local STL files and files on untrusted hosts stay
+unchanged.
 
 ## Native Markdown tabs
 
@@ -412,3 +422,7 @@ When the current selector matches `app=web`, Send waits until the endpoint count
 equals the Ready Pod snapshot, including after repair. Keep repair failures
 visible in the action's live status if endpoint convergence fails after the
 selector changes.
+
+## Terminal and engineering reports
+
+Use `md-terminal` around separate command and output fences, with optional `data-label`, `data-exit-code` and `data-duration-ms`. Include metadata only from actual observed evidence; if unknown, omit it. Never fabricate successful exits or present a recorded transcript as live. Strip control sequences and secrets before publishing. Compose multiple steps with existing Markdown headings, roads or collapsible admonitions.

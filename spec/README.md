@@ -57,6 +57,7 @@ The docs explain *why* and *usage* - user-friendly guides, examples, tutorials.
 | `EXCALIDRAW.md` | `docs/guides/excalidraw-editor.md` |
 | `EXCALIDRAW_RENDERING.md` | `docs/reports/excalidraw-renderer-comparison.md` |
 | `EDITOR_COMMAND_PALETTE.md` | `docs/guides/editor-command-palette.md` |
+| `PROSE.md` | `docs/reference/cli.md` |
 
 **Documentation lives in `docs/` and is built as part of the site itself.**
 
@@ -72,6 +73,7 @@ The docs explain *why* and *usage* - user-friendly guides, examples, tutorials.
 | [EXCALIDRAW.md](./spec/EXCALIDRAW.md) | Excalidraw scene format and workbench authoring behavior |
 | [EDITOR_WORKSPACE.md](./spec/EDITOR_WORKSPACE.md) | Editor workspace, local access, hosted ForwardAuth boundary, and mutations |
 | [EDITOR_COMMAND_PALETTE.md](./spec/EDITOR_COMMAND_PALETTE.md) | Shared Markdown commands and contextual writing prompts |
+| [PROSE.md](./spec/PROSE.md) | Project prose preferences and accepted spelling words |
 | [EXCALIDRAW_RENDERING.md](./spec/EXCALIDRAW_RENDERING.md) | Browserless static rendering contract and renderer comparison |
 | [CLI_LIST.md](./spec/CLI_LIST.md) | CLI list command and output formats |
 | [CLI_SITE_DIR.md](./spec/CLI_SITE_DIR.md) | Cross-directory site selection and agent workflows |

@@ -5595,6 +5595,16 @@ body.reader-mode::after {
     color: var(--color-text-muted);
   }
 
+  /* Chart.js sizes a responsive canvas from this box, which holds only the
+     canvas. Set --chartjs-height for a fixed chart height. Zero specificity, so
+     a host page's own .chartjs-canvas rules win. */
+  :where(.chartjs-canvas) {
+    position: relative;
+    min-width: 0;
+    max-width: 100%;
+    height: var(--chartjs-height, auto);
+  }
+
   .post-content .chartjs-figure canvas {
     max-width: 100%;
   }
@@ -5828,5 +5838,36 @@ body.reader-mode::after {
     .post-content .md-tabs .md-tab { display: block !important; overflow: visible; break-inside: avoid; }
     .post-content .md-tabs .md-tab + .md-tab { border-top: 1px solid var(--color-border); }
     .post-content .md-tabs .md-tab-fallback-label { display: block !important; }
+  }
+}
+
+@layer components {
+  .post-content .md-terminal {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg, .75rem);
+    padding: .8rem;
+    min-width: 0;
+  }
+  .post-content .md-terminal-summary {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: .35rem .8rem;
+    font-size: .85em;
+    margin-block-end: .75rem;
+  }
+  .post-content .md-terminal-summary strong {
+    flex: 1 1 auto;
+    overflow-wrap: anywhere;
+  }
+  .post-content .md-terminal-zero {
+    color: var(--color-success, var(--color-text));
+  }
+  .post-content .md-terminal-nonzero {
+    color: var(--color-error, var(--color-text));
+  }
+  .post-content .md-terminal-duration {
+    color: var(--color-text-muted);
+    font-variant-numeric: tabular-nums;
   }
 }

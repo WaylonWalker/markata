@@ -1346,9 +1346,10 @@ the page. Drag to tumble freely without pole locking. Use the view cube to snap
 to six faces or eight isometric corners. Dragging the cursor down tilts the
 camera upward; dragging up tilts it downward, following CAD conventions. Press
 **0** for isometric, **1** for front, **2** for
-top, or **3** for right. Select **Fit view** or press **F** to frame the model.
-Choose one of the five mouse navigation layouts in the footer; it highlights
-the active chord. Select **Full screen** to expand the viewer. Scroll or press
+top, or **3** for right. Choose one of the five mouse navigation layouts below
+the viewer, then expand **Help** to see its mouse chords and the active chord.
+Use **Home** to restore the isometric view. The stage overlay provides **Fit**,
+**Full screen**, and **Close**; press **F** to frame the model. Scroll or press
 **+**/**−** to zoom. Dropper must allow the
 page origin through CORS. This works in site builds and editor previews. Local
 STL files and files on untrusted hosts stay as ordinary image links.
