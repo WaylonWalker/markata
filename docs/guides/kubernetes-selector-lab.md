@@ -159,6 +159,9 @@ verified or supported.
 
 ## Readiness probe fixture for adapter development
 
+For an article-authoring walkthrough of the readiness comparison and its
+controls, see the [readiness lab guide](/docs/guides/kubernetes-readiness-lab/).
+
 The readiness fixture is available in the repository adapter. The article
 fences listed in this guide still select the two selector fixtures.
 
