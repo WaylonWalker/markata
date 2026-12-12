@@ -343,3 +343,7 @@ When the current selector matches `app=web`, Send waits until the endpoint count
 equals the Ready Pod snapshot, including after repair. Keep repair failures
 visible in the action's live status if endpoint convergence fails after the
 selector changes.
+
+## Published code diffs
+
+Use a `diff` fence inside `md-diff` for a single-file unified patch with computed addition/deletion counts. Provide actual hunk headers and original patch lines; do not fabricate counts. Use the existing fence title syntax for filenames. This is a static report, not an editor or apply action.

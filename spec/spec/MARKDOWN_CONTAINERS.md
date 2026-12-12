@@ -200,3 +200,7 @@ Implementations SHOULD test at minimum:
 ## Searchable tables
 
 A `md-table` container with one direct simple table (one body, rectangular cells) opts in to client-side case-insensitive substring search across all cells or a selected column. It MUST preserve the source table, sorting, authored hidden rows, and complete no-JS/print output. Controls MUST be keyboard accessible, report the visible row count, and initialize idempotently during partial navigation and preview updates. Unsupported shapes remain readable ordinary tables. Search MUST NOT execute code, persist reader input, or make network requests.
+
+## Published unified diffs
+
+An `md-diff` container with exactly one direct `diff` fence MAY render a static addition/deletion summary only when all unified hunk lengths validate. Metadata headers MUST NOT count as edits. The original fence MUST remain unchanged, readable and copyable. Malformed/unsupported or oversized patches MUST NOT get a misleading summary. No repository access, patch application or executable behavior is implied.
