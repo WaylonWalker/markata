@@ -21,6 +21,9 @@ const (
 	inventorySource     = "src"
 	inventoryImageTag   = "img"
 	inventoryYouTubeTag = "lite-youtube"
+	inventoryHref       = "href"
+	inventoryEmbedAttr  = "data-markata-embed"
+	inventoryEmbedValue = "external"
 )
 
 type feedInventoryRow struct {
@@ -66,15 +69,22 @@ func inventoryKind(raw string) string {
 	return ""
 }
 
-func (c inventoryCollector) collectToken(token html.Token) {
+func tokenAttrs(token html.Token) map[string]string {
 	attrs := make(map[string]string, len(token.Attr))
 	for _, attr := range token.Attr {
 		attrs[attr.Key] = attr.Val
 	}
+	return attrs
+}
+
+func (c inventoryCollector) collectToken(tag string, attrs map[string]string, inEmbedCard bool) {
 	src := attrs[inventorySource]
-	switch token.Data {
+	switch tag {
 	case inventoryImageTag:
-		c.add(inventoryImages, src)
+		// A link-preview image belongs to the linked page, not this post.
+		if !inEmbedCard {
+			c.add(inventoryImages, src)
+		}
 	case inventoryVideoField:
 		c.add(inventoryVideos, src)
 	case inventoryAudio:
@@ -82,8 +92,8 @@ func (c inventoryCollector) collectToken(token html.Token) {
 	case "model-viewer":
 		c.add(inventoryModels, src)
 	case "a":
-		if inventoryKind(attrs["href"]) == inventoryModels {
-			c.add(inventoryModels, attrs["href"])
+		if inventoryKind(attrs[inventoryHref]) == inventoryModels {
+			c.add(inventoryModels, attrs[inventoryHref])
 		}
 	case "source":
 		kind := inventoryKind(src)
@@ -97,17 +107,74 @@ func (c inventoryCollector) collectToken(token html.Token) {
 	}
 }
 
+func (c inventoryCollector) total() int {
+	total := 0
+	for _, count := range c.counts {
+		total += count
+	}
+	return total
+}
+
+// isEmbedCard matches the external embed card wrapper, the same marker the
+// image index uses to exclude link-preview images.
+func isEmbedCard(attrs map[string]string) bool {
+	value := strings.ToLower(strings.TrimSpace(attrs[inventoryEmbedAttr]))
+	return value == "true" || value == inventoryEmbedValue
+}
+
+// embedCard tracks one open external embed card while tokenizing.
+type embedCard struct {
+	depth  int
+	before int
+	href   string
+}
+
 func (c inventoryCollector) collectArticle(article string) {
 	z := html.NewTokenizer(strings.NewReader(article))
+	var card *embedCard
 	for {
 		typ := z.Next()
-		if typ == html.ErrorToken {
+		switch typ {
+		case html.ErrorToken:
 			return
-		}
-		if typ == html.StartTagToken || typ == html.SelfClosingTagToken {
-			c.collectToken(z.Token())
+		case html.StartTagToken, html.SelfClosingTagToken:
+			token := z.Token()
+			attrs := tokenAttrs(token)
+			if card == nil {
+				if typ == html.StartTagToken && isEmbedCard(attrs) {
+					card = &embedCard{depth: 1, before: c.total()}
+					continue
+				}
+				c.collectToken(token.Data, attrs, false)
+				continue
+			}
+			if typ == html.StartTagToken && !htmlVoidElements[token.Data] {
+				card.depth++
+			}
+			if token.Data == "a" && card.href == "" {
+				card.href = attrs[inventoryHref]
+			}
+			c.collectToken(token.Data, attrs, true)
+		case html.EndTagToken:
+			if card == nil {
+				continue
+			}
+			card.depth--
+			if card.depth == 0 {
+				// A card without its own iframe or video is one link embed.
+				if c.total() == card.before {
+					c.add(inventoryEmbeds, card.href)
+				}
+				card = nil
+			}
+		case html.TextToken, html.CommentToken, html.DoctypeToken:
 		}
 	}
+}
+
+var htmlVoidElements = map[string]bool{
+	"area": true, "base": true, "br": true, "col": true, "embed": true, "hr": true, inventoryImageTag: true,
+	"input": true, "link": true, "meta": true, "source": true, "track": true, "wbr": true,
 }
 
 func (c inventoryCollector) collectFrontmatter(extra map[string]interface{}) {

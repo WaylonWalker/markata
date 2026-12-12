@@ -3,8 +3,10 @@ package plugins
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/WaylonWalker/markata/pkg/models"
+	"github.com/WaylonWalker/markata/pkg/templates"
 )
 
 func TestSplitFeedRenderablePosts_PartitionsVisibleAndRenderablePosts(t *testing.T) {
@@ -98,6 +100,27 @@ func TestSafeFeedPost_ScrubsPrivateContentAndSecrets(t *testing.T) {
 	}
 	if safe.Extra["category"] != "notes" {
 		t.Fatal("safe authored metadata was not retained")
+	}
+}
+
+func TestSafeFeedPost_KeepsTimePrecisionOnly(t *testing.T) {
+	zone := time.FixedZone("", -6*60*60)
+	for _, tc := range []struct {
+		raw  string
+		want string
+	}{
+		{"date: 2026-12-05T10:30:00-06:00\nsecret: private value", "second"},
+		{"date: '2026-12-05 10:30'\nsecret: private value", "minute"},
+		{"date: 2026-12-05\nsecret: private value", ""},
+	} {
+		stamp := time.Date(2026, 12, 5, 10, 30, 0, 0, zone)
+		safe := safeFeedPost(&models.Post{Private: true, Date: &stamp, RawFrontmatter: tc.raw})
+		if strings.Contains(safe.RawFrontmatter, "secret") {
+			t.Fatalf("private frontmatter was retained: %q", safe.RawFrontmatter)
+		}
+		if got := templates.PostsToMaps([]*models.Post{safe})[0]["feed_time_precision"]; got != tc.want {
+			t.Errorf("%q: feed_time_precision = %v, want %q", tc.raw, got, tc.want)
+		}
 	}
 }
 

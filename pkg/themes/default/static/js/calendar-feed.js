@@ -18,6 +18,11 @@
     'dropper-dev.wayl.one'
   ]);
 
+  // Smallest preview height worth showing: the date line plus a post row.
+  const minPreviewHeight = 128;
+  // Grace period for moving the pointer across the gap into a hover preview.
+  const hoverCloseDelay = 150;
+
   const pad2 = (value) => String(value).padStart(2, '0');
   const dateKey = (year, month, day) => `${year}-${pad2(month + 1)}-${pad2(day)}`;
 
@@ -153,11 +158,15 @@
     preview.style.maxWidth = `${Math.max(0, width - 2 * edge)}px`;
     const naturalHeight = preview.scrollHeight + preview.offsetHeight - preview.clientHeight;
     const opensAbove = naturalHeight > below && above > below;
-    preview.style.maxHeight = `${opensAbove ? above : below}px`;
+    // In a short viewport neither side may fit a readable preview; keep a
+    // usable minimum and let it overlap the day rather than show a strip.
+    const minHeight = Math.min(naturalHeight, minPreviewHeight, Math.max(0, height - 2 * edge));
+    preview.style.maxHeight = `${Math.max(opensAbove ? above : below, minHeight)}px`;
     const rect = preview.getBoundingClientRect();
     const left = Math.max(edge, Math.min(anchor.left + (anchor.width - rect.width) / 2, width - edge - rect.width));
+    const top = opensAbove ? anchor.top - gap - rect.height : anchor.bottom + gap;
     preview.style.left = `${left}px`;
-    preview.style.top = `${Math.max(edge, opensAbove ? anchor.top - gap - rect.height : anchor.bottom + gap)}px`;
+    preview.style.top = `${Math.max(edge, Math.min(top, height - edge - rect.height))}px`;
   }
 
   function showPreview(details) {
@@ -341,7 +350,11 @@
     };
 
     const openExclusive = (details, interaction = 'interactive') => {
-      if (details.open) return;
+      if (details.open) {
+        // Keyboard focus pins a preview that hover opened.
+        if (interaction !== 'hover') delete details.dataset.calendarHoverPreview;
+        return;
+      }
       ensurePreview(details);
       for (const candidate of root.querySelectorAll('.calendar-day details[open]')) {
         if (candidate !== details) closeDay(candidate);
@@ -352,11 +365,38 @@
       showPreview(details);
     };
 
+    // The top-layer preview stays a DOM descendant of its details, so pointer
+    // events from either the day or the preview bubble through it.
+    let hoverClose = null;
+    const cancelHoverClose = () => {
+      if (!hoverClose) return;
+      window.clearTimeout(hoverClose.timer);
+      hoverClose = null;
+    };
+    const scheduleHoverClose = (details) => {
+      cancelHoverClose();
+      const timer = window.setTimeout(() => {
+        hoverClose = null;
+        if (details.dataset.calendarHoverPreview === 'true' && !details.matches(':hover')) closeDay(details);
+      }, hoverCloseDelay);
+      hoverClose = { details, timer };
+    };
+
     calendar.addEventListener('pointerover', (event) => {
+      const hovered = event.target.closest('.calendar-day details');
+      if (hoverClose && hovered === hoverClose.details) cancelHoverClose();
       if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
       const summary = event.target.closest('.calendar-day details > summary');
       if (!summary || !calendar.contains(summary)) return;
       openExclusive(summary.parentElement, 'hover');
+    });
+
+    calendar.addEventListener('pointerout', (event) => {
+      if (event.pointerType === 'touch') return;
+      const details = event.target.closest('.calendar-day details');
+      if (!details || details.dataset.calendarHoverPreview !== 'true') return;
+      if (event.relatedTarget instanceof Node && details.contains(event.relatedTarget)) return;
+      scheduleHoverClose(details);
     });
 
     calendar.addEventListener('focusin', (event) => {
@@ -592,11 +632,13 @@
     if (event.target instanceof Element && event.target.closest('.calendar-day-preview')) return;
     repositionOpenDays();
   }, { capture: true, passive: true });
+  // Capture so outside controls that stop propagation (theme picker, sidebar
+  // toggles) still dismiss a preview that would otherwise sit above them.
   document.addEventListener('click', (event) => {
     for (const details of openDays()) {
       if (!details.contains(event.target)) closeDay(details);
     }
-  });
+  }, true);
   document.addEventListener('focusout', (event) => {
     // A null relatedTarget can mean a pointer interaction with a scrollbar
     // or focus leaving the browser; neither should dismiss a reading preview.

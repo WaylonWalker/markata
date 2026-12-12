@@ -212,10 +212,64 @@ observed before fetching origin; a newer receipt written by a concurrent
 request MUST NOT silently become that request's baseline during a retry.
 The receipt MUST NOT alter the editor's active
 branch, index, worktree, or the source file.
+
+**Resolving a same-post review.** A review-required response MUST include
+`remote_head`, the fetched origin commit whose copy of the post the writer is
+shown, and two flags:
+
+- `remote_readable` is true when origin's copy was inspected: it was loaded,
+  or origin has no file at that path. When it is false, `remote_exists` and
+  `remote_source` carry no information. The review MUST NOT present the post
+  as missing on origin, MUST NOT show a comparison, and MUST show the message,
+  which explains that the origin copy could not be loaded.
+- `resolvable` is true only for a conflict over this post that a version
+  choice settles: origin changed the post, or origin has a different history.
+  It MUST be false when `remote_readable` is false, and for workspace problems
+  (staged changes, overlapping or colliding files, unpublished commits, a
+  failed fast-forward) and for rebase recovery reports. Those messages carry
+  their own instructions and MUST be shown without version-choice text.
+
+Only when both flags are true, the review screen MUST offer these actions next
+to the comparison:
+
+- **Publish my version** sends the saved draft again with `reviewed_origin`
+  set to that `remote_head`. Use it to keep the saved draft, or after merging
+  the origin changes into the draft by hand.
+- **Use origin version** replaces the editor draft with the origin copy and
+  saves it. It publishes nothing. The editor MAY keep that `remote_head` for
+  the post in memory and send it as `reviewed_origin` with the next publish of
+  that post, because the draft now derives from that origin copy. This action
+  is unavailable when origin has no copy of the post.
+- **Back to editing** closes the comparison without a baseline change. The
+  next publish compares with origin again, so the writer can merge by hand and
+  then choose Publish my version.
+
+`reviewed_origin` is optional. A value that is not a full commit hash MUST be
+rejected with HTTP 400. The publisher MUST use it as the comparison baseline, ahead of the receipt and
+the merge base, only when it is the fetched origin head or one of its
+ancestors. Otherwise the publisher MUST ignore it. The same-path rule still
+applies to that baseline: if origin changed the post after the reviewed
+commit, the request MUST return review-required with the new `remote_head`. A
+stale review can therefore never overwrite an origin edit that the writer has
+not seen. A confirmed push then records the pushed commit as the post's
+receipt, so later publishes proceed without another review until origin edits
+the post again. `reviewed_origin` MUST NOT change the editor branch, index,
+worktree, or source file.
+
 If origin advances between candidate creation and push, fetch and retry with
 the same source snapshot a bounded number of times. A same-path race becomes
 review-required. A confirmed push reports awaiting deployment until the
 deployed source revision is verified.
+
+After a failed push, the publisher MUST read the remote branch again before
+classifying the failure. It is a race only when the branch moved away from the
+candidate's parent. When the branch still points to that parent, origin refused
+the update (for example branch protection, a pre-receive hook, or a token
+without write access). The request MUST then stop without retrying and return
+HTTP 403 with a distinct message that names those likely causes and says the
+saved draft is unchanged. The message MUST NOT include Git or hook output,
+because that output can contain credentials. The hosted publisher reports the
+same distinction as `origin rejected the push` or `remote branch changed`.
 
 The detailed local Commit and Push controls remain Git-oriented tools. The
 primary Publish path uses the isolated transaction described above.
@@ -269,6 +323,32 @@ receive Git credentials or select a remote/refspec. Sync MUST update only the
 current local branch and worktree. It MUST reject an in-progress Git operation
 or staged changes. A successful response identifies the resulting local HEAD.
 
+Each sync phase MUST have its own time budget: the local checks, the remote
+fetch, the Git command that changes the checkout (fast-forward or rebase), and
+recovery. A slow fetch MUST NOT shorten the rebase budget. Once Git starts
+changing the checkout, a closed browser request MUST NOT stop it. When a
+checkout budget expires, the server MUST first ask Git to stop cleanly so it
+removes its lock files. Only if Git does not exit may the server kill it.
+Windows supports only the kill, and there `git.exe` is often a launcher that
+runs the real Git as a child. The server MUST stop the whole process tree,
+because killing only the launcher leaves the real Git changing the checkout
+while recovery runs.
+
+Before a rebase, the server MUST record the tracked saved drafts as a stash
+commit under `refs/markata/publish-sync/drafts/<commit>`. Git's autostash
+alone is not enough: a killed Git process can leave the drafts reachable only
+from interrupted rebase state. If the rebase fails or is stopped, recovery
+MUST use a new budget, not the expired one. It MUST run `git rebase --abort`
+and confirm that HEAD, the branch, the saved post, and every tracked draft
+match the state before the sync. When it confirms this, it MUST delete the
+backup ref and report that the sync was undone. When abort fails or the state
+cannot be confirmed, it MUST keep the backup ref and return `review-required`
+with a message that names the reviewed post's commit, the drafts commit and
+its ref, any stale `index.lock` to delete, and the commands to finish:
+`git rebase --abort`, then `git stash apply <commit>` if drafts are still
+missing. A successful sync MUST also confirm the drafts before it deletes the
+backup ref.
+
 Power users MAY opt into Git details and a full Pierre source diff. The default
 experience must be a rendered content review. A rich unified rendered diff must
 respect paragraph, heading, list, table, code, image, container and frontmatter
@@ -291,7 +371,11 @@ Sync coverage MUST verify fast-forward with a saved draft on another path,
 rebase of one reviewed page commit across an unrelated remote commit, and a
 same-page conflict that shows both versions without changing local HEAD or
 working source. Staged changes, multiple local commits, and overlapping saved
-paths MUST remain unchanged and block automatic sync.
+paths MUST remain unchanged and block automatic sync. Interrupted-rebase
+coverage MUST stall a real rebase after the autostash and check three cases:
+a stopped rebase that recovery fully undoes; a hard-killed rebase whose abort
+fails, where the reported steps restore the drafts; and a fetch that spends
+its whole budget without starving the rebase.
 
 
 ## Publishing implementation progress (experimental stack)
@@ -350,6 +434,30 @@ commit's parent. The publisher MUST verify the remote points to the requested
 commit after pushing. If a retry finds that the remote already points to that
 exact reviewed commit, it MUST acknowledge the existing push as successful
 without pushing again.
+
+The editor can write the shared checkout's `.git/config`, so the publisher
+MUST NOT let that file affect any command that holds the SSH key. Every
+network command (`ls-remote`, `fetch`, `push`) MUST run in a throwaway Git
+directory that the publisher creates and configures. That directory shares
+only the checkout's object store and shallow boundary; it MUST NOT read the
+checkout's config, so `url.*.insteadOf`, `url.*.pushInsteadOf`, `remote.*`,
+`protocol.*`, `core.alternateRefsCommand`, and config includes have no effect.
+It MUST disable automatic garbage collection and maintenance, because it holds
+none of the checkout's refs. After a fetch, the publisher writes only its sync
+ref back to the checkout. Every publisher Git command MUST set
+`GIT_ALLOW_PROTOCOL` to the configured transport (`ssh`), its own
+`GIT_SSH_COMMAND` and `GIT_SSH_VARIANT`, and command-line overrides for
+`core.hooksPath` and `core.fsmonitor`. System and global Git config and
+inherited `GIT_*` and `SSH_*` variables MUST be ignored.
+
+Commit verification (`rev-list`, `diff-tree`, `ls-tree` on the candidate) MUST
+run in the same throwaway directory as the push, so it inspects exactly the
+objects the push transfers. The checkout's `refs/replace/*` and `info/grafts`
+are editor-writable and could otherwise show verification a different commit
+graph. Every publisher Git command MUST also set `GIT_NO_REPLACE_OBJECTS=1` and
+`GIT_GRAFT_FILE=/dev/null`. Remaining local plumbing in the checkout
+(`rev-parse`, `symbolic-ref`, `config --get`, `update-ref`) MUST NOT contact a
+remote.
 
 The publisher MUST log each accepted or rejected push with the branch, short
 commit ID, and outcome. Logs MUST NOT include document source, authentication

@@ -1,0 +1,16 @@
+[markata-go]
+title = "Kubernetes field notes"
+description = "A local selector troubleshooting lab"
+url = "http://localhost:8235"
+hooks = ["default", "experimental_kubernetes_labs"]
+output_dir = "output"
+
+[markata-go.glob]
+patterns = ["pages/*.md"]
+
+[markata-go.tailwind]
+include = false
+build = false
+
+[markata-go.search]
+enabled = false

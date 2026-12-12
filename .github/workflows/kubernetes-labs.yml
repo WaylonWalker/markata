@@ -1,0 +1,71 @@
+name: Kubernetes labs runtime
+
+on:
+  pull_request:
+    paths:
+      - "tools/kubernetes-labs/**"
+      - "pkg/plugins/kubernetes_lab*"
+      - "pkg/plugins/kubernetes_lab_assets/**"
+      - "pkg/plugins/code_fence.go"
+      - "pkg/plugins/registry.go"
+      - "pkg/themes/default/templates/post.html"
+      - "templates/post.html"
+      - "pkg/plugins/image_library.go"
+      - "spec/spec/KUBERNETES_LABS.md"
+      - ".github/workflows/kubernetes-labs.yml"
+  push:
+    branches: [main]
+    paths:
+      - "tools/kubernetes-labs/**"
+      - "pkg/plugins/kubernetes_lab*"
+      - "pkg/plugins/kubernetes_lab_assets/**"
+      - "pkg/plugins/code_fence.go"
+      - "pkg/plugins/registry.go"
+      - "pkg/themes/default/templates/post.html"
+      - "templates/post.html"
+      - "pkg/plugins/image_library.go"
+      - "spec/spec/KUBERNETES_LABS.md"
+      - ".github/workflows/kubernetes-labs.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tools/kubernetes-labs/package-lock.json
+      - id: chrome
+        uses: browser-actions/setup-chrome@v1
+      - name: Install locked dependencies
+        working-directory: tools/kubernetes-labs
+        run: npm ci
+      - name: Check, test and bundle
+        working-directory: tools/kubernetes-labs
+        run: |
+          npm run check
+          npm test
+          npm run build
+      - name: Run offline Chromium smoke against the bundle
+        working-directory: tools/kubernetes-labs
+        env:
+          CHROMIUM_BIN: ${{ steps.chrome.outputs.chrome-path }}
+        run: npm run test:browser
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Build and exercise the selector article
+        working-directory: tools/kubernetes-labs
+        env:
+          CHROMIUM_BIN: ${{ steps.chrome.outputs.chrome-path }}
+        run: |
+          npm run build:article
+          git diff --exit-code -- ../../pkg/plugins/kubernetes_lab_assets ../../pkg/plugins/kubernetes_lab_fixtures.json
+          go build -o "$RUNNER_TEMP/markata-lab" ../../cmd/markata-go
+          (cd article && "$RUNNER_TEMP/markata-lab" build)
+          npm run test:article
