@@ -96,6 +96,8 @@ try {
   if (article) {
     const { checkArticle } = await import("./article-smoke.mjs");
     await checkArticle({ command, evaluate, until, requests, exceptions, origin: `http://localhost:${port}` });
+    const { checkEmbedding } = await import("./embedding-smoke.mjs");
+    await checkEmbedding({ command, evaluate, until, requests, origin: `http://localhost:${port}` });
   } else {
     const appURL = `http://localhost:${port}/`;
     await command("Page.navigate", { url: appURL });

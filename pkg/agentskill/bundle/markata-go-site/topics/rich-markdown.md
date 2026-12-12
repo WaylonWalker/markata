@@ -84,8 +84,15 @@ The experimental site hook and standalone renderer are separate opt-ins.
 Standalone Go rendering defaults to inert `k8s-*` code; Go hosts can choose
 `StandaloneOptions.KubernetesLabs: "static"` for read-only fixture descriptions
 and recorded evidence without lab scripts. Inspect `kubernetes_labs_modes`
-before choosing a mode. Interactive core markup/assets are an integration
-seam, not advertised embedded-runtime support yet. Do not assume CLI, Python,
+before choosing a mode. Go also advertises experimental `"interactive"`:
+preserve separate, non-nested `data-markata-k8s-scope` roots, install ordered
+assets, and await `globalThis.markataKubernetesLabs.dispose(root)` before
+replacing content. Each root owns its own two-cluster budget, including
+starting and draining work. Inline engine delivery uses the version-1
+`markataKubernetesEngine` global; linked delivery lazily imports the engine
+beside the article module on explicit Start. Never add an authored engine URL
+override. Cleanup failures must be handled and retried, not treated as success.
+The S7 security gate remains pending. Do not assume CLI, Python,
 stdio, or WASM option bindings are available merely because Go supports it.
 
 Standalone rendering never resolves `source`, even with workspace config.

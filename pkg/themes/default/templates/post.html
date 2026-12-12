@@ -94,7 +94,7 @@
 <div class="canonical-document-shell">
     <article class="canonical-document">
         <h1 class="canonical-document__title">{{ post.title_html | safe }}</h1>
-        <div class="post-content e-content">
+        <div class="post-content e-content"{% if post.Extra.has_kubernetes_lab %} data-markata-k8s-scope{% endif %}>
             {{ body | safe }}
         </div>
     </article>
@@ -157,7 +157,7 @@
 
         {% include "components/editorial_history.html" %}
 
-        <div class="post-content e-content{% if post.css_class %} {{ post.css_class }}{% endif %}">
+        <div class="post-content e-content{% if post.css_class %} {{ post.css_class }}{% endif %}"{% if post.Extra.has_kubernetes_lab %} data-markata-k8s-scope{% endif %}>
             {% include "partials/post-photo-media.html" %}
             {{ body | safe }}
         </div>

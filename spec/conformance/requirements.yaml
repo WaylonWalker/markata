@@ -112,7 +112,7 @@ requirements:
     tests:
       - pkg/plugins/standalone_kubernetes_labs_test.go
     status: partial
-    notes: E1 Go core implements default-off/static modes and safe atomic diagnostics. Interactive markup is an integration seam; adapter bindings and embedded runtime remain pending. Source declarations stay inert in off and receive source-not-supported in enabled modes without resolution.
+    notes: E1/E2 Go core implements default-off/static/interactive modes and safe atomic diagnostics with an embedded runtime. Adapter bindings remain pending. Source declarations stay inert in off and receive source-not-supported in enabled modes without resolution.
   - id: LAB_EMBED-002
     level: MUST
     scope: markata-go
@@ -121,16 +121,24 @@ requirements:
     implementation:
       - pkg/plugins/standalone_kubernetes_labs.go
       - pkg/plugins/standalone_render.go
+      - pkg/plugins/kubernetes_lab_assets/article.mjs
     tests:
       - pkg/plugins/standalone_kubernetes_labs_test.go
+      - tools/kubernetes-labs/embedding.test.mjs
+      - tools/kubernetes-labs/embedding-smoke.mjs
     status: partial
-    notes: E1 emits linked asset IDs and inline engine/global modules with leading notices and exact CSP content bytes. Article runtime global-first resolution and reusable native/WASM asset export remain pending; size and latency budgets remain provisional.
+    notes: E1/E2 emits linked asset IDs and inline engine/global modules with leading notices and exact CSP content bytes; the article resolves the compatible global first and otherwise lazily imports its sibling engine. Reusable native/WASM asset export remains pending; size and latency budgets remain provisional.
   - id: LAB_EMBED-003
     level: MUST
     scope: markata-go
     summary: Embedded labs isolate shared state and draining cluster caps per explicit scope root and provide idempotent confirmed disposal for content replacement.
     spec: spec/spec/KUBERNETES_LABS.md
-    implementation: []
-    tests: []
-    status: planned
-    notes: Requires guarded custom-element registration, a shared versioned registry, and teardown independent of article ancestry or pagehide; not current article behavior.
+    implementation:
+      - pkg/plugins/kubernetes_lab_assets/article.mjs
+      - pkg/themes/default/templates/post.html
+      - templates/post.html
+    tests:
+      - tools/kubernetes-labs/embedding.test.mjs
+      - tools/kubernetes-labs/embedding-smoke.mjs
+    status: implemented
+    notes: E2 implements global-first lazy engine resolution, guarded registration and versioned registry reuse, explicit per-root sharing and starting/running/draining caps, and synchronous retirement with confirmed retryable disposal for attached or detached roots. Hosts must dispose each explicit root before replacing its content.

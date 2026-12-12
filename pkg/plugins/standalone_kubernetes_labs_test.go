@@ -392,7 +392,7 @@ func TestStandaloneKubernetesLabs_Assets(t *testing.T) {
 
 func TestStandaloneKubernetesLabs_Capabilities(t *testing.T) {
 	caps := GetStandaloneCapabilities()
-	if !reflect.DeepEqual(caps.KubernetesLabsModes, []string{"off", "static"}) {
-		t.Fatalf("do not advertise interactive before the embedded runtime lands: %v", caps.KubernetesLabsModes)
+	if !reflect.DeepEqual(caps.KubernetesLabsModes, []string{"off", "static", "interactive"}) {
+		t.Fatalf("advertise all implemented embedded runtime modes: %v", caps.KubernetesLabsModes)
 	}
 }

@@ -43,17 +43,15 @@ func GetStandaloneCapabilities() StandaloneCapabilities {
 	}
 	sort.Strings(features)
 	return StandaloneCapabilities{
-		SchemaVersion:    StandaloneSchemaVersion,
-		Renderer:         "markata-standalone",
-		Formats:          []string{"html_fragment"},
-		Options:          []string{"asset_base", "inline_assets", "unsafe", "mermaid_mode", "kubernetes_labs"},
-		Features:         features,
-		DiagramModes:     diagramModes,
-		AssetModes:       []string{"inline", "linked"},
-		LoadsSiteConfig:  false,
-		ExternalURLAudit: false,
-		// Interactive Go emission is available for runtime integration, but the
-		// bundled article module does not yet implement embedded scope ownership.
-		KubernetesLabsModes: []string{labModeOff, labModeStatic},
+		SchemaVersion:       StandaloneSchemaVersion,
+		Renderer:            "markata-standalone",
+		Formats:             []string{"html_fragment"},
+		Options:             []string{"asset_base", "inline_assets", "unsafe", "mermaid_mode", "kubernetes_labs"},
+		Features:            features,
+		DiagramModes:        diagramModes,
+		AssetModes:          []string{"inline", "linked"},
+		LoadsSiteConfig:     false,
+		ExternalURLAudit:    false,
+		KubernetesLabsModes: []string{labModeOff, labModeStatic, labModeInteractive},
 	}
 }

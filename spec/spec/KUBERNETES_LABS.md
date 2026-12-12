@@ -330,6 +330,15 @@ rendering. This is not general manifest, shell, or real-cluster support.
 These are baseline observations at main commit `9ea07343`, not claims that the
 embedding requirements below are implemented:
 
+The E1/E2 implementation supersedes the standalone and article-runtime
+observations below: Go now emits default-off/static/interactive modes,
+atomic diagnostics and ordered linked/inline assets; the article module uses
+global-first engine resolution, explicit scope ownership, guarded shared
+registration and confirmed `dispose(root)`. The site templates mark their
+existing content container as the explicit scope without changing site fence
+validation, source resolution or publication behavior. Transport bindings,
+reusable asset exports and the S7 security gate remain separate work.
+
 | Observation | Source |
 | --- | --- |
 | Standalone options and rendering do not invoke the lab fence pipeline; lab fences remain code and capabilities do not advertise labs. | `pkg/plugins/standalone_render.go` (`StandaloneOptions`, `Render`), `pkg/plugins/standalone_capabilities.go` |
