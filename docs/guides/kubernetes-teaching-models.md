@@ -10,9 +10,10 @@ tags:
 
 # Experimental teaching models
 
-This is a maintainer test seam, not an article component or a released
-site-author feature. Existing Kubernetes fences and articles do not activate it.
-The only profile is a trivial marker fixture:
+This experimental seam is not a released site-author feature. The marker
+profile is a maintainer fixture; the closed `job-v1` profile additionally backs
+the [finite Job lesson](kubernetes-job-lab.md). Ordinary existing Kubernetes
+fences do not activate it. The marker fixture works as follows:
 
 ```javascript
 import { openTeachingLab } from "./teaching.mjs";
@@ -71,7 +72,7 @@ No arbitrary images, commands, URLs, namespaces, manifests, or credentials
 are accepted. There is no native Job/CronJob, PVC/PV, StatefulSet, CNPG,
 Longhorn, persistent-volume mount, or headless-Service implementation.
 Future profiles require separate specifications, typed admission and measured
-limits; do not expand article allowlists to reach this seam.
+limits; do not expand article allowlists beyond the specified closed profiles.
 
 See the [lab specification](/spec/spec/kubernetes-labs/) and
 [selector guide](/guides/kubernetes-selector-lab/). Logical model budgets are

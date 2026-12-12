@@ -1070,3 +1070,59 @@ markata-k8s-scene { display: block; margin-block: 1.75rem 2.25rem; container-typ
 /* Without JavaScript, keep the diagram, the recorded sequence, and the YAML. */
 .k8s-scene[data-state="static"] .k8s-scene__tape,
 .k8s-scene[data-state="static"] .k8s-scene__controls { display: none; }
+/* Finite work uses the same stage, identity edges, state fills and tape as scenes. */
+markata-k8s-job { display: block; margin-block: 1.75rem 2.25rem; container-type: inline-size; }
+.k8s-job {
+  --job-attempt-1: var(--scene-pod-a); --job-attempt-2: var(--scene-pod-b);
+  --job-attempt-3: #0d9488; --job-attempt-4: #b45309; --job-attempt-5: #7c3aed; --job-attempt-6: #be185d;
+}
+:root[data-theme="dark"] .k8s-job, :root.dark .k8s-job {
+  --job-attempt-3: #2dd4bf; --job-attempt-4: #fbbf24; --job-attempt-5: #c4b5fd; --job-attempt-6: #f9a8d4;
+}
+.k8s-job .k8s-scene__main { gap: .8rem; }
+.k8s-job__stage { display: grid; gap: .8rem; padding: .85rem; }
+.k8s-job__score { display: flex; justify-content: space-between; align-items: center; gap: .75rem; min-height: 3rem; }
+.k8s-job__score > div { display: flex; align-items: baseline; gap: .5rem; }
+.k8s-job__score [data-job-count-label] { max-width: 13ch; font-size: .8rem; line-height: 1.25; color: var(--scene-ink); }
+.k8s-job__score .k8s-scene__count { display: inline-block; font-size: 2.4rem; }
+.k8s-job__score [data-tone="fail"] { color: var(--scene-fail-text); }
+.k8s-job__condition { border-radius: 999px; padding: .25rem .65rem; background: var(--scene-surface); font-size: .8rem; font-weight: 750; }
+.k8s-job__condition[data-condition="Complete"] { color: var(--scene-on-fill); background: var(--scene-ok-fill); }
+.k8s-job__condition[data-condition="Failed"] { color: var(--scene-on-fill); background: #fca5a5; }
+.k8s-job__pods { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: .6rem; font-size: .85rem; }
+.k8s-job__pod { align-content: start; gap: .5rem; box-shadow: none; }
+.k8s-job__pod[data-phase="Unknown"] { opacity: 1; }
+.k8s-job__pod[data-phase="Succeeded"] { background: color-mix(in srgb, var(--scene-ok) 9%, var(--scene-surface)); }
+.k8s-job__pod[data-phase="Failed"] { background: color-mix(in srgb, var(--scene-fail) 9%, var(--scene-surface)); }
+.k8s-job__pod .k8s-pod__head { flex-wrap: nowrap; gap: .4rem; }
+.k8s-job__pod .k8s-pod__name { font-size: .9rem; white-space: nowrap; }
+.k8s-job__pod .k8s-pod__badge { flex: none; color: var(--scene-ink); background: color-mix(in srgb, var(--pod-hue) 22%, var(--scene-surface)); }
+.k8s-job__chip { justify-self: start; font-size: .75rem; color: var(--scene-on-fill); background: var(--scene-wait-fill); }
+.k8s-job__chip::before { inline-size: .45rem; block-size: .45rem; background: currentColor; border: 0; }
+.k8s-job__pod[data-phase="Unknown"] .k8s-job__chip { color: var(--scene-ink); background: var(--scene-ground); }
+.k8s-job__pod[data-phase="Running"] .k8s-job__chip { background: #93c5fd; }
+.k8s-job__pod[data-phase="Running"] .k8s-job__chip::before { animation: k8s-job-working 1.1s ease-in-out infinite alternate; }
+.k8s-job__pod[data-phase="Succeeded"] .k8s-job__chip { background: var(--scene-ok-fill); }
+.k8s-job__pod[data-phase="Failed"] .k8s-job__chip { background: #fca5a5; }
+@keyframes k8s-job-working { from { opacity: .4; } to { opacity: 1; } }
+.k8s-job__timeline { gap: .4rem; }
+.k8s-job__markers { display: flex; flex-wrap: wrap; gap: .35rem; min-height: 1.7rem; }
+.k8s-job__marker { padding: .15rem .5rem; border-inline-start: 3px solid var(--pod-hue); border-radius: 999px; color: var(--scene-ink); background: var(--scene-ground); font-size: .75rem; font-weight: 650; }
+.k8s-job__timeline .k8s-scene__tape-track { min-height: 0; padding: .45rem .75rem .45rem .5rem; }
+.k8s-job__row { display: grid; grid-template-columns: 6rem minmax(0, 1fr); align-items: center; height: 24px; gap: .5rem; }
+.k8s-job__row-label { display: flex; align-items: center; gap: .4rem; font-size: .75rem; font-weight: 650; }
+.k8s-job__row-label::before { content: ""; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--pod-hue); }
+.k8s-job__track { position: relative; height: 24px; }
+.k8s-job__track::before { content: ""; position: absolute; inset-inline: 0; top: 11px; height: 1px; background: var(--scene-line); }
+.k8s-job__run { position: absolute; top: 8px; height: 8px; border-radius: 2px; background: var(--pod-hue); opacity: .6; }
+.k8s-job__mark { position: absolute; top: 4px; width: 6px; height: 16px; border-radius: 2px; transform: translateX(-3px); background: var(--pod-hue); }
+.k8s-job__mark[data-phase="Pending"], .k8s-job__mark[data-phase="Unknown"] { top: 8px; height: 8px; opacity: .6; }
+.k8s-job__mark[data-phase="Succeeded"] { background: var(--scene-ok); }
+.k8s-job__mark[data-phase="Failed"] { background: var(--scene-fail); }
+.k8s-job__axis { display: flex; justify-content: space-between; margin: 0 !important; padding-inline-start: 7rem; font-size: .75rem; color: var(--scene-muted); }
+.k8s-job .k8s-scene__controls button[data-operation="advance"] { color: var(--scene-ink); background: var(--scene-surface); }
+.k8s-job .k8s-scene__controls button[data-operation="reset"] { margin-inline-start: auto; border-color: var(--scene-line); color: var(--scene-muted); background: transparent; }
+.k8s-job .k8s-scene__yaml pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.k8s-job .k8s-scene__yaml code { color: var(--scene-ink); }
+.k8s-job [hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .k8s-job__pod, .k8s-job__chip { transition: none; } .k8s-job__chip::before { animation: none !important; } }

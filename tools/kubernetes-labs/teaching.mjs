@@ -1,12 +1,30 @@
-import { Cluster } from "@ngrok/webernetes";
+import { BaseImage, Cluster } from "@ngrok/webernetes";
 import { openLab } from "./runtime.mjs";
 import { createTeachingController } from "./teaching-controller.mjs";
+
+class FiniteSuccessImage extends BaseImage {
+  static imageName = "markata/finite-success";
+  static imageVersion = "1.0";
+  defaultCommand = ["task"];
+  async exec(ctx) {
+    await ctx.sleep(1000);
+    return 0;
+  }
+}
+
+class FiniteFailureImage extends FiniteSuccessImage {
+  static imageName = "markata/finite-failure";
+  async exec(ctx) {
+    await ctx.sleep(1000);
+    return 1;
+  }
+}
 
 export function openTeachingLab({
   experimental = false, profile, version, seed = 42, ...unsupported
 } = {}) {
   if (experimental !== true) throw new TypeError("Teaching profiles require experimental: true");
-  if (profile !== "marker-v1" || version !== 1 || Object.keys(unsupported).length) {
+  if (!["marker-v1", "job-v1"].includes(profile) || version !== 1 || Object.keys(unsupported).length) {
     throw new TypeError("Unsupported teaching profile, version or fields");
   }
   if (!Number.isSafeInteger(seed)) throw new TypeError("Teaching seed must be a safe integer");
@@ -16,13 +34,17 @@ export function openTeachingLab({
   const lab = openLab({ replicas: 0, seed,
     clusterFactory(options) {
       cluster = new Cluster(options);
+      if (profile === "job-v1") {
+        cluster.registerImage(FiniteSuccessImage);
+        cluster.registerImage(FiniteFailureImage);
+      }
       return cluster;
     },
   });
   const ready = lab.ready.then(() => {
     if (closed) throw new Error("Teaching generation is closed");
     cluster.clock.pause();
-    controller = createTeachingController(cluster, () => lab.close());
+    controller = createTeachingController(cluster, () => lab.close(), profile);
   }).catch(async error => {
     try { await lab.close(); }
     catch (cleanupError) { throw new AggregateError([error, cleanupError], "Teaching startup and teardown failed"); }
@@ -36,6 +58,7 @@ export function openTeachingLab({
   return Object.freeze({
     ready,
     createMarkers: inputs => current().createMarkers(inputs),
+    createJobs: inputs => current().createJobs(inputs),
     step: ms => current().step(ms),
     snapshot: () => current().snapshot(),
     subscribe: listener => current().subscribe(listener),

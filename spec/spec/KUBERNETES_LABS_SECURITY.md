@@ -219,7 +219,7 @@ adapter, generated bundle, and deployment boundary.
 
 #### Enforced teaching-model budgets (version 1)
 
-The separate experimental `marker-v1` teaching adapter enforces these logical
+The separate experimental `marker-v1` and `job-v1` teaching adapters enforce these logical
 limits per lab generation, independently of the provisional native/page targets
 below. Admission counts failed creation attempts and never refunds successful
 creation slots after deletion. No authored workload data or storage exists yet.
@@ -256,7 +256,21 @@ These limits do not enforce page-wide allocation, native-controller descendants,
 CPU-seconds, resident memory, active-wall lifetime, or an all-path network
 boundary. The fixture cannot make requests and has no external data inputs.
 Future storage/retry profiles MUST budget copies, backups and retained terminal
-objects separately before joining the closed profile set. The broader S7 gate
+objects separately before joining the closed profile set.
+The job-v1 subset reserves completions + backoffLimit attempts within the same
+six-creation ceiling. Its ownership/name associations and sticky terminal UID
+ledger are included in byte admission; no more than six terminal native Pod
+projections are retained. There is no retry timer or queue: a terminal informer
+event coalesces into the existing reconciliation timer. Whole-engine teardown
+removes every retained Pod. Node 22.23.3 / Webernetes 0.6.1 integration measurements
+at 250 ms steps: three failed attempts (backoffLimit 2) used 55 work units,
+a 1200-byte snapshot and 1010-byte retained projection; four successful
+completions with parallelism 2 used 49 units, a 1401-byte snapshot and 1211-byte
+retained projection. Active maxima were one and two respectively. No budget
+ceiling is increased; smaller repeated steps or event storms may exhaust work
+and explicitly invalidate the generation. These are logical JSON measurements,
+not heap or wall-lifetime guarantees.
+The broader S7 gate
 and all targets below remain provisional.
 
 The values in this table are **provisional S7 acceptance targets**, not current

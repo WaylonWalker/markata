@@ -4,7 +4,7 @@ import { fixture } from "./runtime.mjs";
 
 const assets = new URL("../../pkg/plugins/kubernetes_lab_assets/", import.meta.url);
 const { outputFiles } = await build({
-  entryPoints: ["runtime.mjs"], bundle: true, platform: "browser", format: "esm",
+  entryPoints: ["article-engine.mjs"], bundle: true, platform: "browser", format: "esm",
   minify: true, write: false, legalComments: "inline",
 });
 await writeFile(new URL("engine.mjs", assets), outputFiles[0].contents);

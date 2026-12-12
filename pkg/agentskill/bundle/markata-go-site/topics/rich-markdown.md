@@ -358,8 +358,8 @@ Public author-configurable labs await issue #2279. Use the fixed selector
 article for the exact admitted YAML contract. See `docs/guides/kubernetes-selector-lab.md`.
 
 The separate maintainer-only `tools/kubernetes-labs/teaching.mjs` experiment
-does not add fence kinds or article profiles. Its closed `marker-v1` test
-fixture requires explicit experimental opt-in and version 1, keeps Markata
+includes the closed `marker-v1` test fixture and `job-v1` finite-work article
+profile. Both require explicit experimental opt-in and version 1, keep Markata
 models/status separate from native engine Pods, and enforces logical
 creation/byte/work limits. Do not interpret Job/CronJob, PVC/PV, StatefulSet,
 CNPG or Longhorn YAML as native support or widen article allowlists. See
@@ -507,3 +507,14 @@ examples must be labeled recorded and non-live. See
 ## Terminal and engineering reports
 
 Use `md-terminal` around separate command and output fences, with optional `data-label`, `data-exit-code` and `data-duration-ms`. Include metadata only from actual observed evidence; if unknown, omit it. Never fabricate successful exits or present a recorded transcript as live. Strip control sequences and secrets before publishing. Compose multiple steps with existing Markdown headings, roads or collapsible admonitions.
+For finite work, the experimental `k8s-job` fence is self-contained: use a
+generic `name`, outcome success/failure, completions 1–4, parallelism 1–2
+(up to completions), and backoffLimit 0–5. Completions plus backoffLimit cannot
+exceed six. Do not add a cluster definition for that name. Start and Advance
+250 ms show stable Attempt cards, solid phase/exit chips, observed-exit counters
+and a shared timeline beside **Markata model** Job conditions. Keep full native
+Pod names and UIDs in the evidence ledger. Timeline times are observation
+step boundaries, not exact kubelet times; do not add an authored engine seed.
+Use one short model label per demo and keep reduced-motion/static evidence;
+never describe this as native Kubernetes Job or OCI execution. Reset owns
+terminal history cleanup. See `docs/guides/kubernetes-job-lab.md`.

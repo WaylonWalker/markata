@@ -51,7 +51,7 @@ from native Pod/endpoint evidence and shows the lost lane until restore.
 
 The separate `tools/kubernetes-labs/teaching.mjs` adapter MAY interpret a closed,
 versioned teaching profile with explicit `experimental: true`. Version 1 admits
-only `marker-v1`, a maintainer test fixture, not an article profile. Unknown
+`marker-v1`, a maintainer test fixture, and `job-v1`, a finite-work article profile. Unknown
 profiles, versions, fields, and arbitrary manifests MUST be rejected before
 constructing an engine. Existing articles and `openLab` remain unchanged.
 
@@ -101,6 +101,74 @@ Snapshots MUST be deeply frozen, projected (no raw engine objects), byte-bounded
 and include explicit model/status/native provenance and budget usage. The
 enforced logical budgets and their measured boundary tests are specified in
 `KUBERNETES_LABS_SECURITY.md`. These are not an S7/browser CPU-isolation pass.
+
+### Job teaching subset (slice 2a)
+
+`job-v1` admits only `createJobs([{name, completions, parallelism, backoffLimit,
+outcome}])`. Required integers are completions 1–4, parallelism 1–2 (not above
+completions), and backoffLimit 0–5; outcome is `success` or `failure`.
+Each Job reserves completions + backoffLimit creation slots before mutation;
+the sum of all reservations cannot exceed the existing six lifetime attempts.
+Unsupported fields, indexed Jobs, arbitrary Pod templates and native Job API
+submission are rejected. Profiles cannot mix Marker and Job operations.
+
+Each attempt has a unique deterministic name and an ownership association
+established by its typed create-return UID. The controller reconstructs a Pod
+with restartPolicy Never and a trusted registered finite simulation image.
+The image waits 1000 engine milliseconds and returns 0 or 1; it does not execute
+OCI, shell commands or author-supplied code. Only informer-observed terminal
+Pod phases with a matching terminated container exit code count as success or
+failure. A UID contributes once; terminal evidence remains sticky through
+duplicate, stale nonterminal and deletion events. Early observations stay
+private until their UID matches the create result.
+
+The coordinator creates no more than parallelism active attempts and no more
+than the remaining completions. Failure slots also reserve active attempts:
+failed + active never exceeds backoffLimit + 1. A Job becomes Complete after
+completions successes, or Failed after failures exceed backoffLimit. Conditions,
+counters and Job status always carry Markata model provenance. Native Pods keep
+native-engine provenance. No synthetic Job ownerReferences or native GC are used.
+Terminal history is at most six UID records/native projections per generation;
+reset/close tears down the whole isolated engine, including terminal Pods.
+There is no TTL, retry delay or unbounded timer/queue; observed terminal events
+coalesce into the existing async reconciliation barrier.
+
+The `k8s-job` fence is a self-contained, start-capable lesson (no cluster fence):
+`name`, `outcome`, `completions`, `parallelism`, `backoffLimit`, and optional
+`title`. Defaults are success/1/1/2. It counts toward the same two named labs
+per scope and rejects other fields. YAML is displayed beside UID-keyed Pod
+cards and a bounded observation ledger. Start allocates the engine; Advance
+steps 250 simulated milliseconds and awaits reconciliation. Reset owns cleanup.
+Static output shows the YAML and honest model explanation without controls.
+Motion enhances observed transitions only, honors reduced motion, and never
+manufactures Pending, Running or terminal evidence.
+
+The Job scene uses the shared scene surface, YAML drawer and single control
+bar. One tinted stage contains solid Pod cards, labeled Attempt 1 through 6
+in first-observation order; each UID keeps its attempt label and identity hue
+until reset. Cards show solid Pending/Running/Succeeded/Failed chips, with
+observed exit codes on terminal chips. Names and full UIDs belong only in the
+evidence ledger. The main success/failure counter updates in the same observed
+snapshot as the terminal chip; only those changes trigger a brief counter tick
+and exit reaction. New UID cards settle in; existing cards are not replaced.
+
+One shared timeline has a 24 px row per attempt, the same identity hues,
+observed phase marks and Running intervals, with terminal marker pills above
+the rows. Times are **observation clock-step boundaries**, not exact kubelet
+start/exit instants: the article records the 250 ms step in force when each
+informer-derived snapshot arrives. No live animation invents an exit or
+advances the model. At most six attempt records, four recent phase changes per
+attempt, six terminal markers and sixteen evidence entries are retained.
+Reset clears all of them. Reduced motion preserves every state and count
+without running/entrance/exit effects; disconnect cancels owned animations.
+
+Each article Job allocation uses a distinct trusted seed, including different
+demos in the same scope, so their observed Pod UIDs are not identical seeded
+copies. There is no authored seed or widened fence schema. Labels and chart
+text have a 12 px floor; the single per-demo honesty line is
+"Markata Job model · observed Pod exits." Static output retains a clearly
+recorded phase sequence and YAML, never live-looking controls or fabricated
+current cards/counters.
 
 Pin `@ngrok/webernetes` 0.6.1 (Apache-2.0; preserve LICENSE and NOTICE on redistribution). The published tarball and installed package metadata were checked at 0.6.1; the tarball contains `LICENSE` and `NOTICE`, and the committed npm lockfile pins the resolved dependency graph. Keep the engine behind a Markata-owned adapter. No engine import on ordinary pages. No Node.js requirement for site authors or readers, no CDN, no real Kubernetes credentials.
 
