@@ -15,10 +15,11 @@ container restart.
 The experiment and reference are separate fixed-fixture clusters. Start them
 independently. Pod names can match across separate clusters; compare UIDs,
 not names, and only within each cluster. Delete one observed Pod in the
-experiment map. Expand **Observed resource inspector** before and after the
-delete to compare informer snapshots: the old UID disappears and a replacement
-UID appears. The map waits until those observations arrive. The reference lane is read-only and should
-keep its original Pod UID throughout. Reset in the map closes the experiment
+experiment map. Expand **Observed resource inspector** before deletion to note
+the selected Pod UID. After replacement settles, compare the snapshots: the
+deleted UID is absent and a different UID is present. The map waits for the
+replacement observation. The reference lane is read-only and should keep its
+original Pod UID throughout. Reset in the map closes the experiment
 cluster only and returns that lane to its stopped baseline. Reload the page to
 close and reset both article clusters.
 
