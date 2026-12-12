@@ -50,6 +50,11 @@ attempts before creating Pods. Two named labs per scope are supported.
 For four successful completions with at most two active Pods, set
 `completions: 4`, `parallelism: 2`, `backoffLimit: 2`.
 
+The model keeps every active Pod inside the retry budget, so it can run fewer
+Pods at once than `parallelism` allows. With `backoffLimit: 0` it starts one Pod
+at a time even if `parallelism` is 2, because a second active Pod could fail
+after the first failure already ended the Job.
+
 This is **Markata model status**, not native Kubernetes Job status.
 Pods use `restartPolicy: Never`; no native Job object, synthetic owner
 reference, OCI execution, arbitrary template, indexed Job, TTL or retry-delay
