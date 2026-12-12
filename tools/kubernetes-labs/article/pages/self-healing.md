@@ -13,10 +13,11 @@ Pod snapshots. The replacement is a new Pod with a different UID; it is not a
 container restart.
 
 The experiment and reference are separate fixed-fixture clusters. Start them
-independently. Delete one observed Pod in the experiment map. The map reports
-the old UID disappearing and waits for the engine to observe a replacement
-with a different UID. Expand **Observed resource inspector** to compare the
-full Pod UIDs in the snapshots. The reference lane is read-only and should
+independently. Pod names can match across separate clusters; compare UIDs,
+not names, and only within each cluster. Delete one observed Pod in the
+experiment map. Expand **Observed resource inspector** before and after the
+delete to compare informer snapshots: the old UID disappears and a replacement
+UID appears. The map waits until those observations arrive. The reference lane is read-only and should
 keep its original Pod UID throughout. Reset in the map closes the experiment
 cluster only and returns that lane to its stopped baseline. Reload the page to
 close and reset both article clusters.
