@@ -138,7 +138,7 @@ fixture: selector-mismatch
 
 | Fence | Accepted fields |
 | --- | --- |
-| `k8s-cluster` | `name` and `fixture`. Use `selector-match` or `selector-mismatch`. |
+| `k8s-cluster` | `name` and `fixture`. Use `selector-match` or `selector-mismatch`, or use a fixed `source` as shown below. |
 | `k8s-view` | `cluster` and optional plain-text `title`. Shows the latest request state and last successful request. |
 | `k8s-topology` | `cluster` and optional plain-text `title`. Includes Start and Send controls. |
 | `k8s-action` | `cluster` and `operation`. Use `request` or `repair-selector`. |
@@ -153,6 +153,77 @@ The renderer compares their decoded content with the adapter fixtures.
 It rejects other fields, images, ports and resource types. The simulator receives
 only a fixture ID. Markata’s copy and source formats can include the original Markdown.
 Keep credentials out of article source.
+
+## Load fixed YAML from a file or pinned repository
+
+The checkout's example site includes `/local-source/`, built from
+`pages/manifests/selector.yaml`.
+
+For a post at `pages/selector.md`, place the exact selector fixture Deployment
+and Service in `pages/manifests/selector.yaml`, in that order. Replace the
+cluster definition with:
+
+````markdown
+```k8s-cluster
+name: target
+source:
+  path: manifests/selector.yaml
+```
+````
+
+Keep the same views and actions. You can also use `path: manifests` to combine
+all `.yaml` and `.yml` files recursively, in lexical path order. Name the
+Deployment file `01-deployment.yaml` and the Service file `02-service.yaml`.
+Paths are relative to the Markdown file, not the site root or a public static
+asset. Absolute paths, `..`, symlinks, special files and empty directories fail
+the build. Other regular files in a directory are ignored.
+
+For a public GitHub repository, use a full immutable commit SHA and a directory
+containing the same two fixed resources:
+
+````markdown
+```k8s-cluster
+name: target
+source:
+  repository: https://github.com/OWNER/REPOSITORY
+  commit: "0123456789abcdef0123456789abcdef01234567"
+  subdirectory: examples/selector
+```
+````
+
+Replace the example URL and SHA with a real public repository and exact commit.
+Branches, tags, credentials, URL query strings and root/traversing directories
+are not accepted. Markata downloads only the pinned compressed GitHub archive
+at build time; the reader's browser never resolves a manifest source.
+Downloads, expanded archives and source YAML are limited to 1 MiB, with a
+30-second download deadline and at most 256 archive entries. Unsafe archive
+paths, symlinks, special files and duplicate selected YAML paths fail closed.
+
+Both forms admit only `selector-match` or `selector-mismatch`, not general
+Kubernetes YAML or the readiness fixture. Do not combine `source` with
+`fixture` or inline documents. Secrets, credential fields, aliases, custom tags
+and extra fields/documents are rejected. The browser receives only a fixture
+ID, while source/copy formats can still include the original Markdown
+declaration. Never include credentials there.
+
+An admitted Git pin can be cached privately in
+`<content_dir>/.markata-cache/kubernetes-labs/` for offline reuse on Unix.
+Markata checks build-user ownership and write permissions before trusting
+cache records, including the directories above them. Shared writable paths
+and symlinked cache roots/records are not trusted. A root-owned system ancestor
+alias such as macOS `/var` is allowed only with a trusted containing directory
+and trusted target path. Alias targets containing `..` are rejected before path
+normalization, even when the final directory is trusted. A sticky system
+temporary directory is allowed when it protects owned children. Existing
+untrusted records are ignored, not
+made trustworthy by changing permissions; Markata refetches the exact pin and
+skips caching if the location remains untrusted. Windows builds also refetch
+each pin because an equivalent ACL trust check is not yet implemented.
+A missing pin without a trusted cache is a build error. Local files are read on
+every render,
+but manifest-only edits are not yet tracked by watch/editor/incremental builds:
+use a clean build after changing, adding or removing source files. This fixed
+source capability does not complete the broader security release gate.
 
 A fence error includes the article path and fence number. Correct the reference
 or definition there and rebuild. The browser loads the local engine on the

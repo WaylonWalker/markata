@@ -133,6 +133,68 @@ Future issue scopes: #2265–#2274. Real kubectl/K9s and Helm/Kustomize are non-
 
 ## Experimental selector article (#2265)
 
+### Fixed manifest sources (#2266)
+
+During a post build, `k8s-cluster` may use `name` and `source` instead of
+`fixture` or inline resource documents. `source` accepts exactly one of:
+
+- `path`: a `.yaml`/`.yml` file or recursive directory relative to the
+  Markdown post's directory, not a public static-asset URL or output path.
+  Absolute paths, traversal, symlinks and special files are rejected.
+  Directory YAML files are combined in slash-normalized lexical path order.
+- `repository`, `commit`, `subdirectory`: a public GitHub HTTPS repository
+  without credentials, port, query or fragment; a full 40-hex-character SHA;
+  and a clean non-root repository-relative directory. Only that SHA's
+  compressed codeload archive is fetched, at build time. Redirects may not
+  change the HTTPS host or pinned archive path.
+
+Both forms must decode to exactly the fixed selector Deployment followed by
+the fixed selector Service, producing `selector-match` or `selector-mismatch`.
+Readiness and arbitrary manifests are not new source profiles. Reject Secrets,
+credential fields, unknown fields, duplicate keys, aliases, merge keys and
+custom tags. Existing readiness/workspace fence admission remains unchanged.
+No source YAML, repository URL or SHA is passed to the reader's simulator.
+Source declarations remain in original Markdown when source/copy formats are
+enabled; authors must not put credentials in that Markdown.
+
+Local source bytes, compressed downloads and expanded archives are each
+bounded to 1 MiB; Git requests have a 30-second deadline. Archives have one
+root and at most 256 entries. Reject unsafe paths, selected-path non-directory
+ancestors, selected symlinks/special files and duplicate selected YAML paths.
+Do not extract the archive onto disk.
+
+Cache only the admitted fixture ID and source identity/digest with a versioned
+fixture contract, under `<content_dir>/.markata-cache/kubernetes-labs/`.
+Create cache directories/files privately (0700/0600) before first use. On Unix,
+reuse requires build-user ownership and no group/world write permission on
+the cache root, source-cache directory and opened record. Their ancestor path
+must contain directories owned by the build user or root, without group/world
+write permission except sticky directories that protect owned children (such
+as `/tmp`). An ancestor symlink is allowed only when root owns the link, its
+containing directory is trusted, and both its target path and resolved
+canonical path satisfy the same ancestor rules. This admits system aliases
+such as macOS `/var` to `/private/var`. Reject any raw symlink target with a
+`..` path component before joining or resolving it, even if its canonical
+target is trusted, so normalization cannot hide an untrusted traversed
+directory. Cache roots, source-cache directories and records themselves still
+must not be symlinks. Reject other symlinks and
+invalid/oversized/stale records.
+Do not tighten an untrusted directory's permissions and then trust its old
+records: ignore them and fetch the pinned archive. Skip cache writes when no
+trusted cache location is available. On Windows and other non-Unix platforms,
+offline reuse is disabled until an equivalent ownership/ACL check exists;
+build-time pinned fetching still works. An exact valid trusted pin may be reused
+offline; a missing pin without a trusted cache fails. Diagnostics must not echo
+untrusted source values. Failed post renders clear unvalidated Markdown/HTML
+and return a critical build error rather than publishing a partial live lab.
+
+No configuration option is added beyond the experimental hook. Source files
+are not registered as watch/editor/incremental dependencies in this slice;
+authors must do a clean build after manifest-only changes. This does not claim
+the broader isolation gate in #2279 is implemented.
+
+### Fence admission
+
 The optional `experimental_kubernetes_labs` hook resolves fences within one
 post during render. The default hook set leaves the fences as code. Definitions
 are invisible and can follow references. Each fence starts with one YAML
@@ -146,7 +208,7 @@ partial live lab.
 
 | Fence | Fields |
 | --- | --- |
-| `k8s-cluster` | `name` and `fixture` (`selector-match`, `selector-mismatch`, or `readiness-probe`). Alternatively, use `name` followed by YAML documents for the exact fixture Deployment and Service, in that order. |
+| `k8s-cluster` | `name` and `fixture` (`selector-match`, `selector-mismatch`, or `readiness-probe`). Alternatively, use `name` followed by YAML documents for the exact fixture Deployment and Service, in that order, or `name` and a fixed selector `source` as described above. |
 | `k8s-view` | `cluster` and optional plain-text `title`. Shows the Service's ready endpoint count and last request result. For `readiness-probe`, it also shows the captured Pod name, phase, UID, restart count, probe response, and Ready condition. |
 | `k8s-topology` | `cluster` and optional plain-text `title`. Supports the `selector-match` and `selector-mismatch` fixtures. Shows the observed Service, Pod snapshots, scheduling names, selector expectation, and endpoint count. Includes Start and Send simulated request controls. |
 | `k8s-readiness` | `baseline` and `probe` cluster names plus optional plain-text `title`. Compares the two fixed readiness-probe clusters and provides Start, Send, fail/restore, and reset controls. Both referenced clusters must use `readiness-probe`. |

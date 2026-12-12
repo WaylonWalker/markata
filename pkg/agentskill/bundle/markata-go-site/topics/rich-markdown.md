@@ -335,6 +335,27 @@ supported.
 Public author-configurable labs await issue #2279. Use the fixed selector
 article for the exact admitted YAML contract. See `docs/guides/kubernetes-selector-lab.md`.
 
+For build-time fixed selector sources, replace `fixture` with
+`source: {path: manifests/selector.yaml}` (or a directory). The path is relative
+to the Markdown post, not a public static asset or the site root. Directory
+YAML files are combined recursively in lexical path order; put Deployment
+before Service. Alternatively use `source` with `repository` (public GitHub
+HTTPS), `commit` (full 40-character SHA), and `subdirectory` (non-root clean
+repository-relative directory). Never use branches, tags, credentials,
+traversal, symlinks, Secrets, arbitrary YAML or the readiness fixture as sources.
+Only the exact selector fixtures are admitted. Downloads happen during builds,
+never in readers' browsers; Unix builds reuse only owner-verified, non-writable
+private cache paths. Root-owned system ancestor aliases are allowed only with
+trusted containing directories and resolved targets; symlinked cache roots
+and records remain forbidden. Raw ancestor-alias targets with `..` components
+are rejected before normalization. Shared writable caches are ignored; Windows
+builds refetch pins rather than trusting an unverified ACL. Offline builds
+require a trusted cache.
+Source/copy outputs may retain the original Markdown declaration, so do not
+put secrets there. Manifest-only edits are not yet watch/editor/incremental
+dependencies: use a clean build after source edits/additions/removals. This
+does not claim broader network isolation or close #2279.
+
 The experimental `k8s-workspace` fence requires both its `fixture` field and
 the referenced `k8s-cluster` definition to use the fixed `selector-match`
 fixture. A matching workspace declaration does not make a mismatching cluster
