@@ -23,6 +23,18 @@ func proseDictionaryDocument(args []string, index int) (string, error) {
 	return filepath.Abs(path)
 }
 
+func proseDictionaryContains(path, word string) (bool, error) {
+	normalized, err := prose.CanonicalWord(word)
+	if err != nil {
+		return false, err
+	}
+	prefs, err := prose.LoadPreferences(path)
+	if err != nil {
+		return false, err
+	}
+	return prefs.Options().AcceptedWords[normalized], nil
+}
+
 var proseDictionaryAddCmd = &cobra.Command{
 	Use:   "add <word> [markdown-file]",
 	Short: "Accept a technical term in the project spelling dictionary",
@@ -32,8 +44,16 @@ var proseDictionaryAddCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		alreadyAccepted, err := proseDictionaryContains(path, args[0])
+		if err != nil {
+			return err
+		}
 		name, err := prose.AddWord(path, args[0])
 		if err != nil {
+			return err
+		}
+		if alreadyAccepted {
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Already accepted %q in %s\n", args[0], name)
 			return err
 		}
 		_, err = fmt.Fprintf(cmd.OutOrStdout(), "Accepted %q in %s\n", args[0], name)
@@ -50,8 +70,16 @@ var proseDictionaryRemoveCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		wasAccepted, err := proseDictionaryContains(path, args[0])
+		if err != nil {
+			return err
+		}
 		name, err := prose.RemoveWord(path, args[0])
 		if err != nil {
+			return err
+		}
+		if !wasAccepted {
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Not in dictionary: %q in %s\n", args[0], name)
 			return err
 		}
 		_, err = fmt.Fprintf(cmd.OutOrStdout(), "Removed %q from %s\n", args[0], name)

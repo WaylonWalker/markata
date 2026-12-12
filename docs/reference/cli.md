@@ -242,6 +242,51 @@ markata-go version
 markata-go version --short
 ```
 
+### prose
+
+`markata-go prose` checks Markdown for non-blocking writing suggestions and
+manages project-level exceptions and accepted spelling words. Checks do not
+modify the source file.
+
+```bash
+markata-go prose check posts/example.md
+markata-go prose check posts/example.md --json
+markata-go prose check posts/example.md --ignore-rule prose/cliche
+markata-go prose check posts/example.md --harper
+markata-go prose ignore prose/cliche posts/example.md
+markata-go prose ignore-phrase prose/intensifier "very unique" posts/example.md
+markata-go prose dictionary add QuickSync posts/example.md
+markata-go prose dictionary list posts/example.md
+markata-go prose dictionary remove QuickSync posts/example.md
+```
+
+`check` reports Markata prose rules and can optionally include local Harper
+spelling and grammar suggestions with `--harper`; `--harper-bin` selects the
+executable. Use `--json` for machine-readable diagnostics and repeat
+`--ignore-rule` to suppress selected rule IDs for that check. `ignore` saves a
+rule-wide exception, while `ignore-phrase` saves an exception for one phrase
+without disabling the rule.
+
+Dictionary commands accept technical spelling terms that should not be flagged
+by Harper's spelling check. They read or update the nearest
+`.markata-prose.json` found by walking upward from the Markdown file. If no file
+exists, writes create it beside the Markdown file. Omitting the optional
+Markdown path uses `untitled.md` in the current directory, so the file is
+created there when needed. The `accepted_words` field is a JSON string array;
+words are stored lowercase and matched case-insensitively. For example:
+
+```json
+{
+  "accepted_words": ["quicksync"]
+}
+```
+
+Add, list, and remove affect only this dictionary and do not suppress unrelated
+grammar findings or Markata prose rules. The workbench also supports
+same-origin `POST /workspace/prose/dictionary/add` with
+`{"word":"QuickSync"}`; it writes the word at the workspace root and does not
+accept a client-supplied path.
+
 ### lsp
 
 Start the Markdown language server, check its local prerequisites, or print

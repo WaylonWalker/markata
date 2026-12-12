@@ -14,6 +14,13 @@ and author actual `chartjs` fenced JSON. Numerical charts complement
 The skill is vendor-neutral: do not copy proprietary chat-chart syntax
 into a Markata Markdown page.
 
+For writing checks, use `markata prose check path/to/post.md`. To include local
+Harper spelling and grammar suggestions, add `--harper` when Harper is
+installed. For intentional technical vocabulary, `markata prose dictionary
+add Word path/to/post.md` records a case-insensitive accepted word in the
+project's `.markata-prose.json`; it does not suppress grammar findings or edit
+the post.
+
 **A visually designed article is neither Mermaid-plus-table nor
 a wall of cards, but a balanced sequence of useful visual roles.** A workflow
 may need a compact overview, a `road steps` sequence, a distinct

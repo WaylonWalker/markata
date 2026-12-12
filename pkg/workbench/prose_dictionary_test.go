@@ -38,16 +38,17 @@ func TestProseEditorDictionaryAddAtWorkspaceRoot(t *testing.T) {
 
 func TestProseEditorDictionaryRejectsBadWrites(t *testing.T) {
 	for _, tt := range []struct {
-		name   string
-		origin string
-		body   string
+		name       string
+		origin     string
+		body       string
+		wantStatus int
 	}{
-		{"cross-origin", "https://example.org", `{"word":"QuickSync"}`},
-		{"unknown field", "http://localhost", `{"word":"QuickSync","path":"../../outside"}`},
-		{"whitespace", "http://localhost", `{"word":"two words"}`},
-		{"file path", "http://localhost", `{"word":"../outside"}`},
-		{"malformed", "http://localhost", `{"word":`},
-		{"multiple", "http://localhost", `{"word":"QuickSync"}{"word":"other"}`},
+		{"cross-origin", "https://example.org", `{"word":"QuickSync"}`, http.StatusForbidden},
+		{"unknown field", "http://localhost", `{"word":"QuickSync","path":"../../outside"}`, http.StatusBadRequest},
+		{"whitespace", "http://localhost", `{"word":"two words"}`, http.StatusBadRequest},
+		{"file path", "http://localhost", `{"word":"../outside"}`, http.StatusBadRequest},
+		{"malformed", "http://localhost", `{"word":`, http.StatusBadRequest},
+		{"multiple", "http://localhost", `{"word":"QuickSync"}{"word":"other"}`, http.StatusBadRequest},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -55,8 +56,8 @@ func TestProseEditorDictionaryRejectsBadWrites(t *testing.T) {
 			req := proseDictionaryRequest(tt.origin, tt.body)
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, req)
-			if response.Code < 400 {
-				t.Fatalf("expected rejection, got %d: %s", response.Code, response.Body.String())
+			if response.Code != tt.wantStatus {
+				t.Fatalf("expected HTTP %d rejection, got %d: %s", tt.wantStatus, response.Code, response.Body.String())
 			}
 			if _, err := os.Stat(filepath.Join(root, prose.PreferencesFile)); !os.IsNotExist(err) {
 				t.Fatalf("rejected dictionary request changed workspace: %v", err)
@@ -77,8 +78,8 @@ func TestProseEditorDictionaryRejectsSymlinkedConfig(t *testing.T) {
 	handler := &Handler{root: root}
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, proseDictionaryRequest("http://localhost", `{"word":"QuickSync"}`))
-	if response.Code < 400 {
-		t.Fatalf("symlinked config should be rejected: HTTP %d", response.Code)
+	if response.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("symlinked config should return HTTP %d, got %d", http.StatusUnprocessableEntity, response.Code)
 	}
 	content, err := os.ReadFile(external)
 	if err != nil || string(content) != "{}" {
