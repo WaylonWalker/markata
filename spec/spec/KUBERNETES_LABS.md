@@ -132,6 +132,11 @@ SHA-256 content hash, UTF-8 byte count, claim identity, volume identity and
 create-return Pod UID. Evidence is published only after matching owned native
 terminal phase/exit observations. A write acknowledgement or visual card is
 not persistence evidence. Data is keyed by volume, never by Pod UID.
+An unaccepted writer UID MUST NOT expose the store's byte count, content or
+hash in volume projections or scenes. Project `bytes: null` and show a writing
+label until `publish` accepts that UID's successful terminal observation.
+Physical contents and private run results still count toward byte admission;
+aggregate retained-budget usage is not a published write measurement.
 
 An attachment epoch fences every image-side operation. ReadWriteOnce admits
 only one attached Pod (including readers) until explicit deletion; this is

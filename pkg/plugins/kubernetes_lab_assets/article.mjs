@@ -1744,7 +1744,7 @@ class VolumeComponent extends JobComponent {
       ...(claim ? [{ key: `claim-${claim.identity}`, title: "Claim · Markata model", phase: claim.status.phase,
         detail: `${claim.capacity} bytes requested · ${claim.status.reason}` }] : []),
       ...(volume ? [{ key: volume.name, title: "Volume · Markata model", phase: volume.status.phase,
-        detail: `${volume.bytes} / ${volume.capacity} bytes · Retain · ${volume.attachment ? "Attached" : "Detached"}` }] : []),
+        detail: `${volume.bytes === null ? "Awaiting run evidence" : `${volume.bytes} / ${volume.capacity} bytes`} · Retain · ${volume.attachment ? "Attached" : "Detached"}` }] : []),
       ...(value?.native ?? []).map(pod => ({ key: pod.uid, title: `Pod ${read?.uid === pod.uid ? "B" : "A"} · native engine`,
         phase: pod.phase, detail: `${pod.uid}${pod.exitCode === null ? "" : ` · exit ${pod.exitCode}`}` })),
     ];

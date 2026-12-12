@@ -41,11 +41,16 @@ export function createVolumeController(cluster, dispose) {
       throw new RangeError("Teaching controller work budget exceeded");
     }
   }
+  function observedBytes(volumeName) {
+    const latest = [...attempts.values()].findLast(attempt => attempt.volume === volumeName);
+    if (latest?.operation === "write" && !evidence.some(item => item.uid === latest.uid)) return null;
+    return evidence.findLast(item => item.volume === volumeName)?.bytes ?? (latest ? null : 0);
+  }
   function projection() {
     return { profile: "volume-v1", version: 1, ...modelProvenance, valid: !closed,
       classes: [...classes.values()], claims: [...claims.values()],
       volumes: [...volumes.values()].map(({ content, attachment, ...volume }) => ({
-        ...volume, bytes: utf8(content).length,
+        ...volume, bytes: observedBytes(volume.name),
         attachment: attachment ? { uid: attachment.uid, epoch: attachment.epoch } : null,
       })), native: [...native.values()], evidence: [...evidence],
       refusal: lastRefusal,

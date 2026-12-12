@@ -32,9 +32,20 @@ export async function checkVolumes({ command, evaluate, until, origin, requests,
       }
     }
   }
+  let runningWriterObservations = 0;
   async function finish(name, operation) {
     for (let i = 0; i < 15; i++) {
-      if ((await snapshot(name)).evidence.some(item => item.operation === operation)) return;
+      const value = await snapshot(name);
+      if (value.evidence.some(item => item.operation === operation)) return;
+      if (operation === "write") {
+        assert.equal(value.volumes[0].bytes, null, "no byte-count evidence before the writer UID's terminal observation");
+        assert.equal(Object.hasOwn(value.volumes[0], "content"), false);
+        assert.equal(Object.hasOwn(value.volumes[0], "hash"), false);
+        const detail = await evaluate(`${host(name)}.querySelector('[data-volume-key="${value.volumes[0].name}"] .k8s-scene__detail').textContent`);
+        assert.match(detail, /Awaiting run evidence/);
+        assert.doesNotMatch(detail, /\d+ \/ \d+ bytes/);
+        if (value.native.some(pod => pod.phase === "Running")) runningWriterObservations++;
+      }
       await click(name, "advance");
     }
     assert.fail(`${name}: actual ${operation} evidence missing`);
@@ -57,6 +68,7 @@ export async function checkVolumes({ command, evaluate, until, origin, requests,
   assert.equal((await snapshot("persistence")).evidence.length, 0, "create acknowledgement is not evidence");
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   await finish("persistence", "write");
+  assert.ok(runningWriterObservations > 0, "browser verifies the actual Running writer interval");
   const written = (await snapshot("persistence")).evidence[0];
   await evaluate(`globalThis.retainedVolumeCard=${host("persistence")}.querySelector('[data-volume-key="${written.volume}"]')`);
   await capture("written", "persistence");

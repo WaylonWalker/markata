@@ -81,6 +81,30 @@ test("Retain survives native Pod replacement with actual SHA-256 read evidence a
   assert.throws(() => lab.run({ claimName: "data", operation: "read" }), /closed/);
 });
 
+test("native Running writer exposes no volume bytes, content or hash before its successful exit", { timeout: 60000 }, async t => {
+  const lab = await labFor(t);
+  lab.createStorageClass(storage());
+  lab.createClaim(claim());
+  const interim = [];
+  lab.subscribe(snapshot => {
+    if (snapshot.native.some(pod => pod.phase === "Running") && snapshot.evidence.length === 0) interim.push(snapshot);
+  });
+  const writer = await lab.run({ claimName: "data", operation: "write" });
+  const written = await finish(lab, writer.uid);
+  assert.ok(interim.length > 0, "exercise the real engine's Running interval");
+  t.diagnostic(`Running volume byte projections: ${interim.map(snapshot => snapshot.volumes[0].bytes)}`);
+  for (const snapshot of interim) {
+    assert.ok(snapshot.native.some(pod => pod.uid === writer.uid && pod.phase === "Running"));
+    assert.equal(snapshot.volumes[0].bytes, null, "a Running UID has no accepted byte-count evidence");
+    assert.equal(Object.hasOwn(snapshot.volumes[0], "content"), false);
+    assert.equal(Object.hasOwn(snapshot.volumes[0], "hash"), false);
+    assert.deepEqual(snapshot.evidence, []);
+  }
+  assert.equal(lab.snapshot().native[0].phase, "Succeeded");
+  assert.equal(lab.snapshot().volumes[0].bytes, written.bytes);
+  assert.equal(written.bytes, 30);
+});
+
 test("claim recreation never resurrects Retained bytes without explicit compatible rebind", { timeout: 60000 }, async t => {
   const lab = await labFor(t);
   lab.createStorageClass(storage());

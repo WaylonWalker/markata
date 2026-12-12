@@ -40,6 +40,9 @@ it does not provision a multi-writer store. Other access modes are rejected.
 Start, then **Write with Pod A**. Creation is not proof: **Advance 1 second**
 until A's actual image run and successful exit are observed. The evidence
 shows the committed sequence, content, byte count, full SHA-256 and Pod UID.
+While the writer is Running, the volume card says **Awaiting run evidence**:
+no stored-byte count, content or hash is published before that UID's successful
+terminal observation. Internal contents still count toward the byte budget.
 Then **Replace with Pod B** deletes A, waits for observed disappearance and
 creates a new Pod. Advance until B's read is observed.
 
