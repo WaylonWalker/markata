@@ -25,3 +25,25 @@ func TestFeedMediaInventoryTotal(t *testing.T) {
 		t.Fatalf("plain text must not count as media: %+v", empty)
 	}
 }
+
+func TestFeedMediaInventoryEmbedCards(t *testing.T) {
+	linkCard := `<div class="embed-card embed-card-external" data-markata-embed="true">
+  <a href="https://example.com/article" class="embed-card-link" target="_blank" rel="noopener noreferrer">
+    <div class="embed-card-image"><img src="https://example.com/og.png" alt="" loading="lazy"></div>
+    <div class="embed-card-content"><div class="embed-card-title">Article</div></div>
+  </a>
+</div>`
+	richCard := `<div class="embed-card embed-card-external" data-markata-embed="true">
+  <div class="embed-card-rich"><iframe src="https://player.example.com/1"></iframe></div>
+</div>`
+	got := feedMediaInventory(&models.Post{ArticleHTML: `<p>text</p>` + linkCard + richCard + `<img src="own.png">`})
+	want := map[string]int{inventoryImages: 1, inventoryEmbeds: 2}
+	if got.Total != 3 || len(got.Rows) != len(want) {
+		t.Fatalf("unexpected inventory: %+v", got)
+	}
+	for _, row := range got.Rows {
+		if row.Count != want[row.Kind] {
+			t.Errorf("%s = %d, want %d", row.Kind, row.Count, want[row.Kind])
+		}
+	}
+}

@@ -15,6 +15,8 @@ type dailyActivityDay struct {
 	Date  string
 	Count int
 	Pages [][]*models.Post
+	// MixedOffsets is decided per day so every page labels hours alike.
+	MixedOffsets bool
 }
 
 // groupDailyActivity groups by the publication's civil date, matching the
@@ -39,7 +41,7 @@ func groupDailyActivity(posts []*models.Post) []dailyActivityDay {
 		sort.SliceStable(items, func(i, j int) bool {
 			return items[i].Date.After(*items[j].Date)
 		})
-		day := dailyActivityDay{Date: key, Count: len(items)}
+		day := dailyActivityDay{Date: key, Count: len(items), MixedOffsets: dailyMixedOffsets(items)}
 		for start := 0; start < len(items); start += dailyActivityPageSize {
 			end := min(start+dailyActivityPageSize, len(items))
 			day.Pages = append(day.Pages, items[start:end])
@@ -58,17 +60,25 @@ type dailyHourGroup struct {
 	Posts []map[string]interface{}
 }
 
-func groupDailyHours(posts []*models.Post) []dailyHourGroup {
-	rows := templates.PostsToMaps(posts)
-	offsets := make(map[int]struct{})
-	for i, post := range posts {
-		precision, ok := rows[i]["feed_time_precision"].(string)
-		if post == nil || post.Date == nil || !ok || precision == "" {
+// dailyMixedOffsets reports whether timed posts use more than one UTC offset.
+func dailyMixedOffsets(posts []*models.Post) bool {
+	first, seen := 0, false
+	for _, post := range posts {
+		if post == nil || post.Date == nil || templates.FeedTimePrecision(post) == "" {
 			continue
 		}
 		_, offset := post.Date.Zone()
-		offsets[offset] = struct{}{}
+		if seen && offset != first {
+			return true
+		}
+		first, seen = offset, true
 	}
+	return false
+}
+
+// groupDailyHours adds the offset to labels when the whole day mixes offsets.
+func groupDailyHours(posts []*models.Post, mixedOffsets bool) []dailyHourGroup {
+	rows := templates.PostsToMaps(posts)
 	var groups []dailyHourGroup
 	previousKey := ""
 	for i, post := range posts {
@@ -79,7 +89,7 @@ func groupDailyHours(posts []*models.Post) []dailyHourGroup {
 		if precision, ok := rows[i]["feed_time_precision"].(string); ok && precision != "" {
 			key = post.Date.Format("15:00 -07:00")
 			label = post.Date.Format("15:00")
-			if len(offsets) > 1 {
+			if mixedOffsets {
 				label = key
 			}
 		}

@@ -18,7 +18,7 @@ permissions:
 jobs:
   shortcuts-dialog:
     name: No-JS visibility and keyboard focus
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright 1.56.x does not support Ubuntu 26.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7

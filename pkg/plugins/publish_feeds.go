@@ -44,6 +44,9 @@ type PublishFeedsPlugin struct {
 	postFeedHashMu    sync.RWMutex
 	postFeedHashCache map[string]string
 	ioRecorder        *diagnostics.PublishIORecorder
+	// dailyOwned maps each daily output directory to the manifest entries
+	// this build owns, from Write until the final Cleanup refresh.
+	dailyOwned map[string][]string
 }
 
 // NewPublishFeedsPlugin creates a new PublishFeedsPlugin.
@@ -178,7 +181,23 @@ func (p *PublishFeedsPlugin) Write(m *lifecycle.Manager) error {
 	if err := reconcileShortsRoutes(config.OutputDir, feedConfigs, m.Posts()); err != nil {
 		return err
 	}
-	return p.reconcileDailyRoutes(config.OutputDir, feedConfigs)
+	if err := p.reconcileDailyRoutes(config.OutputDir, feedConfigs); err != nil {
+		return err
+	}
+	return p.snapshotDailyOwnership(config.OutputDir, feedConfigs)
+}
+
+// Priority runs Cleanup after every step that rewrites HTML output.
+func (p *PublishFeedsPlugin) Priority(stage lifecycle.Stage) int {
+	if stage == lifecycle.StageCleanup {
+		return lifecycle.PriorityLast + 50
+	}
+	return lifecycle.PriorityDefault
+}
+
+// Cleanup records the final hashes of daily pages that later steps rewrote.
+func (p *PublishFeedsPlugin) Cleanup(_ *lifecycle.Manager) error {
+	return p.refreshDailyOwnership()
 }
 
 func getCachedFeedConfigs(m *lifecycle.Manager) []models.FeedConfig {
@@ -1990,4 +2009,6 @@ var (
 	_ lifecycle.Plugin          = (*PublishFeedsPlugin)(nil)
 	_ lifecycle.ConfigurePlugin = (*PublishFeedsPlugin)(nil)
 	_ lifecycle.WritePlugin     = (*PublishFeedsPlugin)(nil)
+	_ lifecycle.CleanupPlugin   = (*PublishFeedsPlugin)(nil)
+	_ lifecycle.PriorityPlugin  = (*PublishFeedsPlugin)(nil)
 )

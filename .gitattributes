@@ -3,3 +3,6 @@ internal/fontcatalog/*/*.txt -text
 
 # Bundled JavaScript contains raw whitespace inside template literals.
 pkg/servecontrol/pierre-diffs/*.js binary
+
+# Preserve the reproducibly bundled Kubernetes lab engine.
+pkg/plugins/kubernetes_lab_assets/engine.mjs binary

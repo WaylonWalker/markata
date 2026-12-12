@@ -33,6 +33,12 @@
         const exact = new Date(stamp).toLocaleString(undefined, precisionFormat[precision]);
         el.dataset.hoverTitle = 'Published';
         el.dataset.hoverDescription = exact;
+        // The server title is the no-JS tooltip; move it aside so the
+        // browser tooltip does not stack on the reader-local hover card.
+        if (el.hasAttribute('title')) {
+          el.dataset.hoverNativeTitle = el.title;
+          el.removeAttribute('title');
+        }
         el.tabIndex = 0;
       }
       const delta = now - stamp;

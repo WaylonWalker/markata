@@ -17,7 +17,7 @@
 
   <footer class="card-meta">
     {% if post.date %}
-    <time class="dt-published" datetime="{{ post.date | atom_date }}"{% if post.feed_time_precision %} data-feed-time-precision="{{ post.feed_time_precision }}"{% endif %}>{{ post.date | human_date }}</time>
+    <time class="dt-published" datetime="{{ post.date | atom_date }}"{% if post.feed_time_precision %} data-feed-time-precision="{{ post.feed_time_precision }}" title="{{ post.date | atom_date }}"{% endif %}>{{ post.date | human_date }}</time>
     {% endif %}
     {% if post.reading_time %}<span class="reading-time">{{ post.reading_time }} min</span>{% endif %}
     {% include "partials/feed-media-inventory.html" %}

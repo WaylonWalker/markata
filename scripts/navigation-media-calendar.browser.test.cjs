@@ -85,7 +85,17 @@ function fixture() {
         ${Array.from({length:16},(_,i)=>`<li data-calendar-post data-date="2026-12-08" data-description="A post description"><a href="${i === 15 ? '/video/' : '/plain/'}">Post ${i+1}</a></li>`).join('')}
         <li data-calendar-post data-date="2026-12-09"><a href="/video/">Other post</a></li>
         <li data-calendar-post data-date="2025-01-15"><a href="/plain/">Older post</a></li>
-        </ul></div><button id="after-calendar">After calendar</button></main><footer>Footer above calendar stacking context</footer>
+        </ul></div><button id="after-calendar">After calendar</button>
+        <button id="theme-toggle" style="position:fixed;top:0;right:0;z-index:200">Theme</button></main><footer>Footer above calendar stacking context</footer>
+        <script>const themeToggle = document.getElementById('theme-toggle');
+        // Safari and macOS Firefox do not focus buttons on click, so focusout
+        // cannot be relied on to dismiss the preview.
+        themeToggle.addEventListener('mousedown', (event) => event.preventDefault());
+        themeToggle.addEventListener('click', (event) => {
+          // Mirrors palette-switcher.js and .sidebar-toggle handlers.
+          event.stopPropagation();
+          window.__themeToggleClicks = (window.__themeToggleClicks || 0) + 1;
+        });</script>
         <script src="/calendar.js"></script></body></html>`);
     }
     if (route === '/lite.css') {
@@ -349,4 +359,90 @@ test('Calendar native disclosure fallback retains article links without Popover 
     await preview.getByRole('link', {name:'Other post'}).click();
     await page.waitForURL(origin + '/video/');
   }, {viewport:{width:1000,height:700}});
+});
+
+test('Calendar hover preview closes after pointer leaves but survives moving into it', {timeout:60000}, async () => {
+  await withBrowser(async (page, origin) => {
+    await page.goto(origin + '/calendar-preview/');
+    const day = page.getByLabel('December 9, 2026: 1 post', {exact:true});
+    await day.waitFor({state:'visible'});
+    await day.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - innerHeight / 2));
+    await day.hover();
+    const preview = page.locator('.calendar-day-preview:popover-open');
+    await preview.waitFor({state:'visible'});
+    // Cross the gap between the day and its preview in small steps so the
+    // pointer briefly leaves both; the grace delay must keep it open.
+    const link = preview.getByRole('link', {name:'Other post'});
+    const box = await link.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, {steps:12});
+    await page.waitForTimeout(500);
+    assert.equal(await preview.isVisible(), true, 'Moving into the preview keeps it open');
+    await page.mouse.move(5, 5, {steps:4});
+    await preview.waitFor({state:'hidden'});
+    assert.equal(await page.locator('.calendar-day details[open]').count(), 0);
+
+    // Click-opened previews are pinned and ignore pointer leave.
+    await day.click();
+    await preview.waitFor({state:'visible'});
+    await page.mouse.move(5, 5, {steps:4});
+    await page.waitForTimeout(500);
+    assert.equal(await preview.isVisible(), true, 'Click-opened preview stays open');
+    await page.keyboard.press('Escape');
+    await preview.waitFor({state:'hidden'});
+
+    // Keyboard-opened previews also ignore pointer pass-through.
+    await page.keyboard.press('Enter');
+    await preview.waitFor({state:'visible'});
+    await day.hover();
+    await page.mouse.move(5, 5, {steps:4});
+    await page.waitForTimeout(500);
+    assert.equal(await preview.isVisible(), true, 'Keyboard-opened preview stays open');
+    await page.keyboard.press('Escape');
+    await preview.waitFor({state:'hidden'});
+
+    // Keyboard focus pins a preview that hover opened.
+    await page.keyboard.press('Tab');
+    assert.equal(await page.locator('#after-calendar').evaluate(el => el === document.activeElement), true);
+    await day.hover();
+    await preview.waitFor({state:'visible'});
+    // Shift+Tab reaches the open preview's link, which belongs to the day.
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await link.evaluate(el => el === document.activeElement), true);
+    await page.mouse.move(5, 5, {steps:4});
+    await page.waitForTimeout(500);
+    assert.equal(await preview.isVisible(), true, 'Focused hover preview stays open');
+  }, {viewport:{width:1000,height:700}});
+});
+
+test('Calendar preview closes when an outside control stops click propagation', {timeout:60000}, async () => {
+  await withBrowser(async (page, origin) => {
+    await page.goto(origin + '/calendar-preview/');
+    const day = page.getByLabel('December 9, 2026: 1 post', {exact:true});
+    await day.waitFor({state:'visible'});
+    await day.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - innerHeight / 2));
+    await day.click();
+    const preview = page.locator('.calendar-day-preview:popover-open');
+    await preview.waitFor({state:'visible'});
+    await page.locator('#theme-toggle').click();
+    await preview.waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(() => window.__themeToggleClicks), 1, 'Theme toggle still receives its click');
+  }, {viewport:{width:1000,height:700}});
+});
+
+test('Calendar preview keeps a usable height in a short viewport', {timeout:60000}, async () => {
+  await withBrowser(async (page, origin) => {
+    await page.goto(origin + '/calendar-preview/');
+    await page.addStyleTag({content:'footer {display:none}'});
+    const day = page.getByLabel('December 8, 2026: 16 posts', {exact:true});
+    await day.waitFor({state:'visible'});
+    await day.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - (innerHeight - el.offsetHeight) / 2));
+    await day.hover();
+    const preview = page.locator('.calendar-day-preview:popover-open');
+    await preview.waitFor({state:'visible'});
+    const geometry = await preview.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return {usable:r.height >= 120, fits:r.top >= 0 && r.bottom <= innerHeight, scrolls:el.scrollHeight > el.clientHeight};
+    });
+    assert.deepEqual(geometry, {usable:true, fits:true, scrolls:true});
+  }, {viewport:{width:1000,height:200}});
 });
