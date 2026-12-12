@@ -858,7 +858,7 @@ verify_integrity = true
 [my-ssg.css_purge]
 enabled = false
 verbose = false
-preserve = ["js-*", "htmx-*", "theme-*", "palette-*"]
+preserve = ["js-*", "htmx-*", "theme-*", "palette-*", "bleve-search*"]
 preserve_attributes = ["data-theme", "data-palette"]
 skip_files = ["vendor/*", "normalize.css"]
 warning_threshold = 0
@@ -872,6 +872,10 @@ browser runtime. The generated `code.css` MUST retain positioning and keyboard
 focus rules for `.md-code-copy` and `pre.md-code-enhanced`. This protection
 MUST NOT turn off purging for unrelated selectors. Sites overriding
 `preserve` should include `md-code-*` in their custom list.
+CSS purge MUST also preserve the `bleve-search*` classes even when they are
+absent from generated HTML, because `bleve-search.js` renders the search
+dropdown after page load. Sites overriding `preserve` MUST include
+`bleve-search*` in their custom list to keep the dropdown styled.
  The purge logic always preserves key @-rules and keeps
 pseudo-only selectors like `:root` or `::selection` to avoid dropping base/theme styles.
 Full builds MAY cache the aggregate selector set, per-file selector sets, exact per-file HTML

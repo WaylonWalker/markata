@@ -303,6 +303,9 @@ func DefaultPreservePatterns() []string {
 		// Pagefind search UI classes
 		"pagefind-*",
 
+		// Bleve search dropdown (rendered by bleve-search.js after page load)
+		"bleve-search*",
+
 		// GLightbox image viewer
 		"glightbox*",
 		"gslide*",
