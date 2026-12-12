@@ -17,6 +17,7 @@ func serveRequests(t *testing.T, input string) []Response {
 	if err := Serve(strings.NewReader(input), &output); err != nil {
 		t.Fatal(err)
 	}
+
 	responses := make([]Response, 0, strings.Count(input, "\n")+1)
 	for _, line := range strings.Split(strings.TrimSpace(output.String()), "\n") {
 		if line == "" {
@@ -31,6 +32,52 @@ func serveRequests(t *testing.T, input string) []Response {
 	return responses
 }
 
+func TestKubernetesLabs_OptionsAndCache(t *testing.T) {
+	source := "```k8s-cluster\nname: demo\nfixture: selector-match\n```\n\n```k8s-view\ncluster: demo\n```\n"
+	state := &session{}
+	for _, mode := range []string{"off", "static", "interactive", "off", "static", "interactive"} {
+		line, err := json.Marshal(map[string]any{"id": mode, "op": "render", "source": source,
+			"options": map[string]string{"kubernetes_labs": mode}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := DecodeRequest(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := state.handle(req)
+		oneShot := Handle(req)
+		if !got.OK || !reflect.DeepEqual(got, oneShot) ||
+			got.Result.Features["kubernetes_labs"] != (mode != "off") {
+			t.Fatalf("mode %s: unexpected response %+v", mode, got)
+		}
+	}
+	if len(state.renderers) != 3 {
+		t.Fatalf("wanted three mode variants, got %d", len(state.renderers))
+	}
+	for i := 0; i < 10; i++ {
+		state.handle(Request{ID: "bounded", Op: "render", Source: source,
+			Options: Options{AssetBase: fmt.Sprintf("/%d", i)}})
+		if len(state.renderers) > 8 {
+			t.Fatal("cache exceeded eight variants")
+		}
+	}
+	responses := serveRequests(t, `{"id":"invalid","op":"render","options":{"kubernetes_labs":"bad"}}
+	{"id":"unknown","op":"render","options":{"kubernetes_lab":"off"}}
+	{"id":"wrong-type","op":"render","options":{"kubernetes_labs":true}}
+	`)
+	for i, code := range []string{"render_failed", "invalid_json", "invalid_json"} {
+		if responses[i].Error == nil || responses[i].Error.Code != code {
+			t.Fatalf("response %d: expected %s, got %+v", i, code, responses[i])
+		}
+	}
+	caps := Handle(Request{ID: "caps", Op: "capabilities"}).Capabilities
+	expectedCaps := plugins.GetStandaloneCapabilities()
+	if !reflect.DeepEqual(caps, &expectedCaps) ||
+		!reflect.DeepEqual(caps.KubernetesLabsModes, []string{"off", "static", "interactive"}) {
+		t.Fatalf("capabilities mismatch: %+v", caps)
+	}
+}
 func TestServe_MultipleRequestsAndCapabilities(t *testing.T) {
 	input := `{"id":"a","op":"render","source":"# Hello"}
 {"id":"b","op":"capabilities"}

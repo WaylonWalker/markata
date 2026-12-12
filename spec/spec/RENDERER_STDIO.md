@@ -80,10 +80,9 @@ does not introduce a new Markdown renderer or change the legacy
 The per-request option `kubernetes_labs` MUST accept
 `off|static|interactive`, defaulting to `off`, with the shared
 [standalone embedding semantics](KUBERNETES_LABS.md#standalone-and-embedded-rendering).
-This is not currently accepted: `Options` in
-`pkg/renderprotocol/protocol.go` has no such field and `DecodeRequest`
-rejects unknown fields. Capability discovery MUST advertise it only when
-implemented, without changing result schema v1 or existing framing limits.
+`Options` in `pkg/renderprotocol/protocol.go` forwards this option while
+`DecodeRequest` continues to reject unknown fields. Capability discovery
+advertises the implemented modes without changing schema v1 or framing limits.
 
 An implemented request has this form:
 

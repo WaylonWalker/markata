@@ -27,6 +27,7 @@ from time import perf_counter
 from fastapi import HTTPException, Response
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
+from typing import Literal
 
 try:
     from markata import RenderError, RendererPool, appearance, workspace_files
@@ -83,6 +84,7 @@ class RenderRequest(BaseModel):
     markdown: str = Field(max_length=200_000)
     appearance: dict[str, str] = Field(default_factory=dict)
     include_document: bool = True
+    kubernetes_labs: Literal["off", "static", "interactive"] = "off"
 
 
 @app.post("/render")
@@ -104,6 +106,7 @@ async def preview(request: RenderRequest):
         result = await app.state.renderer_pool.render(
             request.markdown, inline_assets=True, unsafe=True,
             mermaid_mode="client", timeout=15,
+            kubernetes_labs=request.kubernetes_labs,
         )
     except RenderError as error:
         return JSONResponse({"error": str(error)}, status_code=422)
@@ -262,13 +265,15 @@ header{flex-wrap:wrap}#open{background:var(--color-surface,white);border:1px sol
 <header><div><h1>Markata workbench</h1><p>Write Markdown. Watch it take shape.</p></div><button id="open" type="button">Open .md</button><input id="import" type="file" accept=".md,.markdown,text/plain,text/markdown" hidden><button id="download" type="button">Download .md</button></header>
 <main id="workbench"><aside id="site-sidebar" aria-label="Workspace navigation"><div class="pane-label"><label for="site-view">Workspace</label><select id="site-view"><option value="files">Files</option><option value="feeds">Feeds</option><option value="tags">Tags</option></select></div><p id="site-context">Workspace sources · edits stay in this browser.</p><div id="site-files" class="site-tree" aria-label="Site files"></div><div id="site-feeds" class="site-tree" aria-label="Feed members" hidden></div><div id="site-tags" class="site-tree" aria-label="Tags" hidden></div></aside>
 <section><div class="pane-label editor-toolbar"><span id="active-file">draft.md</span><label for="keymap">Keymap</label><select id="keymap" aria-label="Editor keymap"><option value="default">Default</option><option value="vim">Vim</option><option value="emacs">Emacs</option><option value="sublime">Sublime</option></select></div><textarea aria-label="Markdown source" id="source" spellcheck="false" aria-describedby="status"></textarea></section>
-<section aria-label="Rendered Markdown"><div class="pane-label">Live preview</div><pre id="error" role="alert" hidden></pre><iframe id="preview" title="Rendered Markdown preview" sandbox="allow-scripts"></iframe></section>
+<section aria-label="Rendered Markdown"><div class="pane-label">Live preview <label for="kubernetes-labs">Kubernetes labs</label> <select id="kubernetes-labs"><option value="off">Off</option><option value="static">Static</option><option value="interactive">Interactive (experimental)</option></select></div><pre id="error" role="alert" hidden></pre><iframe id="preview" title="Rendered Markdown preview" sandbox="allow-scripts"></iframe></section>
 </main>
 <footer><span id="language-status" role="status" aria-live="polite">Language service connecting…</span> · <span id="saved" role="status"></span> · <span id="status" role="status" aria-live="polite">Preparing preview…</span></footer>
 <script>
 
 const source = document.querySelector('#source');
 const frame = document.querySelector('#preview');
+const kubernetesLabs = document.querySelector('#kubernetes-labs');
+kubernetesLabs.addEventListener('change',()=>{revision++;render();});
 const status = document.querySelector('#status');
 const errorBox = document.querySelector('#error');
 const saved = document.querySelector('#saved');
@@ -316,7 +321,7 @@ async function render() {
   try {
     const response = await fetch('/render', {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({markdown, include_document:!previewStarted, appearance:Object.fromEntries(Object.entries(attributes()).filter(([,v])=>v))}),
+      body:JSON.stringify({markdown, kubernetes_labs:kubernetesLabs.value, include_document:!previewStarted, appearance:Object.fromEntries(Object.entries(attributes()).filter(([,v])=>v))}),
       signal:controller.signal
     });
     const data = await response.json();
@@ -371,6 +376,11 @@ function updatePreview(data) {
 }
 function attributes() { return Object.fromEntries(appearanceKeys.map(k => [k, document.documentElement.getAttribute(k)])); }
 function syncAppearance() { frame.contentWindow?.postMessage({type:'appearance',attributes:attributes()}, '*'); }
+window.addEventListener('message',event=>{
+  if(event.source===frame.contentWindow&&event.data?.type==='preview-error'){
+    errorBox.textContent=event.data.error;errorBox.hidden=false;
+  }
+});
 new MutationObserver(syncAppearance).observe(document.documentElement, {attributes:true,attributeFilter:appearanceKeys});
 window.addEventListener('load', async () => { await workspaceReady; ready = true; render(); }, {once:true});
 

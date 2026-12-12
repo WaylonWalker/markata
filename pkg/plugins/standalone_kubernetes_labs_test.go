@@ -19,6 +19,35 @@ func standaloneLabExample() string {
 		labMarkdown("view", "cluster: demo\ntitle: '<safe & title> :lucide-heart:'")
 }
 
+func TestStandaloneKubernetesLabs_AppearanceAssets(t *testing.T) {
+	appearance, err := BuildStandaloneAppearance()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := RenderStandalone(standaloneLabExample(), StandaloneOptions{KubernetesLabs: "interactive"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, asset := range result.Assets {
+		if !strings.HasPrefix(asset.ID, standaloneLabAssetPrefix) {
+			continue
+		}
+		count++
+		if !bytes.Equal(appearance.Assets[asset.ID], []byte(asset.Content)) {
+			t.Fatalf("export missing or changed %s", asset.ID)
+		}
+	}
+	if count != 4 {
+		t.Fatalf("wanted all four lab assets, got %d", count)
+	}
+	for _, name := range append(appearance.Styles, appearance.Scripts...) {
+		if strings.HasPrefix(name, standaloneLabAssetPrefix) {
+			t.Fatalf("appearance eagerly loads %s", name)
+		}
+	}
+}
+
 func TestStandaloneKubernetesLabs_AllFencesBypassChrome(t *testing.T) {
 	for _, kind := range []string{"cluster", "view", "topology", "action", "readiness", "workspace", "yaml", "kubectl", "traffic", "future"} {
 		t.Run(kind, func(t *testing.T) {

@@ -19,6 +19,17 @@ PAYLOAD = dict(schema_version=1, html='<p>Hello</p>', features={'code': False},
 
 
 class RenderingTest(unittest.TestCase):
+    def test_kubernetes_labs_option(self):
+        for mode in ("off", "static", "interactive"):
+            with patch.object(rendering, '_command', return_value=['renderer']):
+                with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, json.dumps(PAYLOAD).encode(), b'')) as run:
+                    rendering.render('lab', kubernetes_labs=mode)
+            args = run.call_args.args[0]
+            self.assertEqual(args[args.index('--kubernetes-labs') + 1], mode)
+        for mode in ("", "bad", None, True):
+            with self.assertRaisesRegex(ValueError, "kubernetes_labs"):
+                rendering.render('lab', kubernetes_labs=mode)
+
     def test_sync_protocol_and_document_escaping(self):
         with patch.object(rendering, '_command', return_value=['renderer']) as command:
             with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, json.dumps(PAYLOAD).encode(), b'')) as run:
@@ -99,6 +110,19 @@ class RenderingTest(unittest.TestCase):
 
 
 class AsyncRenderingTest(unittest.IsolatedAsyncioTestCase):
+    async def test_kubernetes_labs_option(self):
+        program = 'import sys; print(' + repr(json.dumps(PAYLOAD)) + ')'
+        original = asyncio.create_subprocess_exec
+        with patch.object(rendering, '_command', side_effect=lambda *_: [sys.executable, '-c', program]):
+            with patch.object(asyncio, 'create_subprocess_exec', wraps=original) as spawn:
+                for mode in ("off", "static", "interactive"):
+                    await rendering.render_async('lab', kubernetes_labs=mode)
+                    args = spawn.call_args.args
+                    self.assertEqual(args[args.index('--kubernetes-labs') + 1], mode)
+        for mode in ("", "bad", None, True):
+            with self.assertRaisesRegex(ValueError, "kubernetes_labs"):
+                await rendering.render_async('lab', kubernetes_labs=mode)
+
     async def test_real_subprocess_protocol(self):
         program = 'import sys; sys.stdin.read(); print(' + repr(json.dumps(PAYLOAD)) + ')'
         with patch.object(rendering, '_command', return_value=[sys.executable, '-c', program]):

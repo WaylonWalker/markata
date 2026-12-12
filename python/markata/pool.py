@@ -10,7 +10,7 @@ import json
 from dataclasses import dataclass
 from typing import Sequence
 
-from .rendering import RenderError, RenderResult, _command, _result
+from .rendering import RenderError, RenderResult, _command, _result, _validate_kubernetes_labs
 
 _MAX_SOURCE_BYTES = 200_000
 _MAX_RESPONSE_BYTES = 16 * 1024 * 1024
@@ -127,7 +127,8 @@ class RendererPool:
 
     async def render(self, markdown: str, *, inline_assets: bool = False,
                      asset_base: str = "/markata-assets", unsafe: bool = False,
-                     mermaid_mode: str = "go", timeout: float = 30) -> RenderResult:
+                     mermaid_mode: str = "go", kubernetes_labs: str = "off",
+                     timeout: float = 30) -> RenderResult:
         """Render on a warm worker; cancellation/timeout replaces that worker."""
         if not self._started or self._closed:
             raise RenderError("RendererPool must be started inside an async lifespan")
@@ -137,6 +138,7 @@ class RendererPool:
             raise ValueError("timeout must be positive")
         if mermaid_mode not in ("client", "go"):
             raise ValueError("mermaid_mode must be client or go")
+        _validate_kubernetes_labs(kubernetes_labs)
         if not isinstance(markdown, str):
             raise TypeError("markdown must be a string")
         if len(markdown.encode("utf-8")) > _MAX_SOURCE_BYTES:
@@ -153,7 +155,8 @@ class RendererPool:
                             worker, "render", source=markdown,
                             options={"inline_assets": inline_assets,
                                      "asset_base": asset_base, "unsafe": unsafe,
-                                     "mermaid_mode": mermaid_mode},
+                                     "mermaid_mode": mermaid_mode,
+                                     "kubernetes_labs": kubernetes_labs},
                         )
                     except BaseException:
                         self._retire(worker)

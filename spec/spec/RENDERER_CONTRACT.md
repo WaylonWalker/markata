@@ -162,9 +162,10 @@ Config presets, strict offline verification, favicon controls, Mermaid SVG prere
 The normative mode, markup, asset, CSP, ownership, teardown, and provisional
 budget contract is
 [KUBERNETES_LABS.md](KUBERNETES_LABS.md#standalone-and-embedded-rendering).
-This extension is specified, not implemented by the baseline renderer:
-`pkg/plugins/standalone_render.go` has no lab option or fence-processing step,
-and `pkg/plugins/standalone_capabilities.go` does not advertise labs.
+The standalone Go renderer implements this contract and advertises all three
+modes. CLI, stdio, Python sync/async/pool, WASM worker options, and workbench
+previews bind the same default-off option. Reusable appearance and WASM asset
+exports include the separate lab filesystem without eagerly loading it.
 
 - Add `kubernetes_labs: off|static|interactive`, default `off`, to every
   standalone adapter without loading the site lifecycle. Static means

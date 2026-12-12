@@ -1,6 +1,8 @@
 
 const source = document.querySelector('#source');
 const frame = document.querySelector('#preview');
+const kubernetesLabs = document.querySelector('#kubernetes-labs');
+kubernetesLabs.addEventListener('change',()=>{revision++;schedulePreviewRender();});
 const sourceVisibleText = value => String(value||'').replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+\.\s+)/,'').replace(/!\[([^\]]*)\]\([^)]+\)/g,'$1').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/\[([^\]]+)\]\[[^\]]*\]/g,'$1').replace(/<[^>]*>/g,'').replace(/[`*_~]/g,'').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,'-').replace(/\s+/g,' ').trim();
 const placeEditorCursor = position => {
   const lines = editor.getValue().split(/\r?\n/);
@@ -44,6 +46,9 @@ const placeEditorCursor = position => {
 };
 window.addEventListener('message',event=>{
   if (event.source !== frame.contentWindow) return;
+  if (event.data?.type === 'preview-error') {
+    errorBox.textContent=event.data.error;errorBox.hidden=false;status.textContent='Preview failed.';
+  }
   if (event.data?.type === 'preview-content-ready') {
     markPreviewContentReady();
     previewFontpack=null;
@@ -1128,6 +1133,7 @@ function startOptionalWasmPreview() {
   }
 }
 function canUseWasmPreview(markdown, frontmatter, sourceLineOffset) {
+  if(kubernetesLabs.value !== 'off')return false;
   if (!window.MarkataPreviewContract || !window.MarkataWasmPreview) return false;
   const rendererChoice = window.MarkataPreviewContract?.chooseRenderer({
     workerReady: wasmReady,
@@ -1207,7 +1213,7 @@ async function render() {
     if (!data) {
       const response = await fetch('/render', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({markdown, frontmatter_source:frontmatter?.[0] || '', source_path:sourcePath, include_document:!previewStarted, appearance:Object.fromEntries(Object.entries(attributes()).filter(([,v])=>v))}),
+        body:JSON.stringify({markdown, kubernetes_labs:kubernetesLabs.value, frontmatter_source:frontmatter?.[0] || '', source_path:sourcePath, include_document:!previewStarted, appearance:Object.fromEntries(Object.entries(attributes()).filter(([,v])=>v))}),
         signal:controller.signal
       });
       const payload = await response.json();

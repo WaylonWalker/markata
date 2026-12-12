@@ -34,6 +34,8 @@ for line in sys.stdin:
             response = {"id": request["id"], "ok": False,
                         "error": {"code": "render_failed", "message": "bad source"}}
         else:
+            if source == "OPTIONS":
+                source = request["options"]["kubernetes_labs"]
             response = {"id": request["id"], "ok": True,
                         "result": {"schema_version": 1,
                                    "html": f"<p>{os.getpid()}:{source}</p>",
@@ -52,6 +54,16 @@ def pool(*, workers=1, max_pending=8):
 
 
 class PoolTest(unittest.IsolatedAsyncioTestCase):
+    async def test_kubernetes_labs_option(self):
+        async with pool() as renderer:
+            for mode in ("off", "static", "interactive"):
+                result = await renderer.render("OPTIONS", kubernetes_labs=mode)
+                self.assertIn(":" + mode + "</p>", result.html)
+            for mode in ("", "bad", None, True):
+                with self.assertRaisesRegex(ValueError, "kubernetes_labs"):
+                    await renderer.render("OPTIONS", kubernetes_labs=mode)
+            self.assertIn(":off</p>", (await renderer.render("OPTIONS")).html)
+
     async def test_reuses_warm_process(self):
         async with pool() as renderer:
             first = await renderer.render("first")

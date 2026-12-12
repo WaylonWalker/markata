@@ -109,10 +109,24 @@ requirements:
       - pkg/plugins/standalone_kubernetes_labs.go
       - pkg/plugins/standalone_render.go
       - pkg/plugins/code_fence.go
+      - cmd/markata-go/cmd/render.go
+      - pkg/renderprotocol/protocol.go
+      - python/markata/rendering.py
+      - python/markata/pool.py
+      - cmd/markata-wasm/main.go
+      - pkg/workbench/handler.go
+      - examples/fastapi_editor.py
     tests:
       - pkg/plugins/standalone_kubernetes_labs_test.go
-    status: partial
-    notes: E1/E2 Go core implements default-off/static/interactive modes and safe atomic diagnostics with an embedded runtime. Adapter bindings remain pending. Source declarations stay inert in off and receive source-not-supported in enabled modes without resolution.
+      - cmd/markata-go/cmd/render_test.go
+      - pkg/renderprotocol/protocol_test.go
+      - python/tests/test_rendering.py
+      - python/tests/test_pool.py
+      - cmd/markata-wasm/options_test.go
+      - pkg/workbench/handler_test.go
+      - tests/editors/test_parity.py
+    status: implemented
+    notes: Go core and CLI, stdio, Python sync/async/pool, WASM worker, and preview adapters implement default-off/static/interactive modes and atomic diagnostics. Stdio modes share its eight-variant cache bound. Source declarations stay inert in off and receive source-not-supported in enabled modes without resolution.
   - id: LAB_EMBED-002
     level: MUST
     scope: markata-go
@@ -122,12 +136,17 @@ requirements:
       - pkg/plugins/standalone_kubernetes_labs.go
       - pkg/plugins/standalone_render.go
       - pkg/plugins/kubernetes_lab_assets/article.mjs
+      - pkg/plugins/standalone_appearance.go
+      - scripts/wasm-assets/main.go
     tests:
       - pkg/plugins/standalone_kubernetes_labs_test.go
       - tools/kubernetes-labs/embedding.test.mjs
       - tools/kubernetes-labs/embedding-smoke.mjs
-    status: partial
-    notes: E1/E2 emits linked asset IDs and inline engine/global modules with leading notices and exact CSP content bytes; the article resolves the compatible global first and otherwise lazily imports its sibling engine. Reusable native/WASM asset export remains pending; size and latency budgets remain provisional.
+      - scripts/wasm-assets/main_test.go
+      - pkg/workbench/handler_test.go
+      - tests/editors/test_parity.py
+    status: implemented
+    notes: Linked asset IDs and ordered inline engine/global modules preserve notices and exact CSP content bytes. Reusable appearance, WASM static export, and workbench asset serving include all four lab files. Embedding docs cover asset_base, scope disposal, and CSP. Size and latency budgets remain provisional.
   - id: LAB_EMBED-003
     level: MUST
     scope: markata-go

@@ -54,7 +54,7 @@
     initialized.catch(() => {}); // Worker may fail before anyone requests it.
     return {
       ready: initialized,
-      render(source) {
+      render(source, options = {}) {
         if (!ready || !running) return Promise.reject(new Error('WASM worker is not ready'));
         if (typeof source !== 'string') return Promise.reject(new Error('Invalid preview source'));
         const revision = ++counter;
@@ -64,7 +64,7 @@
             reject(new Error('WASM preview timed out'));
           }, 15000);
           pending.set(revision, {resolve, reject, timeout});
-          worker.postMessage({type: 'render', revision, source});
+          worker.postMessage({type: 'render', revision, source, options});
         });
       },
       close() {

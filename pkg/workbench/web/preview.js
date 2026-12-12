@@ -415,6 +415,11 @@ const applyMarkdownUpdate=async(data)=>{
   if(data.version<latestVersion)return;
   const article=document.querySelector('.post-content');if(!article)return;
   const updateStarted=performance.now();
+  const labRoots=[...article.querySelectorAll('[data-markata-k8s-scope]')];
+  for(const root of labRoots){
+    if(window.markataKubernetesLabs)await window.markataKubernetesLabs.dispose(root);
+  }
+  for(const root of labRoots)root.remove();
   sourceLines=data.source_lines||[];sourceLineCount=data.line_count||sourceLineCount;sourceLineOffset=data.source_offset||0;
   const patch=patchArticle(article,data.html);
   const patchFinished=performance.now();
@@ -434,7 +439,9 @@ const drainMarkdownUpdates=async()=>{
     while(pendingMarkdownUpdate){
       const latest=pendingMarkdownUpdate;
       pendingMarkdownUpdate=null;
-      try{await applyMarkdownUpdate(latest);}catch(error){console.error(error);}
+      try{await applyMarkdownUpdate(latest);}catch(error){
+        console.error(error);parent.postMessage({type:'preview-error',error:String(error)},'*');
+      }
     }
   }finally{
     markdownUpdateRunning=false;
