@@ -27,6 +27,8 @@ type StandaloneOptions struct {
 	AssetBase    string
 	// MermaidMode selects "go" (native SVG, default on native builds) or "client".
 	MermaidMode string
+	// KubernetesLabs selects "off" (default), "static", or experimental "interactive".
+	KubernetesLabs string
 	// OmitAssetContent keeps bundled assets linked and omits their bytes.
 	// Browser hosts must export and serve the native presentation bundle.
 	OmitAssetContent bool
@@ -116,6 +118,10 @@ func NewStandaloneRenderer(options StandaloneOptions) *StandaloneRenderer {
 // Render renders one independent document with fresh IDs and feature signals.
 func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, error) {
 	p, options := renderer.parser, renderer.options
+	if options.KubernetesLabs != "" && options.KubernetesLabs != labModeOff &&
+		options.KubernetesLabs != labModeStatic && options.KubernetesLabs != labModeInteractive {
+		return nil, fmt.Errorf("unsupported standalone Kubernetes labs mode %q", options.KubernetesLabs)
+	}
 	post := &models.Post{Content: source, Extra: map[string]interface{}{}}
 	article, err := p.renderArticleHTML(source)
 	if err != nil {
@@ -133,6 +139,13 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 	if err := r.renderDiagrams(post, options); err != nil {
 		return nil, err
 	}
+	r.Features["kubernetes_labs"], r.Features["kubernetes_labs_error"] = false, false
+	labHTML := ""
+	if options.KubernetesLabs == labModeStatic || options.KubernetesLabs == labModeInteractive {
+		labHTML = r.renderStandaloneLabs(expandStandaloneIcons(post.ArticleHTML), options.KubernetesLabs)
+		// Lab fallback tables and YAML are read-only, not enhancement targets.
+		post.ArticleHTML = standaloneLabBlockPattern.ReplaceAllString(post.ArticleHTML, "")
+	}
 	post.Extra = map[string]interface{}{}
 	p.detectCSSRequirements(post)
 	r.HTML = expandStandaloneIcons(post.ArticleHTML)
@@ -147,6 +160,14 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 	}
 	if err := r.addPresentationAssets(); err != nil {
 		return nil, err
+	}
+	if labHTML != "" {
+		r.HTML = labHTML
+	}
+	if r.Features["kubernetes_labs"] && options.KubernetesLabs == labModeInteractive {
+		if err := r.addLabAssets(options); err != nil {
+			return nil, err
+		}
 	}
 	for _, asset := range r.Assets {
 		tag := asset.tag(options)
@@ -434,7 +455,8 @@ func (a RenderAsset) tag(options StandaloneOptions) string {
 		return ""
 	}
 	url := a.URL
-	bundled := strings.HasPrefix(a.ID, "css/") || strings.HasPrefix(a.ID, "js/") || strings.HasPrefix(a.ID, "assets/vendor/")
+	lab := strings.HasPrefix(a.ID, standaloneLabAssetPrefix)
+	bundled := strings.HasPrefix(a.ID, "css/") || strings.HasPrefix(a.ID, "js/") || strings.HasPrefix(a.ID, "assets/vendor/") || lab
 	if bundled && (!options.InlineAssets || options.OmitAssetContent) {
 		base := options.AssetBase
 		if base == "" {
@@ -446,6 +468,9 @@ func (a RenderAsset) tag(options StandaloneOptions) string {
 		if url != "" {
 			return `<link rel="stylesheet" href="` + html.EscapeString(url) + `">`
 		}
+		if lab {
+			return "<style>" + a.Content + "</style>"
+		}
 		return "<style>" + strings.ReplaceAll(a.Content, "</style", `<\/style`) + "</style>"
 	}
 	typeAttr := ""
@@ -454,6 +479,9 @@ func (a RenderAsset) tag(options StandaloneOptions) string {
 	}
 	if url != "" {
 		return `<script` + typeAttr + ` src="` + html.EscapeString(url) + `"></script>`
+	}
+	if lab {
+		return "<script" + typeAttr + ">" + a.Content + "</script>"
 	}
 	return "<script" + typeAttr + ">" + strings.ReplaceAll(a.Content, "</script", `<\/script`) + "</script>"
 }

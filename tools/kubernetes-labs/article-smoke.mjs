@@ -1620,8 +1620,29 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   await evaluate(`(()=>{const root=document.documentElement;const palette=getComputedStyle(root).getPropertyValue("--palette-light").replace(/["']/g,"").trim();if(typeof window.markata?.paletteSwitcher?.setColorMode==="function")window.markata.paletteSwitcher.setColorMode("light");else{root.dataset.theme="light";root.classList.remove("dark");root.dataset.palette=palette}})()`);
   await until('document.documentElement.dataset.theme === "light"');
   assert.deepEqual(await evaluate("({width:innerWidth,height:innerHeight,deviceScaleFactor:devicePixelRatio})"), { width: 390, height: 844, deviceScaleFactor: 1 }, "focused mobile captures use a native 390×844 viewport at 1× scale");
-  const mobileFenceLabelGaps = await evaluate(`Array.from(document.querySelectorAll('.code-block[data-lang^="k8s-"]')).map(block=>{const header=block.querySelector('.code-block__header'),meta=block.querySelector('.code-block__meta');return{lang:block.dataset.lang,gap:meta.getBoundingClientRect().left-header.getBoundingClientRect().left}})`);
-  assert.ok(mobileFenceLabelGaps.length >= 3 && mobileFenceLabelGaps.every(item => item.gap >= 64), `mobile Kubernetes fence labels clear the traffic-light dots: ${JSON.stringify(mobileFenceLabelGaps)}`);
+  const mobileFenceLayout = await evaluate(`(()=>{
+    const components=[...document.querySelectorAll("markata-k8s-workspace, markata-k8s-topology, markata-k8s-action")];
+    return {
+      codeChrome:document.querySelectorAll('.code-block[data-lang^="k8s-"]').length,
+      components:components.map(component=>{
+        const labels=[...component.querySelectorAll("h3, h4, summary, label > span, button")].map(element=>({element,box:element.getBoundingClientRect()})).filter(({element,box})=>element.textContent.trim()&&box.width>0&&box.height>0&&getComputedStyle(element).visibility!=="hidden");
+        const overlaps=[];
+        for(let i=0;i<labels.length;i++)for(let j=i+1;j<labels.length;j++){
+          const a=labels[i],b=labels[j];
+          if(a.element.contains(b.element)||b.element.contains(a.element))continue;
+          if(Math.min(a.box.right,b.box.right)-Math.max(a.box.left,b.box.left)>1&&Math.min(a.box.bottom,b.box.bottom)-Math.max(a.box.top,b.box.top)>1)overlaps.push([a.element.textContent.trim(),b.element.textContent.trim()]);
+        }
+        return {kind:component.localName,part:component.dataset.part||null,hasCodeChrome:Boolean(component.closest(".code-block")||component.querySelector(".code-block__header")),labels:labels.length,overlaps};
+      })
+    };
+  })()`);
+  assert.equal(mobileFenceLayout.codeChrome, 0, "normalized Kubernetes fences have no code-block headers or traffic-light chrome");
+  assert.deepEqual(mobileFenceLayout.components.map(({kind,part})=>[kind,part]), [
+    ["markata-k8s-workspace", "map"], ["markata-k8s-topology", null],
+    ["markata-k8s-workspace", "editor"], ["markata-k8s-workspace", "terminal"],
+    ["markata-k8s-action", null],
+  ], "all five Kubernetes fences render directly as their expected components");
+  assert.ok(mobileFenceLayout.components.every(item=>!item.hasCodeChrome&&item.labels>0&&item.overlaps.length===0), `mobile Kubernetes labels and controls do not overlap or acquire code chrome: ${JSON.stringify(mobileFenceLayout.components)}`);
   await evaluate(`(()=>{const map=${workspace}.querySelector(".k8s-workspace__map"),first=map.getBoundingClientRect();window.scrollTo({top:window.scrollY+first.top,behavior:"instant"});return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))})()`);
   const mapEvidence = await evaluate(`(()=>{const map=${workspace}.querySelector(".k8s-workspace__map"),summary=${workspace}.querySelector("[data-observed-summary]"),container=map.querySelector("[data-endpoint-targets]"),rect=element=>{const box=element.getBoundingClientRect();return{top:box.top,bottom:box.bottom,left:box.left,right:box.right,width:box.width}},cards=["[data-deployment]","[data-replicaset]","[data-observed-pods]","[data-service]","[data-endpoints]"].map(selector=>{const element=map.querySelector(selector);return{selector,...rect(element),text:element.innerText}}),targets=[...container.querySelectorAll(".k8s-workspace__endpoint")].map(element=>({text:element.textContent.trim(),whiteSpace:getComputedStyle(element).whiteSpace,overflowWrap:getComputedStyle(element).overflowWrap,scrollWidth:element.scrollWidth,clientWidth:element.clientWidth,...rect(element)})),podNames=[...map.querySelectorAll("[data-observed-pods] .k8s-workspace__pod-name")].map(element=>element.textContent.trim());return{map:rect(map),summary:rect(summary),cards,targets,targetOverflowX:getComputedStyle(container).overflowX,targetScrollWidth:container.scrollWidth,targetClientWidth:container.clientWidth,podNames,podCount:${workspace}.querySelector("[data-pod-count]").textContent,request:${workspace}.querySelector("[data-request-result]").textContent,endpoints:${workspace}.querySelector("[data-endpoint-count]").textContent}})()`);
   assert.ok(mapEvidence.map.top >= -1 && mapEvidence.map.bottom <= 844, `the complete mobile resource map fits inside the native viewport within the browser's one-pixel scroll rounding: ${JSON.stringify(mapEvidence.map)}`);

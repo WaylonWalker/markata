@@ -105,19 +105,26 @@ requirements:
     scope: markata-go
     summary: Standalone adapters share default-off Kubernetes lab modes, script-free static output, and safe atomic fence diagnostics without changing schema v1.
     spec: spec/spec/KUBERNETES_LABS.md
-    implementation: []
-    tests: []
-    status: planned
-    notes: E0 specification only; covers CLI, stdio, Python, WASM, and editor preview. Source declarations remain inert in off and receive source-not-supported in enabled modes without resolution.
+    implementation:
+      - pkg/plugins/standalone_kubernetes_labs.go
+      - pkg/plugins/standalone_render.go
+      - pkg/plugins/code_fence.go
+    tests:
+      - pkg/plugins/standalone_kubernetes_labs_test.go
+    status: partial
+    notes: E1 Go core implements default-off/static modes and safe atomic diagnostics. Interactive markup is an integration seam; adapter bindings and embedded runtime remain pending. Source declarations stay inert in off and receive source-not-supported in enabled modes without resolution.
   - id: LAB_EMBED-002
     level: MUST
     scope: markata-go
     summary: Interactive labs support stable linked asset IDs and a self-contained inline engine with ordered modules, notices, and explicit CSP requirements.
     spec: spec/spec/KUBERNETES_LABS.md
-    implementation: []
-    tests: []
-    status: planned
-    notes: Engine resolution uses the shared global, then the article-module-relative engine URL, never authored URL attributes. Inline notices are leading engine-script comments and CSP hash bytes match manifest content; size and latency budgets remain provisional.
+    implementation:
+      - pkg/plugins/standalone_kubernetes_labs.go
+      - pkg/plugins/standalone_render.go
+    tests:
+      - pkg/plugins/standalone_kubernetes_labs_test.go
+    status: partial
+    notes: E1 emits linked asset IDs and inline engine/global modules with leading notices and exact CSP content bytes. Article runtime global-first resolution and reusable native/WASM asset export remain pending; size and latency budgets remain provisional.
   - id: LAB_EMBED-003
     level: MUST
     scope: markata-go

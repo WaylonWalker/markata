@@ -2,7 +2,7 @@
   "schema_version": 1,
   "renderer": "markata-standalone",
   "formats": ["html_fragment"],
-  "options": ["asset_base", "inline_assets", "unsafe", "mermaid_mode"],
+  "options": ["asset_base", "inline_assets", "unsafe", "mermaid_mode", "kubernetes_labs"],
   "features": [
     "admonitions",
     "anchors",
@@ -11,6 +11,7 @@
     "code",
     "excalidraw",
     "figures",
+    "kubernetes_labs",
     "mermaid",
     "roads",
     "tables"
@@ -22,5 +23,6 @@
   },
   "asset_modes": ["inline", "linked"],
   "loads_site_config": false,
-  "external_url_audit": false
+  "external_url_audit": false,
+  "kubernetes_labs_modes": ["off", "static"]
 }

@@ -7,6 +7,48 @@ slug: docs/guides/kubernetes-selector-lab
 tags: [documentation, kubernetes, markdown]
 ---
 
+## Standalone Go rendering
+
+Go hosts can render fixed-fixture lab fences without a site build:
+
+```go
+result, err := plugins.RenderStandalone(markdown, plugins.StandaloneOptions{
+    KubernetesLabs: "static",
+})
+```
+
+The zero value (or `"off"`) keeps lab fences as inert escaped code, including
+invalid YAML and `source` declarations. All `k8s-*` fences bypass highlighting
+and code headers. `"static"` hides definitions and emits read-only
+`figure.k8s-static` descriptions and explicitly recorded evidence. It does not
+start a simulator, emit custom elements, or request lab scripts. Unrelated
+Markdown features retain their own assets.
+
+Enabled modes validate the complete document's lab group. If any fence fails,
+every lab fence becomes a safe inline diagnostic at its original position,
+while surrounding prose renders normally. `features.kubernetes_labs_error`
+signals rejection; `features.kubernetes_labs` signals valid lab output.
+Standalone rendering never resolves local or repository `source` declarations:
+use `fixture` or the admitted inline fixture documents instead. Invalid mode
+values return a render error.
+
+The Go core also provides experimental `"interactive"` markup and ordered
+`assets/kubernetes-lab/` dependencies for runtime integration. It is **not yet
+advertised** in `kubernetes_labs_modes`: the article runtime still needs
+explicit-root ownership, guarded shared initialization, global-first engine
+resolution, and `dispose(root)` before hosts can safely embed live labs.
+Until that lands, use static output. CLI, stdio, Python, and WASM option
+bindings are a separate integration slice; do not assume they accept the Go
+option yet.
+
+Linked interactive assets resolve under `AssetBase` (default
+`/markata-assets`). Hosts must serve all returned assets, including the engine
+and `LICENSES.txt`. Inline integration puts the engine module, with full
+leading license comments and `globalThis.markataKubernetesEngine`, before the
+article module. For lab assets, CSP hashes use exactly the manifest's decoded
+`content` bytes. `OmitAssetContent` overrides inline delivery and requires the
+host to serve the linked bundle.
+
 ## Try the selector article
 
 In the source checkout, build this branch and serve the example site.
