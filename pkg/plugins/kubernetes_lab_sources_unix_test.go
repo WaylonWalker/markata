@@ -13,6 +13,29 @@ import (
 	"testing"
 )
 
+func TestKubernetesLabSource_SymlinkedCacheLeavesTargetUntouched(t *testing.T) {
+	for _, leaf := range []string{".", "missing"} {
+		t.Run(leaf, func(t *testing.T) {
+			root := t.TempDir()
+			target := t.TempDir()
+			cache := filepath.Join(root, ".markata-cache")
+			if err := os.Symlink(filepath.Join(target, leaf), cache); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			if prepareLabSourceCache(cache) {
+				t.Fatal("accepted symlinked cache root")
+			}
+			entries, err := os.ReadDir(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != 0 {
+				t.Fatalf("cache preparation wrote through symlink: %v", entries)
+			}
+		})
+	}
+}
+
 func TestKubernetesLabSource_IgnoresUntrustedPreseededCache(t *testing.T) {
 	resources := fixtureResources(t, labFixtureSelectorMatch)
 	var manifests bytes.Buffer
