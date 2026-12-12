@@ -199,9 +199,11 @@ declaration. Never include credentials there.
 An admitted Git pin can be cached privately in
 `<content_dir>/.markata-cache/kubernetes-labs/` for offline reuse on Unix.
 Markata checks build-user ownership and write permissions before trusting
-cache records, including the directories above them. Symlinked or shared
-writable paths are not trusted (a sticky system temporary directory is allowed
-when it protects owned children). Existing untrusted records are ignored, not
+cache records, including the directories above them. Shared writable paths
+and symlinked cache roots/records are not trusted. A root-owned system ancestor
+alias such as macOS `/var` is allowed only with a trusted containing directory
+and trusted target path. A sticky system temporary directory is allowed when
+it protects owned children. Existing untrusted records are ignored, not
 made trustworthy by changing permissions; Markata refetches the exact pin and
 skips caching if the location remains untrusted. Windows builds also refetch
 each pin because an equivalent ACL trust check is not yet implemented.

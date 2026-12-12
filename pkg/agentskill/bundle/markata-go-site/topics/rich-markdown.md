@@ -345,7 +345,9 @@ repository-relative directory). Never use branches, tags, credentials,
 traversal, symlinks, Secrets, arbitrary YAML or the readiness fixture as sources.
 Only the exact selector fixtures are admitted. Downloads happen during builds,
 never in readers' browsers; Unix builds reuse only owner-verified, non-writable
-private cache paths. Shared writable/symlinked caches are ignored; Windows
+private cache paths. Root-owned system ancestor aliases are allowed only with
+trusted containing directories and resolved targets; symlinked cache roots
+and records remain forbidden. Shared writable caches are ignored; Windows
 builds refetch pins rather than trusting an unverified ACL. Offline builds
 require a trusted cache.
 Source/copy outputs may retain the original Markdown declaration, so do not

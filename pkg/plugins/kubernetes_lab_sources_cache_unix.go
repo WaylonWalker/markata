@@ -17,24 +17,68 @@ func labSourceCacheOwned(info os.FileInfo) bool {
 }
 
 func labSourceCacheAncestors(directory string) bool {
+	return labSourceCacheAncestorsWithLstat(directory, os.Lstat)
+}
+
+func labSourceCacheAncestorsWithLstat(directory string, lstat func(string) (os.FileInfo, error)) bool {
 	current, err := filepath.Abs(directory)
 	if err != nil {
 		return false
 	}
-	for {
-		info, err := os.Lstat(current)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return false
+	paths := []string{current}
+	checked := make(map[string]bool)
+	for len(paths) > 0 {
+		current = paths[len(paths)-1]
+		paths = paths[:len(paths)-1]
+		for !checked[current] {
+			checked[current] = true
+			info, err := lstat(current)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return false
+			}
+			if err == nil {
+				if info.Mode()&os.ModeSymlink != 0 {
+					targets, ok := trustedLabCacheSymlinkTargets(current, info, lstat)
+					if !ok {
+						return false
+					}
+					paths = append(paths, targets...)
+				} else if !trustedLabCacheAncestor(info) {
+					return false
+				}
+			}
+			current = filepath.Dir(current)
 		}
-		if err == nil && !trustedLabCacheAncestor(info) {
-			return false
-		}
-		parent := filepath.Dir(current)
-		if parent == current {
-			return true
-		}
-		current = parent
 	}
+	return true
+}
+
+func trustedLabCacheSymlinkTargets(link string, info os.FileInfo, lstat func(string) (os.FileInfo, error)) ([]string, bool) {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || stat.Uid != 0 {
+		return nil, false
+	}
+	parent := filepath.Dir(link)
+	resolvedParent, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return nil, false
+	}
+	parentInfo, err := lstat(resolvedParent)
+	if err != nil || !trustedLabCacheAncestor(parentInfo) {
+		return nil, false
+	}
+	target, err := os.Readlink(link)
+	if err != nil {
+		return nil, false
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(parent, target)
+	}
+	resolved, err := filepath.EvalSymlinks(link)
+	if err != nil {
+		return nil, false
+	}
+	return []string{resolvedParent, target, resolved}, true
 }
 
 func trustedLabCacheAncestor(info os.FileInfo) bool {

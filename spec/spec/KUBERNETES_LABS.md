@@ -126,9 +126,14 @@ fixture contract, under `<content_dir>/.markata-cache/kubernetes-labs/`.
 Create cache directories/files privately (0700/0600) before first use. On Unix,
 reuse requires build-user ownership and no group/world write permission on
 the cache root, source-cache directory and opened record. Their ancestor path
-must contain only real directories owned by the build user or root, without
-group/world write permission except sticky directories that protect owned
-children (such as `/tmp`). Reject symlinks and invalid/oversized/stale records.
+must contain directories owned by the build user or root, without group/world
+write permission except sticky directories that protect owned children (such
+as `/tmp`). An ancestor symlink is allowed only when root owns the link, its
+containing directory is trusted, and both its target path and resolved
+canonical path satisfy the same ancestor rules. This admits system aliases
+such as macOS `/var` to `/private/var`. Cache roots, source-cache directories
+and records themselves still must not be symlinks. Reject other symlinks and
+invalid/oversized/stale records.
 Do not tighten an untrusted directory's permissions and then trust its old
 records: ignore them and fetch the pinned archive. Skip cache writes when no
 trusted cache location is available. On Windows and other non-Unix platforms,
