@@ -53,6 +53,12 @@ try {
   }
   const uids=await evaluate(`${h}.store.lab.resourceSnapshot('pods').map(p=>p.metadata.uid)`); const victim=uids[0];
   await evaluate(`${h}.querySelector('details.k8s-workspace__inspector').open=true`);
+  await cmd("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  await evaluate(`(()=>{const e=${h}.querySelector('.k8s-workspace__map');window.scrollTo(0,window.scrollY+e.getBoundingClientRect().top-100)})()`);
+  await sleep(500);
+  await evaluate(`document.querySelectorAll('.article-progress').forEach(e=>e.style.display='none')`);
+  const progressHidden=await evaluate(`Array.from(document.querySelectorAll('.article-progress')).every(e=>getComputedStyle(e).display==='none')`);
+  if(!progressHidden) throw new Error("Article progress UI must be hidden for the self-healing recording");
   const frameDir=join(profile,"frames");await mkdir(frameDir);let recording=true;let i=0;
   const record=(async()=>{while(recording){const s=await cmd("Page.captureScreenshot",{format:"jpeg",quality:82,captureBeyondViewport:false});await writeFile(join(frameDir,`f${String(i++).padStart(5,'0')}.jpg`),Buffer.from(s.data,"base64"));await sleep(100);}})();
   await sleep(1800);
