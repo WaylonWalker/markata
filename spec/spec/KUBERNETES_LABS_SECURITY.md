@@ -6,8 +6,9 @@ evidence and enforcement required before widening Kubernetes lab inputs. It
 does not claim that the current browser runtime is isolated from ambient
 network access or that the proposed resource budgets are enforced.
 
-The reference implementation is main commit `71f0ea73`, including the
-workspace merge of #2349 at `e8ae66ec` and subsequent runtime fixes.
+The reference implementation is main commit `9ea07343`, including the
+workspace merge of #2349 at `e8ae66ec`, the manifest-source merge of #2364,
+and subsequent runtime fixes.
 `#2279` tracks the proposed security work. Enforcement and adversarial
 Chromium evidence belong to a later implementation slice (S7). The narrower
 fixed-fixture contract is in [KUBERNETES_LABS.md](KUBERNETES_LABS.md).
@@ -19,7 +20,7 @@ are not a claim that the broader security gate has passed.
 
 | Area | Behavior at the reference commit | Evidence |
 | --- | --- | --- |
-| Fence input | The optional article hook parses `k8s-cluster`, `k8s-view`, `k8s-topology`, `k8s-action`, `k8s-readiness`, `k8s-workspace`, `k8s-yaml`, and `k8s-kubectl`. It rejects a fence body over 8 KiB (`8192` bytes, measured after HTML entity decoding). Inline resource input is accepted only when it exactly matches a compiled selector fixture. | `pkg/plugins/kubernetes_labs.go` (`labBlockPattern`, `parseLabFence`, `matchInlineFixture`) |
+| Fence input | The optional article hook parses `k8s-cluster`, `k8s-view`, `k8s-topology`, `k8s-action`, `k8s-readiness`, `k8s-workspace`, `k8s-yaml`, and `k8s-kubectl`. It rejects a fence body over 8 KiB (`8192` bytes, measured after HTML entity decoding). Cluster definitions accept a fixture identifier, exact inline fixture documents, or `source` for local YAML files/directories or a pinned GitHub HTTPS codeload archive resolved at build time. Inline and source resources must match the fixed selector fixtures; sources do not admit arbitrary manifests or readiness fixtures. | `pkg/plugins/kubernetes_labs.go` (`labBlockPattern`, `parseLabFence`, `parseLabCluster`, `matchInlineFixture`), `pkg/plugins/kubernetes_lab_sources.go` (`resolveLabSource`, `matchLabSourceBytes`, `fetchLabGitSource`) |
 | Names and count | Cluster names match `^[a-z][a-z0-9-]{0,31}$`. At most two cluster definitions are accepted per article page. | `pkg/plugins/kubernetes_labs.go` |
 | Reader controls | Fixed-fixture views expose Start, Send, selector repair, readiness fail/restore, and reset. The workspace exposes an admitted YAML editor with explicit Apply, replicas 1–5, selector changes, observed-Pod deletion, and a simulated read-only command panel. These are not arbitrary manifests or a kubectl binary. | `pkg/plugins/kubernetes_labs.go` (`workspaceComponent`, `readinessComponent`), `pkg/plugins/kubernetes_lab_assets/article.mjs` (`WorkspaceComponent`, `ReadinessComponent`) |
 | Activation and fallback | The article dynamically imports the engine on explicit Start. Static placeholders are replaced with controls after component hydration; ordinary views do not start a cluster by mounting or scrolling. The writer copies the engine assets when a post has live components, so this is lazy loading, not proof the bundle is absent from output. | `pkg/plugins/kubernetes_labs.go`, `pkg/plugins/kubernetes_lab_assets/article.mjs` |
@@ -69,7 +70,10 @@ They are future implementation requirements, not existing standalone
 capabilities (`pkg/plugins/standalone_render.go`,
 `pkg/plugins/standalone_capabilities.go`). Default `off` preserves code
 fences; `static` produces no scripts or custom elements; `interactive` is
-an explicit experimental opt-in. The host selecting interactive output
+an explicit experimental opt-in. No standalone mode resolves or fetches
+`source`: off leaves it as unparsed inert code; enabled modes emit
+`source-not-supported`. Site builds retain their separate admitted source
+resolver. The host selecting interactive output
 redistributes the engine and takes responsibility for the declared elements,
 assets, CSP, and scope lifecycle. It does not thereby gain a proven network
 boundary: the pinned bundle still contains a `fetchDefault` path using
@@ -92,6 +96,10 @@ the embedding document remains outside the lab trust boundary.
 Raw-HTML-off rendering does not disable validated renderer-generated labs
 or authorize authored scripts. Fence diagnostics MUST NOT echo rejected
 input, and failed lab validation MUST emit no executable lab payload.
+Authored HTML MUST NOT select an engine URL: resolution uses only a compatible
+trusted global or `./engine.mjs` relative to the linked article module.
+`data-engine-url` is not a supported runtime input or sanitizer allowlist
+attribute, even when authored raw HTML is enabled.
 
 `connect-src 'none'` MUST remain compatible with fixed-fixture operation.
 It is recommended defense in depth, not a substitute for S7 transport

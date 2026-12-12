@@ -108,7 +108,7 @@ requirements:
     implementation: []
     tests: []
     status: planned
-    notes: E0 specification only; covers CLI, stdio, Python, WASM, and editor preview through the shared standalone renderer.
+    notes: E0 specification only; covers CLI, stdio, Python, WASM, and editor preview. Source declarations remain inert in off and receive source-not-supported in enabled modes without resolution.
   - id: LAB_EMBED-002
     level: MUST
     scope: markata-go
@@ -117,7 +117,7 @@ requirements:
     implementation: []
     tests: []
     status: planned
-    notes: Engine resolution uses the shared global, scope engine URL, then relative module URL; size and latency budgets remain provisional.
+    notes: Engine resolution uses the shared global, then the article-module-relative engine URL, never authored URL attributes. Inline notices are leading engine-script comments and CSP hash bytes match manifest content; size and latency budgets remain provisional.
   - id: LAB_EMBED-003
     level: MUST
     scope: markata-go

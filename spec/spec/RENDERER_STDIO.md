@@ -92,7 +92,11 @@ An implemented request has this form:
 ```
 
 Mode selection MUST be part of the warm renderer cache key and remain isolated
-between requests. A valid envelope with an invalid mode MUST return
+between requests. The existing session caches eight option variants
+(`pkg/renderprotocol/protocol.go`, `session.handle`); lab modes count within
+that same bound, not eight variants per mode. Alternating three modes may
+increase parser churn but MUST NOT increase the cache limit or mix semantics.
+A valid envelope with an invalid mode MUST return
 `render_failed` without killing the process. Invalid fence content in an
 enabled mode MUST instead return `ok:true` with safe inline diagnostics and
 `result.features.kubernetes_labs_error=true`, with no partial live lab.
