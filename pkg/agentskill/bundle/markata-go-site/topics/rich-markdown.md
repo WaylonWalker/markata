@@ -343,3 +343,7 @@ When the current selector matches `app=web`, Send waits until the endpoint count
 equals the Ready Pod snapshot, including after repair. Keep repair failures
 visible in the action's live status if endpoint convergence fails after the
 selector changes.
+
+## Terminal and engineering reports
+
+Use `md-terminal` around separate command and output fences, with optional `data-label`, `data-exit-code` and `data-duration-ms`. Include metadata only from actual observed evidence; if unknown, omit it. Never fabricate successful exits or present a recorded transcript as live. Strip control sequences and secrets before publishing. Compose multiple steps with existing Markdown headings, roads or collapsible admonitions.

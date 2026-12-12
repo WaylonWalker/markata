@@ -1025,6 +1025,33 @@ No syntax highlighting applied
 </code></pre>
 ```
 
+### Recorded terminal transcripts
+
+Wrap separate command and output fences in `md-terminal` for an authored
+execution report with a compact header. The optional `data-label` names the
+step; `data-exit-code` accepts decimal integers from 0 to 255 and
+`data-duration-ms` accepts decimal milliseconds from 0 to 4294967295.
+Missing or invalid values are omitted, not replaced with zero.
+The renderer does not execute, verify or replay the command. Include only
+actual recorded metadata; strip terminal control sequences and secrets from
+the pasted output before publishing. Normal code-copy controls remain separate
+for each fence; existing collapsible admonitions can group longer logs.
+
+~~~~markdown
+::: md-terminal {data-label="Unit tests" data-exit-code="1" data-duration-ms="1234"}
+
+```bash title="Command"
+go test ./...
+```
+
+```text title="Output"
+FAIL  example/pkg
+exit status 1
+```
+
+:::
+~~~~
+
 ### Syntax Highlighting
 
 Specify the language after the opening fence for syntax highlighting:

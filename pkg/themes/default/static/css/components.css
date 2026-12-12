@@ -5840,3 +5840,34 @@ body.reader-mode::after {
     .post-content .md-tabs .md-tab-fallback-label { display: block !important; }
   }
 }
+
+@layer components {
+  .post-content .md-terminal {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg, .75rem);
+    padding: .8rem;
+    min-width: 0;
+  }
+  .post-content .md-terminal-summary {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: .35rem .8rem;
+    font-size: .85em;
+    margin-block-end: .75rem;
+  }
+  .post-content .md-terminal-summary strong {
+    flex: 1 1 auto;
+    overflow-wrap: anywhere;
+  }
+  .post-content .md-terminal-zero {
+    color: var(--color-success, var(--color-text));
+  }
+  .post-content .md-terminal-nonzero {
+    color: var(--color-error, var(--color-text));
+  }
+  .post-content .md-terminal-duration {
+    color: var(--color-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+}
