@@ -49,6 +49,7 @@ var pluginFenceLanguages = map[string]bool{
 	"csv":          true,
 	"chartjs":      true,
 	"mermaid":      true,
+	"math":         true,
 }
 
 // KindPluginFence is the AST node kind for fences handed to other plugins.
@@ -86,6 +87,12 @@ func (r *pluginFenceRenderer) render(w util.BufWriter, source []byte, node ast.N
 	n, ok := node.(*pluginFence)
 	if !ok {
 		return ast.WalkStop, fmt.Errorf("unexpected node type %T for plugin fence", node)
+	}
+	if string(n.lang) == "math" {
+		if entering {
+			renderMathFence(w, source, n)
+		}
+		return ast.WalkContinue, nil
 	}
 	if !entering {
 		_, _ = w.WriteString("</code></pre>\n")

@@ -5840,3 +5840,11 @@ body.reader-mode::after {
     .post-content .md-tabs .md-tab-fallback-label { display: block !important; }
   }
 }
+
+@layer components {
+  .post-content .md-math {
+    max-width: 100%;
+    overflow-x: auto;
+    padding-block: .5rem;
+  }
+}

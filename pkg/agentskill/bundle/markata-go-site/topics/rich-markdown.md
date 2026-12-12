@@ -343,3 +343,7 @@ When the current selector matches `app=web`, Send waits until the endpoint count
 equals the Ready Pod snapshot, including after repair. Keep repair failures
 visible in the action's live status if endpoint convergence fails after the
 selector changes.
+
+## Display mathematics
+
+Use an explicit `math` fence containing supported LaTeX math syntax. Native MathML is generated at render time. Do not use dollar delimiters yet. Unsupported input, including style-bearing or oversized output, remains escaped source. No remote service or executable commands are needed.
