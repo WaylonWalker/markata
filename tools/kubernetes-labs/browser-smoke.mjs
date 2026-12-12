@@ -94,13 +94,20 @@ try {
   await command("Runtime.enable");
   await command("Page.enable");
   if (article) {
-    if (!process.argv.includes("--jobs")) {
+    const focused = process.argv.includes("--jobs") || process.argv.includes("--cronjobs");
+    if (!focused) {
       const { checkArticle } = await import("./article-smoke.mjs");
       await checkArticle({ command, evaluate, until, requests, exceptions, origin: `http://localhost:${port}` });
     }
-    const { checkJobs } = await import("./jobs-smoke.mjs");
-    await checkJobs({ command, evaluate, until, requests, exceptions, origin: `http://localhost:${port}` });
+    if (!process.argv.includes("--cronjobs")) {
+      const { checkJobs } = await import("./jobs-smoke.mjs");
+      await checkJobs({ command, evaluate, until, requests, exceptions, origin: `http://localhost:${port}` });
+    }
     if (!process.argv.includes("--jobs")) {
+      const { checkCronJobs } = await import("./cronjobs-smoke.mjs");
+      await checkCronJobs({ command, evaluate, until, requests, exceptions, origin: `http://localhost:${port}` });
+    }
+    if (!focused) {
       const { checkEmbedding } = await import("./embedding-smoke.mjs");
       await checkEmbedding({ command, evaluate, until, requests, origin: `http://localhost:${port}` });
     }

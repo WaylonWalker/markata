@@ -146,7 +146,7 @@ requirements:
       - pkg/workbench/handler_test.go
       - tests/editors/test_parity.py
     status: implemented
-    notes: Linked asset IDs and ordered inline engine/global modules preserve notices and exact CSP content bytes. Reusable appearance, WASM static export, and workbench asset serving include all four lab files. Embedding docs cover asset_base, scope disposal, and CSP. Size and latency budgets remain provisional.
+    notes: Linked asset IDs and ordered inline engine/global modules preserve notices and exact CSP content bytes. Reusable appearance, WASM static export, and workbench asset serving include all four lab files. Embedding docs cover asset_base, flat scope roots, non-recursive disposal, CSP, and the Job/CronJob component configuration sanitizer allowlist without advertising unsupported adapter fences. Size and latency budgets remain provisional.
   - id: LAB_EMBED-003
     level: MUST
     scope: markata-go
@@ -154,10 +154,14 @@ requirements:
     spec: spec/spec/KUBERNETES_LABS.md
     implementation:
       - pkg/plugins/kubernetes_lab_assets/article.mjs
+      - pkg/plugins/kubernetes_labs.go
+      - pkg/plugins/kubernetes_labs_cronjob.go
       - pkg/themes/default/templates/post.html
       - templates/post.html
     tests:
       - tools/kubernetes-labs/embedding.test.mjs
       - tools/kubernetes-labs/embedding-smoke.mjs
+      - pkg/plugins/kubernetes_labs_cronjob_test.go
+      - tools/kubernetes-labs/cronjobs-smoke.mjs
     status: implemented
-    notes: E2 implements global-first lazy engine resolution, guarded registration and versioned registry reuse, explicit per-root sharing and starting/running/draining caps, and synchronous retirement with confirmed retryable disposal for attached or detached roots. Hosts must dispose each explicit root before replacing its content.
+    notes: E2 implements global-first lazy engine resolution, guarded registration and versioned registry reuse, explicit per-root sharing and starting/running/draining caps, and synchronous retirement with confirmed retryable disposal for attached or detached roots. CronJob questions emit no child scope roots; three declared views share the same two-live-engine cap as Job/native labs. Reset releases a slot only after cleanup. Disposal never recurses, including for malformed host nesting; hosts must dispose each explicit root before replacing its content.

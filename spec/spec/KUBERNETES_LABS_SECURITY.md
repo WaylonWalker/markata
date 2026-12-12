@@ -219,7 +219,7 @@ adapter, generated bundle, and deployment boundary.
 
 #### Enforced teaching-model budgets (version 1)
 
-The separate experimental `marker-v1` and `job-v1` teaching adapters enforce these logical
+The separate experimental `marker-v1`, `job-v1` and `cronjob-v1` teaching adapters enforce these logical
 limits per lab generation, independently of the provisional native/page targets
 below. Admission counts failed creation attempts and never refunds successful
 creation slots after deletion. No authored workload data or storage exists yet.
@@ -270,6 +270,30 @@ retained projection. Active maxima were one and two respectively. No budget
 ceiling is increased; smaller repeated steps or event storms may exhaust work
 and explicitly invalidate the generation. These are logical JSON measurements,
 not heap or wall-lifetime guarantees.
+CronJob admission reserves one CronJob plus maxRuns Job objects and
+maxRuns times the job-v1 attempt reservation before mutation. History trimming
+does not refund slots or remove owned native Pods from the engine. At most two
+recent schedule decisions and six lifetime UID associations are retained.
+Only the latest one or two eligible missed boundaries are considered per
+reconciliation, within the unchanged 120-second lifetime. There are no
+wall-clock schedule timers, polling loops or extra watches; the same coalescing
+engine timer and Job informer are used. No budget ceiling is increased.
+Node 22.23.3 / Webernetes 0.6.1 integration: two successful CronJob runs with
+one retained terminal Job used 20 work units, a 1929-byte snapshot and
+1680-byte retained projection. Chromium three-scene captures measured
+10 units / 1550 retained bytes for completion, 4 / 1596 for the immediate
+Forbid skip, and 17 / 1687 for trimmed two-run history; each scene retained
+two model objects and one projected native Pod. These are per-generation
+logical JSON measurements, not page-wide heap/RSS or CPU guarantees.
+All scenes fit the same six-model/six-creation, 16 KiB snapshot and 32 KiB
+retention ceilings. Desktop/mobile light/dark and static captures are exercised
+by the article smoke test. The three question views now share one scope:
+at most two engines can be live, including completed Jobs whose engines have
+not been Reset. The third Start shows the capacity reason until confirmed
+cleanup releases a slot. Non-recursive disposal of that one root retires all
+three views and the at-most-two owned engines. No nested scope roots or
+unmeasured five-live-lab article are admitted.
+
 The broader S7 gate
 and all targets below remain provisional.
 

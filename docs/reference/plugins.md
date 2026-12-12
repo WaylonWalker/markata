@@ -4892,6 +4892,21 @@ single Markdown article and publishes the fixed selector simulation assets.
 Enable it for local fixture work. See the [selector lab guide](/docs/guides/kubernetes-selector-lab/)
 and [readiness lab guide](/docs/guides/kubernetes-readiness-lab/).
 
+For finite scheduled work, the self-contained `k8s-cronjob` fence accepts
+`name`, optional `title`, UTC minute `schedule`, `suspend`,
+`startingDeadlineSeconds` (0–120), `maxMissedRuns` (1–2), `maxRuns` (1–5),
+both successful/failed Jobs history limits (0–5), and `outcome` success/failure.
+It fixes Forbid concurrency and a single-attempt job-v1 template. Up to three
+question views share one article scope; at most two engines can be live across
+CronJob, Job and native labs. Reset a finished scene to release a slot after
+confirmed cleanup. No nested scope roots or recursive disposal are supported.
+The six-model/six-Pod generation budgets are unchanged.
+Visible clocks, schedule decisions and Job status are **Markata models**;
+Pod phases and exit codes are observed native engine evidence. No native
+CronJob, full cron/timezone, arbitrary image or garbage-collection claim.
+See [CronJob labs](/docs/guides/kubernetes-cronjob-lab/) for the three-scene
+lesson, clock stepping, deadline, suspend and history semantics.
+
 `k8s-topology` accepts `cluster` and optional plain-text `title`. It renders
 the adapter's observed Pod snapshots, reported node names, Service selector,
 ready endpoint count, and simulated request result. It shares state with other

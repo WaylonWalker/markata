@@ -1072,6 +1072,19 @@ markata-k8s-scene { display: block; margin-block: 1.75rem 2.25rem; container-typ
 .k8s-scene[data-state="static"] .k8s-scene__controls { display: none; }
 /* Finite work uses the same stage, identity edges, state fills and tape as scenes. */
 markata-k8s-job { display: block; margin-block: 1.75rem 2.25rem; container-type: inline-size; }
+markata-k8s-cronjob { display: block; margin-block: 1.75rem 2.25rem; container-type: inline-size; }
+.k8s-cronjob__clock { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
+.k8s-cronjob__clock > div { display: grid; gap: .3rem; padding: .65rem; border-radius: .4rem; background: var(--scene-surface); }
+.k8s-cronjob__clock span { color: var(--scene-ink); font-size: .8rem; }
+.k8s-cronjob__clock strong { font: 750 clamp(.9rem, 3vw, 1.35rem)/1.4 ui-monospace, monospace; }
+.k8s-cronjob__clock > div:last-child { border: 2px dashed var(--scene-accent); }
+.k8s-cronjob__schedule { display: flex; flex-wrap: wrap; gap: .5rem; }
+.k8s-cronjob__schedule span { padding: .4rem .6rem; border: 1px solid var(--scene-line); border-radius: .3rem; font-size: .8rem; }
+.k8s-cronjob__schedule [data-reason="SkippedForbid"] { border-style: dashed; color: var(--scene-fail-text); }
+.k8s-cronjob__score { font-size: .85rem; line-height: 1.6; }
+.k8s-cronjob__job { padding: .8rem; font-size: .8rem; }
+.k8s-cronjob__job strong { font-size: .9rem; }
+@container (max-width: 25rem) { .k8s-cronjob__clock { grid-template-columns: minmax(0, 1fr); } }
 .k8s-job {
   --job-attempt-1: var(--scene-pod-a); --job-attempt-2: var(--scene-pod-b);
   --job-attempt-3: #0d9488; --job-attempt-4: #b45309; --job-attempt-5: #7c3aed; --job-attempt-6: #be185d;
