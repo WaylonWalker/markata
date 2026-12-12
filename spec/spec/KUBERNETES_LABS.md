@@ -1,6 +1,6 @@
 # Kubernetes labs (experimental)
 
-Status: proposed; runtime validation is tracked in #2264, overall roadmap in #2263. No author-facing syntax is stabilized by this spike.
+Status: experimental. Issue #2264 tracks the runtime and #2265 tracks the local fixed-fixture article. The syntax is provisional. See #2263 for the roadmap.
 
 ## Engine boundary
 
@@ -29,6 +29,78 @@ The runtime fixture starts two clusters with three default nodes each. It confir
 
 ## Gate before release
 
-`tools/kubernetes-labs` now has a lockfile, focused tests, a local browser bundle, and an offline Chromium smoke script. Continue to run these checks in CI. The measured bundle is about 1.1 MiB before further optimization; this is not yet a production payload budget. Integrate with Markdown renderer, feature-gated assets, editor, and static fallbacks only after broader article acceptance is designed and tested. Article scenarios must not claim kubectl/K9s access, real-cluster import, or production metrics. Future prose-first interactions must preserve article reading flow and pass keyboard, screen-reader, and mobile checks. Author-facing guides and bundled skill changes follow when syntax lands. Do not mark #2264 complete until its renderer-level acceptance criteria are met.
+`tools/kubernetes-labs` now has a lockfile, focused tests, a local browser bundle, and an offline Chromium smoke script. Continue to run these checks in CI. The measured bundle is about 1.1 MiB before further optimization; this is not yet a production payload budget. Integrate with Markdown renderer, feature-gated assets, editor, and static fallbacks only after broader article acceptance is designed and tested. Article scenarios must not claim kubectl/K9s access, real-cluster import, or production metrics. Future prose-first interactions must preserve article reading flow and pass keyboard, screen-reader, and mobile checks. The experimental selector hook and author guide below cover only the two fixed fixtures. Do not mark #2264 complete until its renderer-level acceptance criteria are met.
 
 Future issue scopes: #2265–#2274. Real kubectl/K9s and Helm/Kustomize are non-blocking.
+
+## Experimental selector article (#2265)
+
+The optional `experimental_kubernetes_labs` hook resolves fences within one
+post during render. The default hook set leaves the fences as code. Definitions
+are invisible and can follow references. Each fence starts with one YAML
+mapping. Unknown fields, duplicate definitions, invalid names, unsupported
+operations and unresolved references produce build diagnostics with the post
+path and fence number. A failed article must not produce a partial live lab.
+
+| Fence | Fields |
+| --- | --- |
+| `k8s-cluster` | `name` and `fixture` (`selector-match` or `selector-mismatch`). Alternatively, use `name` followed by YAML documents for the exact fixture Deployment and Service, in that order. |
+| `k8s-view` | `cluster` and optional plain-text `title`. Shows the Service's ready endpoint count, latest request state, and last successful request. |
+| `k8s-action` | `cluster` and `operation` (`request` or `repair-selector`). |
+
+Cluster names start with a lowercase ASCII letter and contain at most 32
+lowercase letters, digits and hyphens. A post supports up to two clusters.
+The renderer compares decoded manifests with the pinned fixture and sends only
+a fixture identifier to the simulation. Article copy and source formats can
+retain the original Markdown. All author text in rendered labels is
+HTML-escaped. General manifests, images, request targets, and executable
+commands are outside the contract.
+
+Views offer an explicit start button. Before activation, the article shows a
+static description and requests no engine. Every referenced cluster must have
+at least one view because views provide the explicit start control. A cluster
+definition that no view or action references is a build error. Definitions may
+appear after their references. A page owns one adapter per started cluster. A
+mounted view reads the current store and subscribes until removed. A request
+shows its pending, error, or completed result separately from the last
+successful request. Repair updates the existing Service, waits for convergence,
+and clears the displayed request state. Each action requires a click. Scrolling
+and remounting never apply actions. Reloading the article resets its clusters;
+an in-article reset control is not part of this slice and remains tracked by
+#2268 and #2273. Page teardown closes the adapters. Other pages and feeds require
+no lab module.
+
+The initial templates emit root-relative `/assets/kubernetes-lab/` URLs. This
+slice supports the default post template at a site served from its origin root.
+Custom theme templates and deployments under a URL subpath are not verified or
+supported by this integration.
+
+This is a local, fixed-fixture experiment. Public author-configurable labs
+remain blocked on the network boundary and validation gates in #2279.
+
+## Readiness probe adapter fixture
+
+Issue #2269 adds the adapter option `readinessProbe: true`. This fixture
+starts one simulated HTTP Pod behind the existing NodePort Service.
+The Pod probes `/readyz` on port 8080 once per second.
+The simulated application returns HTTP 200 on the Service request path.
+
+The adapter operation `setProbeFailed(boolean)` sets the probe response
+to HTTP 503 for true or HTTP 200 for false. It waits up to 15 seconds
+for the Pod and its EndpointSlice endpoint to report the requested readiness.
+The kubelet and Service controllers determine the effect on routing.
+The Pod UID and container restart count stay the same across probe transitions.
+The fixture rejects selector changes, scaling, and Pod replacement.
+To reset, close the lab and open a new instance of the fixture.
+The article renderer does not expose this fixture or operation.
+
+For this fixture, `state()` includes `probeResponseStatus` and `lastRequest`.
+The probe status is fixture input. The request result comes from the most
+recent completed NodePort request and starts as null. Both the state and
+the captured result are frozen. The Pod snapshot reports the UID, Ready
+condition, and container restart count from the Pod informer. The state
+reports the ready endpoint count from the EndpointSlice informer.
+
+Default readiness instances use different engine seeds. If callers supply
+explicit seeds, use different seeds for independent lanes. Compare a Pod
+UID across transitions only inside its own cluster.

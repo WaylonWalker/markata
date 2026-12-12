@@ -301,3 +301,20 @@ interactive renders. See the Python renderer guide for packaging and size detail
 ## Searchable tables
 
 Wrap one GFM table in `::: md-table` to opt in to reader-side search and a column selector. Ordinary Markdown tables remain sortable without search controls. Keep all data in the Markdown body for static reading and print. Do not use the component for a two-row table when ordinary prose or a comparison is clearer.
+
+## Experimental Kubernetes selector article
+
+For a local fixed-fixture experiment, enable the optional
+`experimental_kubernetes_labs` hook. Use a `k8s-cluster` fence with `name` and
+`fixture: selector-mismatch` or `fixture: selector-match`. Reference that name
+with `cluster` in separate `k8s-view` and `k8s-action` fences. Put the view near
+the evidence it explains. Use `operation: request` or `operation: repair-selector`
+beside the relevant prose. Views of one name share state for that page.
+Use another name for an isolated comparison. Keep the expected outcome in prose.
+Every cluster used by an action needs at least one view with its start control;
+unused cluster definitions fail the build. Reload the article to reset its
+clusters. This integration uses root-relative assets with the default post
+template at the site origin root; custom templates and URL subpaths are not
+supported.
+Public author-configurable labs await issue #2279. Use the fixed selector
+article for the exact inline YAML contract. See `docs/guides/kubernetes-selector-lab.md`.
