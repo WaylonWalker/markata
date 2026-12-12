@@ -106,9 +106,11 @@ func TestKubernetesLabSource_GitAndInlineRenderEquivalent(t *testing.T) {
 	}
 	gitHTML := "<pre><code class=\"language-k8s-cluster\">name: demo\nsource:\n  repository: https://github.com/example/fixtures.git\n  commit: " + testLabCommit + "\n  subdirectory: selector\n</code></pre>\n" +
 		"<pre><code class=\"language-k8s-view\">cluster: demo\n</code></pre>"
-	gitBundle, _, err := renderLabFencesWithSources(gitHTML, articleDir, cache)
-	if err != nil || gitBundle != want {
-		t.Fatalf("cached pinned source bundle differs from inline: err=%v\n got: %s\nwant: %s", err, gitBundle, want)
+	if labSourceCachePlatformSupported() {
+		gitBundle, _, err := renderLabFencesWithSources(gitHTML, articleDir, cache)
+		if err != nil || gitBundle != want {
+			t.Fatalf("cached pinned source bundle differs from inline: err=%v\n got: %s\nwant: %s", err, gitBundle, want)
+		}
 	}
 	component := (labFence{kind: "view", cluster: "demo", title: "Service endpoints"}).component(fixture)
 	if !strings.Contains(want, component) {
@@ -120,6 +122,9 @@ func TestKubernetesLabSource_GitAndInlineRenderEquivalent(t *testing.T) {
 }
 
 func TestKubernetesLabSource_OfflineCacheReuseAndMissingRef(t *testing.T) {
+	if !labSourceCachePlatformSupported() {
+		t.Skip("offline cache requires Unix ownership checks")
+	}
 	cacheDir := t.TempDir()
 	spec := labSourceSpec{Repository: "https://github.com/example/fixtures.git", Commit: testLabCommit, Subdirectory: "selector"}
 	if err := saveLabSourceCache(cacheDir, spec, strings.Repeat("a", 64), labFixtureSelectorMatch); err != nil {
@@ -193,6 +198,9 @@ func TestKubernetesLabSource_RejectsCredentialAndSecretLeakage(t *testing.T) {
 }
 
 func TestKubernetesLabSource_CacheBoundAndContractInvalidation(t *testing.T) {
+	if !labSourceCachePlatformSupported() {
+		t.Skip("offline cache requires Unix ownership checks")
+	}
 	cache := t.TempDir()
 	spec := labSourceSpec{Repository: "https://github.com/example/fixtures.git", Commit: testLabCommit, Subdirectory: "selector"}
 	if err := saveLabSourceCache(cache, spec, strings.Repeat("a", 64), labFixtureSelectorMatch); err != nil {

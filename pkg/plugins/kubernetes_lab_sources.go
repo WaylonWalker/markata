@@ -86,19 +86,24 @@ func resolveLabSourceWithFetch(spec labSourceSpec, articleDir, cacheDir string, 
 	if err := validateLabGitSource(spec); err != nil {
 		return "", err
 	}
-	fixture, ok := loadLabSourceCache(cacheDir, spec)
-	if ok {
-		return fixture, nil
+	cacheTrusted := prepareLabSourceCache(cacheDir)
+	if cacheTrusted {
+		if fixture, ok := loadLabSourceCache(cacheDir, spec); ok {
+			return fixture, nil
+		}
 	}
 	data, err := fetch(spec)
 	if err != nil {
 		return "", errors.New("pinned Git source could not be resolved")
 	}
-	fixture, err = matchLabSourceBytes(data)
+	fixture, err := matchLabSourceBytes(data)
 	if err != nil {
 		return "", err
 	}
 	digest := sha256.Sum256(data)
+	if !cacheTrusted {
+		return fixture, nil
+	}
 	if err := saveLabSourceCache(cacheDir, spec, hex.EncodeToString(digest[:]), fixture); err != nil {
 		return "", errors.New("could not save private source cache")
 	}
@@ -529,38 +534,44 @@ func labSourceCachePath(cacheDir string, spec labSourceSpec) string {
 }
 
 func loadLabSourceCache(cacheDir string, spec labSourceSpec) (string, bool) {
-	rootInfo, err := os.Lstat(cacheDir)
-	if err != nil || !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
+	if !labSourceCacheAncestors(filepath.Dir(cacheDir)) || !trustedLabSourceCacheDirectory(cacheDir) || !trustedLabSourceCacheDirectory(filepath.Join(cacheDir, "kubernetes-labs")) {
 		return "", false
 	}
-	directory := filepath.Join(cacheDir, "kubernetes-labs")
-	directoryInfo, err := os.Lstat(directory)
-	if err != nil || !directoryInfo.IsDir() || directoryInfo.Mode()&os.ModeSymlink != 0 {
-		return "", false
-	}
-	file := labSourceCachePath(cacheDir, spec)
-	info, err := os.Lstat(file)
-	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		return "", false
-	}
-	opened, err := os.Open(file)
-	if err != nil {
-		return "", false
-	}
-	defer opened.Close()
-	openedInfo, err := opened.Stat()
-	if err != nil || !openedInfo.Mode().IsRegular() || openedInfo.Size() > labSourceCacheMaxBytes || !os.SameFile(info, openedInfo) {
-		return "", false
-	}
-	data, err := io.ReadAll(io.LimitReader(opened, labSourceCacheMaxBytes+1))
-	if err != nil || len(data) > labSourceCacheMaxBytes {
-		return "", false
-	}
-	var cache labSourceCache
-	if json.Unmarshal(data, &cache) != nil {
+	cache, ok := readLabSourceCacheRecord(labSourceCachePath(cacheDir, spec))
+	if !ok {
 		return "", false
 	}
 	return validatedLabSourceCache(cache, spec)
+}
+
+func trustedLabSourceCacheDirectory(directory string) bool {
+	info, err := os.Lstat(directory)
+	return err == nil && info.IsDir() && info.Mode()&os.ModeSymlink == 0 && labSourceCacheOwned(info)
+}
+
+func readLabSourceCacheRecord(file string) (labSourceCache, bool) {
+	info, err := os.Lstat(file)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || !labSourceCacheOwned(info) {
+		return labSourceCache{}, false
+	}
+	opened, err := os.Open(file)
+	if err != nil {
+		return labSourceCache{}, false
+	}
+	defer opened.Close()
+	openedInfo, err := opened.Stat()
+	if err != nil || !openedInfo.Mode().IsRegular() || openedInfo.Size() > labSourceCacheMaxBytes || !os.SameFile(info, openedInfo) || !labSourceCacheOwned(openedInfo) {
+		return labSourceCache{}, false
+	}
+	data, err := io.ReadAll(io.LimitReader(opened, labSourceCacheMaxBytes+1))
+	if err != nil || len(data) > labSourceCacheMaxBytes {
+		return labSourceCache{}, false
+	}
+	var cache labSourceCache
+	if json.Unmarshal(data, &cache) != nil {
+		return labSourceCache{}, false
+	}
+	return cache, true
 }
 
 func validatedLabSourceCache(cache labSourceCache, spec labSourceSpec) (string, bool) {
@@ -572,25 +583,36 @@ func validatedLabSourceCache(cache labSourceCache, spec labSourceSpec) (string, 
 }
 
 func saveLabSourceCache(cacheDir string, spec labSourceSpec, digest, fixture string) error {
-	file := labSourceCachePath(cacheDir, spec)
+	if !prepareLabSourceCache(cacheDir) {
+		return errors.New("private source cache location is untrusted")
+	}
+	return writeLabSourceCache(cacheDir, spec, digest, fixture)
+}
+
+func prepareLabSourceCache(cacheDir string) bool {
+	if !labSourceCacheAncestors(filepath.Dir(cacheDir)) {
+		return false
+	}
 	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
-		return err
+		return false
 	}
 	rootInfo, err := os.Lstat(cacheDir)
-	if err != nil || !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
-		return errors.New("private source cache root must be a real directory")
+	if err != nil || !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 || !labSourceCacheOwned(rootInfo) {
+		return false
 	}
 	cacheRoot := filepath.Join(cacheDir, "kubernetes-labs")
 	if err := os.MkdirAll(cacheRoot, 0o700); err != nil {
-		return err
+		return false
 	}
 	info, err := os.Lstat(cacheRoot)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return errors.New("private source cache must be a real directory")
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || !labSourceCacheOwned(info) {
+		return false
 	}
-	if err := os.Chmod(cacheRoot, 0o700); err != nil {
-		return err
-	}
+	return true
+}
+
+func writeLabSourceCache(cacheDir string, spec labSourceSpec, digest, fixture string) error {
+	file := labSourceCachePath(cacheDir, spec)
 	data, err := json.Marshal(labSourceCache{Version: labSourceCacheVersion, Repository: spec.Repository, Commit: strings.ToLower(spec.Commit), Subdirectory: spec.Subdirectory, Digest: digest, Fixture: fixture, Contract: labFixtureContract})
 	if err != nil {
 		return err

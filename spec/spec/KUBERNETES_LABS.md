@@ -123,9 +123,18 @@ Do not extract the archive onto disk.
 
 Cache only the admitted fixture ID and source identity/digest with a versioned
 fixture contract, under `<content_dir>/.markata-cache/kubernetes-labs/`.
-Cache directories/files are private (0700/0600); reject symlink cache roots or
-entries and invalid/oversized/stale records. An exact valid pin may be reused
-offline; a missing pin without a valid cache fails. Diagnostics must not echo
+Create cache directories/files privately (0700/0600) before first use. On Unix,
+reuse requires build-user ownership and no group/world write permission on
+the cache root, source-cache directory and opened record. Their ancestor path
+must contain only real directories owned by the build user or root, without
+group/world write permission except sticky directories that protect owned
+children (such as `/tmp`). Reject symlinks and invalid/oversized/stale records.
+Do not tighten an untrusted directory's permissions and then trust its old
+records: ignore them and fetch the pinned archive. Skip cache writes when no
+trusted cache location is available. On Windows and other non-Unix platforms,
+offline reuse is disabled until an equivalent ownership/ACL check exists;
+build-time pinned fetching still works. An exact valid trusted pin may be reused
+offline; a missing pin without a trusted cache fails. Diagnostics must not echo
 untrusted source values. Failed post renders clear unvalidated Markdown/HTML
 and return a critical build error rather than publishing a partial live lab.
 

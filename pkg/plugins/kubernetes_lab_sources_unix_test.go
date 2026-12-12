@@ -3,12 +3,93 @@
 package plugins
 
 import (
+	"bytes"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 )
+
+func TestKubernetesLabSource_IgnoresUntrustedPreseededCache(t *testing.T) {
+	resources := fixtureResources(t, labFixtureSelectorMatch)
+	var manifests bytes.Buffer
+	manifests.Write(resources[0])
+	manifests.WriteString("\n---\n")
+	manifests.Write(resources[1])
+	spec := labSourceSpec{Repository: "https://github.com/example/fixtures.git", Commit: testLabCommit, Subdirectory: "selector"}
+	for _, target := range []string{"ancestor", "root", "directory", "entry"} {
+		for _, mode := range []os.FileMode{0o770, 0o707} {
+			t.Run(fmt.Sprintf("%s/%o", target, mode), func(t *testing.T) {
+				parent := t.TempDir()
+				cache := filepath.Join(parent, "cache")
+				if err := saveLabSourceCache(cache, spec, strings.Repeat("a", 64), labFixtureSelectorBroken); err != nil {
+					t.Fatal(err)
+				}
+				location := map[string]string{
+					"ancestor":  parent,
+					"root":      cache,
+					"directory": filepath.Join(cache, "kubernetes-labs"),
+					"entry":     labSourceCachePath(cache, spec),
+				}[target]
+				info, err := os.Stat(location)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(location, mode); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := os.Chmod(location, info.Mode().Perm()); err != nil {
+						t.Error(err)
+					}
+				})
+				calls := 0
+				fixture, err := resolveLabSourceWithFetch(spec, parent, cache, func(labSourceSpec) ([]byte, error) {
+					calls++
+					return manifests.Bytes(), nil
+				})
+				if err != nil || fixture != labFixtureSelectorMatch || calls != 1 {
+					t.Fatalf("untrusted cache replaced pinned fixture: fixture=%q fetches=%d err=%v", fixture, calls, err)
+				}
+				if target != "entry" {
+					_, err = resolveLabSourceWithFetch(spec, parent, cache, func(labSourceSpec) ([]byte, error) {
+						return nil, errors.New("offline with sensitive details")
+					})
+					if err == nil || strings.Contains(err.Error(), "sensitive details") {
+						t.Fatalf("untrusted offline cache did not fail safely: %v", err)
+					}
+				}
+			})
+		}
+	}
+}
+
+type labSourceOwnerTestInfo struct {
+	os.FileInfo
+	stat syscall.Stat_t
+}
+
+func (info labSourceOwnerTestInfo) Sys() any { return &info.stat }
+
+func TestKubernetesLabSource_RejectsCacheOwnedByAnotherUser(t *testing.T) {
+	dir := t.TempDir()
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		t.Fatal("missing Unix ownership metadata")
+	}
+	other := labSourceOwnerTestInfo{FileInfo: info, stat: *stat}
+	other.stat.Uid++
+	if labSourceCacheOwned(other) || trustedLabCacheAncestor(other) {
+		t.Fatal("trusted cache path owned by another user")
+	}
+}
 
 func TestKubernetesLabSource_RejectsLocalSpecialFiles(t *testing.T) {
 	dir := t.TempDir()

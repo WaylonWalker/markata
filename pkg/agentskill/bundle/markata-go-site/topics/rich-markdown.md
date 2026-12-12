@@ -344,7 +344,10 @@ HTTPS), `commit` (full 40-character SHA), and `subdirectory` (non-root clean
 repository-relative directory). Never use branches, tags, credentials,
 traversal, symlinks, Secrets, arbitrary YAML or the readiness fixture as sources.
 Only the exact selector fixtures are admitted. Downloads happen during builds,
-never in readers' browsers; valid pins have a private offline fixture cache.
+never in readers' browsers; Unix builds reuse only owner-verified, non-writable
+private cache paths. Shared writable/symlinked caches are ignored; Windows
+builds refetch pins rather than trusting an unverified ACL. Offline builds
+require a trusted cache.
 Source/copy outputs may retain the original Markdown declaration, so do not
 put secrets there. Manifest-only edits are not yet watch/editor/incremental
 dependencies: use a clean build after source edits/additions/removals. This

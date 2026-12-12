@@ -163,6 +163,9 @@ func TestKubernetesLabSource_TransportBoundsAndRedirects(t *testing.T) {
 }
 
 func TestKubernetesLabSource_CacheIdentityAndSymlinks(t *testing.T) {
+	if !labSourceCachePlatformSupported() {
+		t.Skip("offline cache requires Unix ownership checks")
+	}
 	spec := labSourceSpec{Repository: "https://github.com/example/fixtures.git", Commit: testLabCommit, Subdirectory: "selector"}
 	dir := t.TempDir()
 	if err := saveLabSourceCache(dir, spec, strings.Repeat("a", 64), labFixtureSelectorMatch); err != nil {

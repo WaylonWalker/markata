@@ -196,9 +196,17 @@ and extra fields/documents are rejected. The browser receives only a fixture
 ID, while source/copy formats can still include the original Markdown
 declaration. Never include credentials there.
 
-An admitted Git pin is cached privately in
-`<content_dir>/.markata-cache/kubernetes-labs/` for offline reuse. A missing pin
-without a valid cache is a build error. Local files are read on every render,
+An admitted Git pin can be cached privately in
+`<content_dir>/.markata-cache/kubernetes-labs/` for offline reuse on Unix.
+Markata checks build-user ownership and write permissions before trusting
+cache records, including the directories above them. Symlinked or shared
+writable paths are not trusted (a sticky system temporary directory is allowed
+when it protects owned children). Existing untrusted records are ignored, not
+made trustworthy by changing permissions; Markata refetches the exact pin and
+skips caching if the location remains untrusted. Windows builds also refetch
+each pin because an equivalent ACL trust check is not yet implemented.
+A missing pin without a trusted cache is a build error. Local files are read on
+every render,
 but manifest-only edits are not yet tracked by watch/editor/incremental builds:
 use a clean build after changing, adding or removing source files. This fixed
 source capability does not complete the broader security release gate.
