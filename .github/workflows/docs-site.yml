@@ -6,6 +6,7 @@ on:
     paths:
       - 'docs/**'
       - 'docs-site/**'
+      - 'scripts/md-3d-model*.test.cjs'
       - 'markata-docs.toml'
       - 'cmd/markata-go/**'
       - 'pkg/**'
@@ -19,6 +20,7 @@ on:
     paths:
       - 'docs/**'
       - 'docs-site/**'
+      - 'scripts/md-3d-model*.test.cjs'
       - 'markata-docs.toml'
       - 'cmd/markata-go/**'
       - 'pkg/**'
@@ -77,6 +79,8 @@ jobs:
           npx --no-install playwright install --with-deps chromium
       - name: Verify rendered homepage and documentation in browsers
         run: node --test scripts/docs-site.browser.test.cjs
+      - name: Verify inline model viewer math and capture Chromium proof
+        run: node --test scripts/md-3d-model.test.cjs scripts/md-3d-model.browser.test.cjs
       - name: Save documentation screenshots
         if: always()
         uses: actions/upload-artifact@v7

@@ -82,9 +82,12 @@ Use Markdown image syntax for STL files on a trusted Dropper host:
 Markata renders a WebP poster from Dropper's preview API. Selecting the poster
 loads the STL and an interactive browser viewer in the same page. Drag or use
 arrow keys to rotate. Scroll or press **+**/**−** to zoom; press **0** to
-reset. The site build and editor preview use the same rendering. Dropper must
-allow the page origin through CORS. Local STL files and files on untrusted
-hosts stay unchanged.
+reset to isometric. Use **Home** to restore the isometric view; the stage
+overlay provides **Fit**, **Full screen**, and **Close**. Choose a mouse layout
+below the viewer and expand **Help** to see its chords and the active chord.
+The site build and editor preview use the same rendering. Dropper must allow
+the page origin through CORS. Local STL files and files on untrusted hosts stay
+unchanged.
 
 ## Native Markdown tabs
 

@@ -260,9 +260,10 @@ to load an interactive browser viewer in the page. Drag to tumble freely
 without pole locking, or use the arrow keys to rotate. The view cube snaps to
 six faces and eight isometric corners. Dragging the cursor down tilts the
 camera upward; dragging up tilts it downward, following CAD conventions. Choose
-SolidWorks, Fusion, Blender, Tinkercad, or Web / Three.js navigation in the
-footer; it highlights the active mouse chord. Select **Full screen** to expand
-the viewer. Select **Fit view** or press **F** to frame the model.
+SolidWorks, Fusion, Blender, Tinkercad, or Web / Three.js navigation below the
+viewer, then expand **Help** to see its mouse chords and the active chord. Use
+**Home** to restore the isometric view. The stage overlay provides **Fit**,
+**Full screen**, and **Close**; press **F** to frame the model.
 Scroll or press **+**/**−** to zoom; press **0** for isometric, **1** for front,
 **2** for top, or **3** for right. Dropper must allow the page origin through CORS so
 the browser can fetch the model. The
