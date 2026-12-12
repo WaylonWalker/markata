@@ -27,6 +27,16 @@ The experiment uses two fixed Webernetes fixtures. Public author-configurable
 labs remain blocked on network isolation and manifest and resource validation.
 [Release gate #2279](https://github.com/WaylonWalker/markata/issues/2279)
 
+Runtime scale, selector, and Pod delete/replace operations use one deadline
+for the engine API call and its informer observations. A timeout closes the
+cluster instead of leaving work running; reset or reload to start a fresh
+instance. Observations wake pending operations immediately without polling.
+For adapter callers, `deletePod(name)` returns the removed UID after its
+delete event. `replacePod()` returns `{ removedUID, replacementUID }` only
+after a new UID absent from the original Pod snapshot is observed; readiness
+may follow later. Unknown adapter options and conflicting readiness-fixture
+settings are rejected before cluster construction.
+
 ## Explore Pod placement and Service selection
 
 The local article site also includes a two-cluster topology walkthrough at

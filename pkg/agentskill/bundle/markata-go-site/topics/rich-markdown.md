@@ -352,6 +352,10 @@ observed Pod deletion, and other cluster mutations. After a mutation settles,
 admission checks the current workload, Service selector, EndpointSlice, and
 adapter routing observations before sending. Label the result as an actual
 simulated engine response.
+Runtime scale, selector, and Pod delete/replace deadlines cover the API call
+and observation; a timeout closes that adapter. Reset before another action.
+`replacePod()` returns `{ removedUID, replacementUID }` only after a new Pod
+UID is observed, not necessarily Ready. Keep that distinction in captions.
 Lead the workspace with a compact observed resource map: Deployment →
 ReplicaSet → Pod cards, then Service → EndpointSlice endpoints and request
 result. Place deletion beside its observed Pod and the request beside Service.
