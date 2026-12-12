@@ -109,6 +109,31 @@ Content
 ```
 
 The rendered container MUST retain the declared classes, ID, and valid custom attributes.
+Attribute values MUST be HTML-escaped, and attributes MUST be written in a
+stable order (sorted by name) so the same source renders the same bytes.
+
+### Attributes when raw HTML is disabled
+
+Site builds allow raw HTML, so container attributes are written as authored.
+When raw HTML is disabled (the standalone renderer, the Python and WASM
+renderers, and the editor preview without `--unsafe`), an attribute block MUST
+NOT be able to add script or page behavior that raw HTML would have provided.
+In that mode the renderer MUST drop a container attribute when:
+
+- its name contains anything other than ASCII letters, digits and `-`
+  (this excludes namespaced names such as `xlink:href`); names are compared
+  case-insensitively
+- its name starts with `on` (event handlers)
+- its name is `style` or `srcdoc`
+- its name is `action`, `formaction`, `srcset`, `ping`, `codebase` or `data`
+- its name is `href`, `src`, `poster`, `cite` or `background` and its value is
+  a dangerous URL by the same rule that blanks `javascript:` links
+
+Every other attribute, including `data-*`, `aria-*` and component attributes
+such as `variant` or `label`, MUST be kept. Markata reads its own component
+attributes before filtering, so a dropped attribute never changes how a
+component such as `md-tabs` is built. This filter is not an HTML sanitizer:
+hosts that render untrusted Markdown still sanitize the output.
 
 The default theme gives some container classes extra behavior. For example,
 `::: road STYLE` creates a scroll-drawn road, as defined in [ROADS.md](ROADS.md).
@@ -196,6 +221,8 @@ Implementations SHOULD test at minimum:
 3. content after an inner close remains inside the outer container
 4. named and attributed `:::` lines are treated as openers
 5. bare colon-only markers are the documented closing form
+6. with raw HTML disabled, event-handler, `style` and dangerous-URL attributes
+   are dropped while `data-*`, `aria-*` and component attributes are kept
 
 ## Searchable tables
 
