@@ -94,6 +94,8 @@ The docs explain *why* and *usage* - user-friendly guides, examples, tutorials.
 | [FEEDS.md](./spec/FEEDS.md) | **Feed system - the core differentiator** |
 | [REDIRECTS.md](./spec/REDIRECTS.md) | Native nginx redirects and portable HTML fallbacks |
 | [DEFAULT_PLUGINS.md](./spec/DEFAULT_PLUGINS.md) | All 15 built-in plugins |
+| [KUBERNETES_LABS.md](./spec/KUBERNETES_LABS.md) | Experimental fixed-fixture Kubernetes labs |
+| [KUBERNETES_LABS_SECURITY.md](./spec/KUBERNETES_LABS_SECURITY.md) | Current Kubernetes lab security baseline and proposed isolation gate |
 | [PLUGINS.md](./spec/PLUGINS.md) | Plugin development guide |
 | [DATA_MODEL.md](./spec/DATA_MODEL.md) | Post/Config schemas, querying, error types |
 | [CONTENT_INDEX.md](./spec/CONTENT_INDEX.md) | Versioned derived metadata artifact and parser contract |
