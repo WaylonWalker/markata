@@ -35,7 +35,26 @@ try {
   await cmd("Page.enable"); await cmd("Runtime.enable");
   const setTheme=async mode=>{await cmd("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:mode},{name:"prefers-reduced-motion",value:"reduce"}]});await evaluate(`(()=>{const r=document.documentElement;const token=${JSON.stringify(mode==="light"?"--palette-light":"--palette-dark")};const p=getComputedStyle(r).getPropertyValue(token).replace(/["']/g,'').trim();if(window.markata?.paletteSwitcher?.setColorMode)window.markata.paletteSwitcher.setColorMode(${JSON.stringify(mode)});else{r.dataset.theme=${JSON.stringify(mode)};r.classList.toggle('dark',${JSON.stringify(mode)}==='dark');r.dataset.palette=p}})()`);await until(`document.documentElement.dataset.theme===${JSON.stringify(mode)}`)};
   const capture=async (view,mode,state)=>{await setTheme(mode);await evaluate(`${h}.querySelector('details.k8s-workspace__inspector').open=${JSON.stringify(state!=="initial")};document.querySelectorAll('.article-progress').forEach(e=>e.style.display='none')`);await sleep(250);const size=await evaluate("({width:innerWidth,height:document.documentElement.scrollHeight})");const shot=await cmd("Page.captureScreenshot",{format:"png",captureBeyondViewport:true,clip:{x:0,y:0,width:size.width,height:size.height,scale:1}});await writeFile(join(out,`self-healing-${state}-${view}-${mode}.png`),Buffer.from(shot.data,"base64"));};
-  const captureUID=async(view,mode,state,uid)=>{await cmd("Emulation.setDeviceMetricsOverride",{width:view==="desktop"?1440:390,height:900,deviceScaleFactor:1,mobile:view==="mobile"});await setTheme(mode);await evaluate(`${h}.querySelector('details.k8s-workspace__inspector').open=true;document.querySelectorAll('.article-progress').forEach(e=>e.style.display='none')`);const located=await evaluate(`(()=>{const root=${h}.querySelector('[data-resource-inspector]');const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let node;while(node=walker.nextNode()){const index=node.textContent.indexOf(${JSON.stringify(uid)});if(index>=0){const range=document.createRange();range.setStart(node,index);range.setEnd(node,index+${uid.length});window.scrollTo(0,range.getBoundingClientRect().top+window.scrollY-330);return true}}return false})()`);if(!located)throw new Error(`UID not found in observed inspector: ${uid}`);await evaluate(`(()=>{let badge=document.querySelector('[data-capture-caption]');if(!badge){badge=document.createElement('div');badge.dataset.captureCaption='';badge.style='position:fixed;z-index:99999;top:12px;left:12px;padding:8px 12px;border-radius:6px;background:#111;color:#fff;font:600 16px system-ui';document.body.append(badge)}badge.textContent=${JSON.stringify(`${state === "before" ? "Before deletion" : "After replacement"} · observed Pod UID`)}})()`);await sleep(250);const shot=await cmd("Page.captureScreenshot",{format:"png",captureBeyondViewport:false});await writeFile(join(out,`self-healing-uid-${state}-${view}-${mode}.png`),Buffer.from(shot.data,"base64"));};
+  const captureUID = async (view, mode, state, uid) => {
+    await cmd("Emulation.setDeviceMetricsOverride", {
+      width: view === "desktop" ? 1440 : 390, height: 900, deviceScaleFactor: 1, mobile: view === "mobile",
+    });
+    await setTheme(mode);
+    await evaluate(`${h}.querySelector('details.k8s-workspace__inspector').open=true;document.querySelectorAll('.article-progress').forEach(e=>e.style.display='none');document.querySelectorAll('[data-resource-inspector] pre,[data-resource-inspector] code').forEach(e=>{e.style.whiteSpace='pre-wrap';e.style.overflowWrap='anywhere';e.style.maxWidth='calc(100vw - 32px)'})`);
+    const located = await evaluate(`(()=>{const root=${h}.querySelector('[data-resource-inspector]');const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let node;while(node=walker.nextNode()){const index=node.textContent.indexOf(${JSON.stringify(uid)});if(index>=0){const range=document.createRange();range.setStart(node,index);range.setEnd(node,index+${uid.length});window.scrollTo(0,range.getBoundingClientRect().top+window.scrollY-330);return true}}return false})()`);
+    if (!located) throw new Error(`UID not found in observed inspector: ${uid}`);
+    if (state === "after") {
+      const oldUIDPresent = await evaluate(`${h}.store.lab.resourceSnapshot('pods').some(p=>p.metadata.uid===${JSON.stringify(victim)})`);
+      if (oldUIDPresent) throw new Error(`Deleted Pod UID is still observed: ${victim}`);
+    }
+    const caption = state === "before"
+      ? `Before deletion · Pod UID: ${uid}`
+      : `Old UID ${victim} absent · replacement UID: ${uid}`;
+    await evaluate(`(()=>{let badge=document.querySelector('[data-capture-caption]');if(!badge){badge=document.createElement('div');badge.dataset.captureCaption='';badge.style='position:fixed;z-index:99999;bottom:12px;left:12px;max-width:calc(100vw - 40px);overflow-wrap:anywhere;padding:8px 12px;border-radius:6px;background:#111;color:#fff;font:600 14px system-ui';document.body.append(badge)}badge.textContent=${JSON.stringify(caption)}})()`);
+    await sleep(250);
+    const shot = await cmd("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+    await writeFile(join(out, `self-healing-uid-${state}-${view}-${mode}.png`), Buffer.from(shot.data, "base64"));
+  };
   await cmd("Page.navigate",{url:`http://localhost:${server.address().port}/self-healing/`});
   await until("document.querySelector('markata-k8s-workspace[data-cluster=healing] button[data-op=start]')");
   const h='document.querySelector("markata-k8s-workspace[data-cluster=healing]")';
@@ -62,6 +81,7 @@ try {
   const progressHidden=await evaluate(`Array.from(document.querySelectorAll('.article-progress')).every(e=>getComputedStyle(e).display==='none')`);
   if(!progressHidden) throw new Error("Article progress UI must be hidden for the self-healing recording");
   const frameDir=join(profile,"frames");await mkdir(frameDir);let recording=true;let i=0;
+  await evaluate(`(()=>{let badge=document.querySelector('[data-capture-caption]');if(!badge){badge=document.createElement('div');badge.dataset.captureCaption='';badge.style='position:fixed;z-index:99999;bottom:12px;left:12px;padding:8px 12px;border-radius:6px;background:#111;color:#fff;font:600 16px system-ui';document.body.append(badge)}badge.textContent='Pod deletion experiment · observed state changes'})()`);
   const record=(async()=>{while(recording){const s=await cmd("Page.captureScreenshot",{format:"jpeg",quality:82,captureBeyondViewport:false});await writeFile(join(frameDir,`f${String(i++).padStart(5,'0')}.jpg`),Buffer.from(s.data,"base64"));await sleep(100);}})();
   await sleep(3000);
   await evaluate(`${h}.querySelector('[data-observed-pods] button[data-op=delete]').click()`);

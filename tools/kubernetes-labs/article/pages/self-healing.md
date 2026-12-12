@@ -18,8 +18,9 @@ not names, and only within each cluster. Delete one observed Pod in the
 experiment map. Expand **Observed resource inspector** before deletion to note
 the selected Pod UID. After replacement settles, compare the snapshots: the
 deleted UID is absent and a different UID is present. The map waits for the
-replacement observation. The reference lane is read-only and should keep its
-original Pod UID throughout. Reset in the map closes the experiment
+replacement observation. The read-only reference lane should keep its Pod
+UID, while its readiness and EndpointSlice observations may settle after
+startup. Reset in the map closes the experiment
 cluster only and returns that lane to its stopped baseline. Reload the page to
 close and reset both article clusters.
 
@@ -42,7 +43,7 @@ title: Pod deletion experiment
 
 ```k8s-topology
 cluster: reference
-title: Unchanged reference lane
+title: Reference lane · readiness may settle
 ```
 
 Start the reference lane, then use its simulated terminal to inspect the
@@ -57,10 +58,11 @@ title: Reference Pod evidence
 ```
 
 The map and topology are backed by separate clusters. Compare UIDs only within
-their own cluster. The evidence is the fixed engine's informer snapshots and
-the real Pod deletion operation. This article does not measure traffic,
-promise uninterrupted service, or report desired replica counts or owner
-references.
+their own cluster. The reference Pod identity stays the same, while its
+readiness and EndpointSlice observations can still settle after startup. The
+evidence is the fixed engine's informer snapshots and the real Pod deletion
+operation. This article does not measure traffic, promise uninterrupted
+service, or report desired replica counts.
 
 Without JavaScript, this page remains an explanation of the experiment. The
 generated fence includes disabled Start and Reset labels with a JavaScript
