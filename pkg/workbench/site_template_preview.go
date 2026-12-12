@@ -21,9 +21,19 @@ const templatePreviewWarning = `<aside class="workbench-frontmatter-warning" rol
 // source-backed Markdown blocks. The existing opaque preview iframe owns
 // appearance and incremental updates.
 func (h *Handler) renderSiteFrontmatterPreview(source, markdown, sourcePath string) string {
+	if sourcePath != "" {
+		switch strings.ToLower(path.Ext(sourcePath)) {
+		case ".md", ".markdown", ".mdown", ".mkd":
+		default:
+			return ""
+		}
+	}
 	metadata, _, err := plugins.ParseFrontmatter(source)
 	if err != nil {
 		return renderFrontmatterPreview(source, markdown)
+	}
+	if len(metadata) == 0 {
+		return ""
 	}
 	// The client path is only a template-selection hint, never a file read.
 	if sourcePath == "" || !fs.ValidPath(sourcePath) || !filepath.IsLocal(filepath.FromSlash(sourcePath)) || strings.Contains(sourcePath, "\\") {
@@ -90,8 +100,13 @@ func (h *Handler) renderCompanionPreview(post *models.Post, resolved, markdown, 
 		if !errors.Is(err, fs.ErrNotExist) {
 			return templatePreviewWarning + fallback
 		}
-		if _, err = templateRoot.Stat(filepath.FromSlash(resolved)); err == nil {
-			return templatePreviewWarning + fallback
+		if post.Template != "" || post.Templates["html"] != "" {
+			if _, err = templateRoot.Stat(filepath.FromSlash(resolved)); err == nil {
+				return templatePreviewWarning + fallback
+			}
+			if !errors.Is(err, fs.ErrNotExist) {
+				return templatePreviewWarning + fallback
+			}
 		}
 		return fallback
 	}
