@@ -1,0 +1,71 @@
+---
+title: "Experimental Kubernetes teaching models"
+description: "Maintainer-only bounded teaching controllers, separate from native engine support"
+date: 2026-12-12
+published: true
+tags:
+  - documentation
+  - kubernetes
+---
+
+# Experimental teaching models
+
+This is a maintainer test seam, not an article component or a released
+site-author feature. Existing Kubernetes fences and articles do not activate it.
+The only profile is a trivial marker fixture:
+
+```javascript
+import { openTeachingLab } from "./teaching.mjs";
+
+const lab = openTeachingLab({
+  experimental: true, profile: "marker-v1", version: 1,
+});
+try {
+  await lab.ready;
+  lab.createMarkers([{ name: "sample", delayMs: 1000 }]);
+  await lab.step(1000);
+  console.log(lab.snapshot());
+} finally {
+  await lab.close();
+}
+```
+
+Run this from `tools/kubernetes-labs`. A marker is a **Markata teaching model**,
+stored outside the engine API. At its due time the trusted controller creates
+a fixed native engine Pod. Its model status changes to `Observed` only when
+the Pod informer reports it; this does not mean the Pod is Ready or that a
+real Kubernetes controller ran. Additional clock steps may be needed for
+native observations. `step` awaits model reconciliation, not all native
+controllers.
+
+Snapshots are deeply frozen and distinguish model resources, model status,
+and native engine Pods with explicit provenance labels. They contain projected
+state and usage counters, not arbitrary manifests or full native metadata.
+`subscribe(listener)` returns an unsubscribe function. Listener errors
+invalidate the generation rather than being silently ignored.
+
+The lab admits six model resources and six native creation attempts per
+generation, 32 KiB combined retained/projected state and pending apply payload,
+16 KiB snapshots, 64 work units (each reconciliation, including no-op steps,
+and each matching Pod observation), at most eight units in one step,
+and 120 seconds of simulated time. Only one
+coalescing timer and one reconciliation can be active. Names are generic DNS
+labels up to 32 characters; delays are positive integer milliseconds within
+the remaining simulated lifetime.
+
+Unknown fields, duplicate identities, excessive batches, and unsupported
+profiles reject before mutation. Apply failures may have partially changed
+the native engine: the entire generation is invalidated and disposed, with
+no successful partial model result. Cancel/close removes subscriptions and
+pending controller timers, fences late work, and awaits teardown; cleanup
+failures remain errors. Restart requires a new lab handle.
+
+No arbitrary images, commands, URLs, namespaces, manifests, or credentials
+are accepted. There is no native Job/CronJob, PVC/PV, StatefulSet, CNPG,
+Longhorn, persistent-volume mount, or headless-Service implementation.
+Future profiles require separate specifications, typed admission and measured
+limits; do not expand article allowlists to reach this seam.
+
+See the [lab specification](/spec/spec/kubernetes-labs/) and
+[selector guide](/guides/kubernetes-selector-lab/). Logical model budgets are
+not a browser CPU/memory quota or a pass of the broader S7 security gate.

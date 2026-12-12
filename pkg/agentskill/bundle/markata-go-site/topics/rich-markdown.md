@@ -350,6 +350,14 @@ supported.
 Public author-configurable labs await issue #2279. Use the fixed selector
 article for the exact admitted YAML contract. See `docs/guides/kubernetes-selector-lab.md`.
 
+The separate maintainer-only `tools/kubernetes-labs/teaching.mjs` experiment
+does not add fence kinds or article profiles. Its closed `marker-v1` test
+fixture requires explicit experimental opt-in and version 1, keeps Markata
+models/status separate from native engine Pods, and enforces logical
+creation/byte/work limits. Do not interpret Job/CronJob, PVC/PV, StatefulSet,
+CNPG or Longhorn YAML as native support or widen article allowlists. See
+`docs/guides/kubernetes-teaching-models.md` before changing that seam.
+
 For build-time fixed selector sources, replace `fixture` with
 `source: {path: manifests/selector.yaml}` (or a directory). The path is relative
 to the Markdown post, not a public static asset or the site root. Directory

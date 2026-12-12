@@ -202,6 +202,48 @@ adapter, generated bundle, and deployment boundary.
 
 ### Proposed budgets; provisional until measured and enforced
 
+#### Enforced teaching-model budgets (version 1)
+
+The separate experimental `marker-v1` teaching adapter enforces these logical
+limits per lab generation, independently of the provisional native/page targets
+below. Admission counts failed creation attempts and never refunds successful
+creation slots after deletion. No authored workload data or storage exists yet.
+
+| Budget | Enforced ceiling |
+| --- | --- |
+| Model resources | 6 registry objects |
+| Generated native creations | 6 Pod creation attempts over the whole generation |
+| Retained model and native projections plus pending apply payload | 32 KiB serialized UTF-8 JSON, checked before mutation and observation retention |
+| View snapshot | 16 KiB serialized UTF-8 JSON; no unbounded raw metadata/history |
+| Controller work | 64 work units per generation; 8 per explicit clock step. Each reconciliation (including no-op turns) and each matching Pod observation consumes one unit |
+| Pending work | One coalescing engine-clock timer, one active reconciliation; no retry queue |
+| Simulated time | At most 120000 ms per generation; each step is an integer within the remaining budget |
+
+Boundary regression tests measure actual serialized byte sizes rather than
+assuming object counts imply memory bounds. Exhaustion of controller work or
+observation bytes invalidates and disposes the generation; invalid input and
+pre-mutation creation/byte admission reject without publishing partial state.
+The six-marker boundary fixture measures a 2711-byte frozen snapshot,
+2519-byte retained projection, 1309-byte native apply batch and seven work
+units (one reconciliation plus six observations), using Node 22.23.3 and
+Webernetes 0.6.1. Exact boundary probes accept 32768 JSON bytes and reject
+32769; separate observation probes exercise the 16384-byte snapshot ceiling.
+These are serialized logical-byte measurements, not heap/RSS benchmarks.
+Cancellation stops the owned timer and informer synchronously and awaits
+in-flight apply before returning successful cleanup. Existing `openLab`
+startup/cleanup deadlines still apply to the owned native fixture.
+Teaching apply has a 15 s wall deadline and teardown calls have a 5 s wall
+deadline. Teardown starts native cancellation while awaiting outstanding apply;
+a timeout reports failure and retains cleanup ownership, never successful
+settlement. Cancellation clears the owned apply deadline timer.
+
+These limits do not enforce page-wide allocation, native-controller descendants,
+CPU-seconds, resident memory, active-wall lifetime, or an all-path network
+boundary. The fixture cannot make requests and has no external data inputs.
+Future storage/retry profiles MUST budget copies, backups and retained terminal
+objects separately before joining the closed profile set. The broader S7 gate
+and all targets below remain provisional.
+
 The values in this table are **provisional S7 acceptance targets**, not current
 limits or production guarantees. KiB is 1,024 bytes. Validate them against the
 current engine and deployment before adopting them as release ceilings. The
