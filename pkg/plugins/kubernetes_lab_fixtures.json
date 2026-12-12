@@ -193,6 +193,7 @@
                     "path": "/readyz",
                     "port": 8080
                   },
+                  "initialDelaySeconds": 3,
                   "periodSeconds": 1,
                   "failureThreshold": 1
                 }

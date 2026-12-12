@@ -1265,7 +1265,11 @@ test("readinessReplicas is limited to one or two readiness-probe Pods", () => {
   assert.equal(fixture({ readinessProbe: true })[0].spec.replicas, 1, "existing readiness callers keep one Pod");
   const pair = fixture({ readinessProbe: true, readinessReplicas: 2 });
   assert.equal(pair[0].spec.replicas, 2);
-  assert.deepEqual({ ...pair[0], spec: { ...pair[0].spec, replicas: 1 } }, fixture({ readinessProbe: true })[0]);
+  const pairProbe = pair[0].spec.template.spec.containers[0].readinessProbe;
+  assert.equal(pairProbe.initialDelaySeconds, 3, "the two-Pod fixture delays its first probe");
+  const { initialDelaySeconds, ...probeWithoutDelay } = pairProbe;
+  assert.deepEqual(probeWithoutDelay, fixture({ readinessProbe: true })[0].spec.template.spec.containers[0].readinessProbe);
+  assert.equal(pair[0].spec.selector.matchLabels.app, "web");
   assert.deepEqual(pair[1], fixture({ readinessProbe: true })[1]);
 });
 

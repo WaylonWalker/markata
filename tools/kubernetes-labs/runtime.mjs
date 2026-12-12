@@ -83,7 +83,11 @@ export function fixture({ broken = false, replicas = 2, readinessProbe = false, 
   const container = { name: "web", image: "markata/http:1.0" };
   if (readinessProbe) {
     container.readinessProbe = {
-      httpGet: { path: "/readyz", port: 8080 }, periodSeconds: 1, failureThreshold: 1,
+      httpGet: { path: "/readyz", port: 8080 },
+      // The two-Pod story waits before its first probe, so the Running but
+      // not Ready interval is long enough to watch.
+      ...(readinessReplicas === 2 && { initialDelaySeconds: 3 }),
+      periodSeconds: 1, failureThreshold: 1,
     };
   }
   return [
