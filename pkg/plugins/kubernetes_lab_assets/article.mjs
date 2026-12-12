@@ -2210,6 +2210,8 @@ const sceneLagMs = 300;
 const tapeWindowMs = 20000;
 const motion = Object.freeze({ gather: 140, toService: 380, toPod: 300, react: 80, back: 560, fall: 700, ring: 720, pulse: 280, wire: 520, twang: 620 });
 const packetRadius = 5;
+// Room above the chart rows for three rows of marker pills.
+const tapeBand = 68;
 
 const clamp01 = t => Math.min(1, Math.max(0, t));
 const smootherstep = t => { t = clamp01(t); return t * t * t * (t * (t * 6 - 15) + 10); };
@@ -2426,7 +2428,10 @@ class SceneStage {
       this.host.setText(phase, pod.phase === "Unknown" ? "No phase yet" : pod.phase);
       if (this.route) phase.hidden = pod.phase === "Running";
       const waited = pod.phase === "Running" && !pod.ready ? this.notReadyFor(pod.uid, now) : null;
-      this.host.setText(card.querySelector(".k8s-pod__lamp"), pod.ready ? "Ready" : waited === null ? "Not Ready" : `Not Ready · ${(waited / 1000).toFixed(1)} s`);
+      this.host.setText(card.querySelector(".k8s-pod__lamp-text"), pod.ready ? "Ready" : "Not Ready");
+      const timer = card.querySelector(".k8s-pod__timer");
+      timer.hidden = waited === null;
+      this.host.setText(timer, waited === null ? "" : `${(waited / 1000).toFixed(1)} s`);
       if (waited !== null && !this.host.view.paused) this.host.wake(200);
       const button = card.querySelector("button");
       if (button) {
@@ -2460,14 +2465,15 @@ class SceneStage {
     let card = this.pods.get(pod.uid);
     if (card) return card;
     const label = this.label(pod.uid);
+    const lampParts = `<span class="k8s-pod__lamp-text"></span><span class="k8s-pod__timer" hidden></span>`;
     card = document.createElement("article");
     card.className = `k8s-pod ${this.route ? "k8s-pod--compact" : "k8s-pod--large"}`;
     card.dataset.podUid = pod.uid;
     card.dataset.podLabel = label;
     card.title = pod.name;
     card.innerHTML = `<p class="k8s-pod__head"><span class="k8s-pod__badge" aria-hidden="true"></span> <span class="k8s-pod__name"></span>`
-      + (this.route ? ` <span class="k8s-pod__phase"></span> <span class="k8s-pod__lamp"></span></p>`
-        : `</p><ol class="k8s-pod__rail" aria-label="Phase and Ready condition"><li data-step="Pending">Pending</li><li data-step="Running">Running</li><li data-step="Ready" class="k8s-pod__lamp"></li></ol><span class="k8s-pod__phase" hidden></span>`);
+      + (this.route ? ` <span class="k8s-pod__phase"></span> <span class="k8s-pod__lamp">${lampParts}</span></p>`
+        : `</p><ol class="k8s-pod__rail" aria-label="Phase and Ready condition"><li data-step="Pending">Pending</li><li data-step="Running">Running</li><li data-step="Ready" class="k8s-pod__lamp">${lampParts}</li></ol><span class="k8s-pod__phase" hidden></span>`);
     card.querySelector(".k8s-pod__badge").textContent = label;
     card.querySelector(".k8s-pod__name").textContent = `Pod ${label}`;
     if (this.probeControls) {
@@ -2576,6 +2582,20 @@ class SceneStage {
     return bezier(a, { x: c1.x + n.x, y: c1.y + n.y }, { x: c2.x + n.x, y: c2.y + n.y }, b);
   }
 
+  // From the Service's out port back to its in port along the outside of the
+  // capsule, so a returning packet never crosses the endpoint count.
+  serviceDetour() {
+    const g = this.geometry, s = g.service, gap = 7;
+    const points = [];
+    if (g.serviceOut.y >= s.bottom - 1) points.push({ x: g.serviceOut.x, y: s.bottom + gap });
+    else points.push({ x: s.right + gap, y: g.serviceOut.y }, { x: s.right + gap, y: s.bottom + gap });
+    points.push({ x: s.left - gap, y: s.bottom + gap });
+    if (g.serviceIn.x <= s.left + 1) points.push({ x: s.left - gap, y: g.serviceIn.y });
+    else points.push({ x: s.left - gap, y: s.top - gap }, { x: g.serviceIn.x, y: s.top - gap });
+    points.push(g.serviceIn);
+    return points;
+  }
+
   // One request's position at a given age. A pure function of its record.
   packet(record, age, now) {
     const g = this.geometry;
@@ -2594,7 +2614,7 @@ class SceneStage {
       const landAt = decision + motion.toPod;
       const hue = g.pods.get(uid).label;
       if (since < motion.toPod) return { phase: "travel", path: toPod, t: smootherstep(since / motion.toPod), start: decision, duration: motion.toPod, kind, tone: hue };
-      const back = [...toPod].reverse().concat([g.serviceIn, g.clientOut]);
+      const back = [...toPod].reverse().concat(this.serviceDetour(), [g.clientOut]);
       const returning = since - motion.toPod - motion.react;
       const landed = { at: landAt, point: toPod.at(-1), tone: hue };
       if (returning < 0) return { phase: "land", point: toPod.at(-1), landed, kind };
@@ -3227,7 +3247,7 @@ class SceneComponent extends HTMLElement {
   layoutTape() {
     if (!this.tape) return;
     const rows = this.tapeRows().length;
-    const height = 44 + rows * 24 + 20;
+    const height = tapeBand + rows * 24 + 20;
     const track = this.tape.parentElement;
     if (track.style.height !== `${height}px`) track.style.height = `${height}px`;
     const box = track.getBoundingClientRect();
@@ -3259,7 +3279,7 @@ class SceneComponent extends HTMLElement {
       ...this.stores.map(store => store.timeline.at(-1)?.time ?? 0));
     const head = this.motion || this.view.paused ? now : lastEvent || now;
     const x = time => width - 10 - (head - time) / windowMs * (width - gutter - 10);
-    const band = 44, rowHeight = 24;
+    const band = tapeBand, rowHeight = 24;
     ctx.textBaseline = "middle";
     rows.forEach((row, index) => {
       const y = band + index * rowHeight + rowHeight / 2;
@@ -3296,7 +3316,10 @@ class SceneComponent extends HTMLElement {
         markers.push({ time: entry.time, text: `${target} probe → ${entry.probeResponseStatus}`, input: true });
       }
     }
-    const pillRows = [-Infinity, -Infinity];
+    // Each pill takes the first row and side where it overlaps no placed
+    // pill; a marker whose label cannot fit keeps its line without a label.
+    const placed = [[], [], []];
+    const overlaps = (row, left, right) => placed[row].some(([a, b]) => left < b + 6 && right > a - 6);
     for (const marker of markers) {
       const mx = x(marker.time);
       if (mx < gutter - 400) continue;
@@ -3307,17 +3330,21 @@ class SceneComponent extends HTMLElement {
         ctx.setLineDash([]);
       }
       const w = ctx.measureText(marker.text).width + 14;
-      const left = mx + w < width - 2 ? mx - 7 : mx - w + 7;
-      if (left < gutter) continue;
-      const row = pillRows.findIndex(end => left > end + 6);
-      if (row < 0) continue;
-      pillRows[row] = left + w;
-      const top = 3 + row * 20;
+      const sides = [mx - 7, mx - w + 7].filter(left => left >= gutter && left + w <= width - 2);
+      let spot = null;
+      for (let row = 0; row < placed.length && !spot; row++) {
+        const left = sides.find(candidate => !overlaps(row, candidate, candidate + w));
+        if (left !== undefined) spot = { row, left };
+      }
+      if (!spot) continue;
+      placed[spot.row].push([spot.left, spot.left + w]);
+      const top = 3 + spot.row * 21;
       ctx.fillStyle = c.surface; ctx.strokeStyle = marker.input ? c.wait : c.line; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.roundRect(left + .5, top + .5, w, 18, 9); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.roundRect(spot.left + .5, top + .5, w, 18, 9); ctx.fill(); ctx.stroke();
       ctx.fillStyle = marker.input ? c.waitText : c.ink; ctx.textAlign = "left";
-      ctx.fillText(marker.text, left + 7, top + 10);
+      ctx.fillText(marker.text, spot.left + 7, top + 10);
     }
+    this.tapePills = placed;
     let active = false;
     for (const { record, stage } of records) {
       const rx = x(record.dispatchedAt);

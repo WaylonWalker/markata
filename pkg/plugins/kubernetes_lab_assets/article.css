@@ -891,12 +891,12 @@ markata-k8s-scene { display: block; margin-block: 1.75rem 2.25rem; container-typ
 @container (max-width: 34rem) {
   .k8s-scene__stage--route { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); column-gap: 1.6rem; row-gap: 2.2rem; padding: .8rem; }
   .k8s-scene__stage--route .k8s-scene__nodes { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .k8s-scene__stage--lifecycle .k8s-scene__nodes { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Node lanes. Empty nodes shrink to a one-line marker; the dock shows only while a Pod waits. */
 .k8s-scene__nodes { position: relative; z-index: 1; display: grid; gap: .5rem; }
 .k8s-scene__stage--lifecycle .k8s-scene__nodes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container (max-width: 34rem) { .k8s-scene__stage--lifecycle .k8s-scene__nodes { grid-template-columns: minmax(0, 1fr); } }
 .k8s-scene__node, .k8s-scene__dock { display: grid; gap: .35rem; align-content: start; min-width: 0; padding: .5rem .6rem .6rem; border-radius: .5rem; background: color-mix(in srgb, var(--scene-ink) 5%, transparent); }
 .k8s-scene__node[hidden], .k8s-scene__dock[data-empty] { display: none; }
 .k8s-scene__node[data-empty] { grid-column: 1 / -1; order: 1; padding-block: .3rem; background: none; border: 1px dashed var(--scene-line); }
@@ -934,6 +934,9 @@ markata-k8s-scene { display: block; margin-block: 1.75rem 2.25rem; container-typ
 .k8s-pod__phase { padding: .18rem .5rem; border: 1px solid var(--scene-line); border-radius: 999px; color: var(--scene-ink); font-size: .75rem; font-weight: 650; }
 .k8s-pod__phase[hidden] { display: none; }
 .k8s-pod__lamp { display: inline-flex; align-items: center; gap: .35rem; padding: .22rem .6rem; border-radius: 999px; color: var(--scene-ink); background: color-mix(in srgb, var(--scene-ink) 10%, transparent); font-size: .78rem; font-weight: 750; white-space: nowrap; font-variant-numeric: tabular-nums; transition: background-color .3s, color .3s; }
+.k8s-pod__timer { min-inline-size: 3.4ch; text-align: end; font-variant-numeric: tabular-nums; }
+.k8s-pod__timer[hidden] { display: none; }
+.k8s-pod__timer::before { content: "· "; }
 .k8s-pod__lamp::before { content: ""; flex: none; inline-size: .55rem; block-size: .55rem; border: 2px solid currentColor; border-radius: 50%; }
 .k8s-pod[data-phase="Running"][data-ready="false"] .k8s-pod__lamp { color: var(--scene-on-fill); background: var(--scene-wait-fill); }
 .k8s-pod[data-ready="true"] .k8s-pod__lamp { color: var(--scene-on-fill); background: var(--scene-ok-fill); }
@@ -953,7 +956,13 @@ markata-k8s-scene { display: block; margin-block: 1.75rem 2.25rem; container-typ
 @container (max-width: 34rem) {
   .k8s-scene__stage--route .k8s-pod { padding: .45rem .5rem; }
   .k8s-scene__stage--route .k8s-pod__name { font-size: .88rem; }
-  .k8s-scene__stage--route .k8s-pod__lamp { margin-inline-start: 0; max-width: 100%; white-space: normal; }
+  .k8s-scene__stage--route { padding: .6rem; }
+  .k8s-scene__stage--route .k8s-scene__nodes { gap: .4rem; }
+  .k8s-scene__stage--route .k8s-scene__node { padding: .4rem .4rem .45rem; }
+  .k8s-scene__stage--route .k8s-pod { padding: .4rem .4rem .45rem .45rem; }
+  .k8s-scene__stage--route .k8s-pod__lamp { margin-inline-start: 0; gap: .2rem; padding-inline: .38rem; font-size: .75rem; }
+  .k8s-scene__stage--route .k8s-pod__lamp::before { inline-size: .45rem; block-size: .45rem; }
+  .k8s-scene__stage--route .k8s-pod__timer::before { content: none; }
   /* Wires enter Pods from above here, so the kubelet marker sits below its Pod. */
   .k8s-scene__stage--route .k8s-scene__node-head { display: contents; }
   .k8s-scene__stage--route .k8s-scene__kubelet { order: 2; justify-self: start; }

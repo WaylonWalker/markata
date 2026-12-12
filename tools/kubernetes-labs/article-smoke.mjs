@@ -1299,6 +1299,12 @@ async function checkRunningNotReady({ command, evaluate, until, requests, origin
   const shifted = await evaluate(`${store}.traffic.records.filter(r=>r.dispatchedAt>${shiftedAt}&&r.outcome).map(r=>({status:r.outcome.status,uid:r.outcome.servedBy?.uid}))`);
   assert.ok(shifted.every(record => record.status === 200 && record.uid === healthy), "only the Ready Pod answers while the other probe fails");
   assert.equal(await evaluate(`${scene("probe")}.querySelector('[data-pod-uid="${victim.uid}"]').dataset.endpoint`), "false");
+  const lampsDesktop = await evaluate(`(()=>{const out=[];for(const c of document.querySelectorAll('markata-k8s-scene .k8s-pod')){const l=c.querySelector('.k8s-pod__lamp');const t=c.querySelector('.k8s-pod__timer');if(!t||t.hidden)continue;const lr=l.getBoundingClientRect(),cr=c.getBoundingClientRect();out.push({single:lr.height<32,inside:lr.right<=cr.right+.5&&lr.left>=cr.left-.5,lamp:Math.round(lr.width),card:Math.round(cr.width)})}return out})()`);
+  assert.ok(lampsDesktop.length && lampsDesktop.every(lamp => lamp.single && lamp.inside), `the Not Ready timer stays on one line inside its card (${JSON.stringify(lampsDesktop)})`);
+  const pillsApart = await evaluate(`[...document.querySelectorAll('markata-k8s-scene')].every(e=>(e.tapePills??[]).every(row=>row.every(([a,b],i)=>row.every(([c,d],j)=>i===j||b+6<=c||d+6<=a))))`);
+  assert.ok(pillsApart, "chart marker pills do not overlap");
+  const detour = await evaluate(`(()=>{const st=${scene("probe")}.stages[0];const s=st.geometry.service;return st.serviceDetour().slice(1,-1).every(p=>p.x<s.left||p.x>s.right||p.y<s.top||p.y>s.bottom)})()`);
+  assert.ok(detour, "returning packets travel outside the Service card, not across its caption");
   assert.ok(await evaluate(`${store}.probes.some(p=>p.pod.uid===${JSON.stringify(victim.uid)}&&p.status===503)`), "the failing kubelet probe result is observed");
   // Admission bounds: one in flight, at least 350 ms apart, exceptions only inside readiness changes.
   const bounds = await evaluate(`(()=>{const s=${store};const r=s.traffic.records;const gaps=r.slice(1).map((x,i)=>x.dispatchedAt-r[i].dispatchedAt);
@@ -1365,6 +1371,14 @@ async function checkRunningNotReady({ command, evaluate, until, requests, origin
   assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "scenes fit a 390px viewport");
   assert.ok(await evaluate(`${scene("probe")}.querySelector('.k8s-scene__yaml').getBoundingClientRect().top > ${scene("probe")}.querySelector('[data-stage]').getBoundingClientRect().bottom`), "YAML stacks below the stage on mobile");
   assert.ok(await evaluate(`[...document.querySelectorAll('.k8s-pod__probe')].every(b=>b.getBoundingClientRect().height>=36)`), "per-Pod probe controls stay touch-sized");
+  await evaluate(`${store}.perform("fail-readiness", { pod: ${JSON.stringify(victim.name)} })`);
+  await until(`!${store}.busy && ${store}.pods.find(p=>p.uid===${JSON.stringify(victim.uid)})?.ready===false`);
+  await until(`[...document.querySelectorAll('.k8s-pod__timer')].some(t=>!t.hidden)`);
+  const lampsMobile = await evaluate(`(()=>{const out=[];for(const c of document.querySelectorAll('markata-k8s-scene .k8s-pod')){const l=c.querySelector('.k8s-pod__lamp');const t=c.querySelector('.k8s-pod__timer');if(!t||t.hidden)continue;const lr=l.getBoundingClientRect(),cr=c.getBoundingClientRect();out.push({single:lr.height<32,inside:lr.right<=cr.right+.5&&lr.left>=cr.left-.5,lamp:Math.round(lr.width),card:Math.round(cr.width)})}return out})()`);
+  assert.ok(lampsMobile.length && lampsMobile.every(lamp => lamp.single && lamp.inside), `at 390px the Not Ready timer stays on one line inside its card (${JSON.stringify(lampsMobile)})`);
+  // The compare step left one probe failing; restoring without a name clears every Pod.
+  await evaluate(`${store}.perform("restore-readiness")`);
+  await until(settled(store));
   await evaluate(`${store}.startTraffic()`);
   await until(`${store}.traffic.records.filter(r=>r.outcome).length>=2`);
   await until(`(()=>{const r=${store}.traffic.records.findLast(x=>x.outcome);const c=${scene("traffic")}.querySelector('.k8s-pod[data-served="true"]');return r&&c&&c.dataset.podUid===r.outcome.servedBy?.uid})()`);
