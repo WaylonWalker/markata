@@ -256,9 +256,16 @@ Use Markdown image syntax for an STL file hosted by a trusted Dropper domain:
 ```
 
 Markata renders a WebP poster from Dropper's 3D preview API. Select the poster
-to load an interactive browser viewer in the page. Drag or use the arrow keys
-to rotate. Scroll or press **+**/**−** to zoom; press **0** to reset. Dropper
-must allow the page origin through CORS so the browser can fetch the model. The
+to load an interactive browser viewer in the page. Drag to tumble freely
+without pole locking, or use the arrow keys to rotate. The view cube snaps to
+six faces and eight isometric corners. Dragging the cursor down tilts the
+camera upward; dragging up tilts it downward, following CAD conventions. Choose
+SolidWorks, Fusion, Blender, Tinkercad, or Web / Three.js navigation in the
+footer; it highlights the active mouse chord. Select **Full screen** to expand
+the viewer. Select **Fit view** or press **F** to frame the model.
+Scroll or press **+**/**−** to zoom; press **0** for isometric, **1** for front,
+**2** for top, or **3** for right. Dropper must allow the page origin through CORS so
+the browser can fetch the model. The
 site build and editor preview use the same rendering. Local STL files and
 untrusted hosts stay unchanged.
 
@@ -545,6 +552,30 @@ pages that contain a header table.
 | `\|:---\|` | Left (explicit) |
 | `\|:---:\|` | Center |
 | `\|---:\|` | Right |
+
+#### Searchable tables
+
+Wrap one regular Markdown table in `md-table` to add a search field,
+column selector, clear button, and visible row count. Search is case-insensitive
+substring matching within cells, optionally limited to a column. Existing sorting
+works on all rows and does not clear the search. With no JavaScript all rows remain
+visible, and printing includes all rows. Use one direct table per container;
+merged cells and multiple tables are not supported by the enhancement.
+Sites with custom CSS purge attribute allowlists should retain
+`data-markata-table-search` and `data-markata-search-hidden`.
+This is local reader-side state, not a change to the article or live data.
+
+````markdown
+::: md-table
+
+| Service | Latency | Status |
+| --- | ---: | --- |
+| API | 24 ms | Passing |
+| Database | 12 ms | Passing |
+| Worker | 250 ms | Failing |
+
+:::
+````
 
 ### Strikethrough
 

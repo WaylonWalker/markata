@@ -20,10 +20,12 @@ import (
 )
 
 const (
-	gitPublisherRemotePath = "/v1/remote-head"
-	gitPublisherFetchPath  = "/v1/fetch"
-	gitPublisherPushPath   = "/v1/push"
-	gitPublisherMaxBody    = 4096
+	gitPublisherRemotePath         = "/v1/remote-head"
+	gitPublisherFetchPath          = "/v1/fetch"
+	gitPublisherCandidateFetchPath = "/v1/fetch-candidate"
+	gitPublisherPushPath           = "/v1/push"
+	gitPublisherCandidatePath      = "/v1/push-candidate"
+	gitPublisherMaxBody            = 4096
 )
 
 var gitPublisherBranchPattern = regexp.MustCompile(`^refs/heads/[A-Za-z0-9][A-Za-z0-9._/-]*$`)
@@ -34,7 +36,9 @@ var gitPublisherRepoPartPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 type GitPublisher interface {
 	RemoteHead(context.Context, string, string) (string, error)
 	FetchRemote(context.Context, string, string) (string, error)
+	FetchCandidate(context.Context, string) (string, error)
 	Push(context.Context, string, string) error
+	PushCandidate(context.Context, string, string, string, string) error
 }
 
 type unixGitPublisher struct {
@@ -63,6 +67,13 @@ type gitPublisherRemoteResponse struct {
 type gitPublisherPushRequest struct {
 	Branch string `json:"branch"`
 	Commit string `json:"commit"`
+}
+
+type gitPublisherCandidateRequest struct {
+	Branch string `json:"branch"`
+	Commit string `json:"commit"`
+	Path   string `json:"path"`
+	Blob   string `json:"blob"`
 }
 
 func (p *unixGitPublisher) RemoteHead(ctx context.Context, branch, head string) (string, error) {
@@ -103,6 +114,22 @@ func (p *unixGitPublisher) FetchRemote(ctx context.Context, branch, head string)
 	return response.Head, nil
 }
 
+func (p *unixGitPublisher) FetchCandidate(ctx context.Context, branch string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		"http://git-publisher"+gitPublisherCandidateFetchPath+"?branch="+url.QueryEscape(branch), http.NoBody)
+	if err != nil {
+		return "", err
+	}
+	var response gitPublisherRemoteResponse
+	if err := p.do(req, &response); err != nil {
+		return "", err
+	}
+	if !gitHashPattern.MatchString(response.Head) {
+		return "", errors.New("git publisher returned an invalid candidate base")
+	}
+	return response.Head, nil
+}
+
 func (p *unixGitPublisher) Push(ctx context.Context, branch, commit string) error {
 	if p.socket == "" {
 		return errors.New("git publisher socket is not configured")
@@ -125,6 +152,29 @@ func (p *unixGitPublisher) Push(ctx context.Context, branch, commit string) erro
 	}
 	if response.Status != "pushed" || response.Commit != commit {
 		return errors.New("git publisher did not confirm the requested commit")
+	}
+	return nil
+}
+
+func (p *unixGitPublisher) PushCandidate(ctx context.Context, branch, commit, path, blob string) error {
+	body, err := json.Marshal(gitPublisherCandidateRequest{Branch: branch, Commit: commit, Path: path, Blob: blob})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://git-publisher"+gitPublisherCandidatePath, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	var response struct {
+		Status string `json:"status"`
+		Commit string `json:"commit"`
+	}
+	if err := p.do(req, &response); err != nil {
+		return err
+	}
+	if response.Status != "pushed" || response.Commit != commit {
+		return errors.New("git publisher did not confirm the candidate commit")
 	}
 	return nil
 }
@@ -310,7 +360,9 @@ func (s *gitPublisherService) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc(gitPublisherRemotePath, s.handleRemoteHead)
 	mux.HandleFunc(gitPublisherFetchPath, s.handleFetchRemote)
+	mux.HandleFunc(gitPublisherCandidateFetchPath, s.handleCandidateFetch)
 	mux.HandleFunc(gitPublisherPushPath, s.handlePush)
+	mux.HandleFunc(gitPublisherCandidatePath, s.handleCandidatePush)
 	return mux
 }
 
@@ -372,6 +424,29 @@ func (s *gitPublisherService) handleFetchRemote(w http.ResponseWriter, r *http.R
 	writePublisherJSON(w, gitPublisherRemoteResponse{Head: remote})
 }
 
+func (s *gitPublisherService) handleCandidateFetch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	branch := r.URL.Query().Get("branch")
+	if branch != s.branch {
+		http.Error(w, "requested branch is not configured", http.StatusUnprocessableEntity)
+		return
+	}
+	if err := s.validateOrigin(r.Context()); err != nil {
+		http.Error(w, "configured Git origin does not match the publisher allowlist", http.StatusUnprocessableEntity)
+		return
+	}
+	remote, err := s.fetchRemote(r.Context(), branch)
+	if err != nil {
+		http.Error(w, "cannot fetch remote Git state", http.StatusServiceUnavailable)
+		return
+	}
+	writePublisherJSON(w, gitPublisherRemoteResponse{Head: remote})
+}
+
 func (s *gitPublisherService) handlePush(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
@@ -404,11 +479,78 @@ func (s *gitPublisherService) handlePush(w http.ResponseWriter, r *http.Request)
 	writePublisherJSON(w, map[string]string{"status": "pushed", "commit": request.Commit})
 }
 
+func (s *gitPublisherService) handleCandidatePush(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, gitPublisherMaxBody)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var request gitPublisherCandidateRequest
+	if err := decoder.Decode(&request); err != nil {
+		http.Error(w, "invalid candidate request", http.StatusBadRequest)
+		return
+	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		http.Error(w, "unexpected additional request data", http.StatusBadRequest)
+		return
+	}
+	if request.Branch != s.branch || !gitHashPattern.MatchString(request.Commit) ||
+		!gitHashPattern.MatchString(request.Blob) || !filepath.IsLocal(filepath.FromSlash(request.Path)) ||
+		!strings.EqualFold(filepath.Ext(request.Path), ".md") {
+		http.Error(w, "invalid candidate publication", http.StatusUnprocessableEntity)
+		return
+	}
+	if err := s.pushCandidate(r.Context(), request); err != nil {
+		log.Printf("editor git publisher candidate result=rejected reason=%q", err)
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	writePublisherJSON(w, map[string]string{"status": "pushed", "commit": request.Commit})
+}
+
+func (s *gitPublisherService) pushCandidate(ctx context.Context, request gitPublisherCandidateRequest) error {
+	if err := s.validateOrigin(ctx); err != nil {
+		return errors.New("configured Git origin does not match the publisher allowlist")
+	}
+	var parent string
+	if err := s.withObjectGit(ctx, func(objectGit gitRunner) error {
+		parents, err := objectGit(ctx, "rev-list", "--parents", "-n", "1", request.Commit)
+		if err != nil {
+			return errors.New("cannot verify candidate commit")
+		}
+		fields := strings.Fields(parents)
+		if len(fields) != 2 || fields[0] != request.Commit || !gitHashPattern.MatchString(fields[1]) {
+			return errors.New("candidate must have exactly one parent")
+		}
+		changed, err := objectGit(ctx, "diff-tree", "--no-commit-id", "--name-only", "-r", request.Commit)
+		if err != nil || changed != request.Path {
+			return errors.New("candidate must change only the selected post")
+		}
+		entry, err := objectGit(ctx, "ls-tree", request.Commit, "--", request.Path)
+		if err != nil || entry != "100644 blob "+request.Blob+"\t"+request.Path {
+			return errors.New("candidate post blob differs from the reviewed source")
+		}
+		parent = fields[1]
+		return nil
+	}); err != nil {
+		return err
+	}
+	return s.pushVerifiedCommit(ctx, request.Branch, request.Commit, parent)
+}
+
 func (s *gitPublisherService) push(ctx context.Context, branch, commit string) error {
 	parent, err := s.validatePushCommit(ctx, branch, commit)
 	if err != nil {
 		return err
 	}
+	return s.pushVerifiedCommit(ctx, branch, commit, parent)
+}
+
+func (s *gitPublisherService) pushVerifiedCommit(ctx context.Context, branch, commit, parent string) error {
 	remote, err := s.remoteHead(ctx)
 	if err != nil {
 		return errors.New("cannot verify remote Git state; local commit is retained")
@@ -421,8 +563,22 @@ func (s *gitPublisherService) push(ctx context.Context, branch, commit string) e
 	if remote != parent {
 		return errors.New("remote branch changed; sync and review again")
 	}
-	if _, err := s.runGit(ctx, "push", "--porcelain", s.pushURL, commit+":"+s.branch); err != nil {
-		return errors.New("remote push failed; local commit is retained")
+	if err := s.withRemoteGit(ctx, nil, func(remoteGit gitRunner) error {
+		_, err := remoteGit(ctx, "push", "--porcelain", s.pushURL, commit+":"+branch)
+		return err
+	}); err != nil {
+		// Only a moved branch is a race. An unchanged branch means origin
+		// refused the update, which retrying cannot fix.
+		switch after, readErr := s.remoteHead(ctx); {
+		case readErr != nil:
+			return errors.New("remote push failed; local commit is retained")
+		case after == commit:
+			return nil
+		case after != parent:
+			return errors.New("remote branch changed; sync and review again")
+		default:
+			return errors.New("origin rejected the push; remote branch is unchanged")
+		}
 	}
 	remote, err = s.remoteHead(ctx)
 	if err != nil || remote != commit {
@@ -437,12 +593,31 @@ func (s *gitPublisherService) fetchRemote(ctx context.Context, branch string) (s
 	}
 	ref := gitPublisherSyncRef(branch)
 	refspec := "+" + branch + ":" + ref
-	if _, err := s.runGit(ctx, "fetch", "--no-tags", "--no-write-fetch-head", s.pushURL, refspec); err != nil {
-		return "", errors.New("remote fetch failed")
+	// Known checkout revisions bound negotiation and the connectivity check in
+	// the isolated Git directory, which starts with no refs of its own.
+	var tips []string
+	for _, rev := range []string{ref, "HEAD"} {
+		if tip, err := s.runGit(ctx, "rev-parse", "--verify", "-q", rev+"^{commit}"); err == nil && gitHashPattern.MatchString(tip) {
+			tips = append(tips, tip)
+		}
 	}
-	remote, err := s.runGit(ctx, "rev-parse", "--verify", ref)
-	if err != nil || !gitHashPattern.MatchString(remote) {
-		return "", errors.New("cannot read fetched remote revision")
+	var remote string
+	err := s.withRemoteGit(ctx, tips, func(remoteGit gitRunner) error {
+		if _, err := remoteGit(ctx, "fetch", "--no-tags", "--no-write-fetch-head", s.pushURL, refspec); err != nil {
+			return errors.New("remote fetch failed")
+		}
+		var err error
+		remote, err = remoteGit(ctx, "rev-parse", "--verify", ref)
+		if err != nil || !gitHashPattern.MatchString(remote) {
+			return errors.New("cannot read fetched remote revision")
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	if _, err := s.runGit(ctx, "update-ref", ref, remote); err != nil {
+		return "", errors.New("cannot record fetched remote revision")
 	}
 	return remote, nil
 }
@@ -459,32 +634,40 @@ func (s *gitPublisherService) validatePushCommit(ctx context.Context, branch, co
 	if err := s.validateOrigin(ctx); err != nil {
 		return "", errors.New("configured Git origin does not match the publisher allowlist")
 	}
-	parents, err := s.runGit(ctx, "rev-list", "--parents", "-n", "1", commit)
+	var parent string
+	err = s.withObjectGit(ctx, func(objectGit gitRunner) error {
+		parents, err := objectGit(ctx, "rev-list", "--parents", "-n", "1", commit)
+		if err != nil {
+			return errors.New("cannot verify publish commit")
+		}
+		parentFields := strings.Fields(parents)
+		if len(parentFields) != 2 || parentFields[0] != commit || !gitHashPattern.MatchString(parentFields[1]) {
+			return errors.New("publish commit must have exactly one parent")
+		}
+		changed, err := objectGit(ctx, "diff-tree", "--no-commit-id", "--name-only", "-r", commit)
+		if err != nil {
+			return errors.New("cannot inspect publish commit")
+		}
+		changed = strings.TrimSuffix(changed, "\n")
+		if changed == "" || strings.ContainsAny(changed, "\r\n\t\x00\"") || !filepath.IsLocal(filepath.FromSlash(changed)) || !strings.EqualFold(filepath.Ext(changed), ".md") {
+			return errors.New("publish commit must change exactly one Markdown file")
+		}
+		treeEntry, err := objectGit(ctx, "ls-tree", commit, "--", changed)
+		if err != nil {
+			return errors.New("cannot verify published file type")
+		}
+		entryParts := strings.SplitN(treeEntry, "\t", 2)
+		entryFields := strings.Fields(entryParts[0])
+		if len(entryParts) != 2 || entryParts[1] != changed || len(entryFields) != 3 || entryFields[0] != "100644" || entryFields[1] != "blob" {
+			return errors.New("publish commit must contain one regular Markdown file")
+		}
+		parent = parentFields[1]
+		return nil
+	})
 	if err != nil {
-		return "", errors.New("cannot verify publish commit")
+		return "", err
 	}
-	parentFields := strings.Fields(parents)
-	if len(parentFields) != 2 || parentFields[0] != commit || !gitHashPattern.MatchString(parentFields[1]) {
-		return "", errors.New("publish commit must have exactly one parent")
-	}
-	changed, err := s.runGit(ctx, "diff-tree", "--no-commit-id", "--name-only", "-r", commit)
-	if err != nil {
-		return "", errors.New("cannot inspect publish commit")
-	}
-	changed = strings.TrimSuffix(changed, "\n")
-	if changed == "" || strings.ContainsAny(changed, "\r\n\t\x00\"") || !filepath.IsLocal(filepath.FromSlash(changed)) || !strings.EqualFold(filepath.Ext(changed), ".md") {
-		return "", errors.New("publish commit must change exactly one Markdown file")
-	}
-	treeEntry, err := s.runGit(ctx, "ls-tree", commit, "--", changed)
-	if err != nil {
-		return "", errors.New("cannot verify published file type")
-	}
-	entryParts := strings.SplitN(treeEntry, "\t", 2)
-	entryFields := strings.Fields(entryParts[0])
-	if len(entryParts) != 2 || entryParts[1] != changed || len(entryFields) != 3 || entryFields[0] != "100644" || entryFields[1] != "blob" {
-		return "", errors.New("publish commit must contain one regular Markdown file")
-	}
-	return parentFields[1], nil
+	return parent, nil
 }
 
 func (s *gitPublisherService) localRevision(ctx context.Context) (head, branch string, err error) {
@@ -511,7 +694,12 @@ func (s *gitPublisherService) validateOrigin(ctx context.Context) error {
 }
 
 func (s *gitPublisherService) remoteHead(ctx context.Context) (string, error) {
-	output, err := s.runGit(ctx, "ls-remote", "--heads", s.pushURL, s.branch)
+	var output string
+	err := s.withRemoteGit(ctx, nil, func(remoteGit gitRunner) error {
+		var err error
+		output, err = remoteGit(ctx, "ls-remote", "--heads", s.pushURL, s.branch)
+		return err
+	})
 	if err != nil {
 		return "", err
 	}
@@ -522,13 +710,95 @@ func (s *gitPublisherService) remoteHead(ctx context.Context) (string, error) {
 	return fields[0], nil
 }
 
+// runGit runs local plumbing in the shared checkout. The editor can write that
+// checkout's config, so these commands never contact a remote and run with
+// the exec-capable settings pinned by gitPublisherEnvironment.
 func (s *gitPublisherService) runGit(ctx context.Context, args ...string) (string, error) {
 	if s.run != nil {
 		return s.run(ctx, args...)
 	}
+	return s.execGit(ctx, s.root, gitPublisherEnvironment(s.root, s.privateKey, s.knownHosts, s.allowedProtocol()), append([]string{"-C", s.root}, args...))
+}
+
+type gitRunner func(context.Context, ...string) (string, error)
+
+// withObjectGit runs commit inspection in the same isolated Git directory as
+// the push. The checkout's refs/replace, info/grafts and config could otherwise
+// show verification different objects from the ones the push transfers.
+func (s *gitPublisherService) withObjectGit(ctx context.Context, fn func(gitRunner) error) error {
+	return s.withRemoteGit(ctx, nil, fn)
+}
+
+// withRemoteGit gives fn a runner for network commands. It uses a throwaway
+// Git directory owned by the publisher that shares only the checkout's object
+// store, so editor-writable checkout config (url.*.insteadOf, protocol.*,
+// core.alternateRefsCommand, remote.* and includes) is never read while the
+// SSH key is in use. tips seed refs that bound fetch negotiation.
+func (s *gitPublisherService) withRemoteGit(ctx context.Context, tips []string, fn func(gitRunner) error) error {
+	if s.run != nil {
+		return fn(s.run)
+	}
+	paths, err := s.runGit(ctx, "rev-parse", "--path-format=absolute", "--git-path", "objects", "--git-path", "shallow")
+	if err != nil {
+		return errors.New("cannot locate checkout object store")
+	}
+	objects, shallow, ok := strings.Cut(paths, "\n")
+	if !ok || !filepath.IsAbs(objects) || !filepath.IsAbs(shallow) {
+		return errors.New("cannot locate checkout object store")
+	}
+	dir, err := newPublisherGitDir(shallow, tips)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	env := append(gitPublisherEnvironment(dir, s.privateKey, s.knownHosts, s.allowedProtocol()),
+		"GIT_DIR="+dir, "GIT_OBJECT_DIRECTORY="+objects)
+	return fn(func(ctx context.Context, args ...string) (string, error) {
+		return s.execGit(ctx, dir, env, args)
+	})
+}
+
+// newPublisherGitDir creates a bare Git directory whose config the publisher
+// writes. Automatic maintenance stays off because this directory has none of
+// the checkout's refs and would treat the shared objects as unreachable.
+func newPublisherGitDir(checkoutShallow string, tips []string) (string, error) {
+	dir, err := os.MkdirTemp("", "markata-publisher-git-")
+	if err != nil {
+		return "", fmt.Errorf("create isolated Git directory: %w", err)
+	}
+	files := map[string]string{
+		"HEAD":   "ref: refs/heads/publisher\n",
+		"config": "[core]\n\trepositoryformatversion = 0\n\tbare = true\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n",
+	}
+	if data, err := os.ReadFile(checkoutShallow); err == nil {
+		files["shallow"] = string(data)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		_ = os.RemoveAll(dir)
+		return "", errors.New("cannot read checkout shallow boundary")
+	}
+	for i, tip := range tips {
+		files[filepath.Join("refs", "seed", fmt.Sprint(i))] = tip + "\n"
+	}
+	for _, sub := range []string{"objects", filepath.Join("refs", "heads"), filepath.Join("refs", "seed")} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
+			_ = os.RemoveAll(dir)
+			return "", fmt.Errorf("create isolated Git directory: %w", err)
+		}
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			_ = os.RemoveAll(dir)
+			return "", fmt.Errorf("create isolated Git directory: %w", err)
+		}
+	}
+	return dir, nil
+}
+
+func (s *gitPublisherService) execGit(ctx context.Context, dir string, env, args []string) (string, error) {
 	// #nosec G204 G702 -- Git subcommands and arguments are fixed or validated above; no shell is used.
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", s.root, "-c", "core.hooksPath=/dev/null"}, args...)...)
-	cmd.Env = gitPublisherEnvironment(s.root, s.privateKey, s.knownHosts)
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = env
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("git operation failed: %w", err)
@@ -539,8 +809,21 @@ func (s *gitPublisherService) runGit(ctx context.Context, args ...string) (strin
 	return strings.TrimSpace(string(output)), nil
 }
 
-func gitPublisherEnvironment(root, privateKey, knownHosts string) []string {
-	env := make([]string, 0, len(os.Environ())+9)
+// allowedProtocol is the only transport Git may use. Production origins are
+// always SSH; tests use a local bare repository.
+func (s *gitPublisherService) allowedProtocol() string {
+	if strings.HasPrefix(s.pushURL, "ssh://") {
+		return "ssh"
+	}
+	return "file"
+}
+
+// gitPublisherEnvironment drops inherited Git and SSH settings and pins the
+// settings that can run a command. GIT_ALLOW_PROTOCOL overrides every
+// protocol.* setting, and GIT_SSH_COMMAND overrides core.sshCommand; command
+// line config overrides the checkout's single-valued keys.
+func gitPublisherEnvironment(root, privateKey, knownHosts, protocol string) []string {
+	env := make([]string, 0, len(os.Environ())+16)
 	for _, item := range os.Environ() {
 		key, _, _ := strings.Cut(item, "=")
 		if strings.HasPrefix(key, "GIT_") || strings.HasPrefix(key, "SSH_") {
@@ -548,17 +831,30 @@ func gitPublisherEnvironment(root, privateKey, knownHosts string) []string {
 		}
 		env = append(env, item)
 	}
+	pinned := [][2]string{
+		{"safe.directory", root},
+		{"core.hooksPath", "/dev/null"},
+		{"core.fsmonitor", "false"},
+	}
 	sshCommand := "ssh -i " + shellQuote(privateKey) + " -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes -o IdentityAgent=none -o StrictHostKeyChecking=yes -o UserKnownHostsFile=" + shellQuote(knownHosts) + " -o GlobalKnownHostsFile=/dev/null"
-	return append(env,
+	env = append(env,
 		"GIT_TERMINAL_PROMPT=0",
 		"GIT_OPTIONAL_LOCKS=0",
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=/dev/null",
-		"GIT_CONFIG_COUNT=1",
-		"GIT_CONFIG_KEY_0=safe.directory",
-		"GIT_CONFIG_VALUE_0="+root,
+		// Replacement refs and grafts change which objects Git reports; keep
+		// every publisher command on the real object graph.
+		"GIT_NO_REPLACE_OBJECTS=1",
+		"GIT_GRAFT_FILE=/dev/null",
+		"GIT_ALLOW_PROTOCOL="+protocol,
 		"GIT_SSH_COMMAND="+sshCommand,
+		"GIT_SSH_VARIANT=ssh",
+		"GIT_CONFIG_COUNT="+fmt.Sprint(len(pinned)),
 	)
+	for i, kv := range pinned {
+		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, kv[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, kv[1]))
+	}
+	return env
 }
 
 func shellQuote(value string) string {

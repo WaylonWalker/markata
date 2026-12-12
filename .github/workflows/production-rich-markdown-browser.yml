@@ -13,7 +13,7 @@ permissions:
 jobs:
   live-browser:
     name: Public sample acceptance
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright 1.56.x does not support Ubuntu 26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7

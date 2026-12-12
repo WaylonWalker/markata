@@ -4,6 +4,10 @@
 {% block description %}{{ post.description | default:'' }}{% endblock %}
 
 {% block meta %}
+{% if post.Extra.has_kubernetes_lab and body and '<markata-k8s-' in body %}
+<link rel="stylesheet" href="/assets/kubernetes-lab/article.css">
+<script type="module" src="/assets/kubernetes-lab/article.mjs"></script>
+{% endif %}
 {% if body and '<table' in body and '<thead' in body %}
 <script src="{{ 'js/sortable-tables.js'|theme_asset_hashed }}" defer></script>
 {% endif %}

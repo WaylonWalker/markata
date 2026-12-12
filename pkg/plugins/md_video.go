@@ -299,6 +299,25 @@ func dropperSTLPosterImage(posterURL, alt string) string {
 	return `<img src="` + html.EscapeString(posterURL) + `" alt="` + html.EscapeString(alt) + `" width="` + strconv.Itoa(dropperSTLPosterWidth) + `" height="` + strconv.Itoa(dropperSTLPosterHeight) + `" loading="lazy" decoding="async">`
 }
 
+func dropperSTLViewCubeHTML() string {
+	return `<div class="md-3d-model-view-cube" role="group" aria-label="View cube. Click a face or corner to snap the camera."><div class="md-3d-model-cube-heading"><span>VIEW CUBE</span><button type="button" class="view-cube-iso" data-markata-camera-view="iso" aria-pressed="false" aria-label="Isometric view">ISO</button></div><div class="md-3d-model-cube" data-markata-view-cube>` +
+		`<button type="button" class="face front" data-markata-camera-view="front" aria-pressed="false" aria-label="Front view">FRONT</button>` +
+		`<button type="button" class="face back" data-markata-camera-view="back" aria-pressed="false" aria-label="Back view">BACK</button>` +
+		`<button type="button" class="face right" data-markata-camera-view="right" aria-pressed="false" aria-label="Right view">RIGHT</button>` +
+		`<button type="button" class="face left" data-markata-camera-view="left" aria-pressed="false" aria-label="Left view">LEFT</button>` +
+		`<button type="button" class="face top" data-markata-camera-view="top" aria-pressed="false" aria-label="Top view">TOP</button>` +
+		`<button type="button" class="face bottom" data-markata-camera-view="bottom" aria-pressed="false" aria-label="Bottom view">BOTTOM</button>` +
+		`<button type="button" class="corner corner-front-left-top" data-markata-camera-view="iso-front-left-top" aria-pressed="false" aria-label="Isometric front left top view"></button>` +
+		`<button type="button" class="corner corner-front-right-top" data-markata-camera-view="iso-front-right-top" aria-pressed="false" aria-label="Isometric front right top view"></button>` +
+		`<button type="button" class="corner corner-back-left-top" data-markata-camera-view="iso-back-left-top" aria-pressed="false" aria-label="Isometric back left top view"></button>` +
+		`<button type="button" class="corner corner-back-right-top" data-markata-camera-view="iso-back-right-top" aria-pressed="false" aria-label="Isometric back right top view"></button>` +
+		`<button type="button" class="corner corner-front-left-bottom" data-markata-camera-view="iso-front-left-bottom" aria-pressed="false" aria-label="Isometric front left bottom view"></button>` +
+		`<button type="button" class="corner corner-front-right-bottom" data-markata-camera-view="iso-front-right-bottom" aria-pressed="false" aria-label="Isometric front right bottom view"></button>` +
+		`<button type="button" class="corner corner-back-left-bottom" data-markata-camera-view="iso-back-left-bottom" aria-pressed="false" aria-label="Isometric back left bottom view"></button>` +
+		`<button type="button" class="corner corner-back-right-bottom" data-markata-camera-view="iso-back-right-bottom" aria-pressed="false" aria-label="Isometric back right bottom view"></button>` +
+		`</div></div>`
+}
+
 func dropperSTLModelHTML(modelURL, posterURL, alt string) string {
 	accessibleLabel := "Load interactive 3D view"
 	if alt != "" {
@@ -314,9 +333,10 @@ func dropperSTLModelHTML(modelURL, posterURL, alt string) string {
 	}
 	return `<div class="md-3d-model" data-markata-stl-model data-model-url="` + html.EscapeString(modelURL) + `">` +
 		`<button class="md-3d-model-trigger" type="button" aria-expanded="false" aria-label="` + html.EscapeString(accessibleLabel) + `">` + poster + `<span>Load interactive 3D view</span></button>` +
-		`<div class="md-3d-model-viewer" hidden><div class="md-3d-model-canvas" role="group" tabindex="0" aria-label="` + html.EscapeString(modelLabel+". Use arrow keys to rotate, plus and minus to zoom, and 0 to reset.") + `"></div>` +
-		`<p class="md-3d-model-status" role="status" aria-live="polite"></p><p class="md-3d-model-help">Drag or use arrow keys to rotate; scroll or press +/− to zoom; press 0 to reset.</p>` +
-		`<button class="md-3d-model-close" type="button">Close 3D view</button></div></div>`
+		`<div class="md-3d-model-viewer" hidden><div class="md-3d-model-stage"><div class="md-3d-model-canvas" role="group" tabindex="0" aria-label="` + html.EscapeString(modelLabel+". Use the selected mouse layout to orbit, pan, and zoom. Click a view cube face or corner to snap. Use arrow keys to rotate, F to fit, plus and minus to zoom, and 0 through 3 to snap views.") + `"></div>` + dropperSTLViewCubeHTML() + `</div>` +
+		`<div class="md-3d-model-navigation" role="group" aria-label="Mouse navigation guide"><label class="md-3d-model-nav-picker"><span>Navigation</span><select data-markata-nav-layout aria-label="Mouse navigation layout"><option value="solidworks">SolidWorks</option><option value="fusion">Fusion</option><option value="blender">Blender</option><option value="tinkercad">Tinkercad</option><option value="three">Web / Three.js</option></select></label><div class="md-3d-model-bindings" data-markata-nav-bindings role="list" aria-label="Mouse navigation shortcuts"></div><span class="md-3d-model-nav-hint"><kbd>Hold</kbd> the chord, then drag · scroll to zoom</span></div>` +
+		`<p class="md-3d-model-status" role="status" aria-live="polite"></p><p class="md-3d-model-help">Drag with the selected CAD layout to orbit, pan, or zoom. The view cube snaps to faces and corners. Use 0–3 to snap views, F to fit, and +/− to zoom.</p>` +
+		`<div class="md-3d-model-actions"><button class="md-3d-model-fit" type="button" disabled>Fit view</button><button class="md-3d-model-fullscreen" type="button" aria-pressed="false">Full screen</button><button class="md-3d-model-close" type="button">Close 3D view</button></div></div></div>`
 }
 
 // dropperSTLPreviewURLs returns the Dropper poster and source URLs for an

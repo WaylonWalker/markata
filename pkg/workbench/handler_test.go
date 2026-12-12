@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -115,6 +116,17 @@ func TestHandler_CMSShellAssetsServed(t *testing.T) {
 		if rec.Code != http.StatusOK || rec.Body.Len() == 0 {
 			t.Fatalf("GET %s returned %d (%d bytes)", asset, rec.Code, rec.Body.Len())
 		}
+	}
+	version := regexp.MustCompile(`/editor/publish-review\.js\?v=([0-9a-f]{16})`).FindStringSubmatch(body)
+	if len(version) != 2 {
+		t.Fatal("editor index has no versioned publish script")
+	}
+	head := httptest.NewRecorder()
+	h.ServeHTTP(head, httptest.NewRequestWithContext(context.Background(), http.MethodHead, "http://localhost/editor/publish-review.js", http.NoBody))
+	if head.Code != http.StatusOK || head.Body.Len() != 0 ||
+		!strings.HasPrefix(strings.Trim(head.Header().Get("ETag"), `"`), version[1]) {
+		t.Fatalf("editor script HEAD does not match loaded version: status=%d etag=%q version=%q",
+			head.Code, head.Header().Get("ETag"), version[1])
 	}
 }
 

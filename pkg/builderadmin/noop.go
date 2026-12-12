@@ -68,6 +68,7 @@ type noOpSnapshot struct {
 	SourceCommit           string
 	SourceFingerprint      string
 	BuilderFingerprint     string
+	ConfigFingerprint      string
 	EnvironmentFingerprint string
 	EncoderFingerprint     string
 	InputFingerprint       string
@@ -334,6 +335,7 @@ func (s *Service) captureNoOpSnapshot(ctx context.Context) (noOpSnapshot, error)
 		SourceCommit:           source.Commit,
 		SourceFingerprint:      sourceFingerprint,
 		BuilderFingerprint:     builderFingerprint,
+		ConfigFingerprint:      buildcache.ContentHash(string(configJSON) + "\x00" + string(extraJSON)),
 		EnvironmentFingerprint: environmentFingerprint,
 		EncoderFingerprint:     encoderFingerprint,
 		InputFingerprint:       inputFingerprint,
@@ -837,6 +839,28 @@ func validateNoOpExternalInputs(siteConfig *models.Config, builderMermaidMode []
 
 func (s *Service) noOpInputSnapshot(ctx context.Context) (noOpSnapshot, error) {
 	return s.captureNoOpSnapshot(ctx)
+}
+
+// noOpSnapshotChanges reports component names without exposing paths or digests.
+func noOpSnapshotChanges(before, after noOpSnapshot) string {
+	var changes []string
+	for _, component := range []struct{ name, before, after string }{
+		{"source", before.SourceFingerprint, after.SourceFingerprint},
+		{"inputs", before.InputFingerprint, after.InputFingerprint},
+		{"config", before.ConfigFingerprint, after.ConfigFingerprint},
+		{"builder", before.BuilderFingerprint, after.BuilderFingerprint},
+		{"environment", before.EnvironmentFingerprint, after.EnvironmentFingerprint},
+		{"image_encoders", before.EncoderFingerprint, after.EncoderFingerprint},
+		{"calendar_day", before.CalendarDay, after.CalendarDay},
+	} {
+		if component.before != component.after {
+			changes = append(changes, component.name)
+		}
+	}
+	if len(changes) == 0 {
+		return "other"
+	}
+	return strings.Join(changes, ",")
 }
 
 func (s *Service) saveNoOpBaseline(ctx context.Context, snapshot noOpSnapshot, releaseID string, now time.Time) error {
@@ -1433,8 +1457,8 @@ func checkNoOpLinkAvatarCacheWithCache(ctx context.Context, sourceDir string, si
 	if cache == nil {
 		return errors.New("build cache snapshot is unavailable for link-avatar verification")
 	}
-	return forEachNoOpContentFile(ctx, sourceDir, siteConfig, func(name string, data []byte) (bool, error) {
-		return false, checkNoOpLinkAvatarCacheEntry(name, data, cache, siteConfig)
+	return forEachNoOpContentPath(ctx, sourceDir, siteConfig, func(name string) (bool, error) {
+		return false, checkNoOpLinkAvatarCacheEntry(name, cache)
 	})
 }
 
@@ -1507,31 +1531,14 @@ func noOpCacheFileIdentity(info fs.FileInfo) string {
 	return fmt.Sprintf("%d:%d:%d:%d:%d:%d", identity.Device, identity.Inode, identity.Size, identity.Mode, identity.Modified, identity.Changed)
 }
 
-func checkNoOpLinkAvatarCacheEntry(name string, data []byte, cache *buildcache.Cache, siteConfig *models.Config) error {
-	post, err := plugins.ParsePostFromContentWithConfig(filepath.ToSlash(name), string(data), siteConfig)
-	if err != nil {
-		return fmt.Errorf("load link-avatar source %q: %w", name, err)
-	}
-	if post.Skip || (strings.TrimSpace(post.Content) == "" && !noOpPostHasLink(post)) {
-		return nil
-	}
-	cached := cache.GetCachedPost(post.Path)
-	if cached == nil || cached.LinkAvatarsHash == "" || cached.LinkAvatarsHTML == "" {
+func checkNoOpLinkAvatarCacheEntry(name string, cache *buildcache.Cache) error {
+	cached := cache.GetCachedPost(filepath.ToSlash(name))
+	emptyArticleHash := buildcache.ContentHash("")
+	if cached == nil || cached.LinkAvatarsHash == "" ||
+		(cached.LinkAvatarsHTML == "") != (cached.LinkAvatarsHash == emptyArticleHash) {
 		return fmt.Errorf("link-avatar transform cache is missing for %q", name)
 	}
 	return nil
-}
-
-func noOpPostHasLink(post *models.Post) bool {
-	if post == nil {
-		return false
-	}
-	for _, key := range []string{"link", "url"} {
-		if value, ok := post.Get(key).(string); ok && strings.TrimSpace(value) != "" {
-			return true
-		}
-	}
-	return false
 }
 
 func embedsDisabled(extra map[string]any) bool {

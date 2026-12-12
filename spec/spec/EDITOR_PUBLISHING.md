@@ -17,13 +17,11 @@ A scratch file MUST NOT be treated as a site post. Its action MUST indicate that
 it needs to be saved to the site first. The editor MUST distinguish autosaved
 workspace content from content that has been deployed successfully.
 
-The quick-publish action MUST show a disabled **Up to date** state only when a
-verified saved-source review confirms that the active, public, non-draft post
-matches its local Git commit. Editing the source MUST restore **Publish post**.
-Unknown Git state MUST NOT be presented as up to date. The status MUST NOT
-imply remote push or live deployment. The existing publish menu MUST retain
-access to detailed comparison. Reuse the change gutter review request rather
-than adding a second polling loop.
+The quick-publish action MUST remain available when the saved post matches a
+local Git commit, since that commit may not be on origin. It MAY report that
+the exact source is already on origin after a remote check. The status MUST
+NOT imply live deployment without release verification. The existing publish
+menu MUST retain access to detailed comparison.
 
 The desktop review MUST support side-by-side rendered versions, while mobile
 MUST show one version at a time with tap targets and optional horizontal swiping.
@@ -56,6 +54,28 @@ files; it preserves rename/copy source paths and reports changes outside the
 current site rather than silently filtering them away. On failure the UI
 shows an error, never an empty success state. The desktop Changes panel
 remains available while writing; mobile uses a dismissible bottom sheet.
+Known internal source readiness markers MUST NOT appear as writer changes.
+The primary Changes badge MUST count files that still need writer review, not
+saved post copies already confirmed sent to origin. The full Changes inventory
+MUST retain those local Git differences and label confirmed-sent rows clearly:
+their saved source matches a durable per-post origin receipt, while the local
+checkout can still differ from its own HEAD. The raw Git totals and detailed
+comparison against local HEAD MUST remain available. Editing a sent post again
+MUST restore its review count. A staged, deleted, or conflicted path MUST NOT
+be discounted solely because its working source matches a prior receipt.
+The editor gutter MUST compare a post with its last confirmed sent source when
+a receipt exists, so an already sent post has no change markers. New edits
+after that send MUST show markers. Without a usable receipt, the gutter MUST
+compare with local HEAD. This gutter baseline MUST NOT replace the local HEAD
+baseline used by full Review.
+If receipt inspection fails, the inventory MUST retain the raw Git count and
+report the diagnostic server-side rather than hide a change.
+The default Changes list and review queue MUST show only files that still need
+review, so their visible row count agrees with the primary badge. A separate
+Sent view MUST keep confirmed-sent posts inspectable. Raw Git status counts
+MUST remain accessible in an advanced disclosure, rather than dominate the
+writer's default view. Sent rows MUST NOT show disabled publish, reset, or
+session-only Keep actions as if further action were required.
 
 The Changes view MUST let writers filter a review queue by path and distinguish
 posts from other files. Selecting a supported text file shows the current
@@ -66,8 +86,16 @@ files. Git HEAD is the last commit, not a verified deployment revision.
 
 **Keep in workspace** is a session-only review decision. It leaves the file and
 Git index unchanged and does not stage, commit, push, publish, or remove the
-entry from the Git inventory. **Review and reset** opens the existing
-single-document Review flow only for eligible workspace Markdown files. Reset
+entry from the Git inventory. For a selected workspace Markdown post that still
+needs review, **Publish post…** MUST open the existing single-document Review
+flow with its explicit per-post publish action. Opening that flow MUST NOT
+publish by itself. The user MUST review the selected post, even when a different
+post was active before opening the queue; publication MUST retain the existing
+source, origin, and stale-revision safeguards. A post already confirmed sent to
+origin MUST show that publishing is unnecessary. Deleted, conflicted, out-of-site,
+and non-Markdown files MUST NOT offer an active publish action, with a reason
+available to the writer. **Review and reset** opens the same single-document
+Review flow only for eligible workspace Markdown files. Reset
 must retain its explicit confirmation, exact saved-source and Git-baseline
 preconditions, and stale-draft refusal. It remains unavailable for staged
 changes, deleted files, conflicts, and out-of-site or non-Markdown files, with
@@ -78,11 +106,17 @@ The Changes queue MUST keep its quick source comparison readable without the
 optional full-diff renderer. Its Markdown review action MUST expose the
 existing rendered, side-by-side, source, and full-diff modes.
 
-The review queue is an inspection and triage surface; multi-file commit and
-publish remain separate workflows. Closing review leaves all workspace changes
-untouched. Never equate an empty worktree with a fully pushed or live site;
+The review queue supports publication of one selected post through the
+single-document flow; multi-file commit and publish remain separate workflows.
+Closing review leaves all workspace changes untouched. Never equate an empty
+worktree with a fully pushed or live site;
 local commits may be ahead of the remote. See `GO_WORKBENCH.md` for the
 keyboard, responsive layout, refresh, and session-progress requirements.
+An editor tab left open across a deployment MUST detect that its versioned
+browser script has changed. It MUST show a non-disruptive reload action rather
+than silently mixing old client behavior with new server data. Reload MUST
+save the active text first and refuse to reload if that save fails or the text
+changes during the save. The notice MUST NOT reload while the writer is typing.
 
 ## Revision identity
 
@@ -93,6 +127,9 @@ At least three independently identified states exist:
 
 Git HEAD is only "last committed". It MUST NOT be labeled "live" unless a
 deployed build record proves that the running site corresponds to that revision.
+A browser recovery copy saved on the device MUST NOT be labeled an unpublished
+draft solely because it is local; save location and publication state are
+different statuses.
 
 Before comparing, the client MUST wait for the exact editor snapshot to reach
 workspace storage. It MUST refuse or retry if a newer edit or file switch occurs.
@@ -148,6 +185,95 @@ the durable journal and authorization contract above are implemented.
 
 ## Next steps: publishing back end
 
+### One-click publication isolation
+
+The primary Publish action MUST snapshot the exact saved Markdown source and
+publish it from a temporary commit whose parent is the latest confirmed origin
+revision. It MUST NOT advance, rebase, reset, or stage the editor checkout's
+active branch, index, or worktree. Unrelated local commits and saved files MUST
+neither block nor enter the selected-post commit. A normal fast-forward push
+MUST be used; force pushes are forbidden.
+
+Before creating the candidate, compare the selected path on origin with the
+common base of the editor checkout and origin. If origin changed that path,
+return both versions for review and retain the saved source. Changes to other
+origin paths become part of the candidate's base without prompting the writer.
+The local HEAD copy MUST NOT be used as the remote conflict baseline: a post
+committed only locally can be safely added when both origin and the common base
+lack that path. If the saved source already equals the origin copy, report it
+as already sent even when local HEAD differs or lacks the path. Only a remote
+change to the selected path since the common base requires conflict review.
+After a confirmed push or an exact origin match, the publisher MUST remember
+that origin commit in a private per-post Git ref outside the active branch.
+For the next edit, it MAY use that commit as the comparison baseline only when
+the current origin descends from it. A change to the post on origin after that
+receipt still requires review. Each publish request MUST freeze the receipt it
+observed before fetching origin; a newer receipt written by a concurrent
+request MUST NOT silently become that request's baseline during a retry.
+The receipt MUST NOT alter the editor's active
+branch, index, worktree, or the source file.
+
+**Resolving a same-post review.** A review-required response MUST include
+`remote_head`, the fetched origin commit whose copy of the post the writer is
+shown, and two flags:
+
+- `remote_readable` is true when origin's copy was inspected: it was loaded,
+  or origin has no file at that path. When it is false, `remote_exists` and
+  `remote_source` carry no information. The review MUST NOT present the post
+  as missing on origin, MUST NOT show a comparison, and MUST show the message,
+  which explains that the origin copy could not be loaded.
+- `resolvable` is true only for a conflict over this post that a version
+  choice settles: origin changed the post, or origin has a different history.
+  It MUST be false when `remote_readable` is false, and for workspace problems
+  (staged changes, overlapping or colliding files, unpublished commits, a
+  failed fast-forward) and for rebase recovery reports. Those messages carry
+  their own instructions and MUST be shown without version-choice text.
+
+Only when both flags are true, the review screen MUST offer these actions next
+to the comparison:
+
+- **Publish my version** sends the saved draft again with `reviewed_origin`
+  set to that `remote_head`. Use it to keep the saved draft, or after merging
+  the origin changes into the draft by hand.
+- **Use origin version** replaces the editor draft with the origin copy and
+  saves it. It publishes nothing. The editor MAY keep that `remote_head` for
+  the post in memory and send it as `reviewed_origin` with the next publish of
+  that post, because the draft now derives from that origin copy. This action
+  is unavailable when origin has no copy of the post.
+- **Back to editing** closes the comparison without a baseline change. The
+  next publish compares with origin again, so the writer can merge by hand and
+  then choose Publish my version.
+
+`reviewed_origin` is optional. A value that is not a full commit hash MUST be
+rejected with HTTP 400. The publisher MUST use it as the comparison baseline, ahead of the receipt and
+the merge base, only when it is the fetched origin head or one of its
+ancestors. Otherwise the publisher MUST ignore it. The same-path rule still
+applies to that baseline: if origin changed the post after the reviewed
+commit, the request MUST return review-required with the new `remote_head`. A
+stale review can therefore never overwrite an origin edit that the writer has
+not seen. A confirmed push then records the pushed commit as the post's
+receipt, so later publishes proceed without another review until origin edits
+the post again. `reviewed_origin` MUST NOT change the editor branch, index,
+worktree, or source file.
+
+If origin advances between candidate creation and push, fetch and retry with
+the same source snapshot a bounded number of times. A same-path race becomes
+review-required. A confirmed push reports awaiting deployment until the
+deployed source revision is verified.
+
+After a failed push, the publisher MUST read the remote branch again before
+classifying the failure. It is a race only when the branch moved away from the
+candidate's parent. When the branch still points to that parent, origin refused
+the update (for example branch protection, a pre-receive hook, or a token
+without write access). The request MUST then stop without retrying and return
+HTTP 403 with a distinct message that names those likely causes and says the
+saved draft is unchanged. The message MUST NOT include Git or hook output,
+because that output can contain credentials. The hosted publisher reports the
+same distinction as `origin rejected the push` or `remote branch changed`.
+
+The detailed local Commit and Push controls remain Git-oriented tools. The
+primary Publish path uses the isolated transaction described above.
+
 Prepare should return an opaque review token bound to the selected path, saved
 source digest, baseline commit, deployment revision, and publication settings.
 
@@ -175,7 +301,11 @@ when local HEAD is an ancestor of the fetched remote head and the reviewed path
 is unchanged. If the local branch contains only the reviewed one-page commit
 after a common base, it MAY rebase that commit onto the fetched remote head only
 when committed and uncommitted changed-path sets do not overlap. It MUST preserve
-unrelated unstaged drafts. After a successful sync, it MUST recheck the reviewed
+unrelated unstaged drafts. Before rebasing, it MUST verify that Git's checkout
+representation of the reviewed commit matches the exact saved source. When
+checkout transformations cannot be verified, including custom filters or
+changes to Git attributes, it MUST stop for review rather than rewrite the
+saved post. After a successful sync, it MUST recheck the reviewed
 source and remote head before committing or pushing.
 
 If the reviewed path changed remotely, histories have no common base, the local
@@ -192,6 +322,32 @@ publisher's configured branch and allowlisted origin; the browser MUST NOT
 receive Git credentials or select a remote/refspec. Sync MUST update only the
 current local branch and worktree. It MUST reject an in-progress Git operation
 or staged changes. A successful response identifies the resulting local HEAD.
+
+Each sync phase MUST have its own time budget: the local checks, the remote
+fetch, the Git command that changes the checkout (fast-forward or rebase), and
+recovery. A slow fetch MUST NOT shorten the rebase budget. Once Git starts
+changing the checkout, a closed browser request MUST NOT stop it. When a
+checkout budget expires, the server MUST first ask Git to stop cleanly so it
+removes its lock files. Only if Git does not exit may the server kill it.
+Windows supports only the kill, and there `git.exe` is often a launcher that
+runs the real Git as a child. The server MUST stop the whole process tree,
+because killing only the launcher leaves the real Git changing the checkout
+while recovery runs.
+
+Before a rebase, the server MUST record the tracked saved drafts as a stash
+commit under `refs/markata/publish-sync/drafts/<commit>`. Git's autostash
+alone is not enough: a killed Git process can leave the drafts reachable only
+from interrupted rebase state. If the rebase fails or is stopped, recovery
+MUST use a new budget, not the expired one. It MUST run `git rebase --abort`
+and confirm that HEAD, the branch, the saved post, and every tracked draft
+match the state before the sync. When it confirms this, it MUST delete the
+backup ref and report that the sync was undone. When abort fails or the state
+cannot be confirmed, it MUST keep the backup ref and return `review-required`
+with a message that names the reviewed post's commit, the drafts commit and
+its ref, any stale `index.lock` to delete, and the commands to finish:
+`git rebase --abort`, then `git stash apply <commit>` if drafts are still
+missing. A successful sync MUST also confirm the drafts before it deletes the
+backup ref.
 
 Power users MAY opt into Git details and a full Pierre source diff. The default
 experience must be a rendered content review. A rich unified rendered diff must
@@ -215,7 +371,11 @@ Sync coverage MUST verify fast-forward with a saved draft on another path,
 rebase of one reviewed page commit across an unrelated remote commit, and a
 same-page conflict that shows both versions without changing local HEAD or
 working source. Staged changes, multiple local commits, and overlapping saved
-paths MUST remain unchanged and block automatic sync.
+paths MUST remain unchanged and block automatic sync. Interrupted-rebase
+coverage MUST stall a real rebase after the autostash and check three cases:
+a stopped rebase that recovery fully undoes; a hard-killed rebase whose abort
+fails, where the reported steps restore the drafts; and a fetch that spends
+its whole budget without starving the rebase.
 
 
 ## Publishing implementation progress (experimental stack)
@@ -256,6 +416,12 @@ The editor MUST NOT receive either key volume, `GIT_SSH_COMMAND`, or an SSH
 agent socket. It may request remote readiness, fetch for guarded sync, and push
 only through the publisher's local Unix socket.
 
+The hosted Helm deployment MUST prepare the shared checkout so the non-root
+publisher can write fetched Git objects and its sync refs. This preparation
+MUST support existing root-owned checkouts and preserve the worktree, index,
+and branch revisions. The init container that prepares the checkout MUST NOT
+mount the publisher's SSH key.
+
 The publisher MUST use an operator-configured HTTPS GitHub origin and branch,
 and MUST reject any checkout whose configured fetch origin differs from those
 values. Network commands MUST use the fixed allowlisted SSH URL, regardless of
@@ -268,6 +434,30 @@ commit's parent. The publisher MUST verify the remote points to the requested
 commit after pushing. If a retry finds that the remote already points to that
 exact reviewed commit, it MUST acknowledge the existing push as successful
 without pushing again.
+
+The editor can write the shared checkout's `.git/config`, so the publisher
+MUST NOT let that file affect any command that holds the SSH key. Every
+network command (`ls-remote`, `fetch`, `push`) MUST run in a throwaway Git
+directory that the publisher creates and configures. That directory shares
+only the checkout's object store and shallow boundary; it MUST NOT read the
+checkout's config, so `url.*.insteadOf`, `url.*.pushInsteadOf`, `remote.*`,
+`protocol.*`, `core.alternateRefsCommand`, and config includes have no effect.
+It MUST disable automatic garbage collection and maintenance, because it holds
+none of the checkout's refs. After a fetch, the publisher writes only its sync
+ref back to the checkout. Every publisher Git command MUST set
+`GIT_ALLOW_PROTOCOL` to the configured transport (`ssh`), its own
+`GIT_SSH_COMMAND` and `GIT_SSH_VARIANT`, and command-line overrides for
+`core.hooksPath` and `core.fsmonitor`. System and global Git config and
+inherited `GIT_*` and `SSH_*` variables MUST be ignored.
+
+Commit verification (`rev-list`, `diff-tree`, `ls-tree` on the candidate) MUST
+run in the same throwaway directory as the push, so it inspects exactly the
+objects the push transfers. The checkout's `refs/replace/*` and `info/grafts`
+are editor-writable and could otherwise show verification a different commit
+graph. Every publisher Git command MUST also set `GIT_NO_REPLACE_OBJECTS=1` and
+`GIT_GRAFT_FILE=/dev/null`. Remaining local plumbing in the checkout
+(`rev-parse`, `symbolic-ref`, `config --get`, `update-ref`) MUST NOT contact a
+remote.
 
 The publisher MUST log each accepted or rejected push with the branch, short
 commit ID, and outcome. Logs MUST NOT include document source, authentication
