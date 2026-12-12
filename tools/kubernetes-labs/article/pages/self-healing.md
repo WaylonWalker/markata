@@ -1,0 +1,67 @@
+---
+title: "A deleted Pod returns with a new identity"
+description: "Observe a fixed Kubernetes engine delete one Pod and its controller create a replacement."
+date: 2026-12-11
+published: true
+slug: self-healing
+tags: [kubernetes, pods, controllers]
+---
+
+A controller can replace a deleted Pod to bring its workload back to its
+configured state. Follow one Pod through deletion, then compare the observed
+Pod snapshots. The replacement is a new Pod with a different UID; it is not a
+container restart.
+
+The experiment and reference are separate fixed-fixture clusters. Start them
+independently. Delete one observed Pod in the experiment map. The map reports
+the old UID disappearing and waits for the engine to observe a replacement
+with a different UID. Expand **Observed resource inspector** to compare the
+full Pod UIDs in the snapshots. The reference lane is read-only and should
+keep its original Pod UID throughout. Reset in the map closes the experiment
+cluster only and returns that lane to its stopped baseline. Reload the page to
+close and reset both article clusters.
+
+```k8s-cluster
+name: healing
+fixture: selector-match
+```
+
+```k8s-cluster
+name: reference
+fixture: selector-match
+```
+
+```k8s-workspace
+cluster: healing
+fixture: selector-match
+part: map
+title: Pod deletion experiment
+```
+
+```k8s-topology
+cluster: reference
+title: Unchanged reference lane
+```
+
+Start the reference lane, then use its simulated terminal to inspect the
+observed Pod UID. Run `kubectl get pods`, then `kubectl describe pod NAME`
+using the Pod name from the first command. Compare this read-only evidence
+before and after deleting the experiment Pod.
+
+```k8s-kubectl
+cluster: reference
+fixture: selector-match
+title: Reference Pod evidence
+```
+
+The map and topology are backed by separate clusters. Compare UIDs only within
+their own cluster. The evidence is the fixed engine's informer snapshots and
+the real Pod deletion operation. This article does not measure traffic,
+promise uninterrupted service, or report desired replica counts or owner
+references.
+
+Without JavaScript, this page remains an explanation of the experiment. The
+generated fence includes disabled Start and Reset labels with a JavaScript
+required explanation; they do not perform actions. The lab does not contact a
+real Kubernetes cluster. Map Reset returns the experiment lane to baseline.
+Reload the page to reset both article clusters.

@@ -449,3 +449,20 @@ article-scoped store as the named `k8s-workspace`, `k8s-topology`, and
 view or compose its map, YAML editor, and simulated terminal in separate
 positions. Each separate fence still carries the fixed fixture identifier and
 cannot select an arbitrary cluster fixture.
+
+## Self-healing Pod article (#2303)
+
+The self-healing article composes two independent `selector-match` clusters:
+the experiment uses `k8s-workspace part: map`, and the read-only reference uses
+`k8s-topology`. The map's observed-Pod Delete control invokes the typed
+`deletePod(name)` operation. Report deletion only after the old Pod UID is
+absent from informer snapshots, and replacement only after an observed Pod
+snapshot has a different UID. The reference cluster must receive no mutation;
+its original observed Pod UID remains unchanged. This demonstrates a new Pod,
+not a container restart. Do not infer traffic continuity, desired replica
+counts, owner references, or request outcomes. Static output retains the
+rendered disabled Start and Reset labels and JavaScript-required explanation;
+these are not functional controls. Reset in the workspace map closes only its
+named experiment cluster and returns it to the stopped baseline. Reloading the
+page closes and resets both article clusters, including the read-only
+reference.

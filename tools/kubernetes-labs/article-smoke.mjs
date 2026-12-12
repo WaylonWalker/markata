@@ -39,6 +39,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
     const html = await parse("/selector/", "text/html");
     const topology = await parse("/topology/", "text/html");
     const readiness = await parse("/readiness/", "text/html");
+    const selfHealing = await parse("/self-healing/", "text/html");
     const rss = await parse("/rss.xml", "application/xml");
     const atom = await parse("/atom.xml", "application/xml");
     const item = Array.from(rss.querySelectorAll("item")).find(x => x.querySelector("link").textContent.endsWith("/selector/"));
@@ -55,6 +56,9 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
       topologyStaticIncidentRoute: Array.from(topology.querySelectorAll("markata-k8s-topology [data-route]"))[1]?.textContent,
       topologyLoadsEngineDirectly: Boolean(topology.querySelector('script[src*="engine.mjs"]')),
       readinessArticle: readiness.querySelector(".post-content").textContent,
+      selfHealingArticle: selfHealing.querySelector(".post-content").textContent,
+      selfHealingControls: selfHealing.querySelectorAll("markata-k8s-workspace button, markata-k8s-topology button").length,
+      selfHealingFallback: selfHealing.querySelector("markata-k8s-workspace")?.textContent,
       readinessStaticControls: readiness.querySelectorAll("markata-k8s-readiness button").length,
       readinessStaticStart: readiness.querySelector('markata-k8s-readiness [data-control="Start cluster"]')?.textContent,
       readinessStaticTableRows: readiness.querySelectorAll("markata-k8s-readiness [data-fallback] tbody tr").length,
@@ -92,6 +96,42 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   assert.equal(fallback.readinessStaticTableRows, 3);
   assert.equal(fallback.readinessLoadsEngineDirectly, false, "the readiness fallback must not load the engine directly");
   assert.doesNotMatch(fallback.readinessAtom, /<button/);
+  assert.match(fallback.selfHealingArticle, /replacement.*different UID/s);
+  assert.match(fallback.selfHealingArticle, /reload.*both article clusters/is);
+  assert.equal(fallback.selfHealingControls, 0, "static self-healing output must not contain interactive controls");
+  assert.match(fallback.selfHealingFallback, /JavaScript is required/);
+  assert.match(fallback.selfHealingFallback, /Start cluster/);
+  await command("Page.navigate", { url: origin + "/self-healing/" });
+  await until("location.pathname === '/self-healing/' && document.readyState === 'complete'");
+  const healing = `document.querySelector('markata-k8s-workspace[data-cluster="healing"]')`;
+  const reference = `document.querySelector('markata-k8s-topology[data-cluster="reference"]')`;
+  const referenceTerminal = `document.querySelector('markata-k8s-workspace[data-cluster="reference"][data-part="terminal"]')`;
+  await evaluate(`${healing}.querySelector('[data-op="start"]').click()`);
+  await until(`${healing}.store.lab?.state()?.ready`);
+  await evaluate(`${reference}.querySelector('button[data-operation="start"]').click()`);
+  await until(`${reference}.store.lab?.state()?.ready`);
+  const initialHealingUIDs = await evaluate(`${healing}.store.lab.resourceSnapshot("pods").map(p=>p.metadata.uid)`);
+  const initialReferenceUIDs = await evaluate(`${reference}.store.lab.resourceSnapshot("pods").map(p=>p.metadata.uid)`);
+  const refPodName = await evaluate(`${reference}.store.lab.resourceSnapshot("pods")[0].metadata.name`);
+  await evaluate(`${referenceTerminal}.querySelector('[data-command-input]').value = "kubectl get pods"; ${referenceTerminal}.querySelector('button[data-command-run]').click()`);
+  assert.ok(await evaluate(`${referenceTerminal}.querySelector('[data-command-output]').textContent.includes(${JSON.stringify(refPodName)})`));
+  await evaluate(`${referenceTerminal}.querySelector('[data-command-input]').value = ${JSON.stringify(`kubectl describe pod ${refPodName}`)}; ${referenceTerminal}.querySelector('button[data-command-run]').click()`);
+  assert.ok(await evaluate(`${referenceTerminal}.querySelector('[data-command-output]').textContent.includes(${JSON.stringify(initialReferenceUIDs[0])})`), "reference UID is visible in simulated describe output");
+  const victimUID = initialHealingUIDs[0];
+  await evaluate(`${healing}.querySelector('[data-observed-pods] button[data-op="delete"]').click()`);
+  await until(`!${healing}.store.busy && !${healing}.store.lab.resourceSnapshot("pods").some(p=>p.metadata.uid===${JSON.stringify(victimUID)}) && ${healing}.store.lab.resourceSnapshot("pods").some(p=>!${JSON.stringify(initialHealingUIDs)}.includes(p.metadata.uid))`);
+  const replacementUID = await evaluate(`${healing}.store.lab.resourceSnapshot("pods").map(p=>p.metadata.uid).find(uid=>!${JSON.stringify(initialHealingUIDs)}.includes(uid))`);
+  assert.ok(await evaluate(`${healing}.querySelector('[data-resource-inspector]').textContent.includes(${JSON.stringify(replacementUID)})`), "replacement UID is visible in the workspace inspector");
+  assert.ok(await evaluate(`${referenceTerminal}.querySelector('[data-command-output]').textContent.includes(${JSON.stringify(initialReferenceUIDs[0])})`), "reference terminal retains its original UID");
+  assert.deepEqual(await evaluate(`${reference}.store.lab.resourceSnapshot("pods").map(p=>p.metadata.uid)`), initialReferenceUIDs,
+    "deleting the experiment Pod leaves the reference UID unchanged");
+  await evaluate(`${healing}.querySelector('[data-op="reset"]').click()`);
+  await until(`!${healing}.store.lab`);
+  await command("Page.reload", {});
+  await until("location.pathname === '/self-healing/' && document.readyState === 'complete'");
+  assert.equal(await evaluate(`document.querySelector('markata-k8s-workspace[data-cluster="healing"]').store.lab`), null,
+    "reload returns the experiment cluster to the static stopped baseline");
+  requests.length = 0;
   const workspaceFallback = await evaluate(`(async()=>{
     const response=await fetch("/workspace/");
     const page=new DOMParser().parseFromString(await response.text(),"text/html");
