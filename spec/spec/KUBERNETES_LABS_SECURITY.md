@@ -6,7 +6,8 @@ evidence and enforcement required before widening Kubernetes lab inputs. It
 does not claim that the current browser runtime is isolated from ambient
 network access or that the proposed resource budgets are enforced.
 
-The current implementation is the one at `origin/main` commit `0d14605f`.
+The reference implementation is main commit `71f0ea73`, including the
+workspace merge of #2349 at `e8ae66ec` and subsequent runtime fixes.
 `#2279` tracks the proposed security work. Enforcement and adversarial
 Chromium evidence belong to a later implementation slice (S7). The narrower
 fixed-fixture contract is in [KUBERNETES_LABS.md](KUBERNETES_LABS.md).
@@ -18,31 +19,30 @@ are not a claim that the broader security gate has passed.
 
 | Area | Behavior at the reference commit | Evidence |
 | --- | --- | --- |
-| Fence input | The optional article hook parses `k8s-cluster`, `k8s-view`, `k8s-topology`, and `k8s-action` fences. It rejects a fence body over 8 KiB (`8192` bytes, measured after HTML entity decoding). Inline resource input is accepted only when it exactly matches a compiled selector fixture. | `pkg/plugins/kubernetes_labs.go` |
+| Fence input | The optional article hook parses `k8s-cluster`, `k8s-view`, `k8s-topology`, `k8s-action`, `k8s-readiness`, `k8s-workspace`, `k8s-yaml`, and `k8s-kubectl`. It rejects a fence body over 8 KiB (`8192` bytes, measured after HTML entity decoding). Inline resource input is accepted only when it exactly matches a compiled selector fixture. | `pkg/plugins/kubernetes_labs.go` (`labBlockPattern`, `parseLabFence`, `matchInlineFixture`) |
 | Names and count | Cluster names match `^[a-z][a-z0-9-]{0,31}$`. At most two cluster definitions are accepted per article page. | `pkg/plugins/kubernetes_labs.go` |
-| Reader controls | The article exposes explicit Start, Send simulated request, and (for the mismatch fixture) Repair Service selector controls. It does not expose a YAML editor, simulated kubectl terminal, replica scaler, Pod deletion control, or reset button. | `pkg/plugins/kubernetes_labs.go`, `pkg/plugins/kubernetes_lab_assets/article.mjs`, `spec/spec/KUBERNETES_LABS.md` |
+| Reader controls | Fixed-fixture views expose Start, Send, selector repair, readiness fail/restore, and reset. The workspace exposes an admitted YAML editor with explicit Apply, replicas 1–5, selector changes, observed-Pod deletion, and a simulated read-only command panel. These are not arbitrary manifests or a kubectl binary. | `pkg/plugins/kubernetes_labs.go` (`workspaceComponent`, `readinessComponent`), `pkg/plugins/kubernetes_lab_assets/article.mjs` (`WorkspaceComponent`, `ReadinessComponent`) |
 | Activation and fallback | The article dynamically imports the engine on explicit Start. Static placeholders are replaced with controls after component hydration; ordinary views do not start a cluster by mounting or scrolling. The writer copies the engine assets when a post has live components, so this is lazy loading, not proof the bundle is absent from output. | `pkg/plugins/kubernetes_labs.go`, `pkg/plugins/kubernetes_lab_assets/article.mjs` |
-| Runtime shape | An adapter instance starts three simulated nodes and defaults to two workload replicas. Its internal initial-replica option accepts 0–5; its `scale` method accepts 1–5. Those adapter methods are not reader controls and author fences cannot choose replica counts. | `tools/kubernetes-labs/runtime.mjs` |
+| Runtime shape | An adapter starts three simulated nodes. Selector fixtures default to two replicas; readiness has one. Initial replicas accept 0–5 for selector fixtures and `scale` accepts 1–5; workspace Apply exposes the admitted 1–5 range. Unknown options, invalid booleans/seeds, and incompatible readiness options are rejected before construction. | `tools/kubernetes-labs/runtime.mjs` (`fixture`, `validateDefinition`, `openLab`), `pkg/plugins/kubernetes_lab_assets/article.mjs` (`parseWorkspaceYAML`) |
 | Request target | Article requests call the adapter with its fixed simulated NodePort URL; the adapter rejects a different caller-supplied target. The current offline browser test observed no off-site requests for its fixed fixture. This does not prove that every engine networking path, redirect, or future input is blocked before browser networking. | `pkg/plugins/kubernetes_lab_assets/article.mjs`, `tools/kubernetes-labs/runtime.mjs`, `tools/kubernetes-labs/article-smoke.mjs`, `tools/kubernetes-labs/browser-smoke.mjs` |
-| Deadlines | Startup is bounded at 30 s, convergence waits at 15 s, adapter requests at 15 s including startup/readiness and routing, and adapter cleanup at 5 s. A timed-out request starts adapter cleanup. Scale, replacement, and all engine work do not thereby gain a shared hard deadline. | `tools/kubernetes-labs/runtime.mjs` |
-| Ownership and teardown | Stores are keyed by article and cluster name; views of that cluster share the store. Removing a view removes its subscription, not the cluster. Removing an article or a non-persisted page exit calls store close. A back-forward-cache pagehide keeps the page alive. The store starts adapter close without awaiting it; adapter cleanup can reject at its deadline while cleanup continues. Therefore page removal is not proof of completed disposal. | `pkg/plugins/kubernetes_lab_assets/article.mjs`, `tools/kubernetes-labs/runtime.mjs` |
+| Deadlines | Startup uses 30 s, convergence 15 s, requests 15 s including startup/readiness and routing, and cleanup 5 s. Scale, selector changes, and Pod deletion/replacement use one convergence deadline across API and observation waits; their timeout closes the lab. Readiness transitions have a bounded observation wait. Waits are event-driven and individually removable. These do not establish hard CPU, memory, or all-engine-work quotas. | `tools/kubernetes-labs/runtime.mjs` (`withDeadline`, `raceBounded`, `waitForObserved`, `scale`, `setBroken`, `deletePod`, `replacePod`, `setProbeFailed`) |
+| Ownership and teardown | Stores are keyed by nearest article (or document) and cluster name; views share state. Removing a view removes only its subscription. Removing an article or a non-persisted page exit starts close; a back-forward-cache pagehide keeps it alive. Starting/running/draining adapters share a document-wide two-lab cap. Timed-out cleanup retains the slot until the adapter confirms eventual cleanup. Page removal does not await or prove completed disposal. | `pkg/plugins/kubernetes_lab_assets/article.mjs` (`articleStoreFor`, `ownedLabs`, `drainingStores`, `closeArticle`, module footer), `tools/kubernetes-labs/runtime.mjs` |
 | Error text | Runtime request failures include a stringified error in the adapter result, and the article may show that value. Sanitized bounded diagnostics are a proposed requirement below, not current behavior. | `tools/kubernetes-labs/runtime.mjs`, `pkg/plugins/kubernetes_lab_assets/article.mjs` |
 | Resource and output quotas | The code has no page-wide CPU, memory, object-count, action-count, or retained-output quota corresponding to the proposals below. | `tools/kubernetes-labs/runtime.mjs`, `pkg/plugins/kubernetes_lab_assets/article.mjs` |
 
 The 8 KiB fence parser limit is current behavior. It is not a limit on all
 future editor submissions, expanded inputs, engine objects, or retained output.
-The current UI is intentionally narrower than the runtime methods available to
-maintainers and tests.
+The fixed UI remains narrower than general Kubernetes APIs.
 
-## Conditional coverage for PR #2349
+## Merged workspace coverage (#2349)
 
-PR [#2349](https://github.com/WaylonWalker/markata/pull/2349) is not part of
-the reference `origin/main` commit. The following describes the workspace
-branch `feat/kubernetes-workspace-2301-luna`, and applies only if that work
-lands. Security claims about these features must not be presented as current
-main behavior before then.
+PR [#2349](https://github.com/WaylonWalker/markata/pull/2349) merged as
+`e8ae66ec` and is included in the reference commit. The current workspace
+behavior is implemented in `pkg/plugins/kubernetes_labs.go` and
+`pkg/plugins/kubernetes_lab_assets/article.mjs`; it is not evidence that the
+broader S7 isolation/resource gate has passed.
 
-The workspace branch adds editable YAML and a simulated read-only command
+The workspace provides editable YAML and a simulated read-only command
 panel. Its editor admits a fixed two-document Deployment/Service stream and
 permits only Deployment replicas 1–5 and Service selector `app: web|missing`
 to change. It supports canonical block YAML and one compact flow-map form, and
@@ -52,14 +52,63 @@ Pods/Deployments/ReplicaSets/Services/EndpointSlices, with optional YAML or
 JSON formatting, and `kubectl describe pod NAME`. It reads observed snapshots;
 it is not a kubectl binary or API server.
 
-If #2349 lands, **Proposed MUST** requirements in this spec apply to the
+**Proposed MUST** requirements in this spec apply to the
 editor's submitted YAML, original and edited text, simulated command input,
 command output, and any copy or serialization of those values. The supported
 grammar remains a narrow allowlist, not permission to accept arbitrary
 Kubernetes manifests, commands, URLs, image names, shell input, or patches.
 The editor and terminal do not alter the current status of the S7 proposals:
-the workspace branch is not evidence that the broader isolation, output,
+the merged workspace is not evidence that the broader isolation, output,
 resource, or disposal budgets below are enforced.
+
+## Embedded host boundary
+
+The specified standalone `kubernetes_labs` option and host protocol are in
+[KUBERNETES_LABS.md](KUBERNETES_LABS.md#standalone-and-embedded-rendering).
+They are future implementation requirements, not existing standalone
+capabilities (`pkg/plugins/standalone_render.go`,
+`pkg/plugins/standalone_capabilities.go`). Default `off` preserves code
+fences; `static` produces no scripts or custom elements; `interactive` is
+an explicit experimental opt-in. The host selecting interactive output
+redistributes the engine and takes responsibility for the declared elements,
+assets, CSP, and scope lifecycle. It does not thereby gain a proven network
+boundary: the pinned bundle still contains a `fetchDefault` path using
+`globalThis.fetch` (`pkg/plugins/kubernetes_lab_assets/engine.mjs`).
+
+For the embedding contract, every reference below to a page/article budget
+means **one explicit `data-markata-k8s-scope` root**, including its retiring
+generations. The two-cluster/six-node cap is per root, not across the entire
+host document. Hosts may impose a tighter aggregate cap; unlimited roots do
+not imply bounded aggregate CPU or memory. This is a specified ownership
+change from the reference article module's document-wide `ownedLabs` set,
+not a description of current enforcement.
+
+Hosts MUST preserve one root per rendered document and call
+`markataKubernetesLabs.dispose(root)` before replacing its children. The
+explicit API must invalidate old generations synchronously and retain
+draining slots until confirmed cleanup, including on failure. Neither
+`<article>` ancestry nor `pagehide` is sufficient. Code already running in
+the embedding document remains outside the lab trust boundary.
+Raw-HTML-off rendering does not disable validated renderer-generated labs
+or authorize authored scripts. Fence diagnostics MUST NOT echo rejected
+input, and failed lab validation MUST emit no executable lab payload.
+
+`connect-src 'none'` MUST remain compatible with fixed-fixture operation.
+It is recommended defense in depth, not a substitute for S7 transport
+enforcement; local linked module loading needs `script-src` permission.
+Inline engine delivery needs CSP hashes/nonces and duplicates the full
+payload per document; payload sizes and provisional budgets are recorded
+in the embedding section. Neither mode may require eval or a lab Worker.
+The Go/WASM rendering worker is a separate host facility, not isolation of
+the simulation running in the preview document.
+
+S7 release evidence MUST exercise standalone emission in both asset modes,
+as well as site output, with default-off/static/raw-HTML-off cases and repeated
+same-root replacement during pending work. Engine transport evidence may be
+shared only when the exact adapter and engine bundle hashes match; host CSP,
+emission, import resolution, and teardown still need their own evidence.
+Do not promote interactive embedding beyond experimental or widen admitted
+inputs before that gate passes.
 
 ## Proposed security contract — S7, not enforced on current main
 
@@ -170,7 +219,7 @@ measurement limits, including memory sampling interval.
 
 ### Ownership and cleanup
 
-- **Proposed MUST:** Give each article its own cluster store and each cluster
+- **Proposed MUST:** Give each scope root its own cluster store and each cluster
   its own handles, requests, counters, and output. Views may subscribe to that
   store; unmounting a view removes only that subscription. Remounting reads
   current state. Scrolling never starts a cluster or replays an action.
@@ -186,11 +235,14 @@ measurement limits, including memory sampling interval.
   restart uses its validated initial definition and a new generation. A view
   may return to recorded mode without mutating a cluster used by another live
   view. Page-wide exit disposes all of that page's clusters.
-- **Proposed MUST:** Ordinary pages, feeds, recorded views, and initial article
-  render load no engine, worker, or lab runtime assets, including preload and
-  prefetch. Only explicit activation on a live-capable page loads the pinned
-  same-site bundle. Feed, print, no-JavaScript, and failure views keep a
-  labeled static summary without executable lab payload or active controls.
+- **Proposed MUST:** Ordinary pages, feeds, static mode, and failure views
+  contain no executable lab payload, preload, or prefetch. Linked interactive
+  output may load the small article module before activation but MUST defer
+  the engine until explicit Start. Self-contained inline interactive output
+  necessarily includes and evaluates the engine module before Start; that
+  exception permits code delivery/registration only, not cluster construction.
+  Feed, print, and no-JavaScript reading retain a labeled static summary
+  without active controls. Inline output MUST NOT claim lazy engine transfer.
 
 These are proposed requirements, not descriptions of the current lifecycle.
 Current page ownership and cleanup are recorded in the table above.

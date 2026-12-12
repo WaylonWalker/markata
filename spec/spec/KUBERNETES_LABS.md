@@ -260,6 +260,293 @@ Other pages and feeds require no lab module.
 This is a local, fixed-fixture experiment. Public author-configurable labs
 remain blocked on the network boundary and validation gates in #2279.
 
+## Standalone and embedded rendering
+
+**Status: specified for implementation, not a current standalone capability.**
+The requirements in this section apply to CLI `render`, stdio, Python, WASM,
+and editor preview through the shared `plugins.NewStandaloneRenderer` path.
+They do not load the site lifecycle or enable the site hook implicitly.
+The existing fixed-fixture grammar and validation remain the input envelope;
+this is not general manifest, shell, or real-cluster support.
+
+### Current implementation evidence
+
+These are baseline observations at commit `71f0ea73`, not claims that the
+embedding requirements below are implemented:
+
+| Observation | Source |
+| --- | --- |
+| Standalone options and rendering do not invoke the lab fence pipeline; lab fences remain code and capabilities do not advertise labs. | `pkg/plugins/standalone_render.go` (`StandaloneOptions`, `Render`), `pkg/plugins/standalone_capabilities.go` |
+| CLI, stdio, the Python one-shot and pool adapters, native editor preview, and WASM converge on the standalone renderer. | `cmd/markata-go/cmd/render.go`, `pkg/renderprotocol/protocol.go`, `python/markata/rendering.py`, `python/markata/pool.py`, `pkg/workbench/handler.go`, `cmd/markata-wasm/main.go` |
+| Only cluster, view, topology, and action fences bypass code-block chrome; readiness, workspace, YAML, and kubectl do not. | `pkg/plugins/code_fence.go` (`pluginFenceLanguages`) |
+| The site hook validates the complete lab fence group before emitting components, fails the build on errors, and copies assets from a separate embedded filesystem. | `pkg/plugins/kubernetes_labs.go` (`renderLabFences`, `CriticalStageErrors`, `Write`) |
+| The article module imports `./engine.mjs` on Start, keys stores by the nearest article or document, enforces two owned labs document-wide, and registers five custom elements without guards. Removal observation and non-persisted `pagehide` start cleanup; there is no public scope-disposal API. | `pkg/plugins/kubernetes_lab_assets/article.mjs` (`perform`, `articleStoreFor`, `ownedLabs`, `closeArticle`, module footer) |
+| Resource assets already produce no tag. Bundled URL resolution recognizes only `css/`, `js/`, and `assets/vendor/`; Mermaid substitutes its inline library global. Native appearance export and the WASM asset exporter do not export the lab filesystem. | `pkg/plugins/standalone_render.go` (`tag`, `renderDiagrams`), `pkg/plugins/standalone_appearance.go`, `scripts/wasm-assets/main.go` |
+
+### Option and result semantics
+
+`kubernetes_labs` MUST accept exactly `off`, `static`, or `interactive`.
+Omission (and the zero-value Go option) means `off`. Other values MUST return
+an option error, not silently select a mode. The shared Go option is
+`StandaloneOptions.KubernetesLabs`; the CLI flag is
+`--kubernetes-labs off|static|interactive`. Transport bindings MUST preserve
+the same default and semantics.
+
+| Mode | Required output |
+| --- | --- |
+| `off` (default) | Keep fences as escaped code blocks, emit no lab markup or lab assets, and do not validate or run their YAML. Existing hosts remain opted out. |
+| `static` | Validate and resolve the complete fence group, hide definitions, and emit read-only semantic HTML diagrams, fixture descriptions, and recorded fallback evidence. No custom elements, scripts, module imports, activation controls, editable fields, or executable lab payload. |
+| `interactive` | Emit validated components, the same readable fallback, and the ordered local asset dependencies. Start remains an explicit reader action. Until the security gate passes, this is experimental, explicit opt-in only. |
+
+All `k8s-*` fences MUST receive the same code-block chrome policy: bypass
+Chroma and `.code-block` headers/copy controls, including unsupported future
+`k8s-*` names. In `off`, they remain plain escaped `<pre><code
+class="language-k8s-NAME">` blocks; otherwise recognized fences become lab
+markup without an enclosing code-block header. This intentionally normalizes
+the current inconsistent wrappers, without enabling labs for existing hosts.
+Unknown `k8s-*` names in an enabled mode MUST be diagnosed, not upgraded into
+unvalidated components.
+
+Static rendering MUST NOT run the engine at render time. Recorded outcomes
+MUST be labeled as recorded, and diagram relationships derived from fixture
+configuration MUST NOT be presented as live observations. Lab fallback tables
+or YAML MUST NOT accidentally trigger sortable-table or code-chrome scripts.
+This script-free guarantee concerns the lab output; unrelated authored
+features retain their own asset requirements. Static styling MAY use
+`article.css` but MUST remain readable if styles are removed.
+
+The result remains schema v1. Capabilities MUST add `kubernetes_labs` to
+`options` and `features` and expose the supported values as an additive
+`kubernetes_labs_modes: ["off", "static", "interactive"]` field. Do not
+advertise a mode before its implementation is available on that runtime.
+Results MUST include boolean `features.kubernetes_labs` (valid lab output in
+either enabled mode) and `features.kubernetes_labs_error` (lab diagnostics).
+Both are false when off or when no lab fences occur. Static output emits no
+engine, article script, or license resource dependency.
+
+### Fence diagnostics and atomicity
+
+Standalone rendering MUST preserve surrounding Markdown on fence errors.
+Validate the entire scope's fence group before emitting any live component.
+If any fence fails, replace that scope's lab fences with bounded inline
+diagnostics, emit no live components or lab scripts, set
+`features.kubernetes_labs_error=true` and `features.kubernetes_labs=false`,
+and keep the render itself successful. Do not publish a valid-looking partial
+lab or echo the rejected source as a fallback code block. Non-lab rendering
+failures and invalid option values remain render errors.
+
+The diagnostic shape is `<section class="k8s-diagnostic" role="note"
+data-k8s-diagnostic="CODE" data-k8s-fence="N"><p>SAFE MESSAGE</p></section>`,
+where `N` is the one-based lab fence ordinal, not an authored identifier.
+Codes include `invalid-manifest`, `invalid-action`, `unresolved-reference`,
+`unsupported-kind`, and `limit-exceeded`. Messages MUST use fixed safe text,
+a safe location and corrective action; never include rejected keys, values,
+YAML decoder excerpts, paths, credentials, or raw engine errors. Escape all
+text for HTML. No new diagnostic result object is required in schema v1.
+The site hook MUST retain its fail-the-build policy rather than adopting
+standalone partial-document success.
+
+### Asset delivery and engine resolution
+
+Both linked and self-contained inline delivery MUST be supported.
+Lab asset IDs are stable and independent of the host's route prefix:
+
+| ID | Linked kind / placement | Purpose |
+| --- | --- | --- |
+| `assets/kubernetes-lab/article.css` | `style` / `head` | Component and fallback styling |
+| `assets/kubernetes-lab/article.mjs` | `script`, `module: true` / `body_end` | Component registration and lifecycle |
+| `assets/kubernetes-lab/engine.mjs` | `resource` / `body_end` | Lazy engine module; no generated tag in linked mode |
+| `assets/kubernetes-lab/LICENSES.txt` | `resource` / `body_end` | Redistributable notices; never an executable tag |
+
+In linked mode every URL MUST resolve under `asset_base` plus the exact asset
+ID, using `/markata-assets` when the base is omitted. Serve the engine next to
+the article module, with a JavaScript module MIME type. Return content for
+hosts that serve/cache assets; `OmitAssetContent` MAY omit bundled bytes only
+when the host can supply the same native-exported assets. Python's reusable
+asset export and the WASM build export MUST include these IDs from the lab
+filesystem, not assume they live in the theme filesystem. A linked render
+MUST NOT preload or import the engine before Start.
+
+In inline mode, the engine entry MUST instead be `kind: script`,
+`module: true`, `placement: body_end`, before the inline article module.
+Its self-contained module content MUST register
+`globalThis.markataKubernetesEngine = { version: 1, openLab }` with the
+adapter's `openLab` export,
+without relative imports or a network request. This is the same delivery
+principle as the Mermaid global substitution, not an instruction to put
+authored scripts into the fragment. Include the required license/notice text
+in the redistributed inline payload. Do not duplicate the engine as a second
+resource body in that result. Resource entries themselves never generate
+tags; engine promotion to a module script is specific to inline mode.
+`OmitAssetContent` takes precedence over inline delivery and requires linked
+assets instead; it MUST NOT produce an empty inline engine.
+
+Engine resolution on Start MUST use, in order:
+
+1. A compatible `globalThis.markataKubernetesEngine` (`version: 1` and a callable `openLab`).
+2. The nearest scope root's `data-engine-url` (emitted from `asset_base` for linked output).
+3. `./engine.mjs` relative to the linked article module, not the document URL.
+
+Resolve once and share the import promise, not cluster instances. An invalid
+global or a failed explicit URL MUST produce a safe visible initialization
+error, not silently try another network origin. Inline delivery MUST satisfy
+the first branch. Hosts MUST NOT derive engine URLs from fence input.
+
+### Host contract: markup, scripts, and CSP
+
+Each enabled render containing lab fences MUST emit one outer
+`<div data-markata-k8s-scope>` around its fragment. Linked interactive output
+also places the resolved `data-engine-url` on this root. Scope identity is the
+DOM element, not the attribute value. A host inserting several documents MUST
+preserve a separate root for each and MUST NOT nest scope roots. No `<article>`
+wrapper or page-navigation event is required for correctness.
+
+Hosts sanitizing interactive renderer output MUST preserve this contract:
+
+| Surface | Elements / attributes |
+| --- | --- |
+| Components | `markata-k8s-view`, `markata-k8s-topology`, `markata-k8s-action`, `markata-k8s-readiness`, `markata-k8s-workspace`. YAML and kubectl fences use workspace components with `data-part="editor"` / `"terminal"`; map/all use `"map"` / `"all"`. Reserve `markata-k8s-traffic` with `data-cluster` / `data-fixture` for the separately implemented `k8s-traffic` fence; this reservation does not advertise traffic support at the reference commit. |
+| Component configuration | `data-cluster`, `data-fixture`, `data-operation`; readiness uses `data-baseline`, `data-probe`; workspace uses `data-part`. Preserve the scope and engine attributes above. Definitions are resolved by Go, not embedded as raw YAML/JSON configuration scripts. |
+| Fallback and hydrated content | `div`, `figure`, `figcaption`, `section`, `header`, `article`, `details`, `summary`, `dl`, `dt`, `dd`, `ol`, `ul`, `li`, `table`, `caption`, `thead`, `tbody`, `tr`, `th`, `td`, `output`, `textarea`, `input` (text only), `button`, `pre`, `code`, `label`, `small`, `strong`, `span`, `p`, `h3`, `h4` |
+| Runtime and accessibility attributes | Renderer-owned `data-*`, `aria-*`, `role`, `tabindex`, `hidden`, `inert`, `disabled`, `open`, `class`, `id`, `type`, `for`, `value`, `rows`, `cols`, `readonly`, `spellcheck`, `scope`, `colspan`. Preserve text and labels; do not allow authored event-handler attributes. |
+
+`span[data-control]` placeholders become buttons only at hydration. Fallback
+copy MUST say "Interactive lab unavailable in this view", not assume
+JavaScript is disabled. A host that strips custom elements, cannot execute
+modules, or prohibits controls MUST request `static` rather than flatten a
+live component and imply it is functional.
+
+Renderer-generated executable scripts belong only in `body_end_html` and
+the asset manifest, never in `html`. Lab scripts use `type="module"`;
+there are no lab classic scripts or authored script execution. A host MUST
+install dependencies in manifest order and deduplicate by ID and content
+version. Assigning `innerHTML` alone does not execute script tags; hosts must
+load the declared modules explicitly. Every registration MUST use
+`customElements.get(name)` before `customElements.define(name, ...)`.
+Repeated inline initialization MUST reuse one versioned
+`globalThis.markataKubernetesLabs` registry, not create isolated registries
+whose classes and stores disagree. Conflicting runtime versions MUST be
+reported rather than silently overwrite the registry.
+
+Linked delivery needs `script-src` permission for the local article and
+engine module URLs and `style-src` permission for the stylesheet; a same-origin
+host can use `'self'`. Inline delivery needs a matching nonce or hash for
+each inline module and style block; hosts may attach nonces to generated tags.
+It MUST NOT require `'unsafe-inline'`, `'unsafe-eval'`, `blob:`, or `data:`.
+The fixed simulation MUST work with `connect-src 'none'`; static module loads
+are governed by `script-src`, not `connect-src`. Module CORS rules still apply
+when a host chooses a different asset origin or an opaque-origin iframe.
+Sandboxed interactive previews require `allow-scripts`. Do not require
+COOP/COEP, storage APIs, `eval`, `Function`, a lab Worker, or lab WebAssembly.
+These are lab requirements, not restrictions on the host's own Go/WASM worker.
+CSP is defense in depth, not proof of the unimplemented S7 transport boundary.
+
+`unsafe=false` MUST still allow generated labs: fences are validated renderer
+output, not authored raw HTML. It MUST NOT enable raw HTML globally. Hosts
+remain responsible for their output policy; the renderer is not a sanitizer.
+Neither rendering nor starting a fixed lab fetches authored manifest sources
+or accepts credentials. Other authored images/links are not audited by this
+contract.
+
+### Shared state, admission, and teardown
+
+All views with the same cluster name within one explicit scope MUST share
+one store, observations, request history, mutation admission, and reset
+ownership. Different roots MUST remain isolated even when names match.
+Removing one view only unsubscribes that view; remounting reads current state
+and never starts or replays work.
+
+The two-cluster cap MUST apply **per scope root**, including starting,
+running, and draining generations, not per host document. Existing references
+to page/article budgets in this spec and the security spec mean one scope
+under this contract. A comparison consumes two slots; multiple views of one
+cluster consume one. Reserve a slot again immediately before construction,
+including after asynchronous engine import. A failed or timed-out close
+retains its slot until confirmed disposal. Replacing children of the same
+root MUST NOT evade that accounting. Independent roots have independent
+caps; a host MAY impose a stricter aggregate limit or choose static output.
+The library does not claim a bounded total when hosts mount unlimited roots.
+
+The public registry MUST expose `version: 1` (host API version) and
+`dispose(root): Promise<void>`. Passing the emitted scope element MUST
+synchronously invalidate its generation and detach all subscriptions before
+returning the promise. It MUST cancel pending initialization and operations,
+close owned adapters, and settle only after cleanup is confirmed. Repeated
+calls for the same retiring generation MUST share its pending cleanup;
+disposing an unused root is harmless. Reject with a safe visible cleanup
+failure on timeout/error, retain draining ownership, and permit retry; do not
+report a timeout as successful disposal or free its slot prematurely.
+Late imports, completions, and observations MUST NOT mutate a retired root.
+
+Hosts MUST call and handle `dispose(root)` before replacing that root's
+children, or before removing it; disconnect observation is a defensive backup.
+After successful disposal, new children in the retained root start a fresh,
+stopped generation with no old history. If cleanup is pending/failed, new
+controls MUST show that reason and remain subject to the retained slots.
+No reliance on `pagehide`, a nearest `<article>`, or detachment of the root is
+allowed for the replacement path. Browser exit cleanup remains a backup and
+does not substitute for confirmed teardown. Editor patches MUST preserve
+unchanged feature blocks and stores; changed lab definitions/references
+retire the affected scope rather than silently retain an incompatible
+running cluster.
+
+### WASM and performance acceptance
+
+The WASM worker MUST only parse/render Markdown and return HTML, feature
+signals, diagnostics, and asset references. It MUST NOT start the simulation,
+register DOM custom elements, or import the lab engine in the rendering worker.
+The host preview document loads the article/engine modules and owns each
+scope's lifecycle. Worker option changes MUST select an appropriately
+configured standalone renderer, not leak mode between requests. Native
+asset export MUST support content-omitting worker results. Offline hosts
+MUST cache both modules and notices; blocking new network access after Start
+does not make uncached linked assets available.
+
+Asset measurements at `71f0ea73` (decimal bytes; `gzip -9n`, measured per file):
+
+| Asset | Raw bytes | Gzip bytes |
+| --- | --- | --- |
+| `article.css` | 36,685 | 5,645 |
+| `article.mjs` | 94,306 | 19,006 |
+| `engine.mjs` | 544,730 | 146,528 |
+
+Source: `pkg/plugins/kubernetes_lab_assets/{article.css,article.mjs,engine.mjs}`.
+The engine alone costs about 545 KB raw / 147 KB gzip. The three files total
+675,721 raw bytes / 171,179 independently gzipped bytes, about 676 KB / 171 KB.
+`LICENSES.txt` adds 16,569 raw bytes (`pkg/plugins/kubernetes_lab_assets/LICENSES.txt`),
+so the redistribution set is 692,290 raw bytes. Inline documents carry the
+whole engine on every render, including before activation: budget roughly
+692 KB raw per document including notices, plus generated wrappers, article
+markup, base theme assets, and other features. Actual combined-document gzip
+size MUST be measured; the sum above is not a compressed-document guarantee.
+Linked delivery initially loads about 25 KB gzip of lab CSS/article code,
+with the engine deferred until Start and shared from the host's asset cache.
+
+Provisional payload targets are at most 30 KB gzip initial lab CSS/module,
+160 KB gzip lazy engine, and 720 KB raw inline lab payload including notices
+and bootstrap, excluding base styles and source-dependent markup. These are
+review budgets, not enforced release limits. Provisional latency targets for
+an admitted two-cluster document are at most 100 ms p95 additional render time
+over `off`, and 500 ms p95 edit-to-visible after the host's debounce expires,
+excluding first worker startup or uncached asset transfer. Measure linked and
+inline modes separately, including serialization. Record render-only,
+worker-transfer, edit-to-visible, first-Start-to-ready, and disposal latency
+separately on named hardware/browser versions; these targets are unmeasured
+and MUST NOT be advertised as guarantees. The runtime baseline uses 30 s
+startup, 15 s convergence/request, and
+5 s cleanup deadlines (`tools/kubernetes-labs/runtime.mjs`); those deadlines
+are not CPU or responsiveness guarantees. The S7 5 CPU-second / 96 MiB and
+stricter time/disposal targets remain provisional and unmeasured, as detailed
+in [KUBERNETES_LABS_SECURITY.md](KUBERNETES_LABS_SECURITY.md).
+
+Implementation acceptance MUST compare normalized native/CLI/stdio/Python/WASM
+output, both asset modes, default-off fences, static/no-script output,
+raw-HTML-off labs, safe invalid-fence diagnostics, duplicate initialization,
+same-named clusters in separate roots, per-root draining caps, CSP with
+`connect-src 'none'`, and repeated same-root preview replacement during pending
+work. This spec-only change does not ship the option or alter site-author
+workflows; user docs and bundled skill guidance belong with implementation.
+
 ## Shared request admission (#2292)
 
 Every request control, whether it appears in `k8s-topology`, `k8s-action`, or

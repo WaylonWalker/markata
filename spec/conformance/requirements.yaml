@@ -90,7 +90,7 @@ requirements:
     implementation: []
     tests: []
     status: planned
-    notes: Proposed S7 gate. If PR #2349 lands, this includes its editable YAML, simulated kubectl input, and command output; #2349 is not in the reference main commit.
+    notes: Proposed S7 gate, including editable YAML, simulated kubectl input, and command output from PR #2349 (merged as e8ae66ec). The workspace merge does not implement the broader security gate.
   - id: LAB_SEC-003
     level: MUST
     scope: markata-go
@@ -100,3 +100,30 @@ requirements:
     tests: []
     status: planned
     notes: Proposed S7 gate; CPU, memory, object, action, output, and disposal ceilings in the spec are provisional and are not current main guarantees.
+  - id: LAB_EMBED-001
+    level: MUST
+    scope: markata-go
+    summary: Standalone adapters share default-off Kubernetes lab modes, script-free static output, and safe atomic fence diagnostics without changing schema v1.
+    spec: spec/spec/KUBERNETES_LABS.md
+    implementation: []
+    tests: []
+    status: planned
+    notes: E0 specification only; covers CLI, stdio, Python, WASM, and editor preview through the shared standalone renderer.
+  - id: LAB_EMBED-002
+    level: MUST
+    scope: markata-go
+    summary: Interactive labs support stable linked asset IDs and a self-contained inline engine with ordered modules, notices, and explicit CSP requirements.
+    spec: spec/spec/KUBERNETES_LABS.md
+    implementation: []
+    tests: []
+    status: planned
+    notes: Engine resolution uses the shared global, scope engine URL, then relative module URL; size and latency budgets remain provisional.
+  - id: LAB_EMBED-003
+    level: MUST
+    scope: markata-go
+    summary: Embedded labs isolate shared state and draining cluster caps per explicit scope root and provide idempotent confirmed disposal for content replacement.
+    spec: spec/spec/KUBERNETES_LABS.md
+    implementation: []
+    tests: []
+    status: planned
+    notes: Requires guarded custom-element registration, a shared versioned registry, and teardown independent of article ancestry or pagehide; not current article behavior.
