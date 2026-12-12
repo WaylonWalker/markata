@@ -1252,3 +1252,89 @@ test("the readiness probe changes real routing without restarting the Pod", { ti
     await reset.close();
   }
 });
+
+test("readinessReplicas is limited to one or two readiness-probe Pods", () => {
+  for (const options of [
+    { readinessReplicas: 2 }, { readinessProbe: true, readinessReplicas: 3 }, { readinessProbe: true, readinessReplicas: 0 },
+    { readinessProbe: true, readinessReplicas: "2" }, { readinessProbe: true, replicas: 2 },
+  ]) {
+    let constructions = 0;
+    assert.throws(() => openLab({ ...options, clusterFactory: () => { constructions++; throw new Error("constructed"); } }), TypeError);
+    assert.equal(constructions, 0);
+  }
+  assert.equal(fixture({ readinessProbe: true })[0].spec.replicas, 1, "existing readiness callers keep one Pod");
+  const pair = fixture({ readinessProbe: true, readinessReplicas: 2 });
+  assert.equal(pair[0].spec.replicas, 2);
+  assert.deepEqual({ ...pair[0], spec: { ...pair[0].spec, replicas: 1 } }, fixture({ readinessProbe: true })[0]);
+  assert.deepEqual(pair[1], fixture({ readinessProbe: true })[1]);
+});
+
+test("a per-Pod readiness failure shifts traffic to the other Ready Pod", { timeout: 90000 }, async () => {
+  const lab = openLab({ readinessProbe: true, readinessReplicas: 2 });
+  const results = [];
+  const unsubscribe = lab.subscribeProbeResults(result => results.push(result));
+  try {
+    await lab.ready;
+    const nodes = lab.nodeNames();
+    assert.ok(Object.isFrozen(nodes));
+    assert.deepEqual(nodes, ["node-1", "node-2", "node-3"]);
+    await until(() => lab.snapshot().filter(pod => pod.ready).length === 2 && lab.state().endpointCount === 2);
+    const before = lab.snapshot();
+    assert.ok(before.every(pod => nodes.includes(pod.node)), "Pods run on reported nodes");
+    assert.deepEqual(lab.state().failingProbePods, []);
+    const [healthy, victim] = before;
+
+    await assert.rejects(lab.setProbeFailed(true, "web-not-observed"), /not part of the currently observed/);
+    await assert.rejects(lab.setProbeFailed(true, 5), TypeError);
+    const failed = await lab.setProbeFailed(true, victim.name);
+    assert.equal(failed.endpointCount, 1);
+    assert.equal(failed.probeResponseStatus, 503);
+    assert.deepEqual(failed.failingProbePods, [victim.name]);
+    assert.ok(Object.isFrozen(failed.failingProbePods));
+    const during = lab.snapshot();
+    assert.equal(during.find(pod => pod.uid === healthy.uid).ready, true);
+    assert.equal(during.find(pod => pod.uid === victim.uid).ready, false);
+    for (let i = 0; i < 4; i++) {
+      const response = await lab.request();
+      assert.equal(response.status, 200);
+      assert.deepEqual(response.servedBy, { uid: healthy.uid, name: healthy.name }, "only the Ready Pod answers");
+    }
+    assert.ok(results.some(result => result.pod.uid === victim.uid && result.status === 503), "the failing probe result is observed");
+    assert.ok(results.some(result => result.pod.uid === healthy.uid && result.status === 200));
+    assert.ok(results.every(result => Object.isFrozen(result) && before.some(pod => pod.uid === result.pod.uid && pod.name === result.pod.name)));
+
+    const recovered = await lab.setProbeFailed(false, victim.name);
+    assert.equal(recovered.endpointCount, 2);
+    assert.equal(recovered.probeResponseStatus, 200);
+    assert.deepEqual(lab.snapshot(), before, "same Pods, UIDs, and restart counts after recovery");
+    const served = new Set();
+    for (let i = 0; i < 4; i++) served.add((await lab.request()).servedBy?.uid);
+    assert.deepEqual([...served].sort(), before.map(pod => pod.uid).sort(), "both Pods answer again");
+
+    unsubscribe();
+    const count = results.length;
+    await new Promise(resolve => setTimeout(resolve, 1300));
+    assert.equal(results.length, count, "unsubscribed listeners receive no probe results");
+    const all = await lab.setProbeFailed(true);
+    assert.equal(all.endpointCount, 0, "omitting the Pod name keeps the all-Pods behavior");
+    assert.deepEqual(all.failingProbePods, []);
+  } finally {
+    await lab.close();
+  }
+  let lateResults = 0;
+  lab.subscribeProbeResults(() => { lateResults++; })();
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(lateResults, 0, "a closed lab delivers no probe results");
+});
+
+test("probe results are not offered for non-readiness fixtures", async () => {
+  const lab = openLab();
+  try {
+    const unsubscribe = lab.subscribeProbeResults(() => assert.fail("no probe results"));
+    assert.equal(typeof unsubscribe, "function");
+    await lab.ready;
+    assert.equal("failingProbePods" in lab.state(), false);
+  } finally {
+    await lab.close();
+  }
+});

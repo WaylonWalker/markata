@@ -18,4 +18,5 @@ await writeFile(new URL("LICENSES.txt", assets), licenses.trimEnd() + "\n");
 await writeFile(new URL("../kubernetes_lab_fixtures.json", assets), JSON.stringify({
   "selector-match": fixture(), "selector-mismatch": fixture({ broken: true }),
   "readiness-probe": fixture({ readinessProbe: true }),
+  "readiness-pair": fixture({ readinessProbe: true, readinessReplicas: 2 }),
 }, null, 2) + "\n");
