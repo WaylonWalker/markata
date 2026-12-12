@@ -61,11 +61,15 @@ try {
   if(!progressHidden) throw new Error("Article progress UI must be hidden for the self-healing recording");
   const frameDir=join(profile,"frames");await mkdir(frameDir);let recording=true;let i=0;
   const record=(async()=>{while(recording){const s=await cmd("Page.captureScreenshot",{format:"jpeg",quality:82,captureBeyondViewport:false});await writeFile(join(frameDir,`f${String(i++).padStart(5,'0')}.jpg`),Buffer.from(s.data,"base64"));await sleep(100);}})();
-  await sleep(1800);
+  await sleep(3000);
   await evaluate(`${h}.querySelector('[data-observed-pods] button[data-op=delete]').click()`);
+  await evaluate(`(()=>{const e=${h}.querySelector('.k8s-workspace__map');window.scrollTo(0,window.scrollY+e.getBoundingClientRect().top-100)})()`);
   await until(`!${h}.store.busy && !${h}.store.lab.resourceSnapshot('pods').some(p=>p.metadata.uid===${JSON.stringify(victim)}) && ${h}.store.lab.resourceSnapshot('pods').some(p=>!${JSON.stringify(uids)}.includes(p.metadata.uid))`);
-  await evaluate(`${h}.querySelector('[data-resource-inspector]').scrollIntoView({behavior:'instant',block:'center'})`);
-  await sleep(2200);
+  await evaluate(`(()=>{const e=${h}.querySelector('.k8s-workspace__map');window.scrollTo(0,window.scrollY+e.getBoundingClientRect().top-100)})()`);
+  await sleep(2400);
+  const replacementUID=await evaluate(`${h}.store.lab.resourceSnapshot('pods').map(p=>p.metadata.uid).find(uid=>!${JSON.stringify(uids)}.includes(uid))`);
+  await evaluate(`(()=>{const root=${h}.querySelector('[data-resource-inspector]');const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let node;while(node=walker.nextNode()){const index=node.textContent.indexOf(${JSON.stringify(replacementUID)});if(index>=0){const range=document.createRange();range.setStart(node,index);range.setEnd(node,index+${replacementUID.length});const y=range.getBoundingClientRect().top+window.scrollY;window.scrollTo(0,y-250);break}}})()`);
+  await sleep(3600);
   recording=false;await record;
   for(const [width,view] of [[1440,"desktop"],[390,"mobile"]]){
     await cmd("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:width===390});
