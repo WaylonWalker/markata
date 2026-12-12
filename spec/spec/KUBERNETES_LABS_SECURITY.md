@@ -215,7 +215,7 @@ creation slots after deletion. No authored workload data or storage exists yet.
 | Generated native creations | 6 Pod creation attempts over the whole generation |
 | Retained model and native projections plus pending apply payload | 32 KiB serialized UTF-8 JSON, checked before mutation and observation retention |
 | View snapshot | 16 KiB serialized UTF-8 JSON; no unbounded raw metadata/history |
-| Controller work | 64 work units per generation; 8 per explicit clock step. Each reconciliation (including no-op turns) and each matching Pod observation consumes one unit |
+| Controller work | 64 work units per generation; 8 per explicit clock step. Each reconciliation (including no-op turns) and each tracked-name or tracked-UID Pod observation consumes one unit before checking labels/provenance |
 | Pending work | One coalescing engine-clock timer, one active reconciliation; no retry queue |
 | Simulated time | At most 120000 ms per generation; each step is an integer within the remaining budget |
 
@@ -232,7 +232,7 @@ These are serialized logical-byte measurements, not heap/RSS benchmarks.
 Cancellation stops the owned timer and informer synchronously and awaits
 in-flight apply before returning successful cleanup. Existing `openLab`
 startup/cleanup deadlines still apply to the owned native fixture.
-Teaching apply has a 15 s wall deadline and teardown calls have a 5 s wall
+Teaching native creation has a 15 s wall deadline and teardown calls have a 5 s wall
 deadline. Teardown starts native cancellation while awaiting outstanding apply;
 a timeout reports failure and retains cleanup ownership, never successful
 settlement. Cancellation clears the owned apply deadline timer.

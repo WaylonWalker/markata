@@ -34,18 +34,26 @@ engine mutation. A trusted controller reconstructs fixed Pods; authors cannot
 supply images, commands, Secrets, URLs, namespaces, patches, or callbacks.
 
 The generation-scoped coordinator watches native Pods through the engine
-informer API and applies reconstructed objects through `Cluster.apply`. It uses
+informer API and applies reconstructed objects through typed native API creation. It uses
 the engine clock for due times and one coalescing timer, not UI timers or polling.
 `step(ms)` pauses and advances the engine clock, then awaits the coordinator's
 async reconciliation barrier; clock stepping alone is not an API barrier.
 Repeated observations MUST NOT duplicate successful creates. Model status
 becomes `Observed` only from a native informer observation, not an apply return.
-Observations during apply MUST be staged privately until the entire native
+Observations during creation MUST be staged privately until the entire native
 batch succeeds; concurrent snapshots and listeners cannot see partial status.
+Native ownership MUST come from UIDs returned by successful typed Pod creation,
+not mutable labels, names, or adoption through `Cluster.apply`. The coordinator creates
+the admitted Pods through `createNamespacedPod`; name conflicts invalidate
+the generation. Early informer observations during creation remain private
+until their UID matches the create result. Events for any tracked name or UID
+consume work before provenance checks, including label-stripped events.
+Label loss, UID/name/namespace mismatch, or an uncreated UID for a tracked name
+MUST invalidate the generation and clear stale native/model status.
 
 All generated objects in a reconciliation batch MUST pass identity, creation,
-serialized-byte and work admission before any apply. Since `Cluster.apply`
-can mutate earlier objects before rejecting a later one, any apply rejection
+serialized-byte and work admission before any native mutation. Since `Cluster.apply` and sequential typed creation
+can mutate earlier objects before rejecting a later one, any native batch rejection
 MUST synchronously invalidate the generation, clear view state, cancel owned
 work and initiate engine teardown. It MUST NOT publish successful-looking
 partial state or retry that generation. Cancellation likewise invalidates

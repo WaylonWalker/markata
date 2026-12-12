@@ -18,6 +18,7 @@ export function createTeachingController(cluster, dispose) {
   const models = new Map();
   const native = new Map();
   const attempted = new Set();
+  const ownedPods = new Map();
   const listeners = new Set();
   const startedAt = cluster.clock.nowMs();
   let timer;
@@ -33,6 +34,7 @@ export function createTeachingController(cluster, dispose) {
   let applyTask;
   let applyDeadline;
   let activePayload = [];
+  let creatingName;
 
   const elapsed = () => cluster.clock.nowMs() - startedAt;
   function ensureOpen() {
@@ -51,6 +53,7 @@ export function createTeachingController(cluster, dispose) {
   }
   function admit(nextModels, nextNative, payload = []) {
     admitBytes([[...nextModels.values()], [...nextNative.values()], payload,
+      [...ownedPods.entries()],
       ...(staged ? [[...models.values()], [...native.values()], activePayload] : [])]);
     snapshotFor(nextModels, nextNative);
   }
@@ -75,6 +78,8 @@ export function createTeachingController(cluster, dispose) {
       native.clear();
       staged = undefined;
       activePayload = [];
+      creatingName = undefined;
+      ownedPods.clear();
       applyDeadline?.cancel();
     }
     if (!cleanup) {
@@ -128,7 +133,28 @@ export function createTeachingController(cluster, dispose) {
     if (payload.length) {
       activePayload = payload;
       staged = { models: new Map(models), native: new Map(native) };
-      applyTask = Promise.resolve().then(() => cluster.apply(payload));
+      applyTask = Promise.resolve().then(async () => {
+        for (const pod of payload) {
+          ensureOpen();
+          creatingName = pod.metadata.name;
+          const created = await cluster.api.corev1.createNamespacedPod({
+            namespace: "default", body: pod,
+          });
+          ensureOpen();
+          const uid = created?.metadata?.uid;
+          if (typeof uid !== "string" || uid.length === 0 || byteSize(uid) > 258
+              || created.metadata.name !== creatingName
+              || created.metadata.namespace !== "default"
+              || created.metadata.labels?.["teaching.markata.dev/profile"] !== "marker-v1"
+              || ownedPods.has(uid)
+              || (staged.native.has(creatingName) && staged.native.get(creatingName).uid !== uid)) {
+            throw new Error("Teaching Pod creation provenance mismatch");
+          }
+          ownedPods.set(uid, creatingName);
+          admit(staged.models, staged.native);
+          creatingName = undefined;
+        }
+      });
       applyDeadline = deadline(applyTask, 15000, "Teaching apply");
       await applyDeadline.bounded;
       applyDeadline = undefined;
@@ -153,17 +179,26 @@ export function createTeachingController(cluster, dispose) {
     });
   }
   function observe(event, pod) {
-    if (closed || !["add", "update", "delete"].includes(event)
-        || pod?.metadata?.labels?.["teaching.markata.dev/profile"] !== "marker-v1") return;
+    if (closed || !["add", "update", "delete"].includes(event)) return;
     try {
-      const name = pod.metadata.name;
-      const modelName = name?.slice("teaching-".length);
-      if (!models.has(modelName) || name !== `teaching-${modelName}`) return;
+      const name = pod?.metadata?.name;
+      const uid = pod?.metadata?.uid;
+      const modelName = typeof name === "string" ? name.slice("teaching-".length) : undefined;
+      const trackedName = models.has(modelName) && name === `teaching-${modelName}`;
+      const ownedName = ownedPods.get(uid);
+      if (!trackedName && ownedName === undefined) return;
       consumeWork();
+      if (!trackedName || pod.metadata.namespace !== "default"
+          || pod.metadata.labels?.["teaching.markata.dev/profile"] !== "marker-v1"
+          || typeof uid !== "string" || !uid
+          || (ownedName !== name && creatingName !== name)) {
+        throw new Error("Teaching Pod observation provenance mismatch");
+      }
       const sourceModels = staged?.models ?? models;
       const sourceNative = staged?.native ?? native;
       const nextNative = new Map(sourceNative);
       const previous = nextNative.get(name);
+      if (previous && previous.uid !== uid) throw new Error("Teaching Pod observation provenance mismatch");
       if (event === "delete") {
         if (previous?.uid !== pod.metadata.uid) return;
         nextNative.delete(name);

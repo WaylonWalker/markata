@@ -53,8 +53,15 @@ coalescing timer and one reconciliation can be active. Names are generic DNS
 labels up to 32 characters; delays are positive integer milliseconds within
 the remaining simulated lifetime.
 
+Native Pod ownership is established by the UID returned by typed engine
+creation, never by a profile label or name. A pre-existing Pod is not adopted.
+Early watch observations remain private until their UID matches the create
+result. Events for tracked names or UIDs consume work even without a profile
+label; label loss or UID/name/namespace mismatch invalidates the generation
+and clears stale native status.
+
 Unknown fields, duplicate identities, excessive batches, and unsupported
-profiles reject before mutation. Apply failures may have partially changed
+profiles reject before mutation. Native creation failures may have partially changed
 the native engine: the entire generation is invalidated and disposed, with
 no successful partial model result. Cancel/close removes subscriptions and
 pending controller timers, fences late work, and awaits teardown; cleanup

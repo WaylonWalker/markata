@@ -5,7 +5,7 @@ import { createTeachingController } from "./teaching-controller.mjs";
 import { admitBytes, byteSize, teachingLimits } from "./teaching-models.mjs";
 import { openTeachingLab } from "./teaching.mjs";
 
-function engine(t, apply) {
+function engine(t, create) {
   const clock = new Clock();
   clock.pause();
   let callback;
@@ -14,20 +14,23 @@ function engine(t, apply) {
   const applied = [];
   const cluster = {
     clock,
+    api: { corev1: {
+      async createNamespacedPod({ body }) {
+        applied.push(body);
+        if (create) return create(body);
+        const created = { ...body, metadata: { ...body.metadata, uid: `uid-${body.metadata.name}` },
+          status: { phase: "Pending" } };
+        callback("add", created);
+        return created;
+      },
+    } },
     informer(kind, listener) {
       assert.equal(kind, "pods");
       watches++;
       callback = listener;
       return { stop() { watches--; } };
     },
-    async apply(batch) {
-      applied.push(...batch);
-      if (apply) return apply(batch);
-      for (const pod of batch) callback("add", { ...pod,
-        metadata: { ...pod.metadata, uid: `uid-${pod.metadata.name}` },
-        status: { phase: "Pending" },
-      });
-    },
+    async apply() { throw new Error("Native apply must not adopt an existing Pod"); },
   };
   const controller = createTeachingController(cluster, async () => { disposals++; clock.clear(); });
   t.after(() => controller.close());
@@ -74,6 +77,86 @@ test("creation ceilings include every generated native attempt and reject the se
   assert.equal(applied.length, 6, "repeated reconciles cannot recreate or refund creation slots");
 });
 
+test("owned Pod label loss invalidates stale native status and counts the event", async t => {
+  const { controller, observe, applied } = engine(t);
+  controller.createMarkers([{ name: "sample", delayMs: 1 }]);
+  await controller.step(1);
+  const pod = { ...applied[0],
+    metadata: { ...applied[0].metadata, uid: "uid-teaching-sample" },
+    status: { phase: "Running" } };
+  observe("update", pod);
+  const work = controller.snapshot().usage.work;
+  observe("update", { ...pod, metadata: { ...pod.metadata, labels: {} },
+    status: { phase: "Failed" } });
+  assert.equal(controller.snapshot().valid, false);
+  assert.deepEqual(controller.snapshot().native, []);
+  assert.equal(controller.snapshot().usage.work, work + 1);
+  await assert.rejects(controller.flush(), /provenance/);
+});
+
+test("same-name profile-labeled Pod with an uncreated UID cannot impersonate owned native state", async t => {
+  const { controller, observe, applied } = engine(t);
+  controller.createMarkers([{ name: "sample", delayMs: 1 }]);
+  await controller.step(1);
+  const work = controller.snapshot().usage.work;
+  observe("add", { ...applied[0],
+    metadata: { ...applied[0].metadata, uid: "uncreated-uid" },
+    status: { phase: "Running" } });
+  assert.equal(controller.snapshot().valid, false);
+  assert.deepEqual(controller.snapshot().native, []);
+  assert.equal(controller.snapshot().usage.work, work + 1);
+  await assert.rejects(controller.flush(), /provenance/);
+});
+
+test("tracked UID under a different name or namespace invalidates and consumes work", async t => {
+  for (const metadata of [
+    { name: "untracked-name", namespace: "default" },
+    { name: "teaching-sample", namespace: "other" },
+  ]) {
+    const { controller, observe, applied } = engine(t);
+    controller.createMarkers([{ name: "sample", delayMs: 1 }]);
+    await controller.step(1);
+    const work = controller.snapshot().usage.work;
+    observe("update", { ...applied[0],
+      metadata: { ...applied[0].metadata, ...metadata, uid: "uid-teaching-sample" } });
+    assert.equal(controller.snapshot().valid, false);
+    assert.equal(controller.snapshot().usage.work, work + 1);
+    await assert.rejects(controller.flush(), /provenance/);
+  }
+});
+
+test("an uncreated Pod cannot be adopted even before the marker is due", async t => {
+  const { controller, observe } = engine(t);
+  controller.createMarkers([{ name: "sample", delayMs: 10 }]);
+  observe("add", { metadata: { name: "teaching-sample", namespace: "default", uid: "uncreated",
+    labels: { "teaching.markata.dev/profile": "marker-v1" } } });
+  await assert.rejects(controller.flush(), /provenance/);
+  assert.equal(controller.snapshot().valid, false);
+  assert.deepEqual(controller.snapshot().native, []);
+});
+
+test("early native observation cannot establish a different UID than the creation result", async t => {
+  let observe;
+  const fixture = engine(t, async pod => {
+    observe("add", { ...pod, metadata: { ...pod.metadata, uid: "uncreated" } });
+    assert.deepEqual(fixture.controller.snapshot().native, [], "early candidate remains private");
+    return { ...pod, metadata: { ...pod.metadata, uid: "created" } };
+  });
+  observe = fixture.observe;
+  fixture.controller.createMarkers([{ name: "sample", delayMs: 1 }]);
+  await assert.rejects(fixture.controller.step(1), /provenance/);
+  assert.equal(fixture.controller.snapshot().valid, false);
+  assert.deepEqual(fixture.controller.snapshot().native, []);
+});
+
+test("native creation conflicts invalidate rather than adopting a pre-existing Pod", async t => {
+  const { controller } = engine(t, async () => { throw new Error("Pod already exists"); });
+  controller.createMarkers([{ name: "sample", delayMs: 1 }]);
+  await assert.rejects(controller.step(1), /already exists/);
+  assert.equal(controller.snapshot().valid, false);
+  assert.deepEqual(controller.snapshot().native, []);
+});
+
 test("UTF-8 byte admission measures the exact inclusive ceiling", () => {
   const value = "x".repeat(teachingLimits.bytes - 2);
   assert.equal(byteSize(value), 32768);
@@ -86,8 +169,9 @@ test("UTF-8 byte admission measures the exact inclusive ceiling", () => {
 test("oversized native observations invalidate instead of retaining raw oversized state", async t => {
   const { controller, observe, clock, watches } = engine(t);
   controller.createMarkers([{ name: "sample", delayMs: 1 }]);
-  observe("add", { metadata: { name: "teaching-sample", uid: "x".repeat(32768),
-    labels: { "teaching.markata.dev/profile": "marker-v1" } } });
+  await controller.step(1);
+  observe("update", { metadata: { name: "teaching-sample", namespace: "default", uid: "uid-teaching-sample",
+    labels: { "teaching.markata.dev/profile": "marker-v1" } }, status: { phase: "x".repeat(32768) } });
   await assert.rejects(controller.flush(), /byte budget/);
   assert.equal(controller.snapshot().valid, false);
   assert.deepEqual(controller.snapshot().models, []);
@@ -99,8 +183,9 @@ test("oversized native observations invalidate instead of retaining raw oversize
 test("snapshot budget rejects before the retained-byte ceiling and never publishes overflow", async t => {
   const { controller, observe } = engine(t);
   controller.createMarkers([{ name: "sample", delayMs: 1 }]);
-  observe("add", { metadata: { name: "teaching-sample", uid: "x".repeat(16384),
-    labels: { "teaching.markata.dev/profile": "marker-v1" } } });
+  await controller.step(1);
+  observe("update", { metadata: { name: "teaching-sample", namespace: "default", uid: "uid-teaching-sample",
+    labels: { "teaching.markata.dev/profile": "marker-v1" } }, status: { phase: "x".repeat(16384) } });
   await assert.rejects(controller.flush(), /byte budget.* > 16384/);
   assert.equal(controller.snapshot().valid, false);
 });
@@ -120,13 +205,15 @@ test("work and simulated-time ceilings enforce no-op advances too", async t => {
   await assert.rejects(second.controller.step(1), /time budget/);
 });
 
-test("partial apply invalidates the generation and disposes after the in-flight call", async t => {
+test("partial native creation invalidates the generation and hides early observations", async t => {
   const partial = [];
   let observe;
-  const fixture = engine(t, async batch => {
-    partial.push(batch[0]);
-    observe("add", { ...batch[0], metadata: { ...batch[0].metadata, uid: "partial" } });
-    throw new Error("second object apply failed");
+  const fixture = engine(t, async pod => {
+    if (partial.length) throw new Error("second object creation failed");
+    const created = { ...pod, metadata: { ...pod.metadata, uid: "uid-teaching-one" } };
+    partial.push(created);
+    observe("add", created);
+    return created;
   });
 
   const { controller, applied, watches, disposals } = fixture;
@@ -135,24 +222,26 @@ test("partial apply invalidates the generation and disposes after the in-flight 
   controller.subscribe(value => snapshots.push(value));
   controller.createMarkers([{ name: "one", delayMs: 1 }, { name: "two", delayMs: 1 }]);
   const before = snapshots.length;
-  await assert.rejects(controller.step(1), /second object apply failed/);
+  await assert.rejects(controller.step(1), /second object creation failed/);
   assert.equal(applied.length, 2);
-  assert.equal(partial.length, 1, "fake engine reproduces non-atomic Cluster.apply");
+  assert.equal(partial.length, 1, "fake engine reproduces a partially successful native batch");
   assert.equal(snapshots.length, before);
   assert.equal(controller.snapshot().valid, false);
   assert.deepEqual(controller.snapshot().native, []);
-  assert.throws(() => controller.createMarkers([{ name: "three", delayMs: 1 }]), /apply failed/);
+  assert.throws(() => controller.createMarkers([{ name: "three", delayMs: 1 }]), /creation failed/);
   await controller.close();
   assert.equal(watches(), 0);
   assert.equal(disposals(), 1);
 });
 
-test("per-step work budget bounds observation storms before publishing the apply batch", async t => {
+test("per-step work budget bounds observation storms before publishing the native batch", async t => {
   let observe;
-  const fixture = engine(t, async batch => {
+  const fixture = engine(t, async pod => {
+    const created = { ...pod, metadata: { ...pod.metadata, uid: "uid-teaching-sample" } };
     for (let i = 0; i < 8; i++) {
-      observe("update", { ...batch[0], metadata: { ...batch[0].metadata, uid: "sample" } });
+      observe("update", created);
     }
+    return created;
   });
   observe = fixture.observe;
   fixture.controller.createMarkers([{ name: "sample", delayMs: 1 }]);
@@ -204,7 +293,7 @@ test("cancel removes timers/listeners synchronously and fences late observations
   await assert.rejects(controller.step(1), /closed/);
 });
 
-test("cancel during apply waits for settlement without late success publication", async t => {
+test("cancel during native creation waits for settlement without late success publication", async t => {
   const gate = Promise.withResolvers();
   const { controller, disposals } = engine(t, () => gate.promise);
   controller.createMarkers([{ name: "sample", delayMs: 1 }]);
