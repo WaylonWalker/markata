@@ -113,6 +113,7 @@ func TestKubernetesLab_SceneArticle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	markdown, err := NewRenderMarkdownPlugin().doRender(string(input))
 	if err != nil {
 		t.Fatal(err)
@@ -157,6 +158,34 @@ func TestKubernetesLab_SceneArticle(t *testing.T) {
 	}
 }
 
+func TestKubernetesLab_NodeLossArticle(t *testing.T) {
+	input, err := os.ReadFile("../../tools/kubernetes-labs/article/pages/node-loss.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	markdown, err := NewRenderMarkdownPlugin().doRender(string(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, live, err := renderLabFences(markdown)
+	if err != nil || !live {
+		t.Fatalf("render node-loss article: live=%v err=%v", live, err)
+	}
+	for _, text := range []string{
+		`data-moment="node-loss"`, `data-operation="lose-node-2"`,
+		`data-operation="lose-node-3"`, `data-operation="restore-node"`,
+		"Markata teaching eviction", "not native node-controller eviction",
+		"new Pod UIDs", "remaining Nodes",
+	} {
+		if !strings.Contains(output, text) {
+			t.Errorf("missing node-loss contract: %s", text)
+		}
+	}
+	if strings.Contains(output, `data-operation="lose-node-1"`) {
+		t.Error("control-plane node must not be a target")
+	}
+}
+
 func TestKubernetesLab_SceneFenceAdmission(t *testing.T) {
 	const pair = "```k8s-cluster\nname: demo\nfixture: readiness-pair\n```\n"
 	const peer = "```k8s-cluster\nname: peer\nfixture: readiness-pair\n```\n"
@@ -172,7 +201,7 @@ func TestKubernetesLab_SceneFenceAdmission(t *testing.T) {
 		{"compare baseline must differ", pair + "```k8s-scene\ncluster: demo\nbaseline: demo\nmoment: compare\n```", "must be independent"},
 		{"compare baseline must exist", pair + "```k8s-scene\ncluster: demo\nbaseline: peer\nmoment: compare\n```", `unknown cluster "peer"`},
 		{"baseline only for compare", pair + peer + "```k8s-scene\ncluster: demo\nbaseline: peer\nmoment: probe\n```", "only the compare scene accepts a baseline"},
-		{"unknown moment", pair + "```k8s-scene\ncluster: demo\nmoment: liveness\n```", "scene moment must be lifecycle, traffic, probe, or compare"},
+		{"unknown moment", pair + "```k8s-scene\ncluster: demo\nmoment: liveness\n```", "scene moment must be lifecycle, traffic, probe, compare, or node-loss"},
 		{"unknown field", pair + "```k8s-scene\ncluster: demo\nmoment: probe\nreplicas: 2\n```", "field replicas not found"},
 		{"single readiness fixture rejected", single + "```k8s-scene\ncluster: demo\nmoment: traffic\n```", "must use the readiness-pair fixture"},
 		{"selector fixture rejected", selector + "```k8s-scene\ncluster: demo\nmoment: traffic\n```", "must use the readiness-pair fixture"},

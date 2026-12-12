@@ -196,6 +196,8 @@ class ClusterStore {
       endpoints: state?.endpointSliceObserved ? state.endpointCount : null,
       endpointUIDs,
       nodeCount: state?.nodeCount ?? null,
+      nodes: this.lab?.resourceSnapshot("nodes").map(node => ({ name: node.metadata.name, uid: node.metadata.uid })) ?? [],
+      nodeLoss: state?.nodeLoss ?? null,
     };
     const key = JSON.stringify(sample);
     if (key === this.lastObservationKey) return;
@@ -468,7 +470,7 @@ class ClusterStore {
     for (const view of this.views) view.render();
   }
 
-  async perform(operation, { pod } = {}) {
+  async perform(operation, { pod, node } = {}) {
     if (this.busy || this.closed || !this.article.connected) return;
     if (this.batchRunning && (!this.batchRequestActive || operation !== "request")) return;
     if (operation !== "reset" && (this.article.resetPhase || this.cleanupReason)) return;
@@ -483,7 +485,7 @@ class ClusterStore {
       }
     }
     const ownsBusyState = true;
-    const mutationGeneration = ["start", "fail-readiness", "restore-readiness", "repair-selector"].includes(operation)
+    const mutationGeneration = ["start", "fail-readiness", "restore-readiness", "repair-selector", "lose-node", "restore-node"].includes(operation)
       ? this.beginMutation() : null;
     this.busy = true;
     this.activeOperation = operation;
@@ -539,7 +541,7 @@ class ClusterStore {
           this.recordProbe(result);
           this.notify();
         });
-        const resourceKinds = ["deployments", "replicasets", "pods", "services", "endpointslices"];
+        const resourceKinds = ["deployments", "replicasets", "pods", "services", "endpointslices", "nodes"];
         for (const kind of resourceKinds) this.resourceSnapshots[kind] = lab.resourceSnapshot(kind);
         this.unsubscribeResources = lab.subscribeResourceChanges(change => {
           if (this.closed || !this.article.connected || this.cleanup || this.cleanupError !== null) return;
@@ -596,6 +598,17 @@ class ClusterStore {
         this.confirmMutation(mutationGeneration);
         this.probeChanged = true;
         this.message = "Readiness probe restored";
+      } else if ((operation === "lose-node" || operation === "restore-node") && this.lab) {
+        this.message = operation === "lose-node" ? "Applying Markata node-loss teaching action…" : "Restoring the simulated node…";
+        this.notify();
+        let loss;
+        if (operation === "lose-node") loss = await this.lab.loseNode(node);
+        else await this.lab.restoreNode(node);
+        if (this.closed) return;
+        this.confirmMutation(mutationGeneration);
+        this.message = operation === "lose-node"
+          ? loss.removedUIDs.length ? "New Pod UIDs observed on remaining Nodes after Markata teaching eviction" : "Empty worker lost; no workload Pods evicted or replaced"
+          : "Node restored; existing Pods stay where they are";
       } else if (operation === "repair-selector" && this.lab) {
         if (this.lab.state().selectorApp !== "missing") return;
         this.message = "Updating Service…";
@@ -2479,13 +2492,15 @@ class SceneStage {
     const occupied = new Set(pods.map(pod => pod.node).filter(Boolean));
     this.lanes.forEach((lane, index) => {
       const name = nodeNames[index];
+      const lost = Boolean(name && sample?.nodeLoss?.node === name && !sample.nodes?.some(node => node.name === name));
       lane.dataset.node = name ?? "";
+      lane.dataset.lost = String(Boolean(lost));
       lane.hidden = Boolean(nodeNames.length) && !name;
       if (started) {
         if (occupied.has(name)) delete lane.dataset.empty;
         else lane.dataset.empty = "";
       }
-      this.host.setText(lane.querySelector(".k8s-scene__node-name"), name ? (started && !occupied.has(name) ? `${name} · no Pods` : name) : "node");
+      this.host.setText(lane.querySelector(".k8s-scene__node-name"), name ? (lost ? `${name} · lost · Node absent` : started && !occupied.has(name) ? `${name} · no Pods` : name) : "node");
     });
     if (this.dockLane && started) {
       if (pods.some(pod => !pod.node)) delete this.dockLane.dataset.empty;
@@ -3072,6 +3087,10 @@ class SceneComponent extends HTMLElement {
       }
       const pod = button.dataset.pod ?? this.comparePod()?.name;
       void probeStore.perform(operation, pod ? { pod } : {}).catch(console.error);
+    } else if (operation === "lose-node-2" || operation === "lose-node-3") {
+      void probeStore.perform("lose-node", { node: operation.slice("lose-".length) }).catch(console.error);
+    } else if (operation === "restore-node") {
+      void probeStore.perform("restore-node", { node: probeStore.lab?.state().nodeLoss?.node }).catch(console.error);
     }
   }
 
@@ -3219,6 +3238,18 @@ class SceneComponent extends HTMLElement {
       label: running ? (this.compare ? "Pause traffic to both" : "Pause traffic") : this.compare ? (sent ? "Send more traffic to both" : "Send the same traffic to both") : sent ? "Send more traffic" : "Send traffic",
       reason: trafficReason,
     });
+    if (this.moment === "node-loss") {
+      const loss = store.lab?.state().nodeLoss;
+      const nodes = store.lab?.resourceSnapshot("nodes") ?? [];
+      for (const name of ["node-2", "node-3"]) {
+        set(`lose-${name}`, { hidden: !allStarted || Boolean(loss && !busy),
+          disabled: busy || !store.startConverged || Boolean(loss) || !nodes.some(node => node.metadata.name === name),
+          reason: busy ? "Waiting for the teaching action and observed replacements." : "" });
+      }
+      set("restore-node", { hidden: !allStarted || !loss,
+        disabled: busy, label: loss ? `Restore ${loss.node}` : "Restore lost node",
+        reason: busy ? "Wait for the current teaching action to finish." : "" });
+    }
     if (this.compare) {
       const pod = this.comparePod();
       const failing = pod && (store.observedState?.failingProbePods ?? []).includes(pod.name);
@@ -3253,6 +3284,13 @@ class SceneComponent extends HTMLElement {
     else if (error) text = `${error.operation === "start" ? "Cluster start failed" : "Lab action failed"}: ${error.message}`;
     else if (this.stores.every(item => !item.lab)) {
       text = this.compare ? "Start both clusters, then send the same traffic to both." : this.moment === "lifecycle" ? "Start the cluster to watch both Pods come up." : "Start the cluster, then send traffic.";
+    } else if (this.moment === "node-loss" && store.lab?.state().nodeLoss) {
+      const loss = store.lab.state().nodeLoss;
+      text = loss.phase === "replacements-observed"
+        ? loss.removedUIDs.length
+          ? `${loss.node} is lost. Markata teaching eviction removed ${loss.removedUIDs.length} old Pod UID(s); new Ready Pods are observed on remaining Nodes. Restore does not move them back.`
+          : `${loss.node} is lost. It had no workload Pods: Markata evicted none and no replacement was requested.`
+        : `${loss.node}: ${loss.phase}. Markata teaching action, not native node-controller eviction.`;
     } else if (!pods.length) text = "Starting the simulated cluster…";
     else {
       const ready = pods.filter(pod => pod.ready);
@@ -3305,7 +3343,7 @@ class SceneComponent extends HTMLElement {
       const lag = stage.route ? stage.lag : 0;
       const names = new Map();
       for (const entry of store.timeline) for (const pod of entry.pods ?? []) names.set(pod.name, pod.uid);
-      const name = pod => `Pod ${stage.label(pod.uid)} (${pod.name})`;
+      const name = pod => `Pod ${stage.label(pod.uid)} (${pod.name}${this.moment === "node-loss" ? `; UID ${pod.uid}` : ""})`;
       let previous = null;
       const samples = stage.samples();
       for (const entry of store.timeline) {
@@ -3316,6 +3354,16 @@ class SceneComponent extends HTMLElement {
           continue;
         }
         if (samples.indexOf(entry) > stage.displayed) continue;
+        if (this.moment === "node-loss" && entry.nodeLoss?.phase !== previous?.nodeLoss?.phase) {
+          items.push({ time: entry.time, revealed: entry.time + lag, at: entry.at, kind: "input",
+            text: entry.nodeLoss ? `Markata teaching action: ${entry.nodeLoss.node} · ${entry.nodeLoss.phase}`
+              : "Restore complete: Node observed again; existing Pods do not migrate back" });
+        }
+        if (this.moment === "node-loss" && previous) {
+          for (const node of previous.nodes ?? []) if (!entry.nodes.some(current => current.uid === node.uid)) {
+            items.push({ time: entry.time, revealed: entry.time + lag, at: entry.at, kind: "observed", text: `Node ${node.name} UID ${node.uid} absent from Node informer` });
+          }
+        }
         for (const change of observedChanges(previous, entry, name)) {
           items.push({ time: entry.time, revealed: entry.time + lag, at: entry.at, kind: "observed", text: prefix + change.text });
         }

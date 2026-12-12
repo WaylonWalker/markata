@@ -15,6 +15,21 @@ fixed-fixture contract is in [KUBERNETES_LABS.md](KUBERNETES_LABS.md).
 
 ## Current main: observed behavior, not a release guarantee
 
+### Bounded node-loss extension
+
+The node-loss slice admits only observed node-2/node-3 of the fixed
+three-node cluster, one lost node and one active node mutation, with 64 node
+actions per generation and a single 15 s action deadline. It stops the
+server, removes the Node registry entry, and UID-safely deletes only observed
+`app: web` workload Pods in default. It creates no extra workload Pods itself:
+the native ReplicaSet replaces them within the fixed fixture. Restore replaces
+one stopped server, not an additional node. Node snapshots are independently
+observed; teaching action phases are not native Node conditions. Any partial
+failure closes the generation, and teardown owns all restore continuations.
+No marker-v1 registry/byte/creation/work budget is widened by this action.
+These logical limits are not a claim that the broader S7 CPU/memory/network
+gate has passed.
+
 The following describes the code at the reference commit; these observations
 are not a claim that the broader security gate has passed.
 

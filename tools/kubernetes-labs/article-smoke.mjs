@@ -1207,6 +1207,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
 
   assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, enginesBeforeTraffic + 1);
   await checkRunningNotReady({ command, evaluate, until, requests, origin });
+  await checkNodeLoss({ command, evaluate, until, origin });
   const externalRequests = requests.filter(url => /^https?:/.test(url) && !url.startsWith(origin + "/"));
   assert.deepEqual(externalRequests, []);
   assert.deepEqual(exceptions, []);
@@ -1214,6 +1215,92 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
 }
 
 // Motion scenes: every animated state must come from engine evidence.
+async function checkNodeLoss({ command, evaluate, until, origin }) {
+  await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  await command("Page.navigate", { url: origin + "/node-loss/" });
+  const scene = `document.querySelector('markata-k8s-scene[data-moment="node-loss"]')`;
+  const store = `${scene}.store`;
+  await until(`${scene}?.store && ${scene}.querySelector('button[data-operation="start"]')`);
+  assert.equal(await evaluate(`${store}.lab === null`), true, "node-loss scene is lazy");
+  await evaluate(`${scene}.scrollIntoView({block:"start"});${scene}.querySelector('[data-operation="start"]').click()`);
+  await until(`${store}.startConverged && ${store}.pods.length===2 && ${store}.pods.every(p=>p.ready) && ${store}.lab.state().endpointCount===2`);
+  const before = await evaluate(`${store}.lab.snapshot()`);
+  const victim = before.find(pod => pod.node === "node-2");
+  assert.ok(victim, "fixture has a workload on the target worker");
+  const capture = async state => {
+    if (!process.env.NODE_LOSS_CAPTURE_DIR) return;
+    await mkdir(process.env.NODE_LOSS_CAPTURE_DIR, { recursive: true });
+    for (const [width, view] of [[1440, "desktop"], [390, "mobile"]]) {
+      await command("Emulation.setDeviceMetricsOverride", { width, height: 1000, deviceScaleFactor: 1, mobile: width === 390 });
+      for (const theme of ["light", "dark"]) {
+        await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }, { name: "prefers-reduced-motion", value: "reduce" }] });
+        const palette = theme === "light" ? "catppuccin-latte" : "catppuccin-mocha";
+        await evaluate(`(()=>{const root=document.documentElement;root.dataset.palette=${JSON.stringify(palette)};root.dataset.theme=${JSON.stringify(theme)};root.classList.toggle("dark",${JSON.stringify(theme)}==="dark");root.classList.toggle("light",${JSON.stringify(theme)}==="light");${scene}.querySelector('[data-evidence]').open=true;document.querySelectorAll('.article-progress').forEach(node=>node.style.display="none")})()`);
+        await until(`document.documentElement.dataset.palette===${JSON.stringify(palette)} && document.documentElement.dataset.theme===${JSON.stringify(theme)}`);
+        await evaluate("new Promise(resolve=>setTimeout(resolve,550))");
+        await evaluate(`${scene}.render()`);
+        const brightness = await evaluate(`getComputedStyle(${scene}.querySelector('.k8s-scene')).backgroundColor.match(/[\\d.]+/g).slice(0,3).map(Number).reduce((a,b)=>a+b,0)`);
+        assert.equal(brightness > 384, theme === "light", `${state} has an actual ${theme} surface`);
+        assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), `${state} fits ${width}px ${theme}`);
+        const contained = await evaluate(`(()=>{const stage=${scene}.querySelector('[data-stage]').getBoundingClientRect();return [...${scene}.querySelectorAll('[data-node-slot]:not([hidden])')].every(node=>{const b=node.getBoundingClientRect();return b.left>=stage.left-.5 && b.right<=stage.right+.5})})()`);
+        assert.ok(contained, `${state} node lanes stay inside the stage at ${width}px`);
+        const box = await evaluate(`(()=>{const b=${scene}.getBoundingClientRect();return {x:b.left+scrollX,y:b.top+scrollY,width:b.width,height:b.height,scale:1}})()`);
+        const shot = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: box });
+        await writeFile(`${process.env.NODE_LOSS_CAPTURE_DIR}/${state}-${view}-${theme}.png`, Buffer.from(shot.data, "base64"));
+      }
+    }
+    await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  };
+  await capture("before");
+  await evaluate(`${store}.startTraffic()`);
+  await until(`${store}.traffic.records.filter(r=>r.outcome).length>=2`);
+  await evaluate(`${scene}.querySelector('[data-operation="lose-node-2"]').click()`);
+  await until(`${store}.busy`);
+  await until(`!${store}.busy && ${store}.lab.state().nodeLoss?.phase==="replacements-observed"`);
+  assert.equal(await evaluate(`${store}.operationError`), null);
+  const after = await evaluate(`${store}.lab.snapshot()`);
+  assert.ok(!after.some(pod => pod.uid === victim.uid || pod.node === "node-2"));
+  const replacement = after.find(pod => !before.some(old => old.uid === pod.uid));
+  assert.ok(replacement?.ready && replacement.node === "node-3");
+  assert.equal(await evaluate(`${store}.lab.resourceSnapshot("nodes").length`), 2);
+  await until(`${scene}.querySelector('[data-node="node-2"]').dataset.lost==="true" && !${scene}.querySelector('[data-pod-uid="${victim.uid}"]') && ${scene}.querySelector('[data-pod-uid="${replacement.uid}"]')`);
+  assert.match(await evaluate(`${scene}.querySelector('[data-node="node-2"]').textContent`), /lost.*Node absent/);
+  await until(`${scene}.querySelector('[data-ledger]').textContent.includes(${JSON.stringify(replacement.uid)})`);
+  assert.match(await evaluate(`${scene}.querySelector('[data-ledger]').textContent`), /Markata teaching action/);
+  const lossAt = await evaluate("performance.now()");
+  // Mutations are serialized, so resume the stream if its bounded batch ended.
+  await evaluate(`${store}.startTraffic()`);
+  await until(`${store}.traffic.records.filter(r=>r.dispatchedAt>${lossAt}&&r.outcome).length>=2`);
+  const answers = await evaluate(`${store}.traffic.records.filter(r=>r.dispatchedAt>${lossAt}&&r.outcome).map(r=>r.outcome)`);
+  assert.ok(answers.every(answer => answer.status === 200 && after.some(pod => pod.uid === answer.servedBy?.uid)));
+  await evaluate(`${store}.stopTraffic("paused")`);
+  await capture("lost");
+  await evaluate(`${scene}.querySelector('[data-operation="restore-node"]').click()`);
+  await until(`!${store}.busy && ${store}.lab.state().nodeLoss===null && ${store}.lab.resourceSnapshot("nodes").length===3`);
+  assert.equal(await evaluate(`${store}.operationError`), null);
+  assert.deepEqual(await evaluate(`${store}.lab.snapshot()`), after, "restore preserves replacement Pod identities");
+  await until(`${scene}.querySelector('[data-node="node-2"]').dataset.lost==="false"`);
+  await capture("restored");
+  if (process.env.NODE_LOSS_CAPTURE_DIR) {
+    await writeFile(`${process.env.NODE_LOSS_CAPTURE_DIR}/evidence.json`, JSON.stringify({
+      before, after, answers, timeline: await evaluate(`${store}.timeline`),
+    }, null, 2) + "\n");
+  }
+  await evaluate(`${scene}.querySelector('[data-operation="lose-node-2"]').click()`);
+  await until(`!${store}.busy && ${store}.lab.state().nodeLoss?.phase==="replacements-observed"`);
+  assert.deepEqual(await evaluate(`${store}.lab.snapshot()`), after, "losing an empty restored worker creates no Pod");
+  assert.match(await evaluate(`${scene}.querySelector('[data-status]').textContent`), /no workload Pods.*no replacement/);
+  await evaluate(`${scene}.querySelector('[data-operation="restore-node"]').click()`);
+  await until(`!${store}.busy && ${store}.lab.state().nodeLoss===null`);
+  await evaluate(`${store}.perform("reset")`);
+  await until(`!${store}.lab`);
+  assert.equal(await evaluate(`${store}.traffic.running`), false);
+  const detached = await evaluate(`(()=>{const scene=${scene};const store=scene.store;scene.remove();return {subscribed:store.views.has(scene),frame:scene.frame}})()`);
+  assert.deepEqual(detached, { subscribed: false, frame: 0 }, "detached scene releases subscribers and animation loop");
+}
+
 async function checkRunningNotReady({ command, evaluate, until, requests, origin }) {
   await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });

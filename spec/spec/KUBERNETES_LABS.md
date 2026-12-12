@@ -10,6 +10,43 @@ not claim the proposed security gate is implemented.
 
 ## Engine boundary
 
+### Node-loss teaching action
+
+`k8s-scene` additionally admits `moment: node-loss` on a `readiness-pair`
+cluster. It reuses the two-Pod Deployment/Service, node lanes, observed
+UID-keyed cards, traffic and bounded evidence ledger. Existing moments and
+adapter callers remain unchanged.
+
+The typed adapter operations are `loseNode(name)` and `restoreNode(name)`,
+where name is an observed `node-2` or `node-3`; node-1 hosts the control plane
+and MUST be rejected. One node may be lost at a time. Node snapshots MUST come
+from a cluster-scoped Node informer, independently of Pod-derived placement
+and the configured lane names. A missing Node and a stopped server are
+different evidence.
+
+Loss MUST stop the selected simulated server, delete its Node API object to
+exclude it from this engine's scheduler, await observed Node absence, then
+explicitly delete only the currently observed fixed-workload Pods on that
+node with UID preconditions and explicit zero-grace deletion (the stopped
+kubelet cannot finalize graceful deletion). This is **Markata teaching eviction**:
+Webernetes 0.6.1 has no native node-lifecycle eviction and ignores cordon and
+NotReady for scheduling. Do not invent heartbeat/grace-period timers or claim
+kubelet/node-controller eviction. The native Deployment/ReplicaSet creates
+replacement Pods; completion requires the old UIDs absent, new UIDs Ready on
+remaining observed Nodes, and matching ready EndpointSlice entries.
+
+Restore MUST boot a fresh server at the same fixed node address and recreate
+the Node, awaiting Node observation. It does not move existing Pods back.
+The adapter owns restored server cleanup, rejects concurrent node actions,
+and permits at most 64 node actions per generation. Each action has one 15 s
+deadline across engine calls and observation; failure invalidates/closes the
+generation. Close cancels observation waits and guards restore continuations,
+with no subscriber emissions or engine timers after confirmed teardown.
+No model registry, new workload documents, autonomous coordinator, arbitrary
+targets, images or traffic URLs are added; marker-v1 budgets remain unchanged.
+The scene labels server stop, Node removal and teaching eviction separately
+from native Pod/endpoint evidence and shows the lost lane until restore.
+
 ### Experimental teaching-controller seam, version 1
 
 The separate `tools/kubernetes-labs/teaching.mjs` adapter MAY interpret a closed,
@@ -1098,6 +1135,7 @@ lane. Scenes for one cluster share its article-scoped store.
 | `traffic` | Which Pod answers each request? | Start, Send/Pause traffic, Start over |
 | `probe` | What happens to traffic when one probe fails? | Start, Send/Pause traffic, Fail/Restore probe on each Pod, Scrub recording, Start over |
 | `compare` | Same traffic, two clusters: what changes? | Start both, Send/Pause the same traffic to both, Fail/Restore Pod B's probe (right), Start over |
+| `node-loss` | Where do new Pods land when a node is lost? | Start, Send/Pause traffic, Take node-2/node-3 down, Restore lost node, Start over |
 
 Each scene shows an excerpt of the adapter fixture beside the stage: the
 Deployment's replica count and probe, the Service selector and ports, the
