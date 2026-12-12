@@ -332,6 +332,10 @@ an additive `kubernetes_labs_modes` array. List only implemented modes, in
 `off`, `static`, `interactive` order; full support yields
 `["off", "static", "interactive"]`. An off-only runtime MUST NOT advertise
 lab support. No runtime may advertise a mode before it is implemented.
+A runtime without lab support rejects a `kubernetes_labs` option as an unknown
+field, including `"off"`; hosts MUST read `kubernetes_labs_modes` from
+capabilities before sending the option, and omit it when the runtime does not
+advertise lab support.
 Results MUST include boolean `features.kubernetes_labs` (valid lab output in
 either enabled mode) and `features.kubernetes_labs_error` (lab diagnostics).
 Both are false when off or when no lab fences occur. Static output emits no
@@ -342,6 +346,10 @@ engine, article script, or license resource dependency.
 In enabled modes, standalone rendering MUST preserve surrounding Markdown on
 fence errors. Validate the entire scope's fence group before emitting any live
 component.
+Every fence whose language starts with `k8s-` in a scope belongs to that
+scope's lab group, including one whose name is unsupported; an unsupported
+name fails the group with `unsupported-fence` and counts toward fence
+ordinals like any other lab fence.
 If any fence fails, replace **every** lab fence in that scope, including
 definitions and otherwise valid fences, with exactly one bounded inline
 diagnostic at that fence's original position. A failing fence receives its
@@ -488,8 +496,10 @@ Linked delivery needs `script-src` permission for the local article and
 engine module URLs and `style-src` permission for the stylesheet; a same-origin
 host can use `'self'`. Inline delivery needs a matching nonce or hash for
 each inline module and style block; hosts may attach nonces to generated tags.
-For every emitted inline script or style, manifest `content` MUST be
-byte-identical UTF-8 to the emitted tag body, including notices and newlines.
+For every inline script or style emitted for a lab asset, manifest `content`
+MUST be byte-identical UTF-8 to the emitted tag body, including notices and
+newlines. This rule does not change how other bundled assets, such as Mermaid
+or Chart.js, are emitted today.
 Apply context-safe escaping (including any `</script` or `</style` rewriting)
 before assigning `content`; tag generation MUST NOT rewrite it afterward.
 Hosts compute CSP hashes from that exact content after JSON decoding, not
