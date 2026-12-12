@@ -133,11 +133,25 @@ function throwWithCleanup(primaryError, cleanupError, message) {
   throw new AggregateError([primaryError, cleanupError], message, { cause: primaryError });
 }
 
+function validateDefinition({ broken, replicas, readinessProbe, seed }, unsupported) {
+  const [option] = Object.keys(unsupported);
+  if (option !== undefined) throw new TypeError(`Unsupported Kubernetes lab option: ${option}`);
+  if (typeof readinessProbe !== "boolean") throw new TypeError("readinessProbe must be a boolean");
+  if (typeof broken !== "boolean") throw new TypeError("broken must be a boolean");
+  if (seed !== undefined && !Number.isSafeInteger(seed)) throw new TypeError("seed must be a safe integer");
+  if (readinessProbe) {
+    if (broken) throw new TypeError("The readiness-probe fixture does not support broken");
+    if (replicas !== undefined) throw new TypeError("The readiness-probe fixture does not support replicas");
+  } else if (replicas !== undefined && (!Number.isInteger(replicas) || replicas < 0 || replicas > 5)) {
+    throw new RangeError("Expected 0–5 fixture replicas");
+  }
+}
+
 export function openLab({
   broken = false,
-  replicas = 2,
+  replicas,
   readinessProbe = false,
-  seed = readinessProbe ? nextReadinessSeed++ : 42,
+  seed,
   onChange = () => {},
   onEvent = () => {},
   onError = () => {},
@@ -148,13 +162,15 @@ export function openLab({
   startupTimeout = startupTimeoutMs,
   requestTimeout = requestTimeoutMs,
   cleanupTimeout = cleanupTimeoutMs,
+  ...unsupported
 } = {}) {
-  if (!Number.isInteger(replicas) || replicas < 0 || replicas > 5) {
-    throw new RangeError("Expected 0–5 fixture replicas");
-  }
+  validateDefinition({ broken, replicas, readinessProbe, seed }, unsupported);
+  if (!readinessProbe) replicas ??= 2;
+  seed ??= readinessProbe ? nextReadinessSeed++ : 42;
   const cluster = clusterFactory({ seed, ...clusterOptions });
   const resources = Object.fromEntries(resourceKinds.map(kind => [kind, new Map()]));
   const subscribers = new Set();
+  const pendingWaits = new Set();
   const endpointSlices = resources.endpointslices;
   let service;
   let routingGeneration = 0;
@@ -171,8 +187,6 @@ export function openLab({
   let closed = false;
   let closeTask;
   let startupTask;
-  let resolveClosed;
-  const closedSignal = new Promise(resolve => { resolveClosed = resolve; });
 
   function snapshot() {
     return [...resources.pods.values()].map(pod => Object.freeze({
@@ -233,6 +247,7 @@ export function openLab({
       }
     }
     if (kind === "services" || kind === "endpointslices") updateRoutingState();
+    for (const wait of [...pendingWaits]) wait.check();
     const change = Object.freeze({ type: operation, kind, resource: cloneAndFreeze(value) });
     for (const listener of subscribers) {
       try { listener(change); }
@@ -319,13 +334,40 @@ export function openLab({
   function ensureOpen() {
     if (closed) throw new Error("Cluster is closed");
   }
-  async function waitForRoutingUntil(deadline, onTimeout) {
-    while (!state().ready) {
-      ensureOpen();
+  function boundedWait(deadline, onTimeout, start) {
+    return new Promise((resolve, reject) => {
+      if (closed) { reject(new Error("Cluster is closed")); return; }
       const remaining = deadline - Date.now();
-      if (remaining <= 0) throw onTimeout();
-      await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)));
-    }
+      if (remaining <= 0) { reject(onTimeout()); return; }
+      let settled = false;
+      const finish = (settle, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        pendingWaits.delete(wait);
+        settle(value);
+      };
+      const wait = { check() {}, close: () => finish(reject, new Error("Cluster is closed")) };
+      const timer = setTimeout(() => finish(reject, onTimeout()), remaining);
+      pendingWaits.add(wait);
+      wait.check = start(value => finish(resolve, value), error => finish(reject, error)) ?? wait.check;
+    });
+  }
+  function waitForObserved(predicate, deadline, onTimeout) {
+    if (!closed && predicate()) return Promise.resolve();
+    return boundedWait(deadline, onTimeout, resolve => {
+      const check = () => { if (predicate()) resolve(); };
+      check();
+      return check;
+    });
+  }
+  function raceBounded(promiseFactory, deadline, onTimeout) {
+    return boundedWait(deadline, onTimeout, (resolve, reject) => {
+      Promise.resolve().then(() => { ensureOpen(); return promiseFactory(); }).then(resolve, reject);
+    });
+  }
+  async function waitForRoutingUntil(deadline, onTimeout) {
+    await waitForObserved(() => state().ready, deadline, onTimeout);
     return state();
   }
   async function waitForConvergence(timeoutMs = convergenceTimeout) {
@@ -335,36 +377,10 @@ export function openLab({
   function updateEndpointSlice(event, value) {
     observe("endpointslices", event, value);
   }
-  async function waitForReadyPods(count, timeoutMs = convergenceTimeout) {
-    const deadline = Date.now() + timeoutMs;
-    while (snapshot().filter(pod => pod.ready).length !== count) {
-      ensureOpen();
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) throw new Error(`Timed out waiting for ${count} ready Pods`);
-      await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)));
-    }
+  function observedPodUIDs() {
+    return new Set([...resources.pods.values()].map(pod => pod.metadata?.uid ?? resourceKey(pod)));
   }
-  async function waitForEndpointCount(count, timeoutMs = convergenceTimeout) {
-    const deadline = Date.now() + timeoutMs;
-    while (endpointCount() < count) {
-      ensureOpen();
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) throw new Error(`Timed out waiting for ${count} ready Service endpoints`);
-      await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)));
-    }
-  }
-  function waitUntilClosedOrDeadline(promiseFactory, deadline, operation) {
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) return Promise.reject(timeoutError(operation, convergenceTimeout));
-    let timer;
-    const deadlinePromise = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(timeoutError(operation, convergenceTimeout)), remaining);
-    });
-    const closedPromise = closedSignal.then(() => { throw new Error("Cluster is closed"); });
-    return Promise.race([Promise.resolve().then(promiseFactory), closedPromise, deadlinePromise])
-      .finally(() => clearTimeout(timer));
-  }
-  async function deleteObservedPod(name) {
+  async function deleteObservedPod(name, deadline) {
     ensureOpen();
     if (readinessProbe) throw new Error("The readiness fixture has a fixed workload and Service");
     await ready;
@@ -373,28 +389,21 @@ export function openLab({
     const victim = [...resources.pods.values()].find(pod => pod.metadata?.name === name);
     if (!victim) throw new Error("Pod is not part of the currently observed fixed workload");
     const uid = victim.metadata?.uid ?? resourceKey(victim);
-    const deadline = Date.now() + convergenceTimeout;
+    deadline ??= Date.now() + convergenceTimeout;
     const operation = `Observed deletion of Pod ${name}`;
-    await waitUntilClosedOrDeadline(
-      () => cluster.api.corev1.deleteNamespacedPod({ namespace: "default", name }), deadline, operation,
+    const onTimeout = () => timeoutError(operation, convergenceTimeout);
+    await raceBounded(
+      () => cluster.api.corev1.deleteNamespacedPod({ namespace: "default", name }), deadline, onTimeout,
     );
-    while ([...resources.pods.values()].some(pod => (pod.metadata?.uid ?? resourceKey(pod)) === uid)) {
-      ensureOpen();
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) throw timeoutError(operation, convergenceTimeout);
-      await Promise.race([
-        new Promise(resolve => setTimeout(resolve, Math.min(100, remaining))),
-        closedSignal,
-      ]);
-    }
+    await waitForObserved(() => !observedPodUIDs().has(uid), deadline, onTimeout);
     return uid;
   }
   function close() {
     const startingClose = !closed;
     if (startingClose) {
       closed = true;
-      resolveClosed();
       subscribers.clear();
+      for (const wait of [...pendingWaits]) wait.close();
       // In 0.6.1 Cluster.close() cancels its context, then closes servers and
       // clears the clock. It does not await init(), so public teardown must wait
       // for init to settle; otherwise a delayed server.boot() can add clock work
@@ -438,6 +447,18 @@ export function openLab({
       throwWithCleanup(error, cleanupError, "Request timeout and cluster teardown failed");
     }
     throw error;
+  }
+  async function closingOnTimeout(operation, run) {
+    try { return await run(); }
+    catch (error) {
+      if (error?.code === "MARKATA_LAB_TIMEOUT" && !closed) {
+        try { await close(); }
+        catch (cleanupError) {
+          throwWithCleanup(error, cleanupError, `${operation} timeout and cluster teardown failed`);
+        }
+      }
+      throw error;
+    }
   }
   function guardInitContinuations() {
     for (const server of cluster.servers) {
@@ -569,18 +590,13 @@ export function openLab({
         probeFailed = failed;
         const deadline = Date.now() + convergenceTimeout;
         const expectedReady = !failed;
-        while (true) {
-          ensureOpen();
+        await waitForObserved(() => {
           const [pod] = snapshot();
-          if (pod?.phase === "Running" && pod.ready === expectedReady
+          return pod?.phase === "Running" && pod.ready === expectedReady
               && [...endpointSlices.values()].some(slice => slice.endpoints?.some(endpoint =>
-                endpoint.targetRef?.uid === pod.uid && endpoint.conditions?.ready === expectedReady))) {
-            return state();
-          }
-          const remaining = deadline - Date.now();
-          if (remaining <= 0) throw timeoutError("Readiness probe transition", convergenceTimeout);
-          await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)));
-        }
+                endpoint.targetRef?.uid === pod.uid && endpoint.conditions?.ready === expectedReady));
+        }, deadline, () => timeoutError("Readiness probe transition", convergenceTimeout));
+        return state();
       } finally {
         probeChanging = false;
       }
@@ -591,10 +607,14 @@ export function openLab({
       await ready;
       ensureOpen();
       if (!Number.isInteger(replicas) || replicas < 1 || replicas > 5) throw new RangeError("Expected 1–5 replicas");
-      await cluster.apply([fixture({ broken: isBroken, replicas })[0]]);
-      await waitForReadyPods(replicas);
+      return closingOnTimeout("Scale", async () => {
+        const deadline = Date.now() + convergenceTimeout;
+        const onTimeout = () => timeoutError("Scale", convergenceTimeout);
+        await raceBounded(() => cluster.apply([fixture({ broken: isBroken, replicas })[0]]), deadline, onTimeout);
+        await waitForObserved(() => snapshot().filter(pod => pod.ready).length === replicas, deadline, onTimeout);
+      });
     },
-    deletePod: deleteObservedPod,
+    deletePod: name => closingOnTimeout("Pod delete", () => deleteObservedPod(name)),
     async replacePod() {
       ensureOpen();
       if (readinessProbe) throw new Error("The readiness fixture has a fixed workload and Service");
@@ -602,7 +622,17 @@ export function openLab({
       ensureOpen();
       const victim = snapshot().find(pod => pod.ready);
       if (!victim) throw new Error("No ready pod to replace");
-      return deleteObservedPod(victim.name);
+      return closingOnTimeout("Pod replacement", async () => {
+        const deadline = Date.now() + convergenceTimeout;
+        const before = observedPodUIDs();
+        const removedUID = await deleteObservedPod(victim.name, deadline);
+        let replacementUID;
+        await waitForObserved(() => {
+          replacementUID = [...observedPodUIDs()].find(uid => !before.has(uid));
+          return replacementUID !== undefined;
+        }, deadline, () => timeoutError("Observed Pod replacement", convergenceTimeout));
+        return { removedUID, replacementUID };
+      });
     },
     async setBroken(nextBroken) {
       ensureOpen();
@@ -610,10 +640,13 @@ export function openLab({
       await ready;
       ensureOpen();
       isBroken = Boolean(nextBroken);
-      await cluster.apply([fixture({ broken: isBroken })[1]]);
-      if (isBroken) await waitForConvergence();
-      else await waitForEndpointCount(1);
-      return state();
+      return closingOnTimeout("Service selector change", async () => {
+        const deadline = Date.now() + convergenceTimeout;
+        const onTimeout = () => timeoutError("Service selector change", convergenceTimeout);
+        await raceBounded(() => cluster.apply([fixture({ broken: isBroken })[1]]), deadline, onTimeout);
+        await waitForObserved(() => isBroken ? state().ready : endpointCount() >= 1, deadline, onTimeout);
+        return state();
+      });
     },
     async request(target = "http://192.168.1.1:31003/") {
       ensureOpen();

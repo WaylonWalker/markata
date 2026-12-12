@@ -91,7 +91,8 @@ test("two actual clusters converge, route, repair, scale, replace a Pod and clos
     assert.throws(() => { before[0].name = "tampered"; }, TypeError);
     assert.notEqual(healthy.snapshot()[0].name, "tampered");
 
-    const replacedUID = await healthy.replacePod();
+    const { removedUID: replacedUID, replacementUID } = await healthy.replacePod();
+    assert.ok(healthy.snapshot().some(pod => pod.uid === replacementUID));
     await until(() => healthy.snapshot().filter(pod => pod.ready).length === 2
       && !healthy.snapshot().some(pod => pod.uid === replacedUID));
     assert.equal(new Set(healthy.snapshot().map(pod => pod.uid)).size, 2);
@@ -157,6 +158,198 @@ test("two actual clusters converge, route, repair, scale, replace a Pod and clos
   }
 });
 
+function controlledLab(options = {}) {
+  const callbacks = new Map();
+  const cluster = {
+    servers: [],
+    registerImage() {},
+    on() {},
+    async init() {},
+    informer(kind, callback) {
+      callbacks.set(kind, callback);
+      return { stop() {} };
+    },
+    async apply() {},
+    api: { corev1: { async deleteNamespacedPod() {} } },
+    async close() {},
+  };
+  const lab = openLab({ ...options, clusterFactory: () => cluster });
+  const pod = uid => ({
+    metadata: { name: `web-${uid}`, uid, labels: { app: "web" } },
+    status: { conditions: [{ type: "Ready", status: "True" }] },
+  });
+  return { lab, cluster, callbacks, pod };
+}
+
+test("definition options reject unsupported and conflicting inputs before construction", () => {
+  const invalid = [
+    { unknown: true }, { broken: "false" }, { readinessProbe: "true" }, { seed: 1.5 },
+    { readinessProbe: true, replicas: 1 }, { readinessProbe: true, broken: true },
+  ];
+  for (const options of invalid) {
+    let constructions = 0;
+    assert.throws(() => openLab({
+      ...options, clusterFactory: () => { constructions++; throw new Error("constructed"); },
+    }), TypeError);
+    assert.equal(constructions, 0);
+  }
+});
+
+test("observation waits own one timer and settle on the informer event without polling", async t => {
+  const { lab, callbacks } = controlledLab();
+  await lab.ready;
+  const nativeSetTimeout = globalThis.setTimeout;
+  let timers = 0;
+  t.mock.method(globalThis, "setTimeout", (...args) => { timers++; return nativeSetTimeout(...args); });
+  try {
+    const waiting = lab.waitForConvergence(500);
+    assert.equal(timers, 1);
+    let settled = false;
+    waiting.then(() => { settled = true; });
+    callbacks.get("services")("add", { metadata: { name: "web", uid: "service" } });
+    callbacks.get("endpointslices")("add", {
+      metadata: { name: "web", uid: "slice", labels: { "kubernetes.io/service-name": "web" },
+        ownerReferences: [{ kind: "Service", name: "web", uid: "service" }] },
+      endpoints: [],
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(settled, true, "an event must resolve the wait before a polling interval");
+    await waiting;
+    assert.equal(timers, 1);
+    const pending = lab.scale(2);
+    await new Promise(resolve => setImmediate(resolve));
+    await lab.close();
+    await assert.rejects(pending, /closed/);
+  } finally {
+    await lab.close();
+  }
+});
+
+test("repeated deletes do not attach reactions to a lab-lifetime promise", async t => {
+  const { lab, cluster, callbacks, pod } = controlledLab();
+  await lab.ready;
+  const reactions = new Map();
+  const nativeThen = Promise.prototype.then;
+  t.mock.method(Promise.prototype, "then", function (...args) {
+    reactions.set(this, (reactions.get(this) ?? 0) + 1);
+    return nativeThen.apply(this, args);
+  });
+  try {
+    for (let index = 0; index < 12; index++) {
+      const victim = pod(String(index));
+      callbacks.get("pods")("add", victim);
+      cluster.api.corev1.deleteNamespacedPod = async () => callbacks.get("pods")("delete", victim);
+      assert.equal(await lab.deletePod(victim.metadata.name), String(index));
+    }
+    assert.ok([...reactions.values()].every(count => count < 12),
+      "completed operations must not accumulate reactions on the close signal");
+  } finally {
+    t.mock.restoreAll();
+    await lab.close();
+  }
+});
+
+test("Pod delete and replacement timeouts close the lab", async () => {
+  for (const operation of ["delete", "replace"]) {
+    const { lab, cluster, callbacks, pod } = controlledLab({ convergenceTimeout: 30 });
+    await lab.ready;
+    const victim = pod("old");
+    callbacks.get("pods")("add", victim);
+    if (operation === "delete") cluster.api.corev1.deleteNamespacedPod = () => new Promise(() => {});
+    else cluster.api.corev1.deleteNamespacedPod = async () => callbacks.get("pods")("delete", victim);
+    let closes = 0;
+    cluster.close = async () => { closes++; };
+    try {
+      await assert.rejects(operation === "delete" ? lab.deletePod("web-old") : lab.replacePod(),
+        error => error.code === "MARKATA_LAB_TIMEOUT");
+      assert.equal(closes, 1);
+      await assert.rejects(lab.scale(1), /closed/);
+    } finally {
+      await lab.close();
+    }
+  }
+});
+
+test("Pod timeout keeps the primary error when cleanup fails", async () => {
+  const { lab, cluster, callbacks, pod } = controlledLab({ convergenceTimeout: 20 });
+  await lab.ready;
+  callbacks.get("pods")("add", pod("old"));
+  cluster.api.corev1.deleteNamespacedPod = () => new Promise(() => {});
+  cluster.close = async () => { throw new Error("cleanup failed"); };
+  await assert.rejects(lab.deletePod("web-old"), error => error instanceof AggregateError
+    && error.cause.code === "MARKATA_LAB_TIMEOUT" && /cleanup failed/.test(String(error.errors[1])));
+  cluster.close = async () => {};
+  await lab.close();
+});
+
+test("replacePod resolves only with a newly observed UID, not another existing Pod", async () => {
+  const { lab, cluster, callbacks, pod } = controlledLab();
+  await lab.ready;
+  const victim = pod("old");
+  callbacks.get("pods")("add", victim);
+  callbacks.get("pods")("add", pod("survivor"));
+  cluster.api.corev1.deleteNamespacedPod = async () => callbacks.get("pods")("delete", victim);
+  try {
+    let settled = false;
+    const replacing = lab.replacePod().then(value => { settled = true; return value; });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(settled, false);
+    callbacks.get("pods")("add", pod("new"));
+    assert.deepEqual(await replacing, { removedUID: "old", replacementUID: "new" });
+  } finally {
+    await lab.close();
+  }
+});
+
+test("scale and selector mutations share one API-plus-observation deadline and close on timeout", async () => {
+  for (const operation of ["scale", "selector"]) {
+    for (const stalledAPI of [true, false]) {
+      const { lab, cluster } = controlledLab({ convergenceTimeout: 40 });
+      await lab.ready;
+      cluster.apply = () => stalledAPI ? new Promise(() => {})
+        : new Promise(resolve => setTimeout(resolve, 30));
+      let closes = 0;
+      cluster.close = async () => { closes++; };
+      const started = Date.now();
+      try {
+        const mutation = operation === "scale" ? lab.scale(2) : lab.setBroken(false);
+        await assert.rejects(Promise.race([
+          mutation,
+          new Promise((_, reject) => setTimeout(() => reject(new Error("unbounded mutation")), 200)),
+        ]), error => error.code === "MARKATA_LAB_TIMEOUT");
+        assert.ok(Date.now() - started < 180);
+        assert.equal(closes, 1);
+      } finally {
+        await lab.close();
+      }
+    }
+  }
+});
+
+test("API elapsed time is deducted from scale and selector observation budgets", async t => {
+  for (const operation of ["scale", "selector"]) {
+    const { lab, cluster } = controlledLab({ convergenceTimeout: 40 });
+    await lab.ready;
+    let now = 1000;
+    const delays = [];
+    const nativeSetTimeout = globalThis.setTimeout;
+    t.mock.method(Date, "now", () => now);
+    t.mock.method(globalThis, "setTimeout", (callback, delay, ...args) => {
+      delays.push(delay);
+      return nativeSetTimeout(callback, delay, ...args);
+    });
+    cluster.apply = async () => { now += 30; };
+    try {
+      await assert.rejects(operation === "scale" ? lab.scale(2) : lab.setBroken(false),
+        error => error.code === "MARKATA_LAB_TIMEOUT");
+      assert.deepEqual(delays.slice(0, 2), [40, 10]);
+    } finally {
+      t.mock.restoreAll();
+      await lab.close();
+    }
+  }
+});
+
 test("closing a cluster cancels pending scaling and settles teardown", { timeout: 30000 }, async () => {
   let updates = 0;
   const lab = await openLab({ onChange: () => updates++ });
@@ -193,6 +386,7 @@ test("deletePod bounds a stalled API delete with its informer convergence deadli
   try {
     await lab.ready;
     await lab.waitForConvergence();
+    await until(() => lab.snapshot().length > 0);
     const startedAt = Date.now();
     const deleting = lab.deletePod(lab.snapshot()[0].name);
     await apiDeleteStarted.promise;
@@ -219,6 +413,7 @@ test("closing during a stalled API delete settles the pending delete caller", { 
   try {
     await lab.ready;
     await lab.waitForConvergence();
+    await until(() => lab.snapshot().length > 0);
     const deleting = lab.deletePod(lab.snapshot()[0].name);
     await apiDeleteStarted.promise;
     const closeStartedAt = Date.now();

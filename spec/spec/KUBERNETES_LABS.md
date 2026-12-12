@@ -75,11 +75,23 @@ stale state.
 The typed `deletePod(name)` operation only accepts a Pod name in the current
 observed fixed workload. It waits for the informer delete before resolving;
 one convergence deadline covers both the API delete request and the observed
-delete wait. Closing the lab rejects a pending delete wait. Replica
-replacement is reported only when the Pod informer later observes the new
-Pod and UID. Scaling and Service selector changes continue to wait for their
-corresponding observed state. These operations are bounded to the fixed
+delete wait. `replacePod()` selects a ready Pod and resolves with
+`{ removedUID, replacementUID }` only after its deletion and a new Pod UID
+absent from the pre-delete snapshot have both been observed. The replacement
+need not yet be ready. One absolute convergence deadline covers the API call
+and all observations for deletion, replacement, scaling, and selector changes.
+A timeout closes the lab to cancel engine work; cleanup failures remain
+visible alongside the primary timeout. Closing rejects every pending wait.
+Each wait owns one timer and one removable pending entry, checks observations
+on informer events, and never polls or subscribes to a lab-lifetime promise.
+These operations are bounded to the fixed
 fixture and do not accept arbitrary manifests, images, or commands.
+
+Before constructing a cluster, reject unknown lab options, non-boolean
+`broken`/`readinessProbe`, non-safe-integer seeds, and replicas outside 0–5.
+The readiness fixture rejects explicit replicas and `broken: true`.
+Default readiness seeds remain distinct. Test-only cluster construction and
+timeout hooks remain supported; this does not widen author-facing inputs.
 
 The runtime fixture starts two clusters with three default nodes each. It confirmed two ready healthy endpoints, zero broken endpoints, HTTP 200 on the healthy NodePort, and `ECONNREFUSED` on the broken selector, including with zero matching Pods. The empty-endpoint slice enables Send once its informer event arrives; absence of a route event remains pending. Updating the selector restored HTTP 200 without replacing the cluster. Scaling, Pod deletion/replacement, frozen snapshots, paired operation settlement, dispose during actual init, delayed real node boot teardown, startup timeout, a single-deadline route-plus-fetch timeout, dispose during a delayed actual fetch, pending-work teardown, and post-close subscriber silence are covered by tests. Chromium network observation starts before the first app navigation; the run also exercised scale, close/reset, restart, and recorded zero external requests from the first navigation onward. These results apply to the fixed fixture only. Seeded randomness alone does not guarantee deterministic replay; test clock controls and scheduling separately.
 
