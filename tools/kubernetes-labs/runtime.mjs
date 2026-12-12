@@ -107,6 +107,13 @@ function networkCode(error) {
   return null;
 }
 
+function requestID(request) {
+  const ids = Object.entries(request?.header ?? {})
+    .filter(([name]) => name.toLowerCase() === "x-webernetes-request-id")
+    .flatMap(([, value]) => Array.isArray(value) ? value : [value]);
+  return ids.length === 1 && typeof ids[0] === "string" && ids[0].length > 0 ? ids[0] : null;
+}
+
 function timeoutError(operation, timeoutMs) {
   const error = new Error(`${operation} timed out after ${timeoutMs} ms`);
   error.code = "MARKATA_LAB_TIMEOUT";
@@ -183,6 +190,13 @@ export function openLab({
   let probeFailed = false;
   let probeChanging = false;
   let lastRequest = null;
+  let requestInFlight = false;
+  let requestDispatched = false;
+  let activeRequestID = null;
+  let responseEvidence = null;
+  let responseEvidenceAmbiguous = false;
+  let matchingRequests = 0;
+  let matchingResponses = 0;
   const informers = [];
   let closed = false;
   let closeTask;
@@ -328,8 +342,9 @@ export function openLab({
     });
   }
   function captureRequest(result) {
-    if (readinessProbe) lastRequest = Object.freeze({ ...result });
-    return result;
+    const captured = cloneAndFreeze(result);
+    if (readinessProbe) lastRequest = captured;
+    return captured;
   }
   function ensureOpen() {
     if (closed) throw new Error("Cluster is closed");
@@ -524,9 +539,21 @@ export function openLab({
       cluster.registerImage(HttpImage);
     }
     cluster.on("request", event => {
+      if (!closed && requestDispatched && event.request?.url?.href === "http://192.168.1.1:31003/") {
+        matchingRequests++;
+        activeRequestID = requestID(event.request);
+        if (matchingRequests !== 1 || activeRequestID === null) responseEvidenceAmbiguous = true;
+      }
       if (!closed) onEvent(Object.freeze({ type: "request", code: networkCode(event.error), latencyMs: event.latencyMs }));
     });
     cluster.on("response", event => {
+      if (!closed && requestDispatched && event.request?.url?.href === "http://192.168.1.1:31003/"
+        && activeRequestID !== null && requestID(event.request) === activeRequestID) {
+        matchingResponses++;
+        const pods = event.chain?.filter(hop => hop.type === "pod") ?? [];
+        if (matchingResponses !== 1 || pods.length !== 1) responseEvidenceAmbiguous = true;
+        responseEvidence = cloneAndFreeze(pods[0]?.resource?.metadata ?? null);
+      }
       if (!closed) onEvent(Object.freeze({ type: "response", status: event.response?.status ?? null,
         code: networkCode(event.error), latencyMs: event.latencyMs }));
     });
@@ -650,42 +677,60 @@ export function openLab({
     },
     async request(target = "http://192.168.1.1:31003/") {
       ensureOpen();
+      if (requestInFlight) throw new Error("A simulated request is already in flight");
       if (target !== "http://192.168.1.1:31003/") {
         throw new Error("External and caller-supplied network targets are disabled");
       }
+      requestInFlight = true;
       const deadline = Date.now() + requestTimeout;
       try {
-        await withDeadline(() => ready, deadline, "Simulated request", requestTimeout);
-      } catch (error) {
-        if (error.code === "MARKATA_LAB_TIMEOUT") await closeAfterRequestTimeout(error);
-        throw error;
-      }
-      while (true) {
         try {
-          await waitForRoutingUntil(deadline,
-            () => timeoutError("Simulated request", requestTimeout));
-          ensureOpen();
+          await withDeadline(() => ready, deadline, "Simulated request", requestTimeout);
         } catch (error) {
           if (error.code === "MARKATA_LAB_TIMEOUT") await closeAfterRequestTimeout(error);
           throw error;
         }
-        let response;
-        try {
-          response = await withDeadline(() => {
+        while (true) {
+          try {
+            await waitForRoutingUntil(deadline,
+              () => timeoutError("Simulated request", requestTimeout));
             ensureOpen();
-            // Informer callbacks run on the same JavaScript thread. Check route
-            // evidence and dispatch synchronously so a Service change cannot
-            // slip between the guard and the engine request.
-            if (!state().ready) return routeInvalidatedBeforeDispatch;
-            return cluster.fetch(target);
-          }, deadline, "Simulated request", requestTimeout);
-        } catch (error) {
-          if (closed) throw new Error("Cluster is closed", { cause: error });
-          if (error.code === "MARKATA_LAB_TIMEOUT") await closeAfterRequestTimeout(error);
-          return captureRequest({ status: null, body: "", error: String(error), code: networkCode(error) });
+          } catch (error) {
+            if (error.code === "MARKATA_LAB_TIMEOUT") await closeAfterRequestTimeout(error);
+            throw error;
+          }
+          let response;
+          try {
+            response = await withDeadline(() => {
+              ensureOpen();
+              // Informer callbacks run on the same JavaScript thread. Check route
+              // evidence and dispatch synchronously so a Service change cannot
+              // slip between the guard and the engine request.
+              if (!state().ready) return routeInvalidatedBeforeDispatch;
+              requestDispatched = true;
+              return cluster.fetch(target);
+            }, deadline, "Simulated request", requestTimeout);
+          } catch (error) {
+            if (closed) throw new Error("Cluster is closed", { cause: error });
+            if (error.code === "MARKATA_LAB_TIMEOUT") await closeAfterRequestTimeout(error);
+            return captureRequest({ status: null, body: "", error: String(error), code: networkCode(error), servedBy: null });
+          }
+          if (response === routeInvalidatedBeforeDispatch) continue;
+          const evidence = responseEvidenceAmbiguous ? null : responseEvidence;
+          const servedBy = evidence?.uid && evidence?.name
+            ? snapshot().find(pod => pod.uid === evidence.uid && pod.name === evidence.name)
+            : null;
+          return captureRequest({ status: response.status, body: response.body, error: null, code: null,
+            servedBy: servedBy ? { uid: servedBy.uid, name: servedBy.name } : null });
         }
-        if (response === routeInvalidatedBeforeDispatch) continue;
-        return captureRequest({ status: response.status, body: response.body, error: null, code: null });
+      } finally {
+        requestInFlight = false;
+        requestDispatched = false;
+        activeRequestID = null;
+        responseEvidence = null;
+        responseEvidenceAmbiguous = false;
+        matchingRequests = 0;
+        matchingResponses = 0;
       }
     },
   };
