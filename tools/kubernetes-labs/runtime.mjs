@@ -6,7 +6,7 @@ const requestTimeoutMs = 15000;
 const cleanupTimeoutMs = 5000;
 const routeInvalidatedBeforeDispatch = Symbol("route-invalidated-before-dispatch");
 let nextReadinessSeed = 42;
-const resourceKinds = Object.freeze(["pods", "deployments", "replicasets", "services", "endpointslices"]);
+const resourceKinds = Object.freeze(["pods", "deployments", "replicasets", "services", "endpointslices", "nodes"]);
 
 function cloneAndFreeze(value) {
   if (Array.isArray(value)) return Object.freeze(value.map(cloneAndFreeze));
@@ -38,6 +38,7 @@ function sameResourceIdentity(current, incoming) {
 }
 
 function isFixedResource(kind, value) {
+  if (kind === "nodes") return ["node-1", "node-2", "node-3"].includes(value.metadata?.name);
   if (value.metadata?.namespace && value.metadata.namespace !== "default") return false;
   switch (kind) {
     case "pods": return value.metadata?.labels?.app === "web";
@@ -212,9 +213,14 @@ export function openLab({
   let matchingRequests = 0;
   let matchingResponses = 0;
   const informers = [];
+  const networkListeners = [];
   let closed = false;
   let closeTask;
   let startupTask;
+  let nodeLoss = null;
+  let nodeChanging = false;
+  let nodeActions = 0;
+  let nodeTask;
 
   function snapshot() {
     return [...resources.pods.values()].map(pod => Object.freeze({
@@ -348,7 +354,8 @@ export function openLab({
       // A known Service plus an EndpointSlice informer event is enough
       // to enable a request. Zero matching endpoints is a meaningful result.
       ready: !closed && routingInitialized && Boolean(service),
-      nodeCount: cluster.servers.length,
+      nodeCount: resources.nodes.size,
+      nodeLoss,
       ...(readinessProbe && {
         probeResponseStatus: probeFailed || failingProbePods.size ? 503 : 200,
         failingProbePods: Object.freeze([...failingProbePods].sort()),
@@ -448,6 +455,8 @@ export function openLab({
       closed = true;
       subscribers.clear();
       probeSubscribers.clear();
+      for (const [event, listener] of networkListeners) cluster.off?.(event, listener);
+      networkListeners.length = 0;
       for (const wait of [...pendingWaits]) wait.close();
       // In 0.6.1 Cluster.close() cancels its context, then closes servers and
       // clears the clock. It does not await init(), so public teardown must wait
@@ -464,6 +473,7 @@ export function openLab({
         : Promise.resolve();
       const cleanupTask = (async () => {
         await settleStartup;
+        await nodeTask?.catch(() => {});
         const stops = [
           Promise.resolve().then(() => cluster.close()),
           ...informers.map(informer => Promise.resolve().then(() => informer.stop())),
@@ -505,8 +515,8 @@ export function openLab({
       throw error;
     }
   }
-  function guardInitContinuations() {
-    for (const server of cluster.servers) {
+  function guardInitContinuations(servers = cluster.servers) {
+    for (const server of servers) {
       const kubelet = server.kubelet;
       let bootstrapping = false;
       // In 0.6.1 Kubelet.run() starts its runtime/status loops immediately after
@@ -568,15 +578,15 @@ export function openLab({
     } else {
       cluster.registerImage(HttpImage);
     }
-    cluster.on("request", event => {
+    const onRequest = event => {
       if (!closed && requestDispatched && event.request?.url?.href === "http://192.168.1.1:31003/") {
         matchingRequests++;
         activeRequestID = requestID(event.request);
         if (matchingRequests !== 1 || activeRequestID === null) responseEvidenceAmbiguous = true;
       }
       if (!closed) onEvent(Object.freeze({ type: "request", code: networkCode(event.error), latencyMs: event.latencyMs }));
-    });
-    cluster.on("response", event => {
+    };
+    const onResponse = event => {
       if (!closed && requestDispatched && event.request?.url?.href === "http://192.168.1.1:31003/"
         && activeRequestID !== null && requestID(event.request) === activeRequestID) {
         matchingResponses++;
@@ -587,14 +597,18 @@ export function openLab({
       if (!closed && readinessProbe && event.request?.url?.pathname === "/readyz") notifyProbeResult(event);
       if (!closed) onEvent(Object.freeze({ type: "response", status: event.response?.status ?? null,
         code: networkCode(event.error), latencyMs: event.latencyMs }));
-    });
+    };
+    for (const [event, listener] of [["request", onRequest], ["response", onResponse]]) {
+      cluster.on(event, listener);
+      networkListeners.push([event, listener]);
+    }
     await cluster.init();
     ensureOpen();
     for (const kind of resourceKinds) {
       const informer = cluster.informer(kind, (event, value) => {
         if (kind === "endpointslices") updateEndpointSlice(event, value);
         else observe(kind, event, value);
-      }, { namespace: "default", onError: error => { if (!closed) onError(error); } });
+      }, { ...(kind !== "nodes" && { namespace: "default" }), onError: error => { if (!closed) onError(error); } });
       informers.push(informer);
     }
     ensureOpen();
@@ -611,6 +625,103 @@ export function openLab({
       catch (cleanupError) { throwWithCleanup(primaryError, cleanupError, "Cluster startup and teardown failed"); }
       throw primaryError;
     });
+
+  async function changeNode(name, restoring) {
+    ensureOpen();
+    if (!["node-2", "node-3"].includes(name)) throw new TypeError("Expected non-control-plane node-2 or node-3");
+    if (nodeChanging) throw new Error("A node teaching action is in progress");
+    if (restoring ? nodeLoss?.node !== name : nodeLoss !== null) {
+      throw new Error(restoring ? "Node is not the lost teaching node" : "Restore the lost node before another loss");
+    }
+    if (nodeActions >= 64) throw new RangeError("Node teaching action budget exceeded");
+    nodeChanging = true;
+    try {
+      await ready;
+      ensureOpen();
+      const index = cluster.servers.findIndex(server => server.name === name);
+      if (index < 1 || (!restoring && ![...resources.nodes.values()].some(node => node.metadata.name === name))) {
+        throw new Error("Node is not currently observed in the fixed cluster");
+      }
+      nodeActions++;
+      const deadline = Date.now() + convergenceTimeout;
+      const onTimeout = () => timeoutError("Node teaching action", convergenceTimeout);
+      const call = run => raceBounded(run, deadline, onTimeout);
+      const observed = predicate => waitForObserved(predicate, deadline, onTimeout);
+      const setPhase = phase => {
+        ensureOpen();
+        nodeLoss = cloneAndFreeze({ ...nodeLoss, node: name, phase, provenance: "markata-model",
+          label: "Markata teaching action" });
+        notify();
+      };
+      nodeTask = (async () => {
+        const server = cluster.servers[index];
+        if (restoring) {
+          setPhase("restoring");
+          // Server.close() is irreversible in 0.6.1. Rebuild the same fixed
+          // server using that version's kubelet defaults, never a fourth node.
+          const replacement = new server.constructor(cluster, {
+            name, podCIDR: server.podCIDR, ipAddresses: server.ipAddresses, dnsConfig: server.dnsConfig,
+            kubeletConfiguration: {
+              syncFrequencyMs: 60000, clusterDNS: [cluster.dnsServiceIp], registryPullQPS: 5,
+              registryBurst: 10, serializeImagePulls: true, minimumGCAgeMs: 0,
+              maxPerPodContainerCount: 1, maxContainerCount: -1, nodeStatusMaxImages: 50,
+              clusterDomain: "cluster.local", crashLoopBackOff: clusterOptions.kubeletConfiguration?.crashLoopBackOff ?? {},
+              syncOnAnnotationOnlyChanges: clusterOptions.kubeletConfiguration?.syncOnAnnotationOnlyChanges ?? true,
+              manuallyTriggerReadinessProbeOnPodReconcile: clusterOptions.kubeletConfiguration?.manuallyTriggerReadinessProbeOnPodReconcile ?? true,
+              probeInitialDelayOnKubeletRestartMs: clusterOptions.kubeletConfiguration?.probeInitialDelayOnKubeletRestartMs,
+            },
+          });
+          cluster.servers[index] = replacement;
+          guardInitContinuations([replacement]);
+          await call(() => replacement.boot(cluster.ctx));
+          ensureOpen();
+          await call(() => cluster.api.corev1.createNode({ body: replacement.node }));
+          await observed(() => [...resources.nodes.values()].some(node => node.metadata.name === name));
+          ensureOpen();
+          nodeLoss = null;
+          notify();
+          return cloneAndFreeze({ node: name, restored: true });
+        }
+        const before = snapshot();
+        const victims = before.filter(pod => pod.node === name);
+        nodeLoss = cloneAndFreeze({ node: name, removedUIDs: victims.map(pod => pod.uid) });
+        setPhase("stopping-server");
+        await call(() => server.close());
+        setPhase("server-stopped");
+        await call(() => cluster.api.corev1.deleteNode({ name }));
+        await observed(() => ![...resources.nodes.values()].some(node => node.metadata.name === name));
+        setPhase("teaching-eviction");
+        for (const victim of victims) {
+          await call(() => cluster.api.corev1.deleteNamespacedPod({
+            namespace: "default", name: victim.name,
+            body: { gracePeriodSeconds: 0, preconditions: { uid: victim.uid } },
+          }));
+        }
+        const old = new Set(before.map(pod => pod.uid));
+        await observed(() => {
+          const pods = snapshot();
+          const replacements = pods.filter(pod => !old.has(pod.uid));
+          const nodes = new Set([...resources.nodes.values()].map(node => node.metadata.name));
+          const endpoints = currentEndpointSliceEntries().flatMap(([, slice]) => slice.endpoints ?? []);
+          return victims.every(victim => !pods.some(pod => pod.uid === victim.uid))
+            && replacements.length >= victims.length
+            && pods.length === before.length && pods.every(pod => pod.node !== name && nodes.has(pod.node) && pod.ready
+              && endpoints.some(endpoint => endpoint.targetRef?.uid === pod.uid && endpoint.conditions?.ready !== false));
+        });
+        setPhase("replacements-observed");
+        return cloneAndFreeze({ node: name, removedUIDs: victims.map(pod => pod.uid),
+          replacementUIDs: snapshot().filter(pod => !old.has(pod.uid)).map(pod => pod.uid) });
+      })();
+      try { return await nodeTask; }
+      catch (error) {
+        // Release the task before awaiting close, which itself owns this task.
+        nodeTask = undefined;
+        try { await close(); }
+        catch (cleanupError) { throwWithCleanup(error, cleanupError, "Node action and teardown failed"); }
+        throw error;
+      }
+    } finally { nodeChanging = false; }
+  }
 
   return {
     ready,
@@ -684,6 +795,8 @@ export function openLab({
     nodeNames() {
       return Object.freeze(cluster.servers.map(server => server.name).filter(Boolean).sort());
     },
+    loseNode: name => changeNode(name, false),
+    restoreNode: name => changeNode(name, true),
     async scale(replicas) {
       ensureOpen();
       if (readinessProbe) throw new Error("The readiness fixture has a fixed workload and Service");

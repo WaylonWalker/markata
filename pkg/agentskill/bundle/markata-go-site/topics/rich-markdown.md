@@ -365,6 +365,14 @@ creation/byte/work limits. Do not interpret Job/CronJob, PVC/PV, StatefulSet,
 CNPG or Longhorn YAML as native support or widen article allowlists. See
 `docs/guides/kubernetes-teaching-models.md` before changing that seam.
 
+For a node-loss scene, use `moment: node-loss` on `readiness-pair`. Label the
+server stop, Node API removal and explicit **Markata teaching eviction**
+separately from native ReplicaSet replacement and observed new Pod UIDs.
+This engine has no native node-lifecycle eviction; do not claim cordon,
+NotReady, grace-period detection or uninterrupted traffic. Restore creates a
+fresh Node/server without migrating existing Pods. Only node-2/node-3 are
+targets, one lost worker at a time. See `docs/guides/kubernetes-readiness-lab.md`.
+
 For build-time fixed selector sources, replace `fixture` with
 `source: {path: manifests/selector.yaml}` (or a directory). The path is relative
 to the Markdown post, not a public static asset or the site root. Directory

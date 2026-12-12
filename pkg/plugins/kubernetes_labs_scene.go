@@ -15,6 +15,7 @@ const (
 	labSceneTraffic   = "traffic"
 	labSceneProbe     = "probe"
 	labSceneCompare   = "compare"
+	labSceneNodeLoss  = "node-loss"
 	labSceneNodeLanes = 3
 )
 
@@ -114,6 +115,11 @@ func labSceneHighlight(words ...string) func(string) bool {
 }
 
 var labSceneSpecs = map[string]labSceneSpec{
+	labSceneNodeLoss: {
+		question: "Where do new Pods land when a node is lost?", yamlLabel: "Deployment web · native replacement",
+		excerpt: labSceneCompareYAML, full: labSceneDeploymentYAML,
+		highlight: labSceneHighlight("replicas:", "readinessProbe:"),
+	},
 	labSceneLifecycle: {
 		question: "What happens between Running and Ready?", yamlLabel: "Deployment web",
 		excerpt: labSceneLifecycleYAML, full: labSceneDeploymentYAML,
@@ -144,7 +150,7 @@ func parseLabScene(decoder *yaml.Decoder) (labFence, error) {
 	f := labFence{kind: labSceneKind, cluster: scene.Cluster, baseline: scene.Baseline, moment: scene.Moment, title: scene.Title}
 	spec, ok := labSceneSpecs[f.moment]
 	if !ok {
-		return labFence{}, errors.New("scene moment must be lifecycle, traffic, probe, or compare")
+		return labFence{}, errors.New("scene moment must be lifecycle, traffic, probe, compare, or node-loss")
 	}
 	if f.moment == labSceneCompare {
 		if !labClusterName.MatchString(f.baseline) {
@@ -196,6 +202,13 @@ func (f labFence) sceneComponent(attrs string) string {
 	spec := labSceneSpecs[f.moment]
 	var body, controls, fallback, subtitle string
 	switch f.moment {
+	case labSceneNodeLoss:
+		subtitle = `<p class="k8s-scene__sim">Simulated node loss. Markata stops the server, removes its Node, then explicitly evicts workload Pods. This is a teaching action, not native node-controller eviction.</p>`
+		body = labSceneRouteStage(false) + labSceneTape()
+		controls = labSceneControl("Start the cluster", "start", false) + labSceneControl("Send traffic", "traffic", false) +
+			labSceneControl("Take node-2 down", "lose-node-2", false) + labSceneControl("Take node-3 down", "lose-node-3", false) +
+			labSceneControl("Restore lost node", "restore-node", true)
+		fallback = `<li>Two Ready Pods occupy observed node lanes</li><li>The reader stops a non-control-plane simulated server</li><li>Markata removes the Node API object to exclude scheduling</li><li>Markata teaching eviction explicitly deletes affected workload Pods</li><li>The native ReplicaSet creates new Pod UIDs and the scheduler places them on remaining Nodes</li><li>Ready replacements enter the EndpointSlice; subsequent requests name the answering Pod</li><li>Restore boots the node again without moving existing Pods back</li>`
 	case labSceneLifecycle:
 		subtitle = `<p class="k8s-scene__sim">Simulated in your browser. Every step on this page comes from the engine.</p>`
 		body = labSceneLifecycleStage()

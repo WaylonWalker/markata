@@ -69,3 +69,11 @@ generated fence includes disabled Start and Reset labels with a JavaScript
 required explanation; they do not perform actions. The lab does not contact a
 real Kubernetes cluster. Map Reset returns the experiment lane to baseline.
 Reload the page to reset both article clusters.
+
+## When the node is lost too
+
+Continue with [the node-loss lesson](/node-loss/) to take a non-control-plane
+worker down, watch Markata's explicit teaching eviction remove affected
+Pods, and compare new UIDs on remaining nodes. That scene distinguishes the
+stopped server, observed Node absence, native replacement and restore;
+it does not claim this engine implements native node-lifecycle eviction.

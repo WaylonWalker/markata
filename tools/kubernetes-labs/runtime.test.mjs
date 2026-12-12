@@ -5,6 +5,140 @@ import { withBusyState } from "./busy.mjs";
 import { allSettledOrThrow } from "./pair.mjs";
 import { fixture, openLab } from "./runtime.mjs";
 
+test("node teaching loss evicts old UIDs, reschedules elsewhere and restores the server", { timeout: 90000 }, async () => {
+  let cluster;
+  const phases = [];
+  let lab;
+  let updates = 0;
+  lab = openLab({ readinessProbe: true, readinessReplicas: 2,
+    clusterFactory(options) { cluster = new Cluster(options); return cluster; },
+    onChange() { updates++; if (lab?.state().nodeLoss) phases.push(lab.state().nodeLoss.phase); },
+  });
+  try {
+    await lab.ready;
+    await until(() => lab.snapshot().length === 2 && lab.snapshot().every(pod => pod.ready) && lab.state().endpointCount === 2);
+    const before = lab.snapshot();
+    const victim = before.find(pod => pod.node !== "node-1");
+    assert.ok(victim);
+    const oldNode = lab.resourceSnapshot("nodes").find(node => node.metadata.name === victim.node);
+    assert.ok(oldNode, "Node observation is independent of workload placement");
+    assert.ok(Object.isFrozen(oldNode));
+    assert.equal(lab.resourceSnapshot("nodes").length, 3);
+    await assert.rejects(lab.loseNode("node-1"), /non-control-plane/);
+    await assert.rejects(lab.restoreNode(victim.node), /not the lost/);
+    const originalDelete = cluster.api.corev1.deleteNamespacedPod.bind(cluster.api.corev1);
+    cluster.api.corev1.deleteNamespacedPod = async options => {
+      assert.equal(lab.resourceSnapshot("nodes").some(node => node.metadata.name === victim.node), false);
+      assert.equal(lab.state().nodeLoss.phase, "teaching-eviction");
+      assert.ok(lab.snapshot().some(pod => pod.uid === victim.uid), "no replacement before explicit eviction");
+      assert.equal(options.body.preconditions.uid, victim.uid);
+      return originalDelete(options);
+    };
+    const loss = await lab.loseNode(victim.node);
+    cluster.api.corev1.deleteNamespacedPod = originalDelete;
+    assert.deepEqual(loss.removedUIDs, [victim.uid]);
+    assert.equal(loss.replacementUIDs.length, 1);
+    assert.ok(!before.some(pod => loss.replacementUIDs.includes(pod.uid)));
+    assert.ok(lab.snapshot().every(pod => pod.ready && pod.node !== victim.node));
+    assert.ok(phases.includes("server-stopped") && phases.includes("teaching-eviction"));
+    assert.equal(lab.state().nodeLoss.provenance, "markata-model");
+    assert.equal(lab.state().nodeCount, 2);
+    await assert.rejects(lab.loseNode("node-3"), /Restore the lost/);
+    const request = await lab.request();
+    assert.equal(request.status, 200);
+    assert.ok(lab.snapshot().some(pod => pod.uid === request.servedBy?.uid));
+    const surviving = lab.snapshot();
+    await lab.restoreNode(victim.node);
+    assert.equal(lab.state().nodeLoss, null);
+    assert.equal(lab.state().nodeCount, 3);
+    const restored = lab.resourceSnapshot("nodes").find(node => node.metadata.name === victim.node);
+    assert.ok(restored && restored.metadata.uid !== oldNode.metadata.uid);
+    assert.deepEqual(lab.snapshot(), surviving, "restore does not migrate existing Pods");
+  } finally { await lab.close(); }
+  assert.equal(cluster.clock.pendingTaskCount(), 0);
+  assert.equal(cluster.listenerCount("request"), 0);
+  assert.equal(cluster.listenerCount("response"), 0);
+  assert.ok(cluster.servers.every(server => server.ctx?.err()));
+  const closedUpdates = updates;
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(updates, closedUpdates, "no post-teardown listeners");
+  await assert.rejects(lab.loseNode("node-2"), /closed/);
+});
+
+test("an empty worker loss creates no replacement and restore accepts new placement", { timeout: 60000 }, async () => {
+  const lab = openLab();
+  try {
+    await lab.ready;
+    await until(() => lab.snapshot().length === 2 && lab.snapshot().every(pod => pod.ready) && lab.state().endpointCount === 2);
+    assert.equal(lab.snapshot().some(pod => pod.node === "node-3"), false);
+    const before = lab.snapshot();
+    const loss = await lab.loseNode("node-3");
+    assert.deepEqual(loss.removedUIDs, []);
+    assert.deepEqual(loss.replacementUIDs, []);
+    assert.deepEqual(lab.snapshot(), before);
+    await lab.restoreNode("node-3");
+    await lab.scale(5);
+    assert.ok(lab.snapshot().some(pod => pod.node === "node-3" && pod.ready), "restored kubelet runs new scheduled Pods");
+  } finally { await lab.close(); }
+});
+
+test("close during restore fences late boot and Node creation", { timeout: 60000 }, async t => {
+  let cluster;
+  let entered;
+  let release;
+  const started = new Promise(resolve => { entered = resolve; });
+  const delay = new Promise(resolve => { release = resolve; });
+  const lab = openLab({ clusterFactory(options) { cluster = new Cluster(options); return cluster; } });
+  try {
+    await lab.ready;
+    await until(() => lab.snapshot().length === 2 && lab.snapshot().every(pod => pod.ready) && lab.state().endpointCount === 2);
+    await lab.loseNode("node-3");
+    const prototype = Object.getPrototypeOf(cluster.servers[2]);
+    const boot = prototype.boot;
+    t.mock.method(prototype, "boot", async function(ctx) { entered(); await delay; return boot.call(this, ctx); });
+    const restoring = lab.restoreNode("node-3");
+    const result = restoring.then(value => ({ value }), error => ({ error }));
+    await started;
+    const closing = lab.close();
+    release();
+    await closing;
+    assert.match((await result).error.message, /closed/);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal(cluster.clock.pendingTaskCount(), 0);
+    assert.equal(lab.resourceSnapshot("nodes").some(node => node.metadata.name === "node-3"), false);
+  } finally { release?.(); await lab.close(); }
+});
+
+test("close cancels an in-flight node loss without late emissions", { timeout: 60000 }, async () => {
+  let cluster;
+  let release;
+  let entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  const delayed = new Promise(resolve => { release = resolve; });
+  let updates = 0;
+  const lab = openLab({ clusterFactory(options) { cluster = new Cluster(options); return cluster; },
+    onChange() { updates++; } });
+  try {
+    await lab.ready;
+    await until(() => lab.snapshot().every(pod => pod.ready) && lab.snapshot().length === 2);
+    const server = cluster.servers[1];
+    const original = server.close.bind(server);
+    server.close = async () => { entered(); await delayed; return original(); };
+    const losing = lab.loseNode("node-2");
+    const lossResult = losing.then(value => ({ value }), error => ({ error }));
+    await started;
+    await assert.rejects(lab.loseNode("node-3"), /in progress/);
+    const closing = lab.close();
+    release();
+    await closing;
+    assert.match((await lossResult).error.message, /closed/);
+    assert.equal(cluster.clock.pendingTaskCount(), 0);
+    const count = updates;
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal(updates, count);
+  } finally { release?.(); await lab.close(); }
+});
+
 async function until(predicate, timeout = 20000) {
   const end = Date.now() + timeout;
   while (Date.now() < end) {
@@ -71,7 +205,8 @@ test("two actual clusters converge, route, repair, scale, replace a Pod and clos
       assert.ok(Object.isFrozen(deployment));
       assert.ok(Object.isFrozen(deployment.spec));
       assert.throws(() => { deployment.spec.replicas = 99; }, TypeError);
-      assert.throws(() => lab.resourceSnapshot("nodes"), /Unsupported Kubernetes lab resource kind/);
+      assert.equal(lab.resourceSnapshot("nodes").length, 3);
+      assert.throws(() => lab.resourceSnapshot("secrets"), /Unsupported Kubernetes lab resource kind/);
     }
     assert.equal(healthy.resourceSnapshot("services")[0].spec.selector.app, "web");
     assert.equal(broken.resourceSnapshot("services")[0].spec.selector.app, "missing");

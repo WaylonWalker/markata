@@ -112,6 +112,33 @@ remain read-only.
 
 ## Tell the story with motion scenes
 
+For node-loss self-healing, use `moment: node-loss` on a `readiness-pair`
+cluster:
+
+```k8s-scene
+cluster: recovery
+moment: node-loss
+```
+
+```k8s-cluster
+name: recovery
+fixture: readiness-pair
+```
+
+**Take node-2 down** (or node-3) stops the simulated worker, removes
+its Node API object, then explicitly deletes affected workload Pods with UID
+preconditions and zero grace. This is labeled **Markata teaching eviction**,
+not native node-controller behavior: Webernetes 0.6.1 does not implement that
+controller and its scheduler ignores NotReady and cordon.
+
+The native ReplicaSet creates replacements; the scene shows new UIDs on
+remaining observed Nodes and traffic after ready EndpointSlice convergence.
+**Restore lost node** boots a fresh server and observes a new Node object,
+without moving existing Pods back. Node-1 hosts the control plane and cannot
+be targeted. Only one worker can be lost at a time; node actions are bounded
+to 15 seconds and 64 per generation. Traffic waits during node mutations.
+See the local `tools/kubernetes-labs/article/pages/node-loss.md` lesson.
+
 A `k8s-scene` fence places one small animated experiment next to the
 paragraph that explains it. Scenes use the two-Pod `readiness-pair` fixture.
 Use one cluster for the whole story, plus a second one for the comparison:
