@@ -313,3 +313,15 @@ These are illustrative values, not live telemetry.
 | Worker | 250 ms | Failing |
 
 :::
+
+## Native display mathematics
+
+The quadratic formula, rendered without a client-side math library:
+
+```math
+\frac{-b\pm\sqrt{b^2-4ac}}{2a}
+```
+
+```math
+\begin{pmatrix}a&b\\c&d\end{pmatrix}
+```

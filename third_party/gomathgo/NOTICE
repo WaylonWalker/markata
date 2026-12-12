@@ -1,0 +1,11 @@
+gomathgo
+Copyright 2026 Michał Głębowski
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The package fonts/stixtwo bundles the STIX Two Math typeface, version 2.13 b171
+(fonts/stixtwo/STIXTwoMath-Regular.otf), copyright 2001-2021 The STIX Fonts Project
+Authors (https://github.com/stipub/stixfonts), distributed under the SIL Open Font
+License 1.1; the license text is in fonts/stixtwo/OFL.txt. The file is unmodified.
+The font is used by the SVG output only; the library itself (package formula with
+MathML output) does not contain it.

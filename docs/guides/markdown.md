@@ -1025,6 +1025,16 @@ No syntax highlighting applied
 </code></pre>
 ```
 
+### Native display mathematics
+
+Use a `math` fence for a display equation written in the supported LaTeX math subset. Markata converts it to native MathML during Markdown rendering, with no math JavaScript or external service. Unsupported commands, style-bearing output, oversized formulas and invalid input remain escaped, readable code fences. Ordinary dollar amounts, inline code and other code languages are unchanged. Inline delimiters and equation references are not yet supported.
+
+~~~~markdown
+```math
+\frac{-b\pm\sqrt{b^2-4ac}}{2a}
+```
+~~~~
+
 ### Syntax Highlighting
 
 Specify the language after the opening fence for syntax highlighting:
