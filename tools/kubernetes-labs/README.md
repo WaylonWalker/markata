@@ -1,7 +1,8 @@
-# Kubernetes labs runtime spike (#2264)
+# Kubernetes labs runtime and article experiment
 
-This is an isolated maintainer experiment, not a Markata Markdown feature yet.
-See [the proposed spec](../../spec/spec/KUBERNETES_LABS.md).
+This package contains the fixed-fixture Webernetes runtime and the experimental
+Markata article hook. The hook is not enabled by default and is not a released
+site-author feature. See [the specification](../../spec/spec/KUBERNETES_LABS.md).
 
 From this directory, with Node 22+ and npm installed:
 
@@ -56,10 +57,10 @@ It uses the repository's existing esbuild version. Do not present this as a
 released feature, real kubectl/K9s access, real-cluster documentation import,
 or Kubernetes conformance.
 
-## Article acceptance lenses
+## Article acceptance and limits
 
-These are content design constraints for later renderer work, not features
-implemented by this spike:
+The article site now exercises fixed-fixture selector and topology views. Keep
+these constraints visible as the authoring and runtime work expands:
 
 1. A hands-on walkthrough may show simulated resource objects and requests.
    It must not claim kubectl/K9s command support; this engine has no real CLI.
@@ -67,19 +68,22 @@ implemented by this spike:
    examples. This spike has no credentials or real-cluster import path.
 3. An SRE postmortem may compare the two fixed fixtures. Timing is simulated,
    and this spike does not promise deterministic replay or production metrics.
-4. A prose-first overview may later let scroll state or buttons drive the
-   cluster. This standalone page is button-driven and is not integrated with
-   Markata articles. Prose must remain primary in any future author surface.
+4. A prose-first article may use explicit buttons to start a cluster, send a
+   request, or repair the fixed selector. Scroll and mount do not change state.
+   Prose remains the primary interface; topology views are compact evidence
+   placed where the explanation needs them.
 
-Any future renderer acceptance must also verify keyboard operation, screen
-reader status updates, narrow mobile layout, lazy loading on unrelated pages,
-and clear simulation labels before author-facing syntax is proposed.
+The article browser check covers keyboard activation and focus retention,
+polite live-status updates, narrow mobile layout, lazy loading on unrelated
+pages, and clear simulation labels. A manual screen-reader review remains
+open before broad public-authoring support.
 
 ## Render the experimental selector article
 
 The standalone spike above remains available. The separate `article/` site
-exercises the optional Markata hook. From this directory, rebuild its bundled
-engine and fixture comparison data after changes to the adapter or lockfile.
+exercises the optional Markata hook. It includes a selector troubleshooting
+lesson and a topology walkthrough. Rebuild its bundled engine and fixture
+comparison data after changes to the adapter or lockfile.
 
 ```sh
 npm ci
@@ -89,9 +93,12 @@ go build -o /tmp/markata-lab ../../cmd/markata-go
 npm run test:article
 ```
 
-The article test opens the generated ordinary page before the selector article.
-It checks lazy loading, removes both rollout views during repair, remounts
-fresh copies, and checks the real request result and the independent control.
+The article test opens the generated ordinary page before either lab article.
+It checks lazy loading, removes both selector views during repair, remounts
+fresh copies, compares healthy and broken topology fixtures, repairs the same
+incident cluster from a separate action, and checks that topology and compact
+views share the real request result. It also checks the mobile viewport and
+zero off-site requests.
 A normal site build uses the embedded assets without Node. Bundled runtime
 licenses and upstream NOTICE text ship beside the module in `LICENSES.txt`.
 Public author-configurable labs remain blocked on #2279.

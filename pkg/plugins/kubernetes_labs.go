@@ -20,11 +20,12 @@ const (
 	kubernetesLabHook = "experimental_kubernetes_labs"
 	labClusterKind    = "cluster"
 	labActionKind     = "action"
+	labTopologyKind   = "topology"
 	labPodLabel       = "web"
 )
 
 var (
-	labBlockPattern = regexp.MustCompile(`(?s)<pre><code class="language-k8s-(cluster|view|action)">(.*?)</code></pre>`)
+	labBlockPattern = regexp.MustCompile(`(?s)<pre><code class="language-k8s-(cluster|view|topology|action)">(.*?)</code></pre>`)
 	labClusterName  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 	//go:embed kubernetes_lab_assets
@@ -123,14 +124,18 @@ func parseLabFence(kind, body string) (labFence, error) {
 		if f.fixture != "selector-match" && f.fixture != "selector-mismatch" {
 			return f, errors.New("expected selector-match or selector-mismatch fixture")
 		}
-	case "view":
+	case "view", labTopologyKind:
 		var view struct{ Cluster, Title string }
 		if err := decoder.Decode(&view); err != nil {
 			return f, err
 		}
 		f.cluster, f.title = view.Cluster, view.Title
 		if f.title == "" {
-			f.title = "Service endpoints"
+			if kind == labTopologyKind {
+				f.title = "Cluster topology"
+			} else {
+				f.title = "Service endpoints"
+			}
 		}
 	case labActionKind:
 		var action struct{ Cluster, Operation string }
@@ -196,7 +201,7 @@ func renderLabFences(body string) (rendered string, live bool, err error) {
 		}
 		fences = append(fences, f)
 	}
-	startViews := make(map[string]bool)
+	startControls := make(map[string]bool)
 	referenced := make(map[string]bool)
 	for i, f := range fences {
 		if f.kind == labClusterKind {
@@ -206,13 +211,13 @@ func renderLabFences(body string) (rendered string, live bool, err error) {
 			return "", false, fmt.Errorf("k8s-%s fence %d: unknown cluster %q", f.kind, i+1, f.cluster)
 		}
 		referenced[f.cluster] = true
-		if f.kind == "view" {
-			startViews[f.cluster] = true
+		if f.kind == "view" || f.kind == labTopologyKind {
+			startControls[f.cluster] = true
 		}
 	}
 	for i, f := range fences {
-		if f.kind == labActionKind && !startViews[f.cluster] {
-			return "", false, fmt.Errorf("k8s-action fence %d: cluster %q needs a k8s-view fence to start it", i+1, f.cluster)
+		if f.kind == labActionKind && !startControls[f.cluster] {
+			return "", false, fmt.Errorf("k8s-action fence %d: cluster %q needs a k8s-view or k8s-topology fence to start it", i+1, f.cluster)
 		}
 	}
 	for i, f := range fences {
@@ -245,11 +250,42 @@ func (f labFence) component(fixture string) string {
 			label = "Repair Service selector"
 			fallback = "The repair sets the Service selector to app: web."
 		}
-		return fmt.Sprintf(`<markata-k8s-action %s data-operation=%q><span data-control=%q>%s</span> <output></output></markata-k8s-action>`, attrs, f.operation, label, fallback)
+		return fmt.Sprintf(`<markata-k8s-action %s data-operation=%q><span data-control=%q aria-disabled="true">%s</span> <span data-reason>Interactive controls require JavaScript.</span> <output></output></markata-k8s-action>`, attrs, f.operation, label, fallback)
 	}
 	selector := labPodLabel
+	routeExpectation := "Fixture expectation: app: web matches the web workload. Pod labels and per-Pod EndpointSlice targets are not exposed."
 	if fixture == "selector-mismatch" {
 		selector = "missing"
+		routeExpectation = "Fixture expectation: app: missing matches no web Pods. Pod labels and per-Pod EndpointSlice targets are not exposed."
+	}
+	if f.kind == labTopologyKind {
+		return fmt.Sprintf(`<markata-k8s-topology %s>
+<figure class="k8s-topology">
+  <figcaption>
+    <small>Simulated cluster · %s</small>
+    <h3>%s</h3>
+    <p>Pod snapshots show the default namespace’s web workload. Requests stay inside the fixed simulation.</p>
+  </figcaption>
+  <div class="k8s-topology__controls">
+    <span class="k8s-topology__phase" data-phase data-state="idle">Idle</span>
+    <span data-control="Start cluster" data-operation="start" aria-disabled="true">Start cluster</span>
+    <span data-control="Send simulated request" data-operation="request" aria-disabled="true">Send simulated request</span>
+    <span data-reason>Interactive controls require JavaScript.</span>
+  </div>
+  <output data-topology-status role="status" aria-live="polite">Initial configuration · no cluster has been started.</output>
+  <section class="k8s-topology__service">
+    <h4>Service web</h4>
+    <dl>
+      <div><dt>Fixture port mapping</dt><dd>NodePort · 80 → 8080 · 31003</dd></div>
+      <div><dt>Selector</dt><dd data-selector>app: %s</dd></div>
+      <div><dt>Ready endpoints</dt><dd data-count>Not observed</dd></div>
+    </dl>
+  </section>
+  <p class="k8s-topology__last-success">Last successful request: <span data-last-success>Unsent</span></p>
+  <p class="k8s-topology__route" data-route>%s</p>
+  <div class="k8s-topology__nodes" data-nodes><p>Pod placement appears after the cluster starts.</p></div>
+</figure>
+</markata-k8s-topology>`, attrs, f.cluster, html.EscapeString(f.title), selector, html.EscapeString(routeExpectation))
 	}
 	return fmt.Sprintf(`<markata-k8s-view %s><figure><figcaption><small>Simulated cluster · %s</small><strong>%s</strong></figcaption><dl><div><dt>Service selector</dt><dd data-selector>app: %s</dd></div><div><dt>Ready endpoints</dt><dd data-count>—</dd></div><div><dt>Latest request</dt><dd data-result data-state="unsent">Unsent</dd></div><div><dt>Last successful request</dt><dd data-last-success>Unsent</dd></div></dl><span data-control="Start cluster"></span> <output>Initial configuration</output></figure></markata-k8s-view>`, attrs, f.cluster, html.EscapeString(f.title), selector)
 }

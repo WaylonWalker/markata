@@ -27,6 +27,58 @@ The experiment uses two fixed Webernetes fixtures. Public author-configurable
 labs remain blocked on network isolation and manifest and resource validation.
 [Release gate #2279](https://github.com/WaylonWalker/markata/issues/2279)
 
+## Explore Pod placement and Service selection
+
+The local article site also includes a two-cluster topology walkthrough at
+`/topology/`. The `k8s-topology` fence shows the Pods listed by the adapter,
+their observed node names and readiness, the Service selector, and the ready
+EndpointSlice count. The healthy and incident views each include a Start
+button and a Send simulated request button. Whenever the current Service
+selector matches `app: web`, including after repair, Send waits until the
+EndpointSlice count equals the Ready Pod snapshot. The unmatched selector can
+settle at zero endpoints, so Send stays available and readers can observe the
+failure. While a cluster starts, focus moves to its live status when the Start
+control disappears. During a request, its control stays in the tab order but
+blocks repeat activation. The operation's live status announces request and
+selector repair failures even when the selector changed before endpoint
+convergence failed. A connection refusal does not imply that the observed
+endpoint count is zero.
+
+Topology Send controls and standalone `k8s-action` request controls share one
+request gate for the named cluster. Both wait for a Service, an EndpointSlice,
+and the full Pod snapshot for the selected fixture. If the Service selector
+matches `app: web`, the endpoint count must match the Ready Pod count. If it
+does not match, the observed count must be zero; Send then stays available so
+readers can see the failure. An unready probe fixture can also send when its
+Pod is observed but not Ready and the endpoint count is zero. A short reason
+appears beside a blocked action and is announced to assistive technology. The
+request is checked again when it is dispatched, so an old or directly
+triggered control cannot skip the evidence checks.
+
+Use this fence to place the live topology at the point where the prose explains
+it:
+
+````markdown
+```k8s-topology
+cluster: incident
+title: Service selector and Pod placement
+```
+````
+
+The optional `title` is plain text and is HTML-escaped. A cluster definition
+with `fixture: selector-match` or `fixture: selector-mismatch` is still
+required. Topology views that reference the same cluster name share state with
+each other and with `k8s-view` and `k8s-action` fences in that article.
+
+The topology is intentionally evidence-limited. It shows an endpoint count but
+does not connect the Service to an individual Pod because the adapter does not
+expose endpoint targets. Selector relationship text is derived from the
+fixed-fixture rule and marked expected; Pod snapshots show only reported Pod
+names, phases, and readiness. Node names appear only when a Pod snapshot
+reports them; the component summarizes how many node names appear in snapshots.
+It does not report Deployment ownership, probes, events, logs, latency, production
+metrics, or real cluster state.
+
 ## Place controls in Markdown
 
 Enable the experimental hook in the local site's configuration.
@@ -37,10 +89,11 @@ hooks = ["default", "experimental_kubernetes_labs"]
 ```
 
 Place a view where readers first encounter the Service. Put its actions beside
-the paragraphs that explain them. Each view includes a start button. Every
-cluster used by an action needs at least one view so readers can start it. A
-cluster definition that no view or action uses is a build error. Definitions
-can appear after their references.
+the paragraphs that explain them. Both `k8s-view` and `k8s-topology` include a
+start button. Every cluster used by an action needs at least one of these
+start-capable views, so a topology fence can start a cluster used by a separate
+action without a redundant `k8s-view`. A cluster definition that no view or
+action uses is a build error. Definitions can appear after their references.
 
 ````markdown
 ```k8s-view
@@ -77,6 +130,7 @@ fixture: selector-mismatch
 | --- | --- |
 | `k8s-cluster` | `name` and `fixture`. Use `selector-match` or `selector-mismatch`. |
 | `k8s-view` | `cluster` and optional plain-text `title`. Shows the latest request state and last successful request. |
+| `k8s-topology` | `cluster` and optional plain-text `title`. Includes Start and Send controls. |
 | `k8s-action` | `cluster` and `operation`. Use `request` or `repair-selector`. |
 
 Define up to two clusters per article. Start each name with a lowercase letter.

@@ -74,7 +74,7 @@ try {
   }
   async function evaluate(expression) {
     const result = await command("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
-    if (result.exceptionDetails) throw new Error(result.exceptionDetails.text);
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
     return result.result.value;
   }
   async function until(expression, timeoutMs = 30000) {

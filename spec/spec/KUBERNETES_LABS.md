@@ -46,6 +46,7 @@ path and fence number. A failed article must not produce a partial live lab.
 | --- | --- |
 | `k8s-cluster` | `name` and `fixture` (`selector-match` or `selector-mismatch`). Alternatively, use `name` followed by YAML documents for the exact fixture Deployment and Service, in that order. |
 | `k8s-view` | `cluster` and optional plain-text `title`. Shows the Service's ready endpoint count, latest request state, and last successful request. |
+| `k8s-topology` | `cluster` and optional plain-text `title`. Shows the observed Service, Pod snapshots, scheduling names, selector expectation, and endpoint count. Includes Start and Send simulated request controls. |
 | `k8s-action` | `cluster` and `operation` (`request` or `repair-selector`). |
 
 Cluster names start with a lowercase ASCII letter and contain at most 32
@@ -56,19 +57,51 @@ retain the original Markdown. All author text in rendered labels is
 HTML-escaped. General manifests, images, request targets, and executable
 commands are outside the contract.
 
-Views offer an explicit start button. Before activation, the article shows a
-static description and requests no engine. Every referenced cluster must have
-at least one view because views provide the explicit start control. A cluster
-definition that no view or action references is a build error. Definitions may
-appear after their references. A page owns one adapter per started cluster. A
-mounted view reads the current store and subscribes until removed. A request
-shows its pending, error, or completed result separately from the last
-successful request. Repair updates the existing Service, waits for convergence,
-and clears the displayed request state. Each action requires a click. Scrolling
-and remounting never apply actions. Reloading the article resets its clusters;
-an in-article reset control is not part of this slice and remains tracked by
-#2268 and #2273. Page teardown closes the adapters. Other pages and feeds require
-no lab module.
+`k8s-view` and `k8s-topology` fences offer an explicit start button. Before
+activation, the article shows a static description and requests no engine.
+Every cluster used by an action must have at least one of these start-capable
+views; a separate `k8s-view` is not required when a `k8s-topology` fence already
+provides the start control. A cluster definition that no view or action
+references is a build error. Definitions may appear after their references. A
+page owns one adapter per started cluster. A mounted view reads the current
+store and subscribes until removed. A request shows its pending, error, or
+completed result separately from the last successful request. Repair updates
+the existing Service, waits for convergence, and clears the displayed request
+state. Each action requires a click. Scrolling and remounting never apply
+actions. Reloading the article resets its clusters; an in-article reset control
+is not part of this slice and remains tracked by #2268 and #2273. Page teardown
+closes the adapters. Other pages and feeds require no lab module.
+
+## Shared request admission (#2292)
+
+Every request control, whether it appears in `k8s-topology` or `k8s-action`,
+uses the same article-scoped admission predicate. The predicate runs when a
+control renders and again immediately before `ClusterStore` dispatches a
+request. A disabled or stale control therefore cannot bypass current evidence.
+
+Admission requires a started cluster with ready routing, an observed
+EndpointSlice, and a complete Pod informer snapshot for the fixed workload.
+The selector fixtures contain two Pods; the readiness fixture contains one.
+This count check prevents the first add event from making a partial Pod list
+look settled. The fixed `app=web` selector fixture is ready for a request only
+when the EndpointSlice ready endpoint count equals the number of Ready Pods in
+that complete snapshot. A stale count of zero or one endpoint for two Ready
+Pods remains blocked until it catches up. The fixed `app=missing` selector
+fixture may send when zero endpoints are observed; that request demonstrates
+the connection refusal. The readiness fixture also may send with its one Pod
+observed but not Ready and zero endpoints because its selector still matches
+`app=web`; that is the intended probe-failure case. Unknown selectors or
+unsupported state are blocked with an explicit reason.
+
+The current admission reason is visible next to each request control and
+connected through `aria-describedby`. Historical request results remain
+separate from the current selector, Pod snapshot, and EndpointSlice evidence.
+Browser regression coverage exercises missing and partial Pod evidence, stale
+endpoint counts, settled matching and mismatching fixtures, a modeled unready
+Pod with zero endpoints, in-progress requests, dispatch rejection, and failure,
+retry, and selector reversal. It verifies that the last successful request
+stays separate from the current route state. The pinned-engine readiness test
+separately verifies the real probe failure and recovery behavior.
 
 The initial templates emit root-relative `/assets/kubernetes-lab/` URLs. This
 slice supports the default post template at a site served from its origin root.
@@ -104,3 +137,70 @@ reports the ready endpoint count from the EndpointSlice informer.
 Default readiness instances use different engine seeds. If callers supply
 explicit seeds, use different seeds for independent lanes. Compare a Pod
 UID across transitions only inside its own cluster.
+
+## First topology view (#2267)
+
+`k8s-topology` is the first reusable topology component. It reads the same
+article-scoped cluster store as `k8s-view` and `k8s-action`; mounting or
+scrolling a view never creates or changes a cluster. Start and Send require
+explicit reader activation. Send and every standalone `k8s-action` request use
+the shared admission predicate in #2292. For the fixed `app=web` workload, the
+EndpointSlice count must equal the Ready Pod count in the snapshot. This
+includes the incident cluster after selector repair and prevents a transient
+request during endpoint convergence. A selector that does not match the
+workload may report zero endpoints; Send remains available after the Pod and
+EndpointSlice snapshots arrive so readers can observe the resulting request
+failure. A readiness fixture with no Ready Pods and zero endpoints may also
+send to demonstrate probe failure.
+
+The view renders only values exposed by the adapter:
+
+- Service selector and EndpointSlice observation/count from `state()`.
+- `nodeCount` as a count. A node heading appears only when an observed Pod
+  reports that node name. The summary reports the count of node names present
+  in the Pod snapshots; it does not draw unnamed or apparently empty nodes.
+- Pod name, node name (or unscheduled), phase, and Ready condition from the
+  frozen Pod snapshot. The snapshot is limited to Pods in `default` with
+  `app=web`.
+- An expected selector relationship derived from the fixed fixture rule and
+  current Service selector. The component updates this explanation when the
+  selector changes, including after repair. The adapter does not expose Pod
+  labels to the component, so this is not presented as observed routing.
+- A ready endpoint count, explicitly labelled as a count. The adapter does not
+  expose EndpointSlice target references, so the view never draws a route to a
+  particular Pod.
+- The result of the fixed simulated NodePort request.
+
+The fixture supplies the displayed Service and port mapping; it is identified
+as fixture configuration, not discovered traffic. The view does not display
+Deployment or ReplicaSet ownership, node capacity or health, pod labels,
+restart counts, probes, events, logs, IP addresses, latency, historical state,
+or real traffic. It does not animate requests. Those behaviors need additional
+adapter fields and engine-backed tests before they can be described as live.
+
+The static HTML keeps the title, fixture name, and operation summary readable
+without JavaScript. Start and Send are plain labels until component
+initialization replaces them with buttons and attaches handlers. The visible
+reason says JavaScript is required. A no-JavaScript test checks this fallback
+and confirms the engine is not loaded directly. When JavaScript starts the
+component, controls appear below the title, followed by the live status, a
+Service section, an expected selector explanation, and observed Pod lists.
+Phase labels include `Waiting for routing`, `Waiting on Pods`, `No ready
+endpoints`, and `Routing reported`; they describe current observations and do
+not imply overall cluster health. The layout reflows to one column at 320 CSS
+pixels, supports the site's light and dark color tokens, and disables optional
+motion under `prefers-reduced-motion`. Status text remains visible without
+color; dynamic values are inserted as text, never as HTML. Start and operation
+controls stay focusable while work is in progress and use
+`aria-disabled="true"` to block repeat activation. When a focused Start control
+is hidden after startup, focus moves to that view's live status. Request and
+selector-repair failures take precedence over success summaries and are
+announced in the operation's polite live region, including when the Service
+selector changed before endpoint convergence failed. A connection refusal is
+reported separately from the observed EndpointSlice count.
+
+This is a partial issue #2267 implementation. Deployment ownership, resource
+filters, workload lifecycle controls, request-flow animation, rollout status,
+and broader scale/deletion/rollout visualization remain out of scope until the
+adapter exposes and verifies the required state. Keep #2267 open for those
+capabilities.
