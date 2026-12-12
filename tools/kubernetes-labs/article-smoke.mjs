@@ -1439,7 +1439,7 @@ async function checkRunningNotReady({ command, evaluate, until, requests, origin
 async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   await evaluate(`(async()=>{
     const {openLab} = await import("/assets/kubernetes-lab/engine.mjs");
-    const original = document.querySelector("markata-k8s-readiness").closest("article");
+    const original = document.querySelector("markata-k8s-readiness").closest("[data-markata-k8s-scope]");
     const preview = window.__preview = {
       original,
       current: original,
@@ -1451,8 +1451,8 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
       stores() { return [...this.view().stores.values()]; },
       starts() { return [...this.view().querySelectorAll('[data-operation="start"]')]; },
       swap(next = this.template.cloneNode(true)) {
-        this.current.replaceWith(next);
-        this.current = next;
+        this.disposal ||= markataKubernetesLabs.dispose(this.current).catch(error=>{this.disposalError=error.message});
+        this.current.replaceChildren(...next.childNodes);
       },
       deferClose(lab, waitForClose) {
         // Keep the adapter's own deadline and completion tracking around a gated cluster close.
@@ -1507,6 +1507,7 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
       preview.closeError = error.code;
       throw error;
     });
+    preview.rejectedClose = rejected.close.bind(rejected);
     rejected.close = () => new Promise((resolve, reject) => { preview.reject = reject });
     delayed.request = () => new Promise((resolve, reject) => { preview.rejectRequest = reject });
     void preview.originalStores[0].perform("request");
@@ -1519,8 +1520,8 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
   assert.equal(await evaluate(`${preview}.starts().every(button=>button.getAttribute("aria-disabled") === "true")`), true);
   assert.equal(await evaluate(`${startReasons}.every(reason=>reason?.includes("Waiting for clusters from the previous preview to close"))`), true);
 
-  // Remount the same article node, then replace it again while its old stores drain.
-  await evaluate(`${preview}.swap(${preview}.original)`);
+  // Replacing children of the same explicit root cannot evade draining slots.
+  await evaluate(`${preview}.swap()`);
   assert.equal(await evaluate(`${preview}.stores().every(store=>!${preview}.originalStores.includes(store))`), true);
   await evaluate(`${preview}.swap(); ${preview}.reject(new Error("preview close failed")); ${preview}.rejectRequest(new Error("disposed during request"))`);
   await until(`${preview}.originalStores[1].cleanupError === "preview close failed"`);
@@ -1528,12 +1529,22 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
     await evaluate(`${preview}.swap(); ${preview}.observe(); ${preview}.starts().forEach(button=>button.click())`);
     await evaluate(`Promise.all(${preview}.stores().map(store=>store.perform("start")))`);
     assert.equal(await evaluate(`${preview}.stores().every(store=>store.lab === null)`), true, "waiting and rejected cleanup still occupy their slots");
-    assert.equal(await evaluate(`${startReasons}.every(reason=>reason?.includes("Reload the page to start again"))`), true);
+    assert.equal(await evaluate(`${startReasons}.every(reason=>/Waiting for clusters|cleanup.*failed/.test(reason))`), true);
     assert.equal(await evaluate(`${preview}.handles.size`), 2);
   }
 
   await evaluate(`${preview}.release()`);
-  await until(`${preview}.originalStores[0].lab === null && ${preview}.starts().every(button=>button.getAttribute("aria-disabled") === "false")`);
+  await until(`${preview}.originalStores[0].lab === null && ${preview}.disposalError`);
+  await evaluate(`(async()=>{
+    const preview=${preview};
+    preview.originalStores[1].lab.close=preview.rejectedClose;
+    await markataKubernetesLabs.dispose(preview.current);
+    preview.disposal=null;
+    preview.swap();
+    await preview.disposal;
+    preview.disposal=null;
+  })()`);
+  await until(`${preview}.starts().every(button=>button.getAttribute("aria-disabled") === "false")`);
   await evaluate(`{
     const preview = ${preview};
     const view = preview.view();
@@ -1556,17 +1567,23 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
     preview.starts().forEach(button=>button.click());
   }`);
   await until(`${preview}.stalledStore?.busy && !${preview}.stores()[1].busy`);
-  assert.equal(await evaluate(`${preview}.stores()[1].lab`), null, "simultaneous starts compete for the single free slot");
+  assert.ok(await evaluate(`${preview}.stores()[1].lab !== null`), "the successfully disposed scope has two free slots");
+  await evaluate(`{
+    const preview=${preview};
+    preview.stores().forEach(store=>preview.handles.add(store.lab));
+    preview.stalledOther=preview.stores()[1];
+    preview.stalledOther.lab.close=()=>new Promise(()=>{});
+  }`);
   await evaluate(`${preview}.swap()`);
   await until(`${preview}.stalledCloseCalls === 1 && ${preview}.stalledCloseEntered && !${preview}.stalledStore.cleanup`);
   for (let swap = 0; swap < 3; swap++) {
     await evaluate(`${preview}.swap(); ${preview}.observe(); ${preview}.starts().forEach(button=>button.click())`);
     await evaluate(`Promise.all(${preview}.stores().map(store=>store.perform("start")))`);
     assert.equal(await evaluate(`${preview}.stores().every(store=>store.lab === null)`), true, "a never-settling close cannot free capacity");
-    assert.equal(await evaluate(`${preview}.handles.size`), 3);
+    assert.equal(await evaluate(`${preview}.handles.size`), 4);
     assert.equal(await evaluate(`[...${preview}.handles].filter(lab=>!lab.state().closed).length`), 2);
   }
-  assert.equal(await evaluate(`${preview}.originalStores[1].lab !== null && ${preview}.stalledStore.lab !== null`), true, "the page retains both unresolved adapters");
+  assert.equal(await evaluate(`${preview}.originalStores[1].lab === null && ${preview}.stalledStore.lab !== null && ${preview}.stalledOther.lab !== null`), true, "only unconfirmed adapters retain ownership");
   assert.equal(await evaluate(`${preview}.stalledCloseCalls`), 1, "later preview swaps do not restart a pending close");
   assert.equal(await evaluate(`${preview}.originalStores.every(store=>store.views.size === 0) && ${preview}.stalledStore.views.size === 0`), true);
   assert.equal(await evaluate(`${preview}.detachedRenders`), 0, "disposal and late request settlement never render detached subscribers");
@@ -1626,7 +1643,7 @@ async function checkPreviewCleanup({ command, evaluate, until, origin }) {
       resourceSnapshot:type=>type==="pods"?observedPods():type==="deployments"?[{...deployment,status:{readyReplicas:ready?2:0}}]:type==="services"?[{metadata:{name:"web"},spec:{selector:{app:"web"}}}]:type==="endpointslices"?[{endpoints:Array.from({length:2},()=>({conditions:{ready}}))}]:[],
     };
     const started=performance.now();
-    const waiting=prototype.waitForObserved.call({store:{lab}},{replicas:2,selector:"web"},[]).then(()=>{settled=true;elapsed=performance.now()-started});
+    const waiting=prototype.waitForObserved.call({store:{lab,wait:${workspace}.store.wait.bind(${workspace}.store)}},{replicas:2,selector:"web"},[]).then(()=>{settled=true;elapsed=performance.now()-started});
     setTimeout(()=>{const settledBeforeReady=settled;ready=true;waiting.then(()=>resolve({settledBeforeReady,elapsed}))},250);
   })`);
   assert.equal(applyReadyGate.settledBeforeReady, false, "Apply waits while Running Pods and the Deployment still report zero Ready replicas");

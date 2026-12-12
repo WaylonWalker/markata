@@ -33,11 +33,12 @@ use `fixture` or the admitted inline fixture documents instead. Invalid mode
 values return a render error.
 
 The Go core also provides experimental `"interactive"` markup and ordered
-`assets/kubernetes-lab/` dependencies for runtime integration. It is **not yet
-advertised** in `kubernetes_labs_modes`: the article runtime still needs
-explicit-root ownership, guarded shared initialization, global-first engine
-resolution, and `dispose(root)` before hosts can safely embed live labs.
-Until that lands, use static output. CLI, stdio, Python, and WASM option
+`assets/kubernetes-lab/` dependencies, advertised in `kubernetes_labs_modes`.
+The runtime shares state and a two-cluster starting/running/draining budget
+within each emitted `div[data-markata-k8s-scope]`, not across the host page.
+Start is always an explicit reader action. The broader S7 security gate is
+not yet implemented; interactive output remains experimental opt-in.
+CLI, stdio, Python, and WASM option
 bindings are a separate integration slice; do not assume they accept the Go
 option yet.
 
@@ -48,6 +49,33 @@ leading license comments and `globalThis.markataKubernetesEngine`, before the
 article module. For lab assets, CSP hashes use exactly the manifest's decoded
 `content` bytes. `OmitAssetContent` overrides inline delivery and requires the
 host to serve the linked bundle.
+
+Preserve each emitted scope root when inserting multiple fragments; do not
+nest them. Install asset modules in manifest order rather than expecting
+`innerHTML` to execute scripts. Repeated article-module initialization reuses
+`globalThis.markataKubernetesLabs` with `version: 1` and guarded element
+registration. A conflicting registry version produces a visible error.
+On Start the runtime uses a compatible `globalThis.markataKubernetesEngine`
+(`version: 1`, callable `openLab`) or imports `./engine.mjs` relative to the
+article module. Invalid globals and failed imports produce safe visible errors.
+HTML engine URL overrides such as `data-engine-url` are never supported.
+
+Before replacing a root's children or removing it, await disposal:
+
+```js
+await globalThis.markataKubernetesLabs.dispose(scopeRoot);
+scopeRoot.replaceChildren(...nextScopeRoot.childNodes);
+```
+
+For a retained scope, insert only the new fragment's children, not a nested
+scope wrapper. Disposal also accepts an already detached root. It synchronously
+retires its stores and detaches controls/subscribers, then waits for confirmed
+adapter cleanup. Repeated pending calls share the same promise; passing a
+non-root rejects with `TypeError` and never disposes descendant roots. Handle
+cleanup rejection and retry disposal; a failed/timed-out close retains its
+cluster slot. After success, replacement components start stopped with fresh
+history. DOM removal observation and browser exit are defensive backups, not
+substitutes for explicit host disposal.
 
 ## Try the selector article
 

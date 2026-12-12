@@ -1,8 +1,32 @@
-// Each article owns its clusters. Removing a view only removes its subscription.
+const existingRegistry = globalThis.markataKubernetesLabs;
+if (existingRegistry !== undefined && (existingRegistry?.version !== 1 || typeof existingRegistry.dispose !== "function")) {
+  const diagnostic = document.createElement("p");
+  diagnostic.setAttribute("role", "alert");
+  diagnostic.textContent = "Unable to initialize Kubernetes labs. Reload with a compatible runtime.";
+  (document.body || document.documentElement).append(diagnostic);
+  throw new Error("Incompatible Kubernetes labs runtime.");
+}
+if (existingRegistry === undefined) {
+// Each explicit scope owns its clusters. Removing a view only removes its subscription.
 const articles = new Map();
-const ownedLabs = new Set();
-const drainingStores = new Set();
-const maxLabsPerPage = 2;
+const scopeOwnership = new WeakMap();
+const maxLabsPerScope = 2;
+let engineImport;
+async function resolveEngine() {
+  try {
+    const globalEngine = globalThis.markataKubernetesEngine;
+    if (globalEngine !== undefined) {
+      if (globalEngine?.version !== 1 || typeof globalEngine.openLab !== "function") throw new Error();
+      return globalEngine;
+    }
+    engineImport ||= import(new URL("./engine.mjs", import.meta.url));
+    const engine = await engineImport;
+    if (typeof engine.openLab !== "function") throw new Error();
+    return engine;
+  } catch {
+    throw new Error("Unable to initialize Kubernetes labs. Reload with the supplied lab assets.");
+  }
+}
 const maxTrafficHistory = 6;
 let pageClosing = false;
 let nextReasonId = 0;
@@ -35,6 +59,10 @@ class ArticleStore {
     this.stores = new Map();
     this.resetPhase = null;
     this.closed = false;
+    if (!scopeOwnership.has(element)) {
+      scopeOwnership.set(element, { ownedLabs: new Set(), drainingStores: new Set(), retired: new Set(), disposal: null });
+    }
+    this.ownership = scopeOwnership.get(element);
   }
 
   get connected() {
@@ -73,6 +101,7 @@ class ClusterStore {
     this.closed = false;
     this.cleanup = null;
     this.cleanupError = null;
+    this.waits = new Map();
     this.result = "Unsent";
     this.resultState = "unsent";
     this.lastSuccess = "Unsent";
@@ -232,7 +261,7 @@ class ClusterStore {
   async runTraffic(lab) {
     const traffic = this.traffic;
     const current = () => this.traffic === traffic && this.lab === lab && !this.closed && this.article.connected;
-    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const wait = ms => this.wait(ms);
     let blockedSince = null;
     while (traffic.running && current()) {
       if (traffic.batch >= trafficBatchSize) { this.stopTraffic("batch"); break; }
@@ -313,14 +342,16 @@ class ClusterStore {
   startBlockReason() {
     if (this.closed || !this.article.connected) return "This article has closed.";
     if (this.article.resetReason) return this.article.resetReason;
-    if (ownedLabs.size < maxLabsPerPage) return "";
+    const { ownedLabs, drainingStores, disposal } = this.article.ownership;
+    if (disposal) return "Waiting for clusters from the previous preview to close.";
     if ([...drainingStores].some(store => store.cleanupError !== null)) {
-      return "Cluster cleanup from a previous preview failed. Reload the page to start again.";
+      return "Cluster cleanup from a previous preview failed. Retry disposal or reload the page.";
     }
+    if (ownedLabs.size - Number(ownedLabs.has(this)) < maxLabsPerScope) return "";
     if (drainingStores.size) {
       return "Waiting for clusters from the previous preview to close. Reload the page if cleanup stalls.";
     }
-    return "This page already has two cluster instances. Reset the experiment or reload the page.";
+    return "This scope already has two cluster instances. Reset the experiment or reload the page.";
   }
 
   beginMutation() {
@@ -464,12 +495,16 @@ class ClusterStore {
       this.readinessWindows.push(readinessWindow);
       if (this.readinessWindows.length > timelineLimit) this.readinessWindows.shift();
     }
+    if (operation === "start") this.article.ownership.ownedLabs.add(this);
     this.notify();
     try {
       if (operation === "start") {
+        if (this.closed) return;
         this.message = "Starting cluster…";
         this.notify();
-        const { openLab } = await import("./engine.mjs");
+        this.initialization = resolveEngine();
+        const { openLab } = await this.initialization;
+        if (this.closed) return;
         if (this.startBlockReason()) {
           this.message = "Initial configuration";
           return;
@@ -489,16 +524,16 @@ class ClusterStore {
           },
           onError: error => {
             if (this.closed || !this.article.connected || this.cleanup || this.cleanupError !== null) return;
-            this.message = String(error);
+            this.message = "The simulated cluster reported an error. Reset the cluster or reload the page.";
             this.notify();
           },
           onCloseStart: () => {
+            if (this.closed) return;
             this.clearWorkloadObservations();
             this.notify();
           },
         });
         this.lab = lab;
-        ownedLabs.add(this);
         this.unsubscribeProbes = lab.subscribeProbeResults(result => {
           if (this.closed || !this.article.connected || this.cleanup || this.cleanupError !== null) return;
           this.recordProbe(result);
@@ -591,7 +626,9 @@ class ClusterStore {
           this.observeLateCleanup(this.lab, closeError, () => { this.cleanupError = null; });
         }
       }
-      const failure = primaryError instanceof Error ? primaryError.message : String(primaryError);
+      const failure = operation === "start"
+        ? "Unable to initialize Kubernetes labs. Reload with the supplied lab assets."
+        : primaryError instanceof Error ? primaryError.message : String(primaryError);
       if (ownsBusyState || operation !== "request") this.message = operation === "request" ? `Request failed: ${failure}` : failure;
       this.operationError = { operation, message: failure };
       if (operation === "request") {
@@ -605,9 +642,8 @@ class ClusterStore {
           await this.closeLab();
         } catch (closeError) {
           if (this.closed) return;
-          const cleanup = closeError instanceof Error ? closeError.message : String(closeError);
-          this.operationError = { operation, message: `${failure}; cleanup failed: ${cleanup}` };
-          this.message = `Cluster start failed and cleanup failed: ${cleanup}`;
+          this.operationError = { operation, message: failure };
+          this.message = `${failure} Cluster cleanup is incomplete; reload the page.`;
         }
       }
     } finally {
@@ -617,8 +653,24 @@ class ClusterStore {
         this.busy = false;
         this.activeOperation = null;
       }
+      if (operation === "start" && !this.lab) this.article.ownership.ownedLabs.delete(this);
+      if (operation === "start") this.initialization = null;
       this.notify();
+      if (operation === "start") notifyArticles();
     }
+  }
+
+  wait(ms) {
+    if (this.closed) return Promise.resolve();
+    return new Promise(resolve => {
+      const timer = setTimeout(() => { this.waits.delete(timer); resolve(); }, ms);
+      this.waits.set(timer, resolve);
+    });
+  }
+
+  cancelWaits() {
+    for (const [timer, resolve] of this.waits) { clearTimeout(timer); resolve(); }
+    this.waits.clear();
   }
 
   clearWorkloadObservations() {
@@ -670,8 +722,8 @@ class ClusterStore {
     if (this.lab !== lab) return;
     this.lab = null;
     this.cleanupError = null;
-    ownedLabs.delete(this);
-    drainingStores.delete(this);
+    this.article.ownership.ownedLabs.delete(this);
+    this.article.ownership.drainingStores.delete(this);
     if (this.operationError?.operation === "reset") {
       this.operationError = null;
       this.message = "Cluster reset";
@@ -725,8 +777,10 @@ function storeFor(element) {
 }
 
 function articleStoreFor(element) {
-  const article = element.closest("article") || document;
-  if (!articles.has(article)) articles.set(article, new ArticleStore(article));
+  const article = element.closest("[data-markata-k8s-scope]");
+  if (!article) throw new TypeError("Kubernetes labs require an explicit scope root.");
+  if (!articles.has(article) || articles.get(article).closed) articles.set(article, new ArticleStore(article));
+  observeScopes();
   return articles.get(article);
 }
 
@@ -738,6 +792,7 @@ function storeForCluster(article, cluster, fixture = "readiness-probe") {
 
 class LabComponent extends HTMLElement {
   connectedCallback() {
+    this.disposed = false;
     this.store = storeFor(this);
     this.readOnly = this.hasAttribute("data-readonly");
     for (const placeholder of this.querySelectorAll("span[data-control]")) {
@@ -783,6 +838,7 @@ class LabComponent extends HTMLElement {
   }
 
   render() {
+    if (this.disposed) return;
     const { lab, message } = this.store;
     const busy = this.store.busy || this.store.batchRunning;
     const operation = this.dataset.operation;
@@ -1238,6 +1294,7 @@ function describeObservedPod(pod) {
 
 class WorkspaceComponent extends HTMLElement {
   connectedCallback() {
+    this.disposed = false;
     this.store = storeFor(this);
     this.store.views.add(this);
     for (const placeholder of this.querySelectorAll("span[data-control],span[data-command-run]")) {
@@ -1344,6 +1401,7 @@ class WorkspaceComponent extends HTMLElement {
         store.notify();
         await operationPromise;
         await this.waitForObserved(draft, before);
+        if (store.closed) return;
         store.workspaceApplied = draft;
         store.workspaceDraft = draft;
         store.appliedReplicas = draft.replicas;
@@ -1361,19 +1419,20 @@ class WorkspaceComponent extends HTMLElement {
         store.confirmMutation(mutationGeneration);
       }
     } catch (error) {
+      if (store.closed) return;
       store.operationError = { operation, message: error.message };
       this.localDiagnostic = `Not confirmed: ${error.message}`;
     } finally {
       store.busy = false;
       store.activeOperation = null;
       store.notify();
-      this.render();
+      if (!store.closed) this.render();
     }
   }
 
   async waitForObserved(desired, previousUIDs) {
     const deadline = Date.now() + 15000;
-    while (Date.now() < deadline) {
+    while (!this.store.closed && Date.now() < deadline) {
       const lab = this.store.lab;
       const state = lab?.state();
       const pods = lab?.resourceSnapshot("pods") || [];
@@ -1388,18 +1447,18 @@ class WorkspaceComponent extends HTMLElement {
       if (podsSettled && podsReady && deploymentReady && endpointsSettled
           && state?.ready && state.endpointSliceObserved
           && service?.spec?.selector?.app === desired.selector && state.selectorApp === desired.selector) return;
-      await new Promise(resolve => setTimeout(resolve, 100));
+      await this.store.wait(100);
     }
     throw new Error("Apply was sent, but the expected Pod, Service, and EndpointSlice state did not converge before the deadline.");
   }
 
   async waitForReplacement(previousUIDs, deletedUID) {
     const deadline = Date.now() + 15000;
-    while (Date.now() < deadline) {
+    while (!this.store.closed && Date.now() < deadline) {
       const pods = this.store.lab?.resourceSnapshot("pods") || [];
       const uids = pods.map(pod => pod.metadata?.uid);
       if (uids.length === previousUIDs.length && !uids.includes(deletedUID) && uids.some(uid => !previousUIDs.includes(uid))) return;
-      await new Promise(resolve => setTimeout(resolve, 100));
+      await this.store.wait(100);
     }
     throw new Error("The engine has not reported a replacement Pod with a new UID.");
   }
@@ -1472,7 +1531,7 @@ class WorkspaceComponent extends HTMLElement {
   }
 
   render() {
-    if (!this.store) return;
+    if (this.disposed || !this.store) return;
     if (this.dataset.part !== "all") {
       this.renderSplitPart();
       return;
@@ -1794,6 +1853,7 @@ class WorkspaceComponent extends HTMLElement {
 }
 class TrafficComponent extends LabComponent {
   connectedCallback() {
+    this.disposed = false;
     this.store = storeFor(this);
     this.article = articleStoreFor(this);
     this.store.views.add(this);
@@ -1899,7 +1959,7 @@ class TrafficComponent extends LabComponent {
   }
 
   render() {
-    if (!this.isConnected || !this.store) return;
+    if (this.disposed || !this.isConnected || !this.store) return;
     const store = this.store;
     const admission = store.requestAdmission();
     const unavailable = !admission.allowed || store.batchRunning;
@@ -1949,6 +2009,7 @@ class TrafficComponent extends LabComponent {
 
 class ReadinessComponent extends HTMLElement {
   connectedCallback() {
+    this.disposed = false;
     this.article = articleStoreFor(this);
     this.stores = new Map([
       [this.dataset.baseline, storeForCluster(this.article, this.dataset.baseline)],
@@ -2006,6 +2067,7 @@ class ReadinessComponent extends HTMLElement {
   }
 
   render() {
+    if (this.disposed) return;
     const resetGuidance = this.article.resetReason;
     let anyStarted = false;
     for (const lane of this.lanes.values()) {
@@ -2828,6 +2890,7 @@ class SceneStage {
 
 class SceneComponent extends HTMLElement {
   connectedCallback() {
+    this.disposed = false;
     this.article = articleStoreFor(this);
     this.moment = this.dataset.moment;
     this.compare = this.moment === "compare";
@@ -3055,7 +3118,7 @@ class SceneComponent extends HTMLElement {
   }
 
   render() {
-    if (!this.isConnected) return;
+    if (this.disposed || !this.isConnected) return;
     this.renderScrubber();
     const now = this.viewNow();
     const store = this.store;
@@ -3431,10 +3494,11 @@ class SceneComponent extends HTMLElement {
 
   // Animation frames run only while something moves and the scene is visible.
   requestFrame() {
+    if (this.disposed) return;
     if (this.frame) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
-      if (!this.isConnected) return;
+      if (this.disposed || !this.isConnected) return;
       const now = this.viewNow();
       let active = false;
       for (const stage of this.stages) active = stage.draw(now) || active;
@@ -3446,39 +3510,97 @@ class SceneComponent extends HTMLElement {
   }
 }
 
-customElements.define("markata-k8s-view", class extends LabComponent {});
-customElements.define("markata-k8s-topology", class extends LabComponent {});
-customElements.define("markata-k8s-action", class extends LabComponent {});
-customElements.define("markata-k8s-traffic", TrafficComponent);
-customElements.define("markata-k8s-readiness", ReadinessComponent);
-customElements.define("markata-k8s-workspace", WorkspaceComponent);
-customElements.define("markata-k8s-scene", SceneComponent);
-
 function closeArticle(article) {
+  if (article.closed) return;
   article.closed = true;
   articles.delete(article.element);
+  const views = new Set([...article.stores.values()].flatMap(store => [...store.views]));
   for (const store of article.stores.values()) {
     store.closed = true;
+    store.mutationGeneration++;
+    store.traffic.running = false;
+    store.cancelWaits();
+    store.unsubscribeResources?.();
+    store.unsubscribeResources = null;
+    store.unsubscribeProbes?.();
+    store.unsubscribeProbes = null;
+    article.ownership.retired.add(store);
+    if (store.lab || store.initialization) article.ownership.drainingStores.add(store);
+  }
+  for (const view of views) {
+    view.disposed = true;
+    view.disconnectedCallback();
+    for (const button of view.querySelectorAll("button")) {
+      button.removeEventListener("click", view);
+      button.disabled = true;
+    }
+  }
+  for (const store of article.stores.values()) {
     store.views.clear();
-    if (!store.lab) continue;
-    drainingStores.add(store);
-    void store.closeLab().catch(error => console.error("Kubernetes lab cleanup failed", error));
   }
+  if (!articles.size) observer.disconnect();
 }
-// Also release an article replaced by same-document navigation.
-const observer = new MutationObserver(() => {
-  let changed = false;
-  for (const article of articles.values()) {
-    if (article.connected) continue;
-    closeArticle(article);
-    changed = true;
+
+function dispose(root) {
+  if (!(root instanceof Element) || !root.hasAttribute("data-markata-k8s-scope")) {
+    return Promise.reject(new TypeError("Expected an explicit Kubernetes lab scope root."));
   }
-  if (changed) notifyArticles();
+  const article = articles.get(root);
+  if (article) closeArticle(article);
+  const ownership = scopeOwnership.get(root);
+  if (!ownership) return Promise.resolve();
+  if (ownership.disposal) return ownership.disposal;
+  ownership.disposal = Promise.all([...ownership.retired].map(async store => {
+    await store.initialization?.catch(() => {});
+    await store.closeLab();
+    if (store.lab) {
+      await store.lab.cleanupCompletion();
+      if (store.lab) throw new Error("Cleanup is not confirmed.");
+    }
+    ownership.ownedLabs.delete(store);
+    ownership.drainingStores.delete(store);
+    ownership.retired.delete(store);
+  })).then(() => {}, () => {
+    const message = "Unable to close Kubernetes labs. Retry disposal or reload the page.";
+    for (const store of ownership.retired) store.message = message;
+    const diagnostic = document.createElement("p");
+    diagnostic.setAttribute("role", "alert");
+    diagnostic.textContent = message;
+    root.append(diagnostic);
+    throw new Error(message);
+  }).finally(() => {
+    ownership.disposal = null;
+    notifyArticles();
+  });
+  return ownership.disposal;
+}
+
+// Detachment and browser exit are backups to the host's explicit disposal.
+const observer = new MutationObserver(() => {
+  for (const article of [...articles.values()]) {
+    if (article.connected) continue;
+    void dispose(article.element).catch(error => console.error(error.message));
+  }
 });
-observer.observe(document.documentElement, { childList: true, subtree: true });
+function observeScopes() {
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+}
 window.addEventListener("pagehide", event => {
   if (event.persisted) return;
   pageClosing = true;
   observer.disconnect();
-  for (const article of articles.values()) closeArticle(article);
+  for (const article of [...articles.values()]) void dispose(article.element).catch(error => console.error(error.message));
 });
+globalThis.markataKubernetesLabs = Object.freeze({ version: 1, dispose });
+for (const [name, component] of [
+  ["markata-k8s-view", class extends LabComponent {}],
+  ["markata-k8s-topology", class extends LabComponent {}],
+  ["markata-k8s-action", class extends LabComponent {}],
+  ["markata-k8s-traffic", TrafficComponent],
+  ["markata-k8s-readiness", ReadinessComponent],
+  ["markata-k8s-workspace", WorkspaceComponent],
+  ["markata-k8s-scene", SceneComponent],
+]) {
+  if (!customElements.get(name)) customElements.define(name, component);
+}
+}
