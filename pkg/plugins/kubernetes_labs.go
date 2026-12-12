@@ -31,6 +31,7 @@ const (
 	labSelectorMismatchFixture = "selector-mismatch"
 	labRepairSelectorOperation = "repair-selector"
 	labPodLabel                = "web"
+	labWorkspacePartAll        = "all"
 )
 
 var (
@@ -139,7 +140,7 @@ func parseLabFence(kind, body string) (labFence, error) {
 		if err == nil && f.fixture != labSelectorMatchFixture {
 			err = errors.New("workspace supports only the selector-match fixture")
 		}
-		if err == nil && f.part != "" && f.part != "all" && f.part != "map" {
+		if err == nil && f.part != "" && f.part != labWorkspacePartAll && f.part != "map" {
 			err = errors.New("workspace part must be all or map")
 		}
 		if f.title == "" {
@@ -338,7 +339,8 @@ func validateLabReferences(defs map[string]string, fences []labFence) error {
 	startable := make(map[string]bool)
 	readinessManaged := make(map[string]bool)
 	readinessInteractiveRefs := make(map[string]bool)
-	for i, f := range fences {
+	for i := range fences {
+		f := &fences[i]
 		switch f.kind {
 		case labViewKind, labTopologyKind, labActionKind, labWorkspaceKind, labYAMLKind, labKubectlKind:
 			if _, ok := defs[f.cluster]; !ok {
@@ -359,17 +361,37 @@ func validateLabReferences(defs map[string]string, fences []labFence) error {
 			}
 		}
 	}
+	if err := validateReadinessReferences(defs, readinessManaged, readinessInteractiveRefs); err != nil {
+		return err
+	}
+	if err := validateClusterReferences(referenced, fences); err != nil {
+		return err
+	}
+	return validateStartableActionReferences(startable, fences)
+}
+
+func validateReadinessReferences(defs map[string]string, readinessManaged, readinessInteractiveRefs map[string]bool) error {
 	for name, fixture := range defs {
 		if fixture == labReadinessFixture && readinessInteractiveRefs[name] && !readinessManaged[name] {
 			return fmt.Errorf("readiness-probe cluster %q requires a k8s-readiness fence; k8s-view is a read-only mirror", name)
 		}
 	}
-	for i, f := range fences {
+	return nil
+}
+
+func validateClusterReferences(referenced map[string]bool, fences []labFence) error {
+	for i := range fences {
+		f := &fences[i]
 		if f.kind == labClusterKind && !referenced[f.cluster] {
 			return fmt.Errorf("cluster definition fence %d: cluster %q is not referenced by a k8s-view, k8s-topology, k8s-action, k8s-workspace, k8s-yaml, k8s-kubectl, or k8s-readiness fence", i+1, f.cluster)
 		}
 	}
-	for i, f := range fences {
+	return nil
+}
+
+func validateStartableActionReferences(startable map[string]bool, fences []labFence) error {
+	for i := range fences {
+		f := &fences[i]
 		if f.kind == labActionKind && !startable[f.cluster] {
 			return fmt.Errorf("k8s-action fence %d: cluster %q has no start-capable k8s-view, k8s-topology, or k8s-readiness fence", i+1, f.cluster)
 		}
@@ -378,7 +400,8 @@ func validateLabReferences(defs map[string]string, fences []labFence) error {
 }
 
 func validateLabOperations(defs map[string]string, fences []labFence) error {
-	for i, f := range fences {
+	for i := range fences {
+		f := &fences[i]
 		if f.kind == labTopologyKind && defs[f.cluster] != labSelectorMatchFixture && defs[f.cluster] != labSelectorMismatchFixture {
 			return fmt.Errorf("k8s-topology fence %d: fixture %q is unsupported; expected selector-match or selector-mismatch", i+1, defs[f.cluster])
 		}
@@ -394,7 +417,8 @@ func validateLabOperations(defs map[string]string, fences []labFence) error {
 
 func validateReadinessRoles(fences []labFence) error {
 	readinessRoles := make(map[string]string)
-	for i, f := range fences {
+	for i := range fences {
+		f := &fences[i]
 		if f.kind != labReadinessKind {
 			continue
 		}
@@ -451,20 +475,20 @@ func (f labFence) component(fixture string) string {
 			part = "terminal"
 		}
 		f.kind = labWorkspaceKind
-		return f.workspaceComponent(fixture, attrs, part)
+		return f.workspaceComponent(attrs, part)
 	}
 	if f.kind == labWorkspaceKind {
 		part := f.part
 		if part == "" {
-			part = "all"
+			part = labWorkspacePartAll
 		}
-		return f.workspaceComponent(fixture, attrs, part)
+		return f.workspaceComponent(attrs, part)
 	}
 	return f.otherComponent(fixture, attrs)
 }
 
-func (f labFence) workspaceComponent(fixture, attrs, part string) string {
-	fullAttrs := attrs + ` data-part="all"`
+func (f labFence) workspaceComponent(attrs, part string) string {
+	fullAttrs := attrs + ` data-part="` + labWorkspacePartAll + `"`
 	full := fmt.Sprintf(`<markata-k8s-workspace %s>
 <section class="k8s-workspace" aria-label="Kubernetes workspace">
   <header class="k8s-workspace__header">
@@ -546,7 +570,7 @@ spec:
     app: web</pre></details>
   <details class="k8s-workspace__tools k8s-workspace__inspector"><summary>Observed resource inspector</summary><pre data-resource-inspector>No observed resources.</pre></details>
 </section></markata-k8s-workspace>`, fullAttrs, html.EscapeString(f.cluster), html.EscapeString(f.title))
-	if part == "all" {
+	if part == labWorkspacePartAll {
 		return full
 	}
 	return workspacePartComponent(full, attrs, part)
