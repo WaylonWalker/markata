@@ -34,3 +34,5 @@ method and measured timing boundary. Use matching fixture task semantics;
 don't compare a hosted response generation time with Markata CLI render time.
 Additional browser/device/theme/keyboard/no-JS tests and model generation
 evaluation are required by #2321 and are intentionally not claimed here.
+
+The searchable inventory fixture covers native `md-table` markup and the plain-table fallback in cold-process output. Browser interaction timing and correctness are separate measurements and are not claimed by this fixture.
