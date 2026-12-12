@@ -94,18 +94,22 @@ try {
   await command("Runtime.enable");
   await command("Page.enable");
   if (article) {
-    const focused = process.argv.includes("--jobs") || process.argv.includes("--cronjobs");
+    const focused = process.argv.includes("--jobs") || process.argv.includes("--cronjobs") || process.argv.includes("--volumes");
     if (!focused) {
       const { checkArticle } = await import("./article-smoke.mjs");
       await checkArticle({ command, evaluate, until, requests, exceptions, origin: `http://localhost:${port}` });
     }
-    if (!process.argv.includes("--cronjobs")) {
+    if (!process.argv.includes("--cronjobs") && !process.argv.includes("--volumes")) {
       const { checkJobs } = await import("./jobs-smoke.mjs");
       await checkJobs({ command, evaluate, until, requests, exceptions, origin: `http://localhost:${port}` });
     }
-    if (!process.argv.includes("--jobs")) {
+    if (!process.argv.includes("--jobs") && !process.argv.includes("--volumes")) {
       const { checkCronJobs } = await import("./cronjobs-smoke.mjs");
       await checkCronJobs({ command, evaluate, until, requests, exceptions, origin: `http://localhost:${port}` });
+    }
+    if (!process.argv.includes("--jobs") && !process.argv.includes("--cronjobs")) {
+      const { checkVolumes } = await import("./volumes-smoke.mjs");
+      await checkVolumes({ command, evaluate, until, requests, exceptions, origin: `http://localhost:${port}` });
     }
     if (!focused) {
       const { checkEmbedding } = await import("./embedding-smoke.mjs");

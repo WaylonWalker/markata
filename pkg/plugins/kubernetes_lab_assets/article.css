@@ -1073,6 +1073,7 @@ markata-k8s-scene { display: block; margin-block: 1.75rem 2.25rem; container-typ
 /* Finite work uses the same stage, identity edges, state fills and tape as scenes. */
 markata-k8s-job { display: block; margin-block: 1.75rem 2.25rem; container-type: inline-size; }
 markata-k8s-cronjob { display: block; margin-block: 1.75rem 2.25rem; container-type: inline-size; }
+markata-k8s-volume { display: block; margin-block: 1.75rem 2.25rem; container-type: inline-size; }
 .k8s-cronjob__clock { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
 .k8s-cronjob__clock > div { display: grid; gap: .3rem; padding: .65rem; border-radius: .4rem; background: var(--scene-surface); }
 .k8s-cronjob__clock span { color: var(--scene-ink); font-size: .8rem; }
@@ -1139,3 +1140,12 @@ markata-k8s-cronjob { display: block; margin-block: 1.75rem 2.25rem; container-t
 .k8s-job .k8s-scene__yaml code { color: var(--scene-ink); }
 .k8s-job [hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .k8s-job__pod, .k8s-job__chip { transition: none; } .k8s-job__chip::before { animation: none !important; } }
+.k8s-volume__stage { padding: 1rem; }
+.k8s-volume__cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: .75rem; }
+.k8s-volume__card { min-width: 0; display: flex; flex-direction: column; gap: .65rem; }
+.k8s-volume__card strong { font-size: 14px; }
+.k8s-volume__card .k8s-scene__detail { overflow-wrap: anywhere; font-size: 12px; }
+.k8s-volume__evidence p { display: grid; gap: .5rem; padding-block: .75rem; border-top: 1px solid var(--scene-line); }
+.k8s-volume__evidence code, .k8s-volume__evidence span { font-size: 12px; overflow-wrap: anywhere; }
+.k8s-volume__card[data-phase="Bound"] .k8s-pod__lamp { color: var(--scene-ink); background: color-mix(in srgb, var(--scene-pod-a) 18%, var(--scene-surface)); }
+.k8s-volume__card[data-phase="Succeeded"] .k8s-pod__lamp { color: var(--scene-on-fill); background: var(--scene-ok-fill); }

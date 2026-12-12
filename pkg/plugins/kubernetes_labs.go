@@ -30,6 +30,7 @@ const (
 	labSceneKind               = "scene"
 	labJobKind                 = "job"
 	labCronJobKind             = "cronjob"
+	labVolumeKind              = "volume"
 	labReadinessFixture        = "readiness-probe"
 	labReadinessPairFixture    = "readiness-pair"
 	labSelectorMatchFixture    = "selector-match"
@@ -40,7 +41,7 @@ const (
 )
 
 var (
-	labBlockPattern = regexp.MustCompile(`(?s)<pre><code class="language-k8s-(cluster|view|topology|action|traffic|readiness|workspace|yaml|kubectl|scene|job|cronjob)">(.*?)</code></pre>`)
+	labBlockPattern = regexp.MustCompile(`(?s)<pre><code class="language-k8s-(cluster|view|topology|action|traffic|readiness|workspace|yaml|kubectl|scene|job|cronjob|volume)">(.*?)</code></pre>`)
 	labClusterName  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 	//go:embed kubernetes_lab_assets
@@ -122,6 +123,7 @@ type labFence struct {
 	baseline, probe, moment                        string
 	job                                            *labJobSpec
 	cronJob                                        *labCronJobSpec
+	volume                                         *labVolumeSpec
 }
 
 func parseLabFence(kind, body, articleDir, cacheDir string) (labFence, error) {
@@ -154,6 +156,8 @@ func parseLabFence(kind, body, articleDir, cacheDir string) (labFence, error) {
 		f, err = parseLabJob(decoder)
 	case labCronJobKind:
 		f, err = parseLabCronJob(decoder)
+	case labVolumeKind:
+		f, err = parseLabVolume(decoder)
 	case labWorkspaceKind:
 		f, err = parseLabWorkspace(decoder)
 	case labYAMLKind, labKubectlKind:
@@ -373,6 +377,7 @@ func parseLabFences(body string, matches [][]int, articleDir, cacheDir string) (
 	defs := make(map[string]string)
 	fences := make([]labFence, 0, len(matches))
 	cronScenes := 0
+	volumeScenes := 0
 	sharedClusters := 0
 	for i, match := range matches {
 		kind := body[match[2]:match[3]]
@@ -380,7 +385,7 @@ func parseLabFences(body string, matches [][]int, articleDir, cacheDir string) (
 		if err != nil {
 			return nil, nil, fmt.Errorf("k8s-%s fence %d: %w", kind, i+1, err)
 		}
-		if kind == labClusterKind || kind == labJobKind || kind == labCronJobKind {
+		if kind == labClusterKind || kind == labJobKind || kind == labCronJobKind || kind == labVolumeKind {
 			if _, exists := defs[f.cluster]; exists {
 				return nil, nil, fmt.Errorf("fence %d: duplicate cluster %q", i+1, f.cluster)
 			}
@@ -388,6 +393,11 @@ func parseLabFences(body string, matches [][]int, articleDir, cacheDir string) (
 				cronScenes++
 				if cronScenes > 3 {
 					return nil, nil, errors.New("maximum three isolated CronJob scenes per page")
+				}
+			} else if kind == labVolumeKind {
+				volumeScenes++
+				if volumeScenes > 3 {
+					return nil, nil, errors.New("maximum three volume scenes per page")
 				}
 			} else {
 				sharedClusters++
@@ -422,7 +432,7 @@ func validateLabReferences(defs map[string]string, fences []labFence) error {
 	for i := range fences {
 		f := &fences[i]
 		switch f.kind {
-		case labJobKind, labCronJobKind:
+		case labJobKind, labCronJobKind, labVolumeKind:
 			referenced[f.cluster] = true
 			startable[f.cluster] = true
 		case labSceneKind:
@@ -506,6 +516,9 @@ func validateLabOperations(defs map[string]string, fences []labFence) error {
 		if defs[f.cluster] == "cronjob-v1" && f.kind != labCronJobKind {
 			return errors.New("CronJob teaching labs require a self-contained k8s-cronjob fence")
 		}
+		if defs[f.cluster] == "volume-v1" && f.kind != labVolumeKind {
+			return errors.New("volume teaching labs require a self-contained k8s-volume fence")
+		}
 		if f.kind == labTopologyKind && defs[f.cluster] != labSelectorMatchFixture && defs[f.cluster] != labSelectorMismatchFixture {
 			return fmt.Errorf("k8s-topology fence %d: fixture %q is unsupported; expected selector-match or selector-mismatch", i+1, defs[f.cluster])
 		}
@@ -563,6 +576,9 @@ func renderLabComponents(body string, matches [][]int, defs map[string]string, f
 }
 
 func (f labFence) component(fixture string) string {
+	if f.kind == labVolumeKind {
+		return f.volumeComponent()
+	}
 	if f.kind == labCronJobKind {
 		return f.cronJobComponent()
 	}

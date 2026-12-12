@@ -52,7 +52,8 @@ from native Pod/endpoint evidence and shows the lost lane until restore.
 The separate `tools/kubernetes-labs/teaching.mjs` adapter MAY interpret a closed,
 versioned teaching profile with explicit `experimental: true`. Version 1 admits
 `marker-v1`, a maintainer test fixture, `job-v1`, a finite-work article profile,
-and `cronjob-v1`, a UTC minute scheduling profile. Unknown
+`cronjob-v1`, a UTC minute scheduling profile, and `volume-v1`, an application-level
+persistence profile. Unknown
 profiles, versions, fields, and arbitrary manifests MUST be rejected before
 constructing an engine. Existing articles and `openLab` remain unchanged.
 
@@ -102,6 +103,56 @@ Snapshots MUST be deeply frozen, projected (no raw engine objects), byte-bounded
 and include explicit model/status/native provenance and budget usage. The
 enforced logical budgets and their measured boundary tests are specified in
 `KUBERNETES_LABS_SECURITY.md`. These are not an S7/browser CPU-isolation pass.
+
+### Volume teaching subset (slices 3a and 3b)
+
+`volume-v1` is application-level Markata teaching persistence, not native
+PVC/PV/StorageClass support or a filesystem mount in Webernetes 0.6.1.
+Typed operations create a class `{name, capacity, accessMode, reclaimPolicy}`
+and claim `{name, className, capacity, accessMode}`. Capacity is an integer
+1–2048 UTF-8 bytes, not Kubernetes storage quantity syntax. The provisioner
+supports only ReadWriteOnce and reclaim policy Retain. Claims may request
+ReadWriteOnce or ReadWriteMany; the latter stays Pending with AccessModeMismatch,
+not an invented multi-writer volume. A missing class,
+insufficient capacity or incompatible access mode leaves the claim Pending
+with a labeled binder reason. Provisioning atomically creates a bounded
+in-memory volume and binds the claim. Classes, claims and retained volumes
+together fit six registry objects; at most two volumes are provisioned over
+the generation. Deleting a claim releases its volume without deleting bytes.
+Recreating the same claim name gives a new claim identity and never selects a
+Released volume implicitly. Only explicit `rebind(claimName, volumeName)` can
+bind a compatible Released volume and recover its retained bytes.
+
+`run({claimName, operation})` admits only write/read and a fixed generic value.
+It creates a native Pod using the trusted finite `markata/volume-task:1.0`
+image. That image actually reads or writes the generation's volume store via
+a reviewed closure; no authored commands, image names, paths or data are
+accepted. Evidence records the actual run's monotonically increasing sequence,
+SHA-256 content hash, UTF-8 byte count, claim identity, volume identity and
+create-return Pod UID. Evidence is published only after matching owned native
+terminal phase/exit observations. A write acknowledgement or visual card is
+not persistence evidence. Data is keyed by volume, never by Pod UID.
+
+An attachment epoch fences every image-side operation. ReadWriteOnce admits
+only one attached Pod (including readers) until explicit deletion; this is
+stricter than real ReadWriteOnce's same-node sharing. Another
+run returns a labeled refusal and creates no Pod. Deletion fences the epoch
+before native deletion, waits for observed disappearance, then permits a new
+UID. A late old image cannot write. The teaching store survives Pod replacement,
+not reload/browser restart. Reset/disposal clears bytes, attachments and all
+evidence and awaits native teardown. Unsupported input rejects before mutation;
+engine/provenance/budget failures invalidate the whole generation.
+
+The self-contained `k8s-volume` fence admits `name`, optional `title`, and
+`moment: binding|persistence|fencing`. Three questions show Pending then Bound,
+Pod A write followed by deletion and Pod B read, and a refused second writer.
+They share the article's one flat scope and two-live-lab cap, including
+starting/draining engines; no nested scope roots. Distinct trusted seeds,
+observation-gated controls, shared responsive light/dark scene styling,
+reduced motion and static predicted explanations are required. YAML stays
+beside each scene. Every new element and attribute is in the sanitizer table.
+Volume contents, operation records, identity/epoch ledgers and native payloads
+count against the unchanged teaching byte, creation, work and time budgets.
 
 ### CronJob teaching subset (slice 2b)
 
@@ -698,10 +749,11 @@ Hosts sanitizing interactive renderer output MUST preserve this contract:
 
 | Surface | Elements / attributes |
 | --- | --- |
-| Components | `markata-k8s-view`, `markata-k8s-topology`, `markata-k8s-action`, `markata-k8s-readiness`, `markata-k8s-workspace`, `markata-k8s-scene`, `markata-k8s-job`, `markata-k8s-cronjob`. YAML and kubectl fences use workspace components with `data-part="editor"` / `"terminal"`; map/all use `"map"` / `"all"`. Reserve `markata-k8s-traffic` with `data-cluster` / `data-fixture` for the planned `k8s-traffic` fence; this reservation does not advertise traffic support at the reference commit. Preserving a component is not a claim that every renderer adapter supports its fence; unsupported adapters retain their diagnostic behavior. |
+| Components | `markata-k8s-view`, `markata-k8s-topology`, `markata-k8s-action`, `markata-k8s-readiness`, `markata-k8s-workspace`, `markata-k8s-scene`, `markata-k8s-job`, `markata-k8s-cronjob`, `markata-k8s-volume`. YAML and kubectl fences use workspace components with `data-part="editor"` / `"terminal"`; map/all use `"map"` / `"all"`. Reserve `markata-k8s-traffic` with `data-cluster` / `data-fixture` for the planned `k8s-traffic` fence; this reservation does not advertise traffic support at the reference commit. Preserving a component is not a claim that every renderer adapter supports its fence; unsupported adapters retain their diagnostic behavior. |
 | Component configuration | `data-cluster`, `data-fixture`, `data-operation`; readiness uses `data-baseline`, `data-probe`; workspace uses `data-part`; scene uses `data-moment`, `data-baseline`. Job uses `data-outcome`, `data-completions`, `data-parallelism`, `data-backoff-limit`. CronJob uses `data-schedule`, `data-suspend`, `data-deadline`, `data-missed`, `data-runs`, `data-success-history`, `data-failure-history`, `data-outcome`. Preserve `data-markata-k8s-scope` only on the one outer root, not child components or URL-override attributes. Definitions are resolved by Go, not embedded as raw YAML/JSON configuration scripts. |
 | Fallback and hydrated content | `div`, `figure`, `figcaption`, `section`, `header`, `article`, `details`, `summary`, `dl`, `dt`, `dd`, `ol`, `ul`, `li`, `table`, `caption`, `thead`, `tbody`, `tr`, `th`, `td`, `output`, `textarea`, `input` (text only), `button`, `pre`, `code`, `label`, `small`, `strong`, `span`, `p`, `h3`, `h4` |
 | Runtime and accessibility attributes | Renderer-owned state/configuration/control/observation `data-*` attributes, never URL overrides; `aria-*`, `role`, `tabindex`, `hidden`, `inert`, `disabled`, `open`, `class`, `id`, `type`, `for`, `value`, `rows`, `cols`, `readonly`, `spellcheck`, `scope`, `colspan`. Preserve text and labels; do not allow authored event-handler attributes. |
+| Volume scene additions | `markata-k8s-volume` uses existing `data-cluster`, `data-fixture`, `data-moment`; its existing semantic `figure`, `div`, `figcaption`, `h3`, `p`, `output`, `span`, `details`, `summary`, `ol`, `li`, `pre`, `code`, `strong`, and upgraded `button` elements introduce no nested root. Preserve `data-volume-cards`, `data-volume-evidence`, `data-volume-history`, runtime `data-volume-key`, `data-volume-sequence`, `data-phase`, and existing `data-control`, `data-operation`, `data-reason`, `aria-label`, `aria-describedby`, `aria-disabled`, `aria-live`, `role`, `tabindex`, `hidden`, `disabled`, `open`, `class`, `id`, `type`. No authored seed, URL, event-handler or raw configuration attributes. |
 
 Sanitizers MUST NOT preserve `data-engine-url` as a supported lab attribute,
 even when they otherwise allow renderer-owned `data-*` markers.

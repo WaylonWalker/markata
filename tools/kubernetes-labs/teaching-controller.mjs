@@ -3,7 +3,7 @@ import {
   modelProvenance, nextCronBoundary, teachingLimits,
 } from "./teaching-models.mjs";
 
-function deadline(promise, ms, operation) {
+export function deadline(promise, ms, operation) {
   let timer;
   const bounded = Promise.race([
     promise,

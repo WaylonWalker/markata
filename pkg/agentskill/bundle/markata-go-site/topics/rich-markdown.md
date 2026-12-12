@@ -80,6 +80,20 @@ frontmatter.title, avoid duplicating it as the first body H1.
 
 ## Kubernetes lab fences
 
+For application-level persistence, the experimental site-only `k8s-volume`
+fence takes a unique `name`, `moment: binding|persistence|fencing`, and optional
+`title`. Keep one question per scene and one flat article scope; three declared
+views still share two live engine slots, including finished/draining engines.
+Use actual Pod image-run sequence/SHA-256 evidence for byte survival, not a
+Bound claim or create acknowledgement. This is a Markata in-memory teaching
+store, not native PVC/PV/StorageClass or filesystem mounts. Capacity limits
+UTF-8 bytes; Retain lasts within the generation, not reload/Reset. A recreated
+claim has a new identity and cannot recover old bytes without explicit compatible
+rebind. The single-attached-Pod rule is stricter than real ReadWriteOnce's
+same-node sharing. No authored workload data, images, paths or commands.
+Reset awaits teardown; hosts dispose only the exact outer scope. Standalone
+rendering still diagnoses this fence as unsupported. See the volume lab guide.
+
 The experimental site hook and standalone renderer are separate opt-ins.
 Standalone Go rendering defaults to inert `k8s-*` code; Go hosts can choose
 `StandaloneOptions.KubernetesLabs: "static"` for read-only fixture descriptions
