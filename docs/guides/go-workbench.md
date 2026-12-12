@@ -664,7 +664,11 @@ Use the separate **Review changes** control or **Ctrl/Cmd+Shift+Enter** when
 you want a detailed comparison of the active post. The optional advanced
 review dialog still offers separate **Commit selected page** and
 **Push to origin** controls; these are not required for the primary quick
-publish path. For a Git-tracked file, **Discard changes…** requires a
+publish path in a local editor. In a hosted editor, the review offers only
+**Publish post** for publishing. It sends that one post to origin without
+creating a commit on the builder's local branch. **Check live status** verifies
+whether the resulting revision was deployed. For a Git-tracked file,
+**Discard changes…** requires a
 confirmation and restores exactly the last committed source in the local workbench.
 The server refuses stale source versions, changed Git HEAD, or staged edits to
 that file. New **untracked, non-ignored** Markdown posts can also be discarded. After

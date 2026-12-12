@@ -89,6 +89,37 @@ func TestHostedAuthGuardsEveryRouteAndDisablesSharedCaching(t *testing.T) {
 	}
 }
 
+func TestHostedEditorCannotCreateLocalPublicationCommits(t *testing.T) {
+	h := newHandler(t)
+	if err := h.EnableHostedAuth(HostedAuthConfig{
+		PublicOrigin:      "https://edit.waylonwalker.com",
+		TrustedProxyCIDRs: []string{"10.42.0.0/24"},
+		RequiredScope:     "markata-editor:admin",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{
+		"/workspace/publish/commit",
+		"/workspace/publish/push",
+		"/workspace/publish/sync",
+	} {
+		t.Run(path, func(t *testing.T) {
+			request := httptest.NewRequestWithContext(context.Background(), http.MethodPost,
+				"https://edit.waylonwalker.com"+path, strings.NewReader("{}"))
+			request.RemoteAddr = "10.42.0.12:8443"
+			request.Header.Set("Origin", "https://edit.waylonwalker.com")
+			request.Header.Set("X-Hlab-User-Id", "usr_123")
+			request.Header.Set("X-Hlab-Scopes", "markata-editor:admin")
+			response := httptest.NewRecorder()
+			h.ServeHTTP(response, request)
+			if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "Publish post") {
+				t.Fatalf("hosted local Git route = %d: %s", response.Code, response.Body.String())
+			}
+		})
+	}
+}
+
 func TestHostedAuthRejectsMalformedIdentityAndInsufficientScope(t *testing.T) {
 	h := newHandler(t)
 	if err := h.EnableHostedAuth(HostedAuthConfig{

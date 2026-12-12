@@ -42,8 +42,14 @@ and contradictory publication flags. YAML boolean values MUST be recognized
 case-insensitively. An already public, non-draft page MUST NOT offer Mark as
 public. Content changes need a full source comparison.
 The review MUST provide a Commit message tab showing the exact message used for
-the local Git commit. The user MUST be able to edit it, and the server MUST use
-the supplied message for that commit.
+the selected publish action. The user MUST be able to edit it, and the server
+MUST use the supplied message for that commit.
+
+In a hosted editor, Review MUST offer the single-post Publish post action and
+MUST hide the local Commit selected page action. Hosted requests to local
+commit, push, and sync endpoints MUST be rejected, even from a stale browser
+tab. Local editors MAY retain those advanced Git actions. Isolated publication
+MUST NOT change the builder's checked-out branch.
 
 ## Workspace-wide Changes review queue
 
