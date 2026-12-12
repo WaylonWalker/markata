@@ -554,6 +554,11 @@ Feed templates render lists/archives of posts. They receive `feed`, `page`, and 
 
 ## Custom Templates Per Post
 
+For unsaved drafts in the Go editor, you can add
+`templates/editor/<resolved-html-template>` as a metadata fragment above the
+Markdown body. See [Template-aware draft preview](./editor-template-preview.md)
+for context, safety limits, and fallback rules.
+
 Override the default template for specific posts using the `template` frontmatter field.
 
 ### Simple Override
