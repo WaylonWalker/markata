@@ -1113,6 +1113,10 @@ fixtures to `kubernetes_lab_fixtures.json` for this comparison only; inline
   **Observed evidence** ledger. The ledger lists an entry only once the stage
   has shown it. A request outcome appears when its packet lands and is
   stamped with the engine time the result was returned.
+- **Scrub range.** The histories are bounded: timeline, request records,
+  probe results, and traffic stream starts. Once any of them has evicted
+  entries, the scrub range starts at that history's oldest kept entry. A
+  scrubbed view never falls back to live state.
 
 ### Bounded traffic and the scene admission exception
 

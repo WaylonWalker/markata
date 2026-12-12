@@ -1359,6 +1359,20 @@ async function checkRunningNotReady({ command, evaluate, until, requests, origin
   assert.deepEqual(duringFailure.late, [], "the ledger at a later scrubbed time still stops at that time");
   await evaluate(`${scene("probe")}.querySelector('[data-view="live"]').click()`);
   await until(`${scene("probe")}.querySelector('[data-pod-uid="${victim.uid}"]').dataset.probeInput==='200' && ${scene("probe")}.querySelector('[data-pod-uid="${victim.uid}"]').dataset.ready==='true'`);
+  // Bounded history: after more start/stop cycles than the stream history
+  // keeps, the scrub range starts at the oldest stream start still recorded,
+  // so a scrubbed tally never borrows a later stream's provenance.
+  const cycles = await evaluate(`(()=>{const s=${store};const before=s.traffic.streams.length;for(let i=0;i<70;i++){s.startTraffic();s.stopTraffic("paused")}return {before,after:s.traffic.streams.length,dropped:s.traffic.streamsDropped,records:s.traffic.records.length}})()`);
+  assert.ok(cycles.dropped > 0 && cycles.after <= 64, `the stream history is bounded (${JSON.stringify(cycles)})`);
+  await evaluate(`${scene("probe")}.querySelector('[data-view="pause"]').click()`);
+  const floor = await evaluate(`(()=>{const e=${scene("probe")};const s=${store};const r=e.querySelector('.k8s-scene__scrub input');r.value=r.min;r.dispatchEvent(new Event('input'));r.value="0";r.dispatchEvent(new Event('input'));
+    const view=e.view.time;return {min:Number(r.min),oldestStream:s.traffic.streams[0].time-s.startedAt,view:view-s.startedAt,covered:s.traffic.streams.some(st=>st.time<=view),
+      tally:[...e.querySelectorAll('[data-tally] [data-pod-label]')].reduce((n,x)=>n+Number(x.textContent.split(" ").pop()),0),
+      expected:(()=>{const id=s.traffic.streams.findLast(st=>st.time<=view).startID;return s.traffic.records.filter(x=>x.id>id&&x.outcome?.status===200&&x.resolvedAt+1000<=view).length})()}})()`);
+  assert.ok(floor.min >= Math.floor(floor.oldestStream) && floor.view >= floor.oldestStream - 1, `the scrub range starts at the oldest recorded stream (${JSON.stringify(floor)})`);
+  assert.ok(floor.covered, "every scrubbable time has a recorded stream start");
+  assert.ok(floor.tally >= floor.expected, `the scrubbed tally counts the recorded stream, not a later one (${JSON.stringify(floor)})`);
+  await evaluate(`${scene("probe")}.querySelector('[data-view="live"]').click()`);
   assert.deepEqual(await evaluate(`${store}.pods.map(p=>({uid:p.uid,restartCount:p.restartCount})).sort((a,b)=>a.uid.localeCompare(b.uid))`),
     podUIDs.map(uid => ({ uid, restartCount: 0 })), "the same Pods rejoin with zero restarts");
   await evaluate(`${store}.stopTraffic("paused")`);

@@ -103,10 +103,11 @@ class ClusterStore {
     this.timeline = [];
     this.timelineDropped = 0;
     this.lastObservationKey = "";
-    this.traffic = { running: false, inFlight: false, maxInFlight: 0, sent: 0, batch: 0, nextID: 0, records: [], dropped: 0, stopReason: "", lastDispatchAt: -Infinity, streamStartID: 0, streams: [] };
+    this.traffic = { running: false, inFlight: false, maxInFlight: 0, sent: 0, batch: 0, nextID: 0, records: [], dropped: 0, stopReason: "", lastDispatchAt: -Infinity, streamStartID: 0, streams: [], streamsDropped: 0 };
     // The readiness input in force: every Pod (all) or the named Pods.
     this.probeInput = Object.freeze({ all: false, pods: Object.freeze([]) });
     this.probes = [];
+    this.probesDropped = 0;
     this.nodeNames = [];
     // Stable reader-facing identities: Pod A, Pod B in order of first observation.
     this.podLabels = new Map();
@@ -121,7 +122,7 @@ class ClusterStore {
     if (this.startedAt === null) return;
     const time = performance.now();
     this.probes.push(Object.freeze({ ...result, time, at: time - this.startedAt }));
-    if (this.probes.length > probeRecordLimit) this.probes.shift();
+    if (this.probes.length > probeRecordLimit) { this.probes.shift(); this.probesDropped++; }
   }
 
   // Each input keeps the state before and after it, so a scrubbed view can
@@ -215,7 +216,7 @@ class ClusterStore {
     if (this.traffic.running || this.trafficStartReason) return false;
     Object.assign(this.traffic, { running: true, batch: 0, stopReason: "", streamStartID: this.traffic.nextID });
     this.traffic.streams.push(Object.freeze({ time: performance.now(), startID: this.traffic.nextID }));
-    if (this.traffic.streams.length > trafficRecordLimit) this.traffic.streams.shift();
+    if (this.traffic.streams.length > trafficRecordLimit) { this.traffic.streams.shift(); this.traffic.streamsDropped++; }
     void this.runTraffic(this.lab).catch(console.error);
     this.notify();
     return true;
@@ -2927,9 +2928,18 @@ class SceneComponent extends HTMLElement {
     return last?.after ?? inputs[0]?.before ?? store.probeInput;
   }
 
+  // The oldest view time every bounded history can still represent. Once a
+  // history has evicted entries, nothing before its oldest kept entry can be
+  // shown faithfully, so the scrub range starts there.
   evidenceStart(store) {
-    const times = [store.timeline[0]?.time, store.traffic.records[0]?.dispatchedAt, store.probes[0]?.time].filter(time => time !== undefined);
-    return times.length ? Math.min(...times) : store.startedAt ?? 0;
+    const traffic = store.traffic;
+    const floors = [
+      store.timelineDropped && store.timeline[0]?.time,
+      traffic.dropped && traffic.records[0]?.dispatchedAt,
+      store.probesDropped && store.probes[0]?.time,
+      traffic.streamsDropped && traffic.streams[0]?.time,
+    ].filter(time => typeof time === "number");
+    return Math.max(store.startedAt ?? 0, ...floors);
   }
 
   setView(paused, time) {
@@ -3075,7 +3085,9 @@ class SceneComponent extends HTMLElement {
     if (!this.tally) return;
     const lines = this.stages.map(stage => {
       const traffic = stage.store.traffic;
-      const startID = traffic.streams.findLast(stream => stream.time <= now)?.startID ?? traffic.streamStartID;
+      // Within the scrub range a recorded stream start always exists once any
+      // were evicted; before the first stream nothing had been sent.
+      const startID = traffic.streams.findLast(stream => stream.time <= now)?.startID ?? 0;
       const records = traffic.records.filter(record => record.id > startID && revealTime(record, stage.motion) <= now);
       const counts = new Map();
       let refused = 0;
