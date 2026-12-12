@@ -801,6 +801,7 @@ function articleStoreFor(element) {
 function storeForCluster(article, cluster, fixture = "readiness-probe") {
   const { stores } = article;
   if (!stores.has(cluster)) stores.set(cluster, fixture === "cronjob-v1" ? new CronJobStore(article, fixture)
+    : fixture === "volume-v1" ? new VolumeStore(article, fixture)
     : fixture === "job-v1" ? new JobStore(article, fixture) : new ClusterStore(article, fixture));
   return stores.get(cluster);
 }
@@ -866,18 +867,34 @@ class JobStore extends ClusterStore {
 
   stepSize() { return 250; }
 
+  operations() {
+    return this.fixture === "cronjob-v1"
+      ? ["start", "advance-minute", "advance-second", "suspend"] : ["start", "advance"];
+  }
+
+  canOperate() { return true; }
+
+  async operate(operation) {
+    if (operation === "suspend") {
+      const cron = this.jobSnapshot.cronJobs[0];
+      this.recordJob(this.lab.setSuspended(cron.name, !cron.suspend));
+    } else {
+      const ms = this.stepSize(operation);
+      this.jobTime += ms;
+      this.recordJob(await this.lab.step(ms));
+    }
+  }
+
   async perform(operation) {
     if (operation === "reset") return super.perform(operation);
-    const operations = this.fixture === "cronjob-v1"
-      ? ["start", "advance-minute", "advance-second", "suspend"] : ["start", "advance"];
-    if (!operations.includes(operation) || this.closed || this.busy
+    if (!this.operations().includes(operation) || !this.canOperate(operation) || this.closed || this.busy
         || !this.article.connected || this.cleanupReason || this.article.resetReason) return;
     if (operation === "start" && (this.lab || this.startBlockReason())) return;
     if (operation !== "start" && !this.lab) return;
     this.busy = true;
     if (operation === "start") this.article.ownership.ownedLabs.add(this);
-    this.notify();
     try {
+      this.notify();
       if (operation === "start") {
         const engine = await resolveEngine();
         if (this.closed || !this.article.connected) return;
@@ -898,13 +915,8 @@ class JobStore extends ClusterStore {
         this.createInput(lab, view);
         this.recordJob(await lab.step(0));
         this.startConverged = true;
-      } else if (operation === "suspend") {
-        const cron = this.jobSnapshot.cronJobs[0];
-        this.recordJob(this.lab.setSuspended(cron.name, !cron.suspend));
       } else {
-        const ms = this.stepSize(operation);
-        this.jobTime += ms;
-        this.recordJob(await this.lab.step(ms));
+        await this.operate(operation);
       }
       this.message = "";
     } catch (error) {
@@ -954,6 +966,65 @@ class CronJobStore extends JobStore {
       + `${decision ? ` · ${decision.identity}: ${decision.reason}` : ""}`
       + value.native.map(pod => ` · native Pod ${pod.name} UID ${pod.uid}: ${pod.phase}`
         + `${pod.exitCode === null ? "" : ` exit ${pod.exitCode}`}`).join(""));
+    if (this.jobHistory.length > 16) this.jobHistory.shift();
+  }
+}
+
+class VolumeStore extends JobStore {
+  resetJobEvidence() {
+    super.resetJobEvidence();
+    this.volumeLastKey = "";
+  }
+
+  operations() { return ["start", "provision", "write", "advance", "replace", "second-writer"]; }
+
+  canOperate(operation) {
+    if (["start", "reset"].includes(operation)) return true;
+    const value = this.jobSnapshot;
+    if (!value) return false;
+    const attached = value.volumes[0]?.attachment;
+    const written = value.evidence.find(item => item.operation === "write");
+    const read = value.evidence.find(item => item.operation === "read");
+    if (operation === "provision") return value.classes.length === 0;
+    if (operation === "write") return value.claims[0]?.status.phase === "Bound" && !attached && !written;
+    if (operation === "replace") return !!written && !read;
+    if (operation === "second-writer") return !!attached && !value.refusal;
+    return !!attached && !value.evidence.some(item => item.uid === attached.uid);
+  }
+
+  createInput(lab, view) {
+    lab.createClaim({ name: "data", className: "local", capacity: 64, accessMode: "ReadWriteOnce" });
+    if (view.dataset.moment !== "binding") this.provision();
+  }
+
+  provision() {
+    this.lab.createStorageClass({ name: "local", capacity: 128, accessMode: "ReadWriteOnce", reclaimPolicy: "Retain" });
+  }
+
+  async operate(operation) {
+    const snapshot = this.lab.snapshot();
+    if (operation === "provision") this.provision();
+    else if (operation === "write" || operation === "second-writer") {
+      await this.lab.run({ claimName: "data", operation: "write" });
+    } else if (operation === "replace") {
+      const written = snapshot.evidence.find(item => item.operation === "write");
+      if (!written || snapshot.evidence.some(item => item.operation === "read")) return;
+      await this.lab.deletePod(written.uid);
+      await this.lab.run({ claimName: "data", operation: "read" });
+    } else await this.lab.step(1000);
+    this.recordJob(this.lab.snapshot());
+  }
+
+  recordJob(value) {
+    this.jobSnapshot = value;
+    const key = JSON.stringify([value.claims, value.volumes, value.native, value.evidence, value.refusal]);
+    if (key === this.volumeLastKey) return;
+    this.volumeLastKey = key;
+    const claim = value.claims[0];
+    this.jobHistory.push(`${claim ? `Markata claim ${claim.identity}: ${claim.status.phase} (${claim.status.reason})` : "No claim"}`
+      + value.native.map(pod => ` · native Pod ${pod.uid}: ${pod.phase}`).join("")
+      + value.evidence.map(item => ` · run #${item.sequence} ${item.operation} ${item.bytes} bytes SHA-256 ${item.hash}`).join("")
+      + (value.refusal ? " · Markata refusal: ReadWriteOnce already attached" : ""));
     if (this.jobHistory.length > 16) this.jobHistory.shift();
   }
 }
@@ -1462,6 +1533,10 @@ function describeObservedPod(pod) {
 }
 
 class JobComponent extends LabComponent {
+  setText(node, text) {
+    if (node.textContent !== text) node.textContent = text;
+  }
+
   connectedCallback() {
     super.connectedCallback();
     this.onMotionChange = () => { this.render(); };
@@ -1635,11 +1710,86 @@ class JobComponent extends LabComponent {
   }
 }
 
-class CronJobComponent extends JobComponent {
-  setText(node, text) {
-    if (node.textContent !== text) node.textContent = text;
+class VolumeComponent extends JobComponent {
+  render() {
+    if (this.disposed) return;
+    const store = this.store, value = store.jobSnapshot, moment = this.dataset.moment;
+    const claim = value?.claims[0], volume = value?.volumes[0];
+    const hidden = moment === "binding" ? ["write", "advance", "replace", "second-writer"]
+      : moment === "persistence" ? ["provision", "second-writer"] : ["provision", "replace"];
+    for (const button of this.buttons) {
+      const operation = button.dataset.operation;
+      button.hidden = hidden.includes(operation);
+      button.disabled = store.busy || !!store.cleanupReason || !!store.article.resetReason
+        || (operation === "start" ? !!store.lab || !!store.startBlockReason()
+          : operation === "reset" ? !store.lab : !store.lab || !store.canOperate(operation));
+      button.setAttribute("aria-disabled", String(button.disabled));
+      button.setAttribute("aria-describedby", this.reason.id);
+    }
+    this.reason.textContent = store.cleanupReason || (!store.lab ? store.startBlockReason() : "") || store.message
+      || (!value ? "Start to observe the teaching model."
+        : claim?.status.phase === "Pending" ? "Provision the class to bind this Pending claim."
+          : !volume?.attachment ? "Write with Pod A to begin the actual image run."
+            : !value.evidence.length ? "Advance 1 second until the Pod's exit and run evidence are observed."
+              : moment === "persistence" && !value.evidence.some(item => item.operation === "read")
+                ? "Replace Pod A; Pod B has a new UID and reads the same teaching volume." : "");
+    this.reason.hidden = !this.reason.textContent;
+    const read = value?.evidence.find(item => item.operation === "read");
+    this.setText(this.output, value?.refusal ? "Second writer refused · ReadWriteOnce is already attached."
+      : read ? "Pod B read the retained bytes · new UID, same volume and hash."
+        : value?.evidence.length ? "Pod A wrote the teaching volume · actual run and exit observed."
+          : claim ? `Markata claim ${claim.status.phase} · ${claim.status.reason}` : "Not started.");
+    const cards = this.querySelector("[data-volume-cards]");
+    const records = [
+      ...(claim ? [{ key: `claim-${claim.identity}`, title: "Claim · Markata model", phase: claim.status.phase,
+        detail: `${claim.capacity} bytes requested · ${claim.status.reason}` }] : []),
+      ...(volume ? [{ key: volume.name, title: "Volume · Markata model", phase: volume.status.phase,
+        detail: `${volume.bytes === null ? "Awaiting run evidence" : `${volume.bytes} / ${volume.capacity} bytes`} · Retain · ${volume.attachment ? "Attached" : "Detached"}` }] : []),
+      ...(value?.native ?? []).map(pod => ({ key: pod.uid, title: `Pod ${read?.uid === pod.uid ? "B" : "A"} · native engine`,
+        phase: pod.phase, detail: `${pod.uid}${pod.exitCode === null ? "" : ` · exit ${pod.exitCode}`}` })),
+    ];
+    for (const card of cards.querySelectorAll("[data-volume-key]")) if (!records.some(item => item.key === card.dataset.volumeKey)) card.remove();
+    if (!records.length) cards.textContent = "Start to observe the teaching binder.";
+    for (const record of records) {
+      let card = [...cards.children].find(child => child.dataset.volumeKey === record.key);
+      if (!card) {
+        if (!cards.querySelector("[data-volume-key]")) cards.replaceChildren();
+        card = document.createElement("div");
+        card.className = "k8s-pod k8s-volume__card";
+        card.dataset.volumeKey = record.key;
+        const title = document.createElement("strong"), phase = document.createElement("span"), detail = document.createElement("span");
+        phase.className = "k8s-pod__lamp";
+        detail.className = "k8s-scene__detail";
+        card.append(title, phase, detail);
+        cards.append(card);
+        this.react(card, "enter");
+      }
+      this.setText(card.children[0], record.title);
+      const changed = card.dataset.phase !== record.phase;
+      this.setText(card.children[1], record.phase);
+      this.setText(card.children[2], record.detail);
+      card.dataset.phase = record.phase;
+      if (changed && ["Bound", "Succeeded"].includes(record.phase)) this.react(card, "exit");
+    }
+    const evidence = this.querySelector("[data-volume-evidence]");
+    evidence.hidden = !value?.evidence.length;
+    evidence.replaceChildren(...(value?.evidence ?? []).map(item => {
+      const row = document.createElement("p");
+      row.dataset.volumeSequence = String(item.sequence);
+      const label = document.createElement("strong"), hash = document.createElement("code"), content = document.createElement("span");
+      label.textContent = `Run #${item.sequence} · ${item.operation} · ${item.bytes} bytes`;
+      hash.textContent = `SHA-256 ${item.hash}`;
+      content.textContent = `${item.content} · Pod UID ${item.uid}`;
+      row.append(label, hash, content);
+      return row;
+    }));
+    this.querySelector("[data-volume-history]").replaceChildren(...store.jobHistory.map(text => {
+      const entry = document.createElement("li"); entry.textContent = text; return entry;
+    }));
   }
+}
 
+class CronJobComponent extends JobComponent {
   render() {
     if (this.disposed) return;
     const store = this.store;
@@ -4076,6 +4226,7 @@ for (const [name, component] of [
   ["markata-k8s-scene", SceneComponent],
   ["markata-k8s-job", JobComponent],
   ["markata-k8s-cronjob", CronJobComponent],
+  ["markata-k8s-volume", VolumeComponent],
 ]) {
   if (!customElements.get(name)) customElements.define(name, component);
 }

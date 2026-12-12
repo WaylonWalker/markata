@@ -1,6 +1,7 @@
 import { BaseImage, Cluster } from "@ngrok/webernetes";
 import { openLab } from "./runtime.mjs";
 import { createTeachingController } from "./teaching-controller.mjs";
+import { createVolumeController } from "./teaching-volumes.mjs";
 
 class FiniteSuccessImage extends BaseImage {
   static imageName = "markata/finite-success";
@@ -24,7 +25,7 @@ export function openTeachingLab({
   experimental = false, profile, version, seed = 42, ...unsupported
 } = {}) {
   if (experimental !== true) throw new TypeError("Teaching profiles require experimental: true");
-  if (!["marker-v1", "job-v1", "cronjob-v1"].includes(profile) || version !== 1 || Object.keys(unsupported).length) {
+  if (!["marker-v1", "job-v1", "cronjob-v1", "volume-v1"].includes(profile) || version !== 1 || Object.keys(unsupported).length) {
     throw new TypeError("Unsupported teaching profile, version or fields");
   }
   if (!Number.isSafeInteger(seed)) throw new TypeError("Teaching seed must be a safe integer");
@@ -48,7 +49,8 @@ export function openTeachingLab({
       // A trusted :30 UTC anchor leaves time to observe two minute runs within 120 seconds.
       cluster.clock.step((90000 - cluster.clock.nowMs() % 60000) % 60000);
     }
-    controller = createTeachingController(cluster, () => lab.close(), profile);
+    controller = profile === "volume-v1" ? createVolumeController(cluster, () => lab.close())
+      : createTeachingController(cluster, () => lab.close(), profile);
   }).catch(async error => {
     try { await lab.close(); }
     catch (cleanupError) { throw new AggregateError([error, cleanupError], "Teaching startup and teardown failed"); }
@@ -65,6 +67,12 @@ export function openTeachingLab({
     createJobs: inputs => current().createJobs(inputs),
     createCronJobs: inputs => current().createCronJobs(inputs),
     setSuspended: (name, suspend) => current().setSuspended(name, suspend),
+    createStorageClass: input => current().createStorageClass(input),
+    createClaim: input => current().createClaim(input),
+    deleteClaim: name => current().deleteClaim(name),
+    rebind: (claimName, volumeName) => current().rebind(claimName, volumeName),
+    run: input => current().run(input),
+    deletePod: uid => current().deletePod(uid),
     step: ms => current().step(ms),
     snapshot: () => current().snapshot(),
     subscribe: listener => current().subscribe(listener),

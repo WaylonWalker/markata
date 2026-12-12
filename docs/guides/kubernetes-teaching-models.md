@@ -12,7 +12,10 @@ tags:
 
 This experimental seam is not a released site-author feature. The marker
 profile is a maintainer fixture; the closed `job-v1` profile additionally backs
-the [finite Job lesson](kubernetes-job-lab.md). Ordinary existing Kubernetes
+the [finite Job lesson](kubernetes-job-lab.md). The `cronjob-v1` profile backs
+the [UTC schedule lesson](kubernetes-cronjob-lab.md); `volume-v1` backs
+the [volume persistence lesson](kubernetes-volume-lab.md), with actual Pod
+image runs reading/writing a generation-local teaching store. Ordinary existing Kubernetes
 fences do not activate it. The marker fixture works as follows:
 
 ```javascript

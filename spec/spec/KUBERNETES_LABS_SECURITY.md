@@ -219,10 +219,35 @@ adapter, generated bundle, and deployment boundary.
 
 #### Enforced teaching-model budgets (version 1)
 
-The separate experimental `marker-v1`, `job-v1` and `cronjob-v1` teaching adapters enforce these logical
+The separate experimental `marker-v1`, `job-v1`, `cronjob-v1` and `volume-v1` teaching adapters enforce these logical
 limits per lab generation, independently of the provisional native/page targets
 below. Admission counts failed creation attempts and never refunds successful
-creation slots after deletion. No authored workload data or storage exists yet.
+creation slots after deletion. The volume-v1 profile admits no authored data:
+its fixed generic value is held only in a generation-local teaching byte store.
+
+Volume-v1 adds no budget ceiling. Classes, claims and volumes jointly count
+toward six registry objects; at most two lifetime volumes of 2048 UTF-8 bytes
+each can be provisioned. Serialized admission includes contents, evidence,
+attachment epochs, ownership ledgers and pending native payloads. Native
+creation slots are never refunded. Only the registered finite volume image
+can access the store through its private closure. There are no mounts, CSI,
+network calls, storage credentials, persistent browser storage or arbitrary
+image/command/path/value inputs. Retain is within one generation, not a
+durability or restart guarantee. Claim identity is distinct from its reusable
+name; Released volumes require explicit compatible rebind. Deletion and
+teardown fence old image epochs before awaiting engine work.
+
+Node 22.23.3 / Webernetes 0.6.1 volume integration measured a two-Pod
+write/delete/read sequence at 31 work units, a 2201-byte snapshot and
+2827 retained logical bytes. The actual 30-byte content has SHA-256
+`38e1d765cb16091edd7e2cd9453a9bfd09fbd6738ffc2f9ee659c0a7533dcc8d`.
+Chromium measured 27 units and 2837 retained bytes for the same sequence;
+the second-writer refusal used one creation, five work units and 1396 retained
+bytes. A six-lifetime-attempt fake-engine boundary retained 4652 bytes
+and a 2823-byte snapshot at 47 work units; deletion did not refund slots.
+Tests exercise stale epochs, no resurrection, provenance/exit mismatches,
+quota rejection, work exhaustion and teardown. These are logical serialized
+measurements, not heap/RSS or browser CPU guarantees. No ceiling increased.
 
 | Budget | Enforced ceiling |
 | --- | --- |
