@@ -15,15 +15,71 @@ The documented engine supports Deployment/ReplicaSet, Pod, Service (ClusterIP/No
 - Subscribe to pod, Service, and EndpointSlice changes using upstream informers. Emit copied, frozen snapshots and plain network event records; expose no raw engine to article UI.
 - Compare two independently instantiated fixtures with different Service selectors; the same simulated HTTP request should succeed on healthy and fail on broken. Do not infer real network performance.
 - Enable requests after the Service is known and the EndpointSlice informer has delivered route state. A delivered slice with an empty endpoint list is valid state: the broken selector must allow a request and show its actual routing failure. Do not require a positive endpoint count to enable Send. If no matching slice event arrives, keep route initialization pending until its bounded timeout. Repairing the selector in the same cluster must restore the request after endpoints update.
-- Return a disposable lab handle before startup completes. Bound startup, requests, and cleanup to 30 s, 15 s, and 5 s. One absolute request deadline covers initialization readiness, route convergence, and the engine fetch. Dispose during init must cancel the engine context before startup can install informers or apply resources. Guard the kubelet runtime probe, PLEG startup, each node boot, and each control-plane pod boundary so late init stops before beginning more startup work or scheduling kubelet loops.
+- Return a disposable lab handle before startup completes. Bound startup, requests, and cleanup to 30 s, 15 s, and 5 s. One absolute request deadline covers initialization readiness, route convergence, and the engine fetch. Dispose during init must cancel the engine context before startup can install informers or apply resources. Guard each awaited node boot and control-plane pod boundary so late init stops before beginning more startup work.
 - In Webernetes 0.6.1, `Cluster.init()` has no `AbortSignal` parameter. `Cluster.close()` cancels its context synchronously, then awaits node shutdown before closing etcd and clearing the clock. Its implementation does not await an in-flight `init()`, so calling public close while a node boot is delayed can let init create work after the clock is cleared. With this exact locked version, the adapter invokes the package's runtime-private `cancelContext` method first and waits for init to settle before calling public `close()`. The bounded adapter close rejects if init has not settled by its deadline; deferred cleanup continues, and a successful close only resolves after nodes, informers, and the clock are stopped. Re-audit this private lifecycle hook before any package upgrade. `Cluster.fetch()` passes the cluster context to the network layer; its fallback fetch listens for context cancellation and aborts its `AbortController`. Dispose during fetch must settle the adapter request promptly.
 - Close clusters and informers when disposed. Await both sides of paired UI operations before restoring controls. Cleanup errors must not replace the primary startup/request error. No subscriber updates may occur after close resolves, and UI busy state must clear in a `finally` path.
+- The cleanup deadline bounds each caller's wait. The adapter exposes a
+  separate task that confirms success only after the cluster and all
+  informers stop. Reading the task does not start another attempt. A
+  timeout does not cancel an underlying stop or start a duplicate.
+- The adapter signals the start of close before it waits for cleanup. The
+  article uses this signal to remove current workload observations during
+  cleanup, including when a request times out.
 - Reject caller-supplied and external request targets at the adapter boundary. The spike sends only its fixed simulated NodePort request; its offline Chromium test must record no off-site requests.
 - Future renderer wiring must use existing Markata locally bundled renderer assets; this first spike lives under tools/ and is not a supported site renderer.
 
 ## API and runtime evidence
 
 The installed 0.6.1 package exports `Cluster` and `BaseImage`. Its `Cluster` exposes init, apply, fetch, informer, close, pause/resume, request/response events, and a seed option. Its informer delivers initial adds and later updates/deletes. `examples/04-deployment-service-replicas.ts` and `examples/06-network-events-and-latency.ts` show response status/body and shutdown. The exact installed package was exercised by Node integration tests and by an offline Chromium run against the esbuild browser bundle.
+
+The adapter exposes an immutable resource evidence contract for the fixed
+`default/web` workload. `resourceSnapshot(kind)` accepts `pods`,
+`deployments`, `replicasets`, `services`, or `endpointslices` and returns a
+name-sorted frozen array of deep-copied, frozen resource objects currently
+observed by that kind's informer. Other resource kinds are rejected. These
+objects are observations, not desired state or API write acknowledgements.
+
+`subscribeResourceChanges(listener)` receives one frozen event for each
+informer add, update, or delete of a supported fixture resource. Events have
+`{ type, kind, resource }`, where `type` is `add`, `update`, or `delete`, and
+`resource` is the frozen resource snapshot delivered by the informer. The
+method returns an idempotent unsubscribe function. No controller or
+reconciliation events are synthesized. Unsubscribed listeners receive no
+more events; close detaches all listeners and stops all five informers before
+it confirms cleanup. The existing `onChange(pods)` callback remains
+compatible: it receives the compact frozen Pod list whenever any supported
+informer reports a fixture change, so article views can refresh from shared
+observed state.
+
+Service and EndpointSlice observations belong to a Service lifecycle. A
+Service delete may clear the current Service snapshot and invalidate routing
+only when its UID matches the currently observed Service. A delayed delete for
+an older UID must not remove a replacement Service with the same name. A
+Service add or update that reports a different UID also starts a new lifecycle:
+it invalidates EndpointSlice observations from the previous UID immediately,
+even if that UID's delete event has not arrived yet. After any Service
+lifecycle change, requests remain unavailable until a fresh EndpointSlice
+observation establishes the current route. An EndpointSlice is current only
+when its Service owner reference UID matches the currently observed Service
+UID; a delayed slice callback from an older owner cannot restore routing even
+if its resource version is newer. A slice for a replacement Service may be
+observed before that Service event. When the Service transition arrives, the
+adapter reevaluates cached slices against the new owner UID and accepts an
+eligible newer revision, so informer delivery order does not strand a valid
+route. Immediately before dispatching a request, the adapter rechecks that the
+Service and EndpointSlice evidence is still current in the same synchronous
+turn as the engine fetch. If routing changed while the request was waiting, it
+waits again under the original request deadline instead of dispatching against
+stale state.
+
+The typed `deletePod(name)` operation only accepts a Pod name in the current
+observed fixed workload. It waits for the informer delete before resolving;
+one convergence deadline covers both the API delete request and the observed
+delete wait. Closing the lab rejects a pending delete wait. Replica
+replacement is reported only when the Pod informer later observes the new
+Pod and UID. Scaling and Service selector changes continue to wait for their
+corresponding observed state. These operations are bounded to the fixed
+fixture and do not accept arbitrary manifests, images, or commands.
 
 The runtime fixture starts two clusters with three default nodes each. It confirmed two ready healthy endpoints, zero broken endpoints, HTTP 200 on the healthy NodePort, and `ECONNREFUSED` on the broken selector, including with zero matching Pods. The empty-endpoint slice enables Send once its informer event arrives; absence of a route event remains pending. Updating the selector restored HTTP 200 without replacing the cluster. Scaling, Pod deletion/replacement, frozen snapshots, paired operation settlement, dispose during actual init, delayed real node boot teardown, startup timeout, a single-deadline route-plus-fetch timeout, dispose during a delayed actual fetch, pending-work teardown, and post-close subscriber silence are covered by tests. Chromium network observation starts before the first app navigation; the run also exercised scale, close/reset, restart, and recorded zero external requests from the first navigation onward. These results apply to the fixed fixture only. Seeded randomness alone does not guarantee deterministic replay; test clock controls and scheduling separately.
 
@@ -40,14 +96,34 @@ post during render. The default hook set leaves the fences as code. Definitions
 are invisible and can follow references. Each fence starts with one YAML
 mapping. Unknown fields, duplicate definitions, invalid names, unsupported
 operations and unresolved references produce build diagnostics with the post
-path and fence number. A failed article must not produce a partial live lab.
+path and fence number. Every definition must be referenced by a view, topology,
+action, or readiness comparison. A standalone action cannot start a cluster;
+each action's cluster must also have a start-capable `k8s-view`,
+`k8s-topology`, or `k8s-readiness` fence. A failed article must not produce a
+partial live lab.
 
 | Fence | Fields |
 | --- | --- |
-| `k8s-cluster` | `name` and `fixture` (`selector-match` or `selector-mismatch`). Alternatively, use `name` followed by YAML documents for the exact fixture Deployment and Service, in that order. |
-| `k8s-view` | `cluster` and optional plain-text `title`. Shows the Service's ready endpoint count, latest request state, and last successful request. |
-| `k8s-topology` | `cluster` and optional plain-text `title`. Shows the observed Service, Pod snapshots, scheduling names, selector expectation, and endpoint count. Includes Start and Send simulated request controls. |
-| `k8s-action` | `cluster` and `operation` (`request` or `repair-selector`). |
+| `k8s-cluster` | `name` and `fixture` (`selector-match`, `selector-mismatch`, or `readiness-probe`). Alternatively, use `name` followed by YAML documents for the exact fixture Deployment and Service, in that order. |
+| `k8s-view` | `cluster` and optional plain-text `title`. Shows the Service's ready endpoint count and last request result. For `readiness-probe`, it also shows the captured Pod name, phase, UID, restart count, probe response, and Ready condition. |
+| `k8s-topology` | `cluster` and optional plain-text `title`. Supports the `selector-match` and `selector-mismatch` fixtures. Shows the observed Service, Pod snapshots, scheduling names, selector expectation, and endpoint count. Includes Start and Send simulated request controls. |
+| `k8s-readiness` | `baseline` and `probe` cluster names plus optional plain-text `title`. Compares the two fixed readiness-probe clusters and provides Start, Send, fail/restore, and reset controls. Both referenced clusters must use `readiness-probe`. |
+| `k8s-action` | `cluster` and `operation` (`request` or `repair-selector`). `repair-selector` requires `selector-mismatch`; request works with all supported fixtures. |
+| `k8s-workspace` | `cluster`, `fixture: selector-match`, optional `title`, and `part: all|map`. `all` is the combined compatibility view; `map` renders only the observed resource map. |
+| `k8s-yaml` | `cluster` and `fixture: selector-match`. Renders the admitted editor and explicit Apply control independently of the resource map and terminal. |
+| `k8s-kubectl` | `cluster` and `fixture: selector-match`. Renders the supported simulated read-only command panel independently of the editor and resource map. |
+
+Fixture compatibility is fixed as follows. A readiness `k8s-view` is only a
+read-only mirror of a cluster already owned by a `k8s-readiness` comparison;
+readiness request actions likewise require that comparison. A workspace's
+declared fixture and referenced cluster definition must both be
+`selector-match`.
+
+| Fixture | `k8s-view` | `k8s-topology` | `k8s-readiness` | `k8s-workspace` | `k8s-yaml` / `k8s-kubectl` | `k8s-action: request` | `k8s-action: repair-selector` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `selector-match` | Yes | Yes | No | Yes | Yes | Yes | No |
+| `selector-mismatch` | Yes | Yes | No | No | No | Yes | Yes |
+| `readiness-probe` | Mirror only | No | Yes | No | No | Comparison only | No |
 
 Cluster names start with a lowercase ASCII letter and contain at most 32
 lowercase letters, digits and hyphens. A post supports up to two clusters.
@@ -57,27 +133,36 @@ retain the original Markdown. All author text in rendered labels is
 HTML-escaped. General manifests, images, request targets, and executable
 commands are outside the contract.
 
-`k8s-view` and `k8s-topology` fences offer an explicit start button. Before
-activation, the article shows a static description and requests no engine.
-Every cluster used by an action must have at least one of these start-capable
-views; a separate `k8s-view` is not required when a `k8s-topology` fence already
-provides the start control. A cluster definition that no view or action
-references is a build error. Definitions may appear after their references. A
-page owns one adapter per started cluster. A mounted view reads the current
-store and subscribes until removed. A request shows its pending, error, or
-completed result separately from the last successful request. Repair updates
-the existing Service, waits for convergence, and clears the displayed request
-state. Each action requires a click. Scrolling and remounting never apply
-actions. Reloading the article resets its clusters; an in-article reset control
-is not part of this slice and remains tracked by #2268 and #2273. Page teardown
-closes the adapters. Other pages and feeds require no lab module.
+Views offer an explicit start button. Before activation, the article shows a
+static description and requests no engine. A page owns one adapter per started
+cluster. A mounted view reads the current store and subscribes until removed.
+A request records the real adapter result. Repair updates the existing
+Service and waits for convergence. The last completed request attempt and last
+successful request remain visible as historical results until Reset; current
+selector, Pod and EndpointSlice observations remain separate.
+Each action requires a click. Scrolling and remounting never apply actions.
+Page teardown or same-document article replacement starts closing the old
+adapters and immediately detaches their subscribers. A replacement article
+gets fresh stores. Count all instances that are starting, running, or awaiting
+confirmed teardown toward a limit of two per page, across all article
+generations. Check this limit again immediately before opening an adapter.
+Retain each detached adapter in a draining registry until its cleanup
+succeeds. A close rejection or timeout leaves the slot reserved. When the
+adapter confirms that deferred cleanup succeeded, free the slot and refresh
+the controls in the current article. Replacement controls show when cleanup
+holds the budget and direct the reader to reload if cleanup fails or stalls.
+Other pages and feeds require no lab module.
+
+This is a local, fixed-fixture experiment. Public author-configurable labs
+remain blocked on the network boundary and validation gates in #2279.
 
 ## Shared request admission (#2292)
 
-Every request control, whether it appears in `k8s-topology` or `k8s-action`,
-uses the same article-scoped admission predicate. The predicate runs when a
-control renders and again immediately before `ClusterStore` dispatches a
-request. A disabled or stale control therefore cannot bypass current evidence.
+Every request control, whether it appears in `k8s-topology`, `k8s-action`, or
+`k8s-readiness`, uses the same article-scoped admission predicate. The
+predicate runs when a control renders and again immediately before
+`ClusterStore` dispatches a request. A disabled or stale control therefore
+cannot bypass current evidence.
 
 Admission requires a started cluster with ready routing, an observed
 EndpointSlice, and a complete Pod informer snapshot for the fixed workload.
@@ -94,49 +179,17 @@ observed but not Ready and zero endpoints because its selector still matches
 unsupported state are blocked with an explicit reason.
 
 The current admission reason is visible next to each request control and
-connected through `aria-describedby`. Historical request results remain
-separate from the current selector, Pod snapshot, and EndpointSlice evidence.
+connected through `aria-describedby`. Every cluster-scoped view shares the
+request lifecycle: pending state, the latest completed attempt, and the last
+successful request. These remain separate from the current selector, Pod
+snapshot, and EndpointSlice evidence. Reset clears request history only after
+the cluster closes successfully.
 Browser regression coverage exercises missing and partial Pod evidence, stale
 endpoint counts, settled matching and mismatching fixtures, a modeled unready
 Pod with zero endpoints, in-progress requests, dispatch rejection, and failure,
 retry, and selector reversal. It verifies that the last successful request
 stays separate from the current route state. The pinned-engine readiness test
 separately verifies the real probe failure and recovery behavior.
-
-The initial templates emit root-relative `/assets/kubernetes-lab/` URLs. This
-slice supports the default post template at a site served from its origin root.
-Custom theme templates and deployments under a URL subpath are not verified or
-supported by this integration.
-
-This is a local, fixed-fixture experiment. Public author-configurable labs
-remain blocked on the network boundary and validation gates in #2279.
-
-## Readiness probe adapter fixture
-
-Issue #2269 adds the adapter option `readinessProbe: true`. This fixture
-starts one simulated HTTP Pod behind the existing NodePort Service.
-The Pod probes `/readyz` on port 8080 once per second.
-The simulated application returns HTTP 200 on the Service request path.
-
-The adapter operation `setProbeFailed(boolean)` sets the probe response
-to HTTP 503 for true or HTTP 200 for false. It waits up to 15 seconds
-for the Pod and its EndpointSlice endpoint to report the requested readiness.
-The kubelet and Service controllers determine the effect on routing.
-The Pod UID and container restart count stay the same across probe transitions.
-The fixture rejects selector changes, scaling, and Pod replacement.
-To reset, close the lab and open a new instance of the fixture.
-The article renderer does not expose this fixture or operation.
-
-For this fixture, `state()` includes `probeResponseStatus` and `lastRequest`.
-The probe status is fixture input. The request result comes from the most
-recent completed NodePort request and starts as null. Both the state and
-the captured result are frozen. The Pod snapshot reports the UID, Ready
-condition, and container restart count from the Pod informer. The state
-reports the ready endpoint count from the EndpointSlice informer.
-
-Default readiness instances use different engine seeds. If callers supply
-explicit seeds, use different seeds for independent lanes. Compare a Pod
-UID across transitions only inside its own cluster.
 
 ## First topology view (#2267)
 
@@ -204,3 +257,218 @@ filters, workload lifecycle controls, request-flow animation, rollout status,
 and broader scale/deletion/rollout visualization remain out of scope until the
 adapter exposes and verifies the required state. Keep #2267 open for those
 capabilities.
+
+## Readiness probe adapter fixture
+
+Issue #2269 adds the adapter option `readinessProbe: true`. This fixture
+starts one simulated HTTP Pod behind the existing NodePort Service.
+The Pod probes `/readyz` on port 8080 once per second.
+The simulated application returns HTTP 200 on the Service request path.
+
+The adapter operation `setProbeFailed(boolean)` sets the probe response
+to HTTP 503 for true or HTTP 200 for false. It waits up to 15 seconds
+for the Pod and its EndpointSlice endpoint to report the requested readiness.
+The kubelet and Service controllers determine the effect on routing.
+The Pod UID and container restart count stay the same across probe transitions.
+The fixture rejects selector changes, scaling, and Pod replacement.
+To reset, close the lab and open a new instance of the fixture.
+The fixed article renderer exposes this fixture only through the
+`k8s-readiness` component described below.
+
+For this fixture, `state()` includes `probeResponseStatus` and `lastRequest`.
+The probe status is fixture input. The request result comes from the most
+recent completed NodePort request and starts as null. Both the state and
+the captured result are frozen. The Pod snapshot reports the UID, Ready
+condition, and container restart count from the Pod informer. The state
+reports the ready endpoint count from the EndpointSlice informer.
+
+Default readiness instances use different engine seeds. If callers supply
+explicit seeds, use different seeds for independent lanes. Compare a Pod
+UID across transitions only inside its own cluster.
+
+## Readiness article component (#2269)
+
+The optional `k8s-readiness` fence accepts `baseline`, `probe`, and optional
+plain-text `title`. It resolves both names to separate `readiness-probe`
+fixture definitions. The component presents one healthy reference lane and
+one probe-control lane. Each lane starts only after an explicit click. The
+probe lane can fail or restore its HTTP readiness response; both lanes can
+send the same fixed simulated GET request independently. The buttons do not
+dispatch a synchronized pair. Each lane shows the configured probe response
+as an input, then the observed Ready condition, EndpointSlice count, latest
+request, and restart count above collapsed Pod details. The comparison status
+and each lane heading name the current Ready or Not Ready state; the comparison
+summary includes the observed configured probe response and endpoint count so
+it remains accurate after recovery.
+The comparison header explains that each lane starts independently, and that
+the same request is sent separately from each lane. Give the lanes distinct
+role labels and clear boundaries without adding nested dashboard cards. Align
+the Pod Ready, EndpointSlice, latest request, and restart rows across lanes.
+Keep Start, probe, and Send actions in corresponding rows; the unchanged lane
+uses a short explanation in the probe-action slot. At mobile widths, stack the
+lanes in reading order and keep each control reason beside the control it
+describes. Keep the action matching the configured response visible before
+startup and while observations settle, with an unavailable reason; show Fail
+while the response is HTTP 200 and Restore while it is HTTP 503. Keep the
+active control visible during its operation so keyboard focus is preserved;
+transfer focus to the lane status only if the settled state hides that control.
+Reserve the shared Reset experiment slot before startup, but keep it visually
+hidden and inert until at least one cluster has started. When available, keep
+any unavailable reason inside the shared reset group. The polite lane status
+remains available to assistive technology without repeating the visible metric
+summary. Identify observed Pod and EndpointSlice fields in the lane summaries
+and use "Not observed" before a snapshot exists. Keep the Ready lane status at
+4.5:1 text contrast in light themes, and retain each lane's state border on
+mobile.
+A reset closes both clusters and clears their observations. Starting again
+opens new instances after both closes succeed. Reset also clears errors and
+history from a lane whose earlier startup failed and released its adapter.
+Reset progress and failure
+belong to the article so repeated or remounted controls share them. If either
+close fails, retain that adapter and report a cleanup failure on its lane.
+Keep both lanes unavailable for other actions until the reader retries Reset
+experiment successfully or reloads the page. A retry closes only adapters
+still owned by the article. A cluster pending cleanup does not present its
+prior Pod or routing observations as current state. If startup fails after
+snapshots arrive, discard those observations and the initial UID before
+retrying. Repeated readiness fences may reuse the same two clusters only in
+the same baseline/probe roles. The renderer rejects swapped roles because
+these controls mutate shared article state. Scrolling or remounting a view
+does not trigger a lab action.
+
+The component reports only the adapter's captured evidence: Pod name and
+phase, full UID, restart count, fixture probe response status, Pod Ready
+condition, EndpointSlice ready endpoint count, and the last simulated request
+result. Keep the full UID readable and wrapping so the lesson can compare the
+same Pod before and after the probe change. Keeping Pod phase separate from
+Ready makes the running-but-not-ready state visible. The UID comparison is
+scoped to one lane. It does not claim that the independent Pods share identity.
+A request refusal and endpoint count are reported separately. The probe
+control waits for Pod and EndpointSlice convergence before announcing a settled
+result. Restart count is reported from the Pod informer; it is not inferred
+from probe status. Temporarily unavailable controls remain keyboard-focusable
+with `aria-disabled`, keep at least 4.5:1 label contrast, and must have a
+visible solid-border disabled treatment distinct from available controls in
+light and dark themes. Each unavailable action has its own visible reason that
+names the action beside the control and an `aria-describedby` reference to that
+reason. An
+attempt to activate an unavailable action has no effect while its explanation
+remains visible. In forced-colors mode, disabled and available actions use
+distinct dashed and solid borders. The request result spells out
+`ECONNREFUSED` as "Connection refused" while retaining the engine error code.
+All views of a cluster share separate pending, latest-completed-attempt, and
+last-success values. A thrown request is shown as the latest failed attempt
+without replacing the engine's previous request snapshot or last success.
+Request failures remain separate from observed workload readiness. If a
+transport error leaves the cluster open, keep its Pod and EndpointSlice
+observations. If a request timeout closes the cluster, clear its current
+workload observations and retain the failed attempt and last success as
+request history. If cleanup fails or times out, show incomplete cleanup on
+that lane and preserve the primary request error. A later success clears the
+cleanup error. Reset clears the request history. A failed close retains the
+cluster handle for retry.
+When a lane's observed Pod UID remains the same as its initial UID, the view
+states this visibly; it must not rely on a tooltip to explain continuity.
+
+The existing `k8s-view` may reference a readiness fixture. In that case it
+shows the same captured Pod, probe, endpoint, and request fields as a compact
+read-only view. All placements of one cluster name share the article-scoped
+store; mounting another view never starts a cluster or replays an action.
+
+Without JavaScript, the article retains its explanatory copy and a table of
+the tested 200 → 503 → 200 fixture sequence, labelled as recorded evidence.
+Static output does not contain functional-looking controls. Feed output stays
+readable text. The article bundle is loaded only on pages with a live lab.
+This implementation does not expose author-supplied probes or manifests and
+does not claim liveness behavior, restart behavior, rollout behavior,
+production telemetry, real traffic, or real-cluster access. Editor preview,
+mobile, keyboard, accessibility, and security acceptance remain part of the
+experimental release gate in #2274.
+
+## Workspace component (#2270/#2301)
+
+The `k8s-workspace` fence must reference an article-scoped cluster whose
+definition uses `selector-match`; its own `fixture` field must also be
+`selector-match`. Validate the referenced definition as well as the fence
+field, so the fixed matching YAML and initial workspace state cannot be paired
+with a mismatching or readiness fixture. The adapter exposes frozen real
+informer snapshots through `resourceSnapshot(kind)` and
+`subscribeResourceChanges(listener)`. Workspace
+integration must use this contract and typed adapter operations, never a
+second simulated resource store.
+
+The admitted edit surface is limited to a fixed two-document YAML stream: a
+Deployment named `web` and a Service named `web`. Accept the canonical block
+form and the original compact flow-map form for these exact documents. Blank
+lines and YAML comments may appear between or after admitted entries. Only
+Deployment
+`spec.replicas` (1–5) and Service `spec.selector.app` (`web` or `missing`) may
+change. Replica values must use unsigned base-10 digits only; fractions,
+exponents, signs, separators, and alternate numeric notation are rejected. The
+block form requires two-space indentation increments and key order;
+tabs are rejected. Extra fields, documents, aliases, tags, and unsupported
+syntax remain rejected; this is a narrow admission parser, not general YAML
+support. Original YAML, edited YAML, last applied configuration, desired
+configuration, and observed engine state are separate values. Apply acceptance
+records intent only; the workspace is settled only after the observed
+Deployment reports the desired ready replica count, every desired Pod reports
+Ready, and the Service selector and EndpointSlice state match the desired
+configuration. Request admission follows current observed state, not the last
+command or Apply result.
+
+Lead the map fence with a compact resource map built from actual snapshots:
+Deployment → ReplicaSet → Pod cards, then Service → observed EndpointSlice
+endpoints and request result. Place observed-Pod deletion with its Pod card
+and the bounded simulated request with the Service. Use one concise status
+line for draft, submitted, and last-applied values; do not repeat equal
+configurations. Keep Original YAML collapsed initially beside the YAML editor
+and resource/command details in disclosures. In the combined `part: all` view,
+place the simulated kubectl transcript after the editor and before Original
+YAML. In composed articles, place map, editor, terminal, topology, and actions
+independently while preserving article-scoped sharing. The `part: map` view
+must not show editor or terminal controls, their workflow rail, or an editor
+input-envelope caption. Keep input labels visually subordinate to the section
+heading. Show the horizontal scroll hint only when command output overflows its
+viewport, and recalculate it when the viewport changes. Keep editor status
+about draft and Apply state; keep map status about observed resources. After
+reset, every placement returns to its stopped baseline and clears results and
+command output from the closed cluster.
+
+The command view is a fixed simulated subset and reads the same observed
+resource snapshots. Its read-only grammar is `kubectl get pods|deployments|
+replicasets|services|endpointslices`, with optional `-o yaml` or `-o json`, and
+`kubectl describe pod NAME`. Table output and serialized resource objects must
+use observed fields only; do not synthesize age, event history, cluster
+telemetry, or values absent from the snapshots. The YAML/JSON list envelope is
+formatting around the observed items, not a claim that a Kubernetes API server
+returned that list object. Unsupported verbs, resources, flags, and malformed
+commands require explicit diagnostics. This is not the kubectl binary. The
+Pod list output uses compact NAME, READY, and STATUS columns so the primary
+result stays readable on narrow screens. `kubectl describe pod NAME` includes
+the observed node and UID for detailed inspection. The
+article sequence applies replicas 2→3, runs `kubectl get pods`, deletes an
+observed Pod and waits for a replacement UID, applies a selector mismatch and
+observes zero endpoints and request refusal, repairs the selector, verifies
+HTTP 200, then resets the same store. The article places the resource map,
+YAML editor, simulated terminal, topology, and request action independently;
+all resolve the same article store. Requests are unavailable while Apply,
+observed Pod deletion, or another store mutation is in progress. Once a
+mutation settles, admission checks the latest observed Deployment replica
+count, complete Pod snapshot, current Service selector, EndpointSlice snapshot,
+ready endpoint count, and adapter routing state against the current applied
+configuration. A prior observation or non-empty snapshot alone cannot enable a
+request. This prevents requests from using stale routing during reconciliation.
+Other operations remain serialized. When a focused Pod-delete control is replaced during rendering,
+move focus to the workspace's live status and keep it there through replacement
+observation. The static fallback contains prose and YAML descriptions but no
+inactive controls.
+Its JavaScript-required diagnostics remain in the no-JavaScript HTML. After
+hydration, every workspace placement replaces that copy with a status derived
+from the shared cluster's current observations, applied config, and latest
+request result.
+`k8s-yaml` and `k8s-kubectl` are independently placeable. They resolve the same
+article-scoped store as the named `k8s-workspace`, `k8s-topology`, and
+`k8s-action` fences. A page may use the combined `k8s-workspace` compatibility
+view or compose its map, YAML editor, and simulated terminal in separate
+positions. Each separate fence still carries the fixed fixture identifier and
+cannot select an arbitrary cluster fixture.

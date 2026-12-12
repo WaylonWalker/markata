@@ -4889,7 +4889,8 @@ See [[plugin-development|Plugin Development Guide]] for complete instructions.
 
 The optional `experimental_kubernetes_labs` hook resolves named clusters in a
 single Markdown article and publishes the fixed selector simulation assets.
-Enable it for local fixture work. See the [selector lab guide](/docs/guides/kubernetes-selector-lab/).
+Enable it for local fixture work. See the [selector lab guide](/docs/guides/kubernetes-selector-lab/)
+and [readiness lab guide](/docs/guides/kubernetes-readiness-lab/).
 
 `k8s-topology` accepts `cluster` and optional plain-text `title`. It renders
 the adapter's observed Pod snapshots, reported node names, Service selector,
@@ -4898,3 +4899,31 @@ views and actions that use the same cluster name. Endpoint counts do not
 identify target Pods, and selector matching is labelled as expected. This
 fixed-fixture component does not display Deployment ownership, probes, Events,
 logs, latency, or real cluster state.
+
+`k8s-readiness` accepts `baseline`, `probe`, and an optional plain-text
+`title`. Both cluster definitions must use `fixture: readiness-probe`. It
+renders the verified fixed probe comparison with Start, Send request,
+Fail readiness probe, Restore readiness probe, and Reset experiment controls.
+Each lane shows the configured probe input separately from the observed Pod
+and EndpointSlice fields. A readiness `k8s-view` shows the same per-cluster
+Pod, probe, EndpointSlice, and request state. See the [readiness lab
+guide](/docs/guides/kubernetes-readiness-lab/) for the authoring example and
+limits. Arbitrary probe configuration, manifests, commands, and real cluster
+access are not supported.
+
+`k8s-workspace` renders the combined compatibility view for a fixed selector
+fixture. Set `part: map` to place only its observed resource map. The separate
+`k8s-yaml` and `k8s-kubectl` fences render the admitted editor and simulated
+read-only command panel independently. Give each fence the same `cluster` and
+`fixture: selector-match` values to share one article-scoped store.
+
+The editor admits only the fixed Deployment and Service documents, in block
+style or the original compact flow-map form, with Deployment replicas written
+as unsigned base-10 digits from 1–5 and Service selector app `web` or `missing`.
+Extra fields and documents are rejected. The command adapter supports only
+documented `get` and `describe pod` forms; it is not the official kubectl
+binary. Pod list rows use compact NAME, READY, and STATUS columns. `describe`
+includes the observed Pod node and UID. Reset clears each shared placement to
+the stopped baseline. See the
+[selector lab guide](/docs/guides/kubernetes-selector-lab/) for the full
+workflow and limitations.

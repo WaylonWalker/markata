@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
 
 // Run against the site produced by 'markata-go build', including its actual theme.
 export async function checkArticle({ command, evaluate, until, requests, exceptions, origin }) {
@@ -37,10 +38,13 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
     const parse = async (path, type) => new DOMParser().parseFromString(await (await fetch(path)).text(), type);
     const html = await parse("/selector/", "text/html");
     const topology = await parse("/topology/", "text/html");
+    const readiness = await parse("/readiness/", "text/html");
     const rss = await parse("/rss.xml", "application/xml");
     const atom = await parse("/atom.xml", "application/xml");
     const item = Array.from(rss.querySelectorAll("item")).find(x => x.querySelector("link").textContent.endsWith("/selector/"));
     const entry = Array.from(atom.querySelectorAll("entry")).find(x => x.querySelector("link").getAttribute("href").endsWith("/selector/"));
+    const readinessItem = Array.from(rss.querySelectorAll("item")).find(x => x.querySelector("link").textContent.endsWith("/readiness/"));
+    const readinessEntry = Array.from(atom.querySelectorAll("entry")).find(x => x.querySelector("link").getAttribute("href").endsWith("/readiness/"));
     return {
       article: html.querySelector(".post-content").textContent,
       topologyArticle: topology.querySelector(".post-content").textContent,
@@ -50,6 +54,13 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
       topologyStaticPhase: topology.querySelector("markata-k8s-topology [data-phase]")?.dataset.state,
       topologyStaticIncidentRoute: Array.from(topology.querySelectorAll("markata-k8s-topology [data-route]"))[1]?.textContent,
       topologyLoadsEngineDirectly: Boolean(topology.querySelector('script[src*="engine.mjs"]')),
+      readinessArticle: readiness.querySelector(".post-content").textContent,
+      readinessStaticControls: readiness.querySelectorAll("markata-k8s-readiness button").length,
+      readinessStaticStart: readiness.querySelector('markata-k8s-readiness [data-control="Start cluster"]')?.textContent,
+      readinessStaticTableRows: readiness.querySelectorAll("markata-k8s-readiness [data-fallback] tbody tr").length,
+      readinessLoadsEngineDirectly: Boolean(readiness.querySelector('script[src*="engine.mjs"]')),
+      readinessRss: readinessItem.querySelector("description").textContent,
+      readinessAtom: readinessEntry.querySelector("content").textContent,
       summary: item.querySelector("description").textContent,
       feedArticle: entry.querySelector("content").textContent,
     };
@@ -68,6 +79,35 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   assert.match(fallback.topologyStaticIncidentRoute, /app: missing matches no web Pods/);
   assert.match(fallback.topologyArticle, /per-Pod routes are not exposed/);
   assert.equal(fallback.topologyLoadsEngineDirectly, false, "the static fallback must not load the engine directly");
+  for (const text of [fallback.readinessArticle, fallback.readinessAtom]) {
+    assert.match(text, /HTTP 503/);
+    assert.match(text, /Running/);
+    assert.match(text, /ECONNREFUSED/);
+    assert.match(text, /same cluster|within each cluster|within the probe cluster/i);
+    assert.doesNotMatch(text, /apiVersion:|<script|engine\.mjs/);
+  }
+  assert.match(fallback.readinessRss, /readiness probe/i, "the RSS summary remains useful text");
+  assert.equal(fallback.readinessStaticControls, 0, "the static readiness fallback must not contain nonfunctional buttons");
+  assert.equal(fallback.readinessStaticStart, "Start cluster");
+  assert.equal(fallback.readinessStaticTableRows, 3);
+  assert.equal(fallback.readinessLoadsEngineDirectly, false, "the readiness fallback must not load the engine directly");
+  assert.doesNotMatch(fallback.readinessAtom, /<button/);
+  const workspaceFallback = await evaluate(`(async()=>{
+    const response=await fetch("/workspace/");
+    const page=new DOMParser().parseFromString(await response.text(),"text/html");
+    const workspaces=Array.from(page.querySelectorAll("markata-k8s-workspace"));
+    return {parts:workspaces.map(workspace=>workspace.dataset.part),controls:workspaces.reduce((sum,workspace)=>sum+workspace.querySelectorAll("button").length,0),diagnostics:workspaces.map(workspace=>(workspace.dataset.part==="map"?workspace.querySelector("[data-map-diagnostic]"):workspace.querySelector("[data-diagnostic]"))?.textContent),topology:page.querySelectorAll("markata-k8s-topology").length,actions:page.querySelectorAll('markata-k8s-action[data-operation="request"]').length,prose:workspaces.map(workspace=>workspace.textContent).join(" ")};
+  })()`);
+  assert.deepEqual(workspaceFallback.parts, ["map", "editor", "terminal"], "static workspace article retains independently placed editor and terminal fences");
+  assert.equal(workspaceFallback.topology, 1);
+  assert.equal(workspaceFallback.actions, 1);
+  assert.equal(workspaceFallback.controls, 0, "workspace static fallback must not show inactive controls");
+  assert.deepEqual(workspaceFallback.diagnostics, [
+    "JavaScript is required. This static article does not start a cluster.",
+    "JavaScript is required. This static article does not start a cluster.",
+    "JavaScript is required. This static article does not run simulated commands.",
+  ], "a page fetched without executing scripts retains its explicit no-JavaScript diagnostic");
+  assert.match(workspaceFallback.prose, /JavaScript is required/);
   await command("Page.navigate", { url: origin + "/selector/" });
   await until("document.querySelector('markata-k8s-view button')?.disabled === false");
   const views = 'document.querySelectorAll("markata-k8s-view")';
@@ -80,20 +120,25 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   assert.ok(!requests.some(url => url.endsWith("/engine.mjs")));
 
   await evaluate(`${views}[0].querySelector("button").click(); ${views}[1].querySelector("button").click()`);
-  await until(`!${actions}[0].disabled && ${counts}[1] === "0"`);
+  try {
+    await until(`${views}[0].store.requestAdmission().allowed && !${views}[0].store.busy && ${counts}[1] === "0"`);
+  } catch (error) {
+    console.error("Selector admission diagnostics:", await evaluate(`Array.from(${views},view=>({cluster:view.dataset.cluster,fixture:view.store.fixture,busy:view.store.busy,podSnapshotObserved:view.store.podSnapshotObserved,pods:view.store.pods.length,state:view.store.lab?.state(),admission:view.store.requestAdmission(),message:view.store.message,request:view.parentElement?.querySelector('markata-k8s-action[data-operation="request"]')?.getAttribute("aria-disabled")}))`));
+    throw error;
+  }
   await evaluate(`(()=>{
     const lab=${views}[0].store.lab;
     const request=lab.request.bind(lab);
     lab.request=async()=>{lab.request=request;throw new Error("forced request failure")};
   })()`);
   await evaluate(`${actions}[0].click()`);
-  await until(`${results}[0] === "Request failed"`);
+  await until(`${results}[0] === "Request failed: forced request failure" && !${views}[0].store.busy`);
   assert.equal(await evaluate(`${views}[0].querySelector("[data-result]").dataset.state`), "error");
   assert.equal(await evaluate(`${views}[0].querySelector("[data-last-success]").textContent`), "Unsent");
   assert.match(await evaluate(`${views}[0].querySelector("output").textContent`), /Request failed: forced request failure/);
   await evaluate(`${actions}[0].click()`);
-  await until(`${results}[0] === "ECONNREFUSED"`);
-  assert.deepEqual(await evaluate(results), ["ECONNREFUSED", "Unsent", "ECONNREFUSED"]);
+  await until(`${results}[0] === "Connection refused (ECONNREFUSED)" && !${views}[0].store.busy`);
+  assert.deepEqual(await evaluate(results), ["Connection refused (ECONNREFUSED)", "Not sent", "Connection refused (ECONNREFUSED)"]);
 
   await evaluate(`(async () => {
     for (const view of Array.from(${views}).reverse()) {
@@ -102,7 +147,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
     }
   })()`);
   assert.deepEqual(await evaluate(counts), ["0", "0", "0"]);
-  assert.deepEqual(await evaluate(results), ["ECONNREFUSED", "Unsent", "ECONNREFUSED"]);
+  assert.deepEqual(await evaluate(results), ["Connection refused (ECONNREFUSED)", "Not sent", "Connection refused (ECONNREFUSED)"]);
 
   // Remove both target views, then repair from the independently mounted action.
   await evaluate(`window.detached = Array.from(${views}).filter(v => v.dataset.cluster === "target").map(view => {
@@ -114,7 +159,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await evaluate("detached.forEach(([marker, view]) => marker.replaceWith(view.cloneNode(true)))");
   await until(`${counts}[0] === "2" && ${counts}[2] === "2"`);
   assert.deepEqual(await evaluate(selectors), ["app: web", "app: missing", "app: web"]);
-  assert.deepEqual(await evaluate(results), ["Unsent", "Unsent", "Unsent"]);
+  assert.deepEqual(await evaluate(results), ["Connection refused (ECONNREFUSED)", "Not sent", "Connection refused (ECONNREFUSED)"], "selector repair preserves the latest request attempt as history");
   await evaluate(`${actions}[2].click()`);
   await until(`${results}[0] === "HTTP 200"`);
   assert.deepEqual(await evaluate(`[${views}[0].querySelector("[data-last-success]").textContent,${views}[2].querySelector("[data-last-success]").textContent]`), ["HTTP 200", "HTTP 200"]);
@@ -124,12 +169,12 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
     lab.request=async()=>{lab.request=request;throw new Error("forced retry failure")};
   })()`);
   await evaluate(`${actions}[2].click()`);
-  await until(`${results}[0] === "Request failed"`);
+  await until(`${results}[0] === "Request failed: forced retry failure"`);
   assert.deepEqual(await evaluate(`[${views}[0].querySelector("[data-result]").dataset.state,${views}[0].querySelector("[data-last-success]").textContent]`), ["error", "HTTP 200"]);
   await evaluate(`${actions}[2].click()`);
   await until(`${results}[0] === "HTTP 200"`);
   await evaluate(`${views}[0].scrollIntoView(); ${views}[2].scrollIntoView()`);
-  assert.deepEqual(await evaluate(results), ["HTTP 200", "Unsent", "HTTP 200"]);
+  assert.deepEqual(await evaluate(results), ["HTTP 200", "Not sent", "HTTP 200"]);
   assert.deepEqual(await evaluate(counts), ["2", "0", "2"]);
   assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, 1);
 
@@ -259,7 +304,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
     delete view.__dispatchState;
     delete view.__originalLabState;
   }`);
-  // A readiness-probe failure is also a valid zero-endpoint request when the Pod snapshot is present.
+  // A fabricated readiness state cannot replace the current resource snapshots.
   await evaluate(`{
     const view=${matching};
     view.__probeState=view.store.lab.state;
@@ -271,8 +316,9 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
     view.store.podSnapshotObserved=true;
     view.store.notify();
   }`);
-  assert.equal(await evaluate(`${matching}.store.requestAdmission().allowed`), true, "a matching selector with an observed unready Pod and zero endpoints is sendable");
-  assert.equal(await evaluate(`${standaloneHealthy}.querySelector("button").getAttribute("aria-disabled")`), "false");
+  assert.equal(await evaluate(`${matching}.store.requestAdmission().allowed`), false, "an unready Pod value detached from current resource snapshots cannot enable a request");
+  assert.equal(await evaluate(`${matching}.store.requestAdmission().code`), "pod-observation-stale");
+  assert.equal(await evaluate(`${standaloneHealthy}.querySelector("button").getAttribute("aria-disabled")`), "true", "the shared action also rejects the detached unready Pod value");
   await evaluate(`{
     const view=${matching};
     view.store.lab.state=view.__probeState;
@@ -360,7 +406,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await until(`${topologyViews}[0].store.busy && ${topologyViews}[0].__releaseRequest`);
   assert.equal(await evaluate(`${topologyViews}[0].querySelector('[data-operation="request"]').disabled`), false, "a running request stays focusable");
   assert.equal(await evaluate(`${topologyViews}[0].querySelector('[data-operation="request"]').getAttribute("aria-disabled")`), "true");
-  assert.deepEqual(await evaluate(`[${standaloneHealthy}.querySelector("button").disabled,${standaloneHealthy}.querySelector("button").getAttribute("aria-disabled")]`), [false, "true"], "standalone request actions stay focusable and block repeat activation while busy");
+  assert.deepEqual(await evaluate(`[${standaloneHealthy}.querySelector("button").disabled,${standaloneHealthy}.querySelector("button").getAttribute("aria-disabled")]`), [true, "true"], "standalone request actions are disabled while the shared cluster is busy");
   assert.equal(await evaluate(`document.activeElement === ${topologyViews}[0].querySelector('[data-operation="request"]')`), true, "keyboard focus stays on the running request control");
   await evaluate(`${topologyViews}[0].querySelector('[data-operation="request"]').click()`);
   assert.equal(await evaluate(`${topologyViews}[0].__requestCalls`), 1, "aria-disabled request controls ignore repeat activation");
@@ -513,17 +559,1064 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await evaluate(`${standaloneIncident}.querySelector("button").click()`);
   await until(`${topologyResults}[1].includes("HTTP 200")`);
   assert.equal(await evaluate(`${topologyViews}[1].querySelector("[data-last-success]").textContent`), "HTTP 200");
+  await expireRequest(evaluate, `${topologyViews}[1].store`);
+  assert.deepEqual(await evaluate(`(()=>{
+    const view=${topologyViews}[1];
+    return [view.store.pods.length,view.querySelector("[data-phase]").textContent,
+      view.querySelector("[data-nodes] .k8s-topology__pod-name"),view.querySelector("[data-count]").textContent,
+      view.querySelector("[data-last-success]").textContent];
+  })()`), [0, "Closed", null, "Not observed", "HTTP 200"]);
+  assert.match(await evaluate(`${topologyViews}[1].querySelector("output").textContent`), /Request failed: Simulated request timed out/);
   assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "the mobile topology must not overflow horizontally");
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
   assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "dark reduced-motion layout must remain within the mobile viewport");
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
   await command("Emulation.clearDeviceMetricsOverride");
 
-  assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, 2);
+  await command("Page.navigate", { url: origin + "/readiness/" });
+  await until("location.pathname === '/readiness/' && document.querySelector('markata-k8s-readiness')");
+  const readiness = 'document.querySelector("markata-k8s-readiness")';
+  const baseline = `${readiness}.querySelector('[data-lane="baseline"]')`;
+  const probe = `${readiness}.querySelector('[data-lane="probe"]')`;
+  const baseStore = `${readiness}.stores.get("healthy")`;
+  const probeStore = `${readiness}.stores.get("incident")`;
+  const compactViews = 'document.querySelectorAll("markata-k8s-view[data-fixture=readiness-probe]")';
+  const engineRequestsBeforeStart = requests.filter(url => url.endsWith("/engine.mjs")).length;
+  const screenshotDir = new URL("./article/screenshots/", import.meta.url);
+  await mkdir(screenshotDir, { recursive: true });
+  assert.equal(await evaluate(`${readiness}.querySelectorAll("[data-fallback]")[0].hidden`), true);
+  assert.equal(await evaluate(`${readiness}.querySelectorAll("button[data-operation]").length`), 7);
+  assert.deepEqual(await evaluate(`Array.from(${compactViews},view=>view.querySelector("strong").textContent)`), [
+    "Healthy reference · read-only mirror",
+    "Probe lane · read-only mirror",
+  ], "compact repeated views identify themselves as read-only mirrors");
+  assert.deepEqual(await evaluate(`Array.from(${compactViews},view=>[view.hasAttribute("data-readonly"),view.querySelectorAll("button").length])`), [[true,0],[true,0]], "read-only mirrors display shared state without a cluster start control");
+  const initialGuidance = await evaluate(`(()=>{
+    const request=${baseline}.querySelector('[data-operation="request"]');
+    const reset=${readiness}.querySelector('[data-operation="reset"]');
+    const reason=${baseline}.querySelector('[data-action-reason="request"]');
+    const resetReason=${readiness}.querySelector('[data-reset-reason]');
+    const probe=${probe};
+    const resetTools=${readiness}.querySelector('[data-reset-tools]');
+    const fail=probe.querySelector('[data-operation="fail-readiness"]');
+    const failReason=probe.querySelector('[data-action-reason="fail-readiness"]');
+    const store=${probeStore};
+    return {started:Boolean(store.lab),busy:store.busy,closed:store.closed,probeStatus:store.lab?.state().probeResponseStatus??null,requestAdmission:store.requestAdmission(),requestReason:reason.textContent,requestDescribed:request.getAttribute("aria-describedby")===reason.id,resetAvailable:resetTools.dataset.available,resetAriaHidden:resetTools.getAttribute("aria-hidden"),resetInert:resetTools.inert,resetReasonHidden:resetReason.hidden,resetDescribed:reset.hasAttribute("aria-describedby"),failHidden:fail.hidden,failDisabled:fail.getAttribute("aria-disabled"),failReason:failReason.textContent,failDescribed:fail.getAttribute("aria-describedby")===failReason.id,restoreHidden:probe.querySelector('[data-operation="restore-readiness"]').hidden};
+  })()`);
+  assert.deepEqual(initialGuidance, {started:false,busy:false,closed:false,probeStatus:null,requestAdmission:{allowed:false,code:"not-started",reason:"Start the cluster before sending a request."},requestReason:"Start this cluster first.",requestDescribed:true,resetAvailable:"false",resetAriaHidden:"true",resetInert:true,resetReasonHidden:true,resetDescribed:false,failHidden:false,failDisabled:"true",failReason:"Start this cluster first.",failDescribed:true,restoreHidden:true});
+  const initialDisabledStyle = await evaluate(`(()=>{
+    const lane=${baseline};
+    const disabled=lane.querySelector('button[data-operation="request"]');
+    const available=lane.querySelector('button[data-operation="start"]');
+    const colors=value=>value.match(/[\\d.]+/g).slice(0,3).map(channel=>Number(channel)/255);
+    const luminance=value=>colors(value).map(channel=>channel<=.04045?channel/12.92:((channel+.055)/1.055)**2.4).reduce((sum,channel,index)=>sum+channel*[.2126,.7152,.0722][index],0);
+    const background=getComputedStyle(document.body).backgroundColor;
+    const foreground=getComputedStyle(disabled).color;
+    const a=luminance(foreground),b=luminance(background);
+    return {disabled:disabled.getAttribute("aria-disabled"),disabledBorder:getComputedStyle(disabled).borderTopStyle,available:getComputedStyle(available).borderTopStyle,reason:lane.querySelector('[data-action-reason="request"]').textContent,described:disabled.getAttribute("aria-describedby")===lane.querySelector('[data-action-reason="request"]').id,contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+  })()`);
+  assert.equal(initialDisabledStyle.disabled, "true");
+  assert.equal(initialDisabledStyle.disabledBorder, "dashed");
+  assert.equal(initialDisabledStyle.available, "solid");
+  assert.equal(initialDisabledStyle.reason, "Start this cluster first.");
+  assert.equal(initialDisabledStyle.described, true);
+  assert.ok(initialDisabledStyle.contrast >= 4.5, `unavailable request text contrast was ${initialDisabledStyle.contrast}`);
+  const captureNotStarted = async (width, height, mode, name) => {
+    await command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+    await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: mode }, { name: "prefers-reduced-motion", value: "no-preference" }] });
+    await evaluate(`(()=>{
+      const root=document.documentElement;
+      const token=${JSON.stringify(mode === "light" ? "--palette-light" : "--palette-dark")};
+      const palette=getComputedStyle(root).getPropertyValue(token).replace(/["']/g,"").trim();
+      if(typeof window.markata?.paletteSwitcher?.setColorMode === "function") window.markata.paletteSwitcher.setColorMode(${JSON.stringify(mode)});
+      else {root.dataset.theme=${JSON.stringify(mode)};root.classList.toggle("dark",${JSON.stringify(mode)} === "dark");root.dataset.palette=palette;}
+    })()`);
+    await evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+    await evaluate("new Promise(resolve=>setTimeout(resolve,200))");
+    await evaluate(`${readiness}.scrollIntoView({behavior:"instant",block:"start"})`);
+    const progressVisibility = await evaluate(`(()=>{const progress=document.querySelector(".article-progress");if(!progress)return null;const previous=progress.style.visibility;progress.style.visibility="hidden";return previous})()`);
+    const box = await evaluate(`(()=>{const rect=${readiness}.getBoundingClientRect();return {x:0,y:window.scrollY+rect.top,width:document.documentElement.clientWidth,height:Math.ceil(rect.height)}})()`);
+    const capture = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { ...box, scale: 1 } });
+    await writeFile(new URL(name, screenshotDir), Buffer.from(capture.data, "base64"));
+    if (progressVisibility !== null) await evaluate(`document.querySelector(".article-progress").style.visibility=${JSON.stringify(progressVisibility)}`);
+  };
+  await captureNotStarted(1280, 900, "light", "workspace-run-readiness-final8-not-started-desktop-light.png");
+  await captureNotStarted(1280, 900, "dark", "workspace-run-readiness-final8-not-started-desktop-dark.png");
+  await captureNotStarted(390, 844, "light", "workspace-run-readiness-final8-not-started-mobile-light.png");
+  await captureNotStarted(390, 844, "dark", "workspace-run-readiness-final8-not-started-mobile-dark.png");
+  await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
+  await evaluate(`window.markata?.paletteSwitcher?.setColorMode?.("light")`);
+  const measureLaneAlignment = async () => evaluate(`(()=>{
+    const lanes=[${baseline},${probe}];
+    const top=(lane,selector,index=0)=>lane.querySelectorAll(selector)[index].getBoundingClientRect().top;
+    const delta=(selector,index=0)=>Math.abs(top(lanes[0],selector,index)-top(lanes[1],selector,index));
+    return {
+      start:delta('[data-operation="start"]'),
+      probeAction:delta('.k8s-readiness__probe-slot'),
+      request:delta('[data-operation="request"]'),
+      status:delta('.k8s-readiness__status'),
+      details:delta('.k8s-readiness__details > summary'),
+      observations:[0,1,2,3].map(index=>delta('.k8s-readiness__summary > div',index)),
+    };
+  })()`);
+  const assertLaneAlignment = async state => {
+    const alignment = await measureLaneAlignment();
+    assert.ok(Object.values(alignment).flat().every(delta => delta <= 1), `${state} lane rows align within one pixel: ${JSON.stringify(alignment)}`);
+  };
+  await assertLaneAlignment("not-started");
+  assert.equal(engineRequestsBeforeStart, 2, "the readiness page does not load the engine before interaction");
+  await evaluate(`${baseline}.querySelector('[data-operation="start"]').focus()`);
+  await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", unmodifiedText: "\r", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  await until(`${baseStore}.busy && ${baseline}.querySelector('[data-action-reason="start"]').textContent === "Working. Wait for this cluster to finish."`);
+  assert.equal(await evaluate(`${baseline}.querySelector('[data-lane-status]').textContent`), "Working", "the lane heading describes startup while it is busy");
+  try {
+    await until(`${baseStore}.lab`);
+  } catch (error) {
+    console.error("Readiness startup diagnostics:", await evaluate(`({button:${baseline}.querySelector('[data-operation="start"]')?.outerHTML,store:{busy:${baseStore}.busy,closed:${baseStore}.closed,message:${baseStore}.message,operationError:${baseStore}.operationError,lab:${baseStore}.lab},exceptions:${JSON.stringify(exceptions)}})`));
+    throw error;
+  }
+  await until(`${baseline}.querySelector("[data-probe]").textContent === "HTTP 200" && ${baseline}.querySelector("[data-count]").textContent === "1"`);
+  assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, 3, "the first explicit start loads the bundled engine once");
+  assert.equal(await evaluate(`document.activeElement === ${baseline}.querySelector("output")`), true, "Start hands keyboard focus to the baseline status");
+  await evaluate(`${probe}.querySelector('[data-operation="start"]').click()`);
+  await until(`${probe}.querySelector("[data-probe]").textContent === "HTTP 200" && ${probe}.querySelector("[data-count]").textContent === "1"`);
+  assert.equal(await evaluate(`${baseStore}.lab.snapshot()[0].uid !== ${probeStore}.lab.snapshot()[0].uid`), true, "independent clusters receive different Pod UIDs");
+  const initialUID = await evaluate(`${probeStore}.lab.snapshot()[0].uid`);
+  assert.equal(await evaluate(`${probe}.querySelector('[data-uid-continuity]').textContent`), "UID unchanged within this cluster.");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-operation="fail-readiness"]').hidden`), false, "the healthy probe lane shows the Fail action");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-operation="restore-readiness"]').hidden`), true, "the healthy probe lane hides the inapplicable Restore action");
+  assert.equal(await evaluate(`${readiness}.querySelector('[data-operation="reset"]').hasAttribute("aria-describedby")`), false, "available reset has no disabled reason");
+  assert.deepEqual(await evaluate(`[${baseline},${probe}].map(lane=>[lane.querySelector('[data-phase]').textContent,lane.querySelector('[data-ready]').textContent,lane.querySelector('[data-restarts]').textContent])`), [
+    ["Running", "true", "0"], ["Running", "true", "0"],
+  ]);
+  assert.deepEqual(await evaluate(`[${baseline},${probe}].map(lane=>[lane.querySelector('[data-summary-ready]').textContent,lane.querySelector('[data-summary-count]').textContent,lane.querySelector('[data-summary-result]').textContent,lane.querySelector('[data-summary-restarts]').textContent])`), [
+    ["true", "1", "Not sent", "0"], ["true", "1", "Not sent", "0"],
+  ], "the compact comparison exposes the current Ready, endpoint, request, and restart facts before details");
+  await assertLaneAlignment("healthy");
+  assert.equal(await evaluate(`${readiness}.querySelector('[data-comparison-status]').textContent`), "Probe lane Ready: configured readiness response HTTP 200; 1 ready endpoint.");
+  assert.equal(await evaluate(`${readiness}.querySelector('.k8s-readiness__comparison').dataset.state`), "ready");
+  assert.equal(await evaluate(`getComputedStyle(${readiness}.querySelector('[data-comparison-status]')).fontStyle`), "normal", "the current comparison state is upright and readable");
+  assert.equal(await evaluate(`[${baseline},${probe}].every(lane=>!lane.querySelector('.k8s-readiness__details').open)`), true, "full Pod details start collapsed so the mobile comparison stays compact");
+
+  const fail = `${probe}.querySelector('[data-operation="fail-readiness"]')`;
+  await evaluate(`${fail}.focus()`);
+  await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", unmodifiedText: "\r", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  await until(`${probeStore}.busy`);
+  assert.equal(await evaluate(`${fail}.disabled`), false, "the running probe control remains focusable");
+  assert.equal(await evaluate(`document.activeElement === ${fail}`), true, "focus remains on the probe control while it runs");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-action-reason="fail-readiness"]').textContent`), "Working. Wait for this cluster to finish.");
+  await until(`${probe}.querySelector("[data-probe]").textContent === "HTTP 503" && ${probe}.querySelector("[data-count]").textContent === "0" && !${probeStore}.busy`);
+  await assertLaneAlignment("probe-failing");
+  assert.deepEqual(await evaluate(`[${baseline},${probe}].map(lane=>[lane.querySelector('[data-phase]').textContent,lane.querySelector('[data-ready]').textContent,lane.querySelector('[data-restarts]').textContent])`), [
+    ["Running", "true", "0"], ["Running", "false", "0"],
+  ]);
+  assert.deepEqual(await evaluate(`[${baseline},${probe}].map(lane=>[lane.querySelector('[data-summary-ready]').textContent,lane.querySelector('[data-summary-count]').textContent,lane.querySelector('[data-lane-status]').textContent])`), [["true","1","Ready"],["false","0","Not Ready"]], "the compact state comparison reflects the probe failure");
+  assert.equal(await evaluate(`${readiness}.querySelector('[data-comparison-status]').textContent`), "Probe lane not Ready: configured readiness response HTTP 503; 0 ready endpoints.");
+  assert.equal(await evaluate(`${readiness}.querySelector('.k8s-readiness__comparison').dataset.state`), "probe-failing");
+  assert.equal(await evaluate(`${probeStore}.lab.snapshot()[0].uid`), initialUID, "probe failure keeps the same Pod UID");
+  assert.equal(await evaluate(`${probe}.querySelector("[data-uid]").textContent`), initialUID, "the full Pod UID is visible for within-cluster comparison");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-uid-continuity]').textContent`), "UID unchanged within this cluster.");
+  assert.ok(await evaluate(`${probe}.querySelector("h4").textContent.startsWith("Probe lane")`));
+  assert.equal(await evaluate(`${probe}.querySelector('[data-lane-status]').textContent`), "Not Ready");
+  assert.equal(await evaluate(`${probe}.querySelector("output").textContent`), "Readiness changed.");
+  assert.equal(await evaluate(`${fail}.getAttribute("aria-disabled")`), "true");
+  assert.equal(await evaluate(`${fail}.hidden`), true, "the no-longer-applicable Fail action is hidden after failure");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-operation="restore-readiness"]').hidden`), false, "Restore becomes the visible probe action");
+  assert.equal(await evaluate(`document.activeElement === ${probe}.querySelector("output")`), true, "focus moves to the lane status when the completed action is hidden");
+  await evaluate(`${fail}.click()`);
+  assert.equal(await evaluate(`${probeStore}.lab.state().probeResponseStatus`), 503, "activating an unavailable action does not change the probe");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-operation="restore-readiness"]').getAttribute("aria-disabled")`), "false");
+
+  await evaluate(`Promise.all([${baseline}.querySelector('[data-operation="request"]').click(), ${probe}.querySelector('[data-operation="request"]').click()])`);
+  await until(`${baseStore}.lab.state().lastRequest?.status === 200 && ${probeStore}.lab.state().lastRequest?.code === "ECONNREFUSED" && !${baseStore}.busy && !${probeStore}.busy`);
+  assert.equal(await evaluate(`${baseline}.querySelector("[data-summary-result]").textContent`), "HTTP 200");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-summary-result]').textContent`), "Connection refused", "the summary keeps the request outcome short");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-summary-result]').getAttribute('aria-label')`), "Connection refused (ECONNREFUSED)", "assistive technology gets the full refusal code");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-result]').textContent`), "(ECONNREFUSED)", "the error code remains visible beneath the plain-language result");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-result]').hidden`), false, "the observed refusal code is shown only when it applies");
+  assert.equal(await evaluate(`${baseline}.querySelector('[data-operation="request"]').getAttribute("aria-disabled")`), "false", "the healthy request remains available after it settles");
+  assert.equal(await evaluate(`${readiness}.querySelector('[data-operation="reset"]').getAttribute("aria-disabled")`), "false", "reset remains available after both clusters settle");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-operation="fail-readiness"]').hidden`), true, "the already-failed probe action is hidden");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-operation="restore-readiness"]').getAttribute("aria-disabled")`), "false", "the recovery action is available");
+  assert.equal(await evaluate(`${probe}.querySelector("output").textContent`), "Request complete.");
+
+  const setCaptureTheme = async mode => {
+    await evaluate(`(()=>{
+      const root=document.documentElement;
+      const token=${JSON.stringify(mode === "light" ? "--palette-light" : "--palette-dark")};
+      const palette=getComputedStyle(root).getPropertyValue(token).replace(/["']/g,"").trim();
+      if(!palette) throw new Error("Missing palette token: "+token);
+      if(typeof window.markata?.paletteSwitcher?.setColorMode === "function") {
+        window.markata.paletteSwitcher.setColorMode(${JSON.stringify(mode)});
+      } else {
+        root.dataset.theme=${JSON.stringify(mode)};
+        root.classList.toggle("dark",${JSON.stringify(mode)} === "dark");
+        root.dataset.palette=palette;
+      }
+    })()`);
+    await until(`document.documentElement.dataset.theme === ${JSON.stringify(mode)}`);
+    await evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+    await evaluate("new Promise(resolve=>setTimeout(resolve,200))");
+    const state = await evaluate(`(()=>{
+      const background=getComputedStyle(document.body).backgroundColor;
+      const rgb=value=>{const values=value.match(/[\\d.]+/g);if(!values)throw new Error("Unparseable contrast color: "+value);return values.slice(0,3).map(channel=>Number(channel)/255)};
+      const luminance=value=>{const channels=rgb(value).map(channel=>channel<=.04045?channel/12.92:((channel+.055)/1.055)**2.4);return .2126*channels[0]+.7152*channels[1]+.0722*channels[2]};
+      const ratio=(foreground,surface=background)=>{const a=luminance(foreground),b=luminance(surface);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+      const healthy=${baseline},failing=${probe};
+      const successColor=getComputedStyle(healthy.querySelector('[data-summary-result]')).color;
+      const errorColor=getComputedStyle(failing.querySelector('[data-summary-result]')).color;
+      const summarySuccessColor=getComputedStyle(healthy.querySelector('[data-summary-result]')).color;
+      const summaryErrorColor=getComputedStyle(failing.querySelector('[data-summary-result]')).color;
+      const summaryLabelColor=getComputedStyle(failing.querySelector('.k8s-readiness__summary dt')).color;
+      const continuityColor=getComputedStyle(failing.querySelector('.k8s-readiness__summary-uid')).color;
+      const eyebrowColor=getComputedStyle(document.querySelector('.k8s-readiness__eyebrow')).color;
+      const readyLaneColor=getComputedStyle(healthy.querySelector('[data-lane-status]')).color;
+      return {palette:document.documentElement.dataset.palette,theme:document.documentElement.dataset.theme,background,successContrast:ratio(successColor),errorContrast:ratio(errorColor),summarySuccessContrast:ratio(summarySuccessColor),summaryErrorContrast:ratio(summaryErrorColor),summaryLabelContrast:ratio(summaryLabelColor),continuityContrast:ratio(continuityColor),eyebrowContrast:ratio(eyebrowColor),readyLaneContrast:ratio(readyLaneColor)};
+    })()`);
+    assert.match(state.palette, new RegExp(mode), `the ${mode} capture must use an explicitly selected ${mode} palette`);
+    const luminance = state.background.match(/[\d.]+/g).slice(0, 3).map(value => Number(value) / 255).map(channel => channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4);
+    const backgroundLuminance = .2126 * luminance[0] + .7152 * luminance[1] + .0722 * luminance[2];
+    assert.ok(mode === "light" ? backgroundLuminance > .7 : backgroundLuminance < .2, `${mode} palette luminance was ${backgroundLuminance}: ${JSON.stringify(state)}`);
+    assert.ok(state.successContrast >= 4.5, `${mode} success text contrast was ${state.successContrast}: ${JSON.stringify(state)}`);
+    assert.ok(state.errorContrast >= 4.5, `${mode} error text contrast was ${state.errorContrast}: ${JSON.stringify(state)}`);
+    assert.ok(state.summarySuccessContrast >= 4.5, `${mode} summary success text contrast was ${state.summarySuccessContrast}: ${JSON.stringify(state)}`);
+    assert.ok(state.summaryErrorContrast >= 4.5, `${mode} summary error text contrast was ${state.summaryErrorContrast}: ${JSON.stringify(state)}`);
+    assert.ok(state.summaryLabelContrast >= 4.5, `${mode} summary label contrast was ${state.summaryLabelContrast}: ${JSON.stringify(state)}`);
+    assert.ok(state.continuityContrast >= 4.5, `${mode} UID continuity contrast was ${state.continuityContrast}: ${JSON.stringify(state)}`);
+    assert.ok(state.eyebrowContrast >= 4.5, `${mode} eyebrow contrast was ${state.eyebrowContrast}: ${JSON.stringify(state)}`);
+    assert.ok(state.readyLaneContrast >= 4.5, `${mode} Ready lane state contrast was ${state.readyLaneContrast}: ${JSON.stringify(state)}`);
+    return state;
+  };
+  const assertDisabledActionStyle = async () => {
+    const actions = await evaluate(`(()=>{
+      const lane=${probe};
+      const fail=lane.querySelector('button[data-operation="fail-readiness"]');
+      const restore=lane.querySelector('button[data-operation="restore-readiness"]');
+      const unavailable=fail.hidden?fail:restore;
+      const available=fail.hidden?restore:fail;
+      const styles=element=>{const style=getComputedStyle(element);return {borderTopStyle:style.borderTopStyle,borderTopColor:style.borderTopColor,backgroundColor:style.backgroundColor}};
+      return {laneStatus:lane.querySelector('[data-lane-status]').textContent,failHidden:fail.hidden,restoreHidden:restore.hidden,unavailableOperation:unavailable.dataset.operation,unavailable:styles(unavailable),available:styles(available),availableDisabled:available.getAttribute('aria-disabled')};
+    })()`);
+    const failing = actions.laneStatus === "Not Ready";
+    assert.equal(actions.failHidden, failing, "Fail appears only while the configured response is healthy");
+    assert.equal(actions.restoreHidden, !failing, "Restore appears only while the configured response is failing");
+    assert.equal(actions.unavailable.borderTopStyle, "dashed", "the hidden inapplicable action retains the unavailable visual rule");
+    assert.equal(actions.available.borderTopStyle, "solid", "the applicable action has a solid border");
+    assert.equal(actions.availableDisabled, "false", "the applicable probe action is enabled");
+    const focusExpression = `${probe}.querySelector('button[data-operation="${failing ? "restore-readiness" : "fail-readiness"}"]')`;
+    await evaluate(`${focusExpression}.focus()`);
+    const focus = await focusRingContrast(focusExpression);
+    assert.ok(focus.opaque && focus.ratio >= 3, `the readiness focus ring must contrast with its surface: ${JSON.stringify(focus)}`);
+  };
+  const captureReadiness = async name => {
+    await evaluate("document.activeElement?.blur?.()");
+    await evaluate(`${readiness}.scrollIntoView({behavior:"instant",block:"start"})`);
+    const progressVisibility = await evaluate(`(()=>{
+      const progress=document.querySelector(".article-progress");
+      if(!progress) return null;
+      const previous=progress.style.visibility;
+      progress.style.visibility="hidden";
+      return previous;
+    })()`);
+    const box = await evaluate(`(()=>{const rect=${readiness}.getBoundingClientRect();return {x:0,y:window.scrollY+rect.top,width:document.documentElement.clientWidth,height:Math.ceil(rect.height)}})()`);
+    const capture = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { ...box, scale: 1 } });
+    await writeFile(new URL(name, screenshotDir), Buffer.from(capture.data, "base64"));
+    if (progressVisibility !== null) {
+      await evaluate(`document.querySelector(".article-progress").style.visibility=${JSON.stringify(progressVisibility)}`);
+    }
+  };
+  await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
+  await setCaptureTheme("light");
+  const lightFailureBorders = await evaluate(`(()=>({healthy:getComputedStyle(${baseline}).borderTopColor,probe:getComputedStyle(${probe}).borderTopColor}))()`);
+  assert.notEqual(lightFailureBorders.healthy, lightFailureBorders.probe, "light-theme lane borders distinguish ready and failing states");
+  await assertDisabledActionStyle();
+  await captureReadiness("workspace-run-readiness-final8-failure-desktop-light.png");
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
+  await setCaptureTheme("dark");
+  const darkFailureBorders = await evaluate(`(()=>({healthy:getComputedStyle(${baseline}).borderTopColor,probe:getComputedStyle(${probe}).borderTopColor}))()`);
+  assert.notEqual(darkFailureBorders.healthy, darkFailureBorders.probe, "dark-theme lane borders distinguish ready and failing states");
+  await assertDisabledActionStyle();
+  await captureReadiness("workspace-run-readiness-final8-failure-desktop-dark.png");
+  await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
+  await setCaptureTheme("light");
+  const mobileLightBorders = await evaluate(`(()=>({healthy:getComputedStyle(${baseline}).borderTopColor,probe:getComputedStyle(${probe}).borderTopColor}))()`);
+  assert.notEqual(mobileLightBorders.healthy, mobileLightBorders.probe, "mobile light lane borders distinguish ready and failing states");
+  assert.ok(await evaluate(`parseFloat(getComputedStyle(${probe}.querySelector('[data-uid]')).fontSize) >= 13.6`), "mobile Pod UIDs use at least 0.85rem text");
+  await captureReadiness("workspace-run-readiness-final8-failure-mobile-light.png");
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
+  await setCaptureTheme("dark");
+  const mobileDarkBorders = await evaluate(`(()=>({healthy:getComputedStyle(${baseline}).borderTopColor,probe:getComputedStyle(${probe}).borderTopColor}))()`);
+  assert.notEqual(mobileDarkBorders.healthy, mobileDarkBorders.probe, "mobile dark lane borders distinguish ready and failing states");
+  await captureReadiness("workspace-run-readiness-final8-failure-mobile-dark.png");
+  await command("Emulation.setDeviceMetricsOverride", { width: 320, height: 800, deviceScaleFactor: 1, mobile: true });
+  assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "the readiness article has no horizontal overflow at 320px");
+  await setCaptureTheme("light");
+  await captureReadiness("workspace-run-readiness-final8-failure-mobile-320-light.png");
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
+  await setCaptureTheme("dark");
+  await captureReadiness("workspace-run-readiness-final8-failure-mobile-320-dark.png");
+  await command("Emulation.clearDeviceMetricsOverride");
+  await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
+
+  // The later compact placement is the same cluster store; remounting it does not replay or reset state.
+  await evaluate(`${compactViews}[1].scrollIntoView({behavior:"instant",block:"center"})`);
+  await until(`${compactViews}.length === 2`);
+  assert.deepEqual(await evaluate(`Array.from(${compactViews},view=>[view.querySelector('[data-probe]').textContent,view.querySelector('[data-ready]').textContent,view.querySelector('[data-count]').textContent,view.querySelector('[data-result]').textContent])`), [
+    ["HTTP 200", "true", "1", "HTTP 200"], ["HTTP 503", "false", "0", "Connection refused (ECONNREFUSED)"],
+  ]);
+  await evaluate(`{
+    const view=${compactViews}[1];
+    const marker=document.createComment("readiness view");
+    view.replaceWith(marker);
+    const copy=view.cloneNode(true);
+    marker.replaceWith(copy);
+    window.__remountedReadinessView=copy;
+  }`);
+  await until(`window.__remountedReadinessView.querySelector("[data-probe]").textContent === "HTTP 503"`);
+  assert.equal(await evaluate(`window.__remountedReadinessView.store === ${probeStore}`), true, "remount shares the same article-scoped cluster store");
+  assert.equal(await evaluate(`window.__remountedReadinessView.querySelector("[data-uid]").textContent`), initialUID, "the compact placement also shows the full same Pod UID");
+  assert.equal(await evaluate(`${probeStore}.lab.state().lastRequest.code`), "ECONNREFUSED", "remount does not send a request");
+
+  await evaluate(`${probe}.querySelector('[data-operation="restore-readiness"]').click()`);
+  await until(`${probe}.querySelector("[data-probe]").textContent === "HTTP 200" && ${probe}.querySelector("[data-count]").textContent === "1" && !${probeStore}.busy`);
+  await assertLaneAlignment("recovered");
+  const restore = `${probe}.querySelector('[data-operation="restore-readiness"]')`;
+  assert.equal(await evaluate(`${restore}.getAttribute("aria-disabled")`), "true");
+  assert.equal(await evaluate(`${restore}.hidden`), true, "Restore is hidden after recovery");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-operation="fail-readiness"]').hidden`), false, "Fail is the visible probe action after recovery");
+  await evaluate(`${restore}.click()`);
+  assert.equal(await evaluate(`${probeStore}.lab.state().probeResponseStatus`), 200, "activating an unavailable restore action does not change the probe");
+  assert.equal(await evaluate(`${probeStore}.lab.snapshot()[0].uid`), initialUID, "probe recovery keeps the same Pod UID");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-uid-continuity]').textContent`), "UID unchanged within this cluster.");
+  assert.ok(await evaluate(`${probe}.querySelector("h4").textContent.startsWith("Probe lane")`), "the lane name remains correct after recovery");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-lane-status]').textContent`), "Ready");
+  assert.equal(await evaluate(`${readiness}.querySelector('[data-comparison-status]').textContent`), "Probe lane Ready: configured readiness response HTTP 200; 1 ready endpoint.");
+  assert.equal(await evaluate(`${probe}.querySelector("[data-restarts]").textContent`), "0");
+  assert.equal(await evaluate(`${probe}.querySelector("[data-summary-result]").textContent`), "Connection refused", "recovery does not rewrite the previous request result");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-result]').hidden`), false, "recovery keeps the prior refusal code visible");
+  await evaluate(`Promise.all([${baseline}.querySelector('[data-operation="request"]').click(), ${probe}.querySelector('[data-operation="request"]').click()])`);
+  await until(`${baseStore}.lab.state().lastRequest?.status === 200 && ${probeStore}.lab.state().lastRequest?.status === 200 && !${baseStore}.busy && !${probeStore}.busy`);
+  assert.deepEqual(await evaluate(`[${baseline},${probe}].map(lane=>[lane.querySelector('[data-summary-result]').textContent,lane.querySelector('[data-count]').textContent,lane.querySelector('[data-restarts]').textContent])`), [
+    ["HTTP 200", "1", "0"], ["HTTP 200", "1", "0"],
+  ]);
+  assert.deepEqual(await evaluate(`[${baseline},${probe}].map(lane=>lane.querySelector('[data-summary-result]').textContent)`), ["HTTP 200", "HTTP 200"], "the top comparison rows show the latest successful attempt");
+
+  await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
+  await setCaptureTheme("light");
+  await assertDisabledActionStyle();
+  await captureReadiness("workspace-run-readiness-final8-recovered-desktop-light.png");
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
+  await setCaptureTheme("dark");
+  await assertDisabledActionStyle();
+  await captureReadiness("workspace-run-readiness-final8-recovered-desktop-dark.png");
+  await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
+  await setCaptureTheme("light");
+  await assertDisabledActionStyle();
+  await captureReadiness("workspace-run-readiness-final8-recovered-mobile-light.png");
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
+  await setCaptureTheme("dark");
+  await assertDisabledActionStyle();
+  await captureReadiness("workspace-run-readiness-final8-recovered-mobile-dark.png");
+  await command("Emulation.setDeviceMetricsOverride", { width: 320, height: 800, deviceScaleFactor: 1, mobile: true });
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
+  await setCaptureTheme("light");
+  assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "the recovered readiness view must not overflow at 320px");
+  await captureReadiness("workspace-run-readiness-final8-recovered-mobile-320-light.png");
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
+  await setCaptureTheme("dark");
+  await captureReadiness("workspace-run-readiness-final8-recovered-mobile-320-dark.png");
+  await command("Emulation.clearDeviceMetricsOverride");
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }, { name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
+  const forcedColorButtons = await evaluate(`(()=>{
+    const lane=${probe};
+    const fail=lane.querySelector('button[data-operation="fail-readiness"]');
+    const restore=lane.querySelector('button[data-operation="restore-readiness"]');
+    const unavailable=fail.hidden?fail:restore;
+    const available=fail.hidden?restore:fail;
+    return {active:matchMedia('(forced-colors: active)').matches,unavailable:getComputedStyle(unavailable).borderTopStyle,available:getComputedStyle(available).borderTopStyle};
+  })()`);
+  assert.equal(forcedColorButtons.active, true, "the browser is emulating forced colors");
+  assert.deepEqual([forcedColorButtons.unavailable,forcedColorButtons.available], ["dashed", "solid"], "forced-colors keeps unavailable and available controls visually distinct");
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "none" }, { name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
+
+  await evaluate(`{
+    const lab=${probeStore}.lab;
+    ${probeStore}.__originalRequest=lab.request.bind(lab);
+    lab.request=async()=>{throw new Error("simulated request transport error")};
+    ${probe}.querySelector('[data-operation="request"]').click();
+  }`);
+  await until(`${probeStore}.lastAttempt?.result === "Request failed: simulated request transport error" && !${probeStore}.busy`);
+  assert.equal(await evaluate(`${probe}.querySelector('[data-summary-result]').textContent`), "Request failed: simulated request transport error");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-summary-result]').dataset.state`), "error");
+  assert.equal(await evaluate(`${probe}.querySelector("output").textContent`), "Request failed.");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-lane-status]').textContent`), "Ready", "a failed request does not imply that the observed Pod became unready");
+  assert.equal(await evaluate(`${probe}.dataset.state`), "ready", "the lane status remains tied to observed readiness");
+  assert.equal(await evaluate(`${readiness}.querySelector('[data-comparison-status]').textContent`), "Probe lane Ready: configured readiness response HTTP 200; 1 ready endpoint.");
+  assert.equal(await evaluate(`${compactViews}[1].querySelector('[data-result]').textContent`), "Request failed: simulated request transport error", "compact views share a thrown request result");
+  assert.equal(await evaluate(`${compactViews}[1].querySelector('[data-result]').dataset.state`), "error", "compact request errors carry their state");
+  assert.equal(await evaluate(`${probeStore}.lastSuccess`), "HTTP 200", "a failed latest attempt does not erase the last success");
+  assert.equal(await evaluate(`${probeStore}.lab.state().lastRequest.status`), 200, "the engine's prior success remains distinct from the thrown attempt");
+  await evaluate(`${probeStore}.lab.request=${probeStore}.__originalRequest; delete ${probeStore}.__originalRequest`);
+
+  await evaluate(`{
+    const labs=window.__readinessLabs=[${baseStore}.lab,${probeStore}.lab];
+    const closes=window.__resetCloses=[0,0];
+    const [closeBaseline,closeProbe]=labs.map(lab=>lab.close.bind(lab));
+    const baselineGate=new Promise(resolve=>{window.__releaseBaseline=resolve});
+    labs[0].close=async()=>{
+      closes[0]++;
+      await baselineGate;
+      return closeBaseline();
+    };
+    labs[1].close=async()=>{
+      if(++closes[1] === 1) throw new Error("simulated close failure");
+      return closeProbe();
+    };
+  }`);
+  await evaluate(`${readiness}.querySelector('button[data-operation="reset"]').click()`);
+  await until(`${probeStore}.operationError?.operation === "reset" && ${baseStore}.busy`);
+  await evaluate(`{
+    const view=${readiness};
+    window.__resetMirror=view.cloneNode(true);
+    view.after(window.__resetMirror);
+  }`);
+  const mirrorReset = `window.__resetMirror.querySelector('button[data-operation="reset"]')`;
+  assert.equal(await evaluate(`${mirrorReset}.getAttribute("aria-disabled")`), "true", "every readiness placement shares pending reset");
+  await evaluate(`${mirrorReset}.click(); window.__resetMirror.article.reset()`);
+  assert.deepEqual(await evaluate("window.__resetCloses"), [1, 1], "a concurrent remount cannot close either adapter twice");
+  await evaluate("window.__releaseBaseline()");
+  await until(`${readiness}.article.resetPhase === "failed"`);
+  assert.equal(await evaluate(`${baseStore}.lab`), null, "the successful lane releases its adapter");
+  assert.equal(await evaluate(`${probeStore}.lab === window.__readinessLabs[1]`), true, "failed reset retains ownership of the cluster");
+  assert.deepEqual(await evaluate(`[
+    ${probeStore}.pods.length,
+    ${probe}.querySelector('[data-probe]').textContent,
+    ${probe}.querySelector('[data-count]').textContent,
+    ${probe}.querySelector('[data-summary-result]').textContent,
+    ${compactViews}[1].querySelector('[data-uid]').title
+  ]`), [0, "Not observed", "Not observed", "Not sent", ""], "failed cleanup clears stale observations in all placements");
+  assert.equal(await evaluate(`${probe}.querySelector("output").textContent`), "Reset failed: simulated close failure");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-lane-status]').textContent`), "Cleanup incomplete");
+  assert.match(await evaluate(`${readiness}.querySelector('[data-comparison-status]').textContent`), /Retry Reset experiment or reload the page/);
+  assert.equal(await evaluate(`${baseline}.querySelector('[data-operation="start"]').getAttribute("aria-disabled")`), "true");
+  assert.equal(await evaluate(`${probe}.querySelector('[data-operation="request"]').getAttribute("aria-disabled")`), "true");
+  await evaluate(`Promise.all([${baseStore}.perform("start"),${probeStore}.perform("start"),${probeStore}.perform("request")])`);
+  assert.equal(await evaluate(`${baseStore}.lab`), null, "the successful lane cannot restart during a partial reset");
+  assert.equal(await evaluate(`${probeStore}.lab === window.__readinessLabs[1]`), true, "a start attempt cannot allocate a duplicate after close fails");
+  assert.equal(await evaluate(`${probeStore}.lastAttempt`), null, "a direct request cannot use a draining adapter");
+  await evaluate(`${mirrorReset}.click()`);
+  await until(`${readiness}.article.resetPhase === null`);
+  assert.deepEqual(await evaluate("window.__resetCloses"), [1, 2], "retry closes only the still-owned adapter");
+  await evaluate("window.__resetMirror.remove()");
+  assert.deepEqual(await evaluate(`[${baseline},${probe}].map(lane=>[lane.querySelector('[data-pod]').textContent,lane.querySelector('[data-count]').textContent,lane.querySelector('[data-summary-result]').textContent])`), [
+    ["Not observed", "Not observed", "Not sent"], ["Not observed", "Not observed", "Not sent"],
+  ]);
+  assert.deepEqual(await evaluate(`[${baseline},${probe}].map(lane=>[lane.querySelector('[data-summary-ready]').textContent,lane.querySelector('[data-summary-count]').textContent,lane.querySelector('[data-summary-result]').textContent])`), [
+    ["Not observed", "Not observed", "Not sent"], ["Not observed", "Not observed", "Not sent"],
+  ]);
+  assert.deepEqual(await evaluate(`(()=>{const tools=${readiness}.querySelector('[data-reset-tools]');return [tools.dataset.available,tools.getAttribute('aria-hidden'),tools.inert]})()`), ["false", "true", true], "Reset experiment is hidden and inert after returning to the unstarted state");
+  assert.equal(await evaluate(`${readiness}.querySelector('[data-reset-reason]').hidden`), true);
+  assert.equal(await evaluate(`${readiness}.querySelector('button[data-operation="reset"]').hasAttribute("aria-describedby")`), false);
+  assert.deepEqual(await evaluate(`window.__remountedReadinessView && [window.__remountedReadinessView.querySelector('[data-pod]').textContent,window.__remountedReadinessView.querySelector('[data-count]').textContent]`), ["Not observed", "Not observed"]);
+  assert.deepEqual(await evaluate("window.__readinessLabs.map(lab=>lab.state().closed)"), [true, true]);
+  assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "the readiness article must not overflow horizontally");
+
+  assert.equal(requests.filter(url => url.endsWith("/engine.mjs")).length, 3);
+  await checkPreviewCleanup({ command, evaluate, until, origin });
   const externalRequests = requests.filter(url => /^https?:/.test(url) && !url.startsWith(origin + "/"));
   assert.deepEqual(externalRequests, []);
   assert.deepEqual(exceptions, []);
-  const offsite = requests.filter(url => /^https?:/.test(url) && !url.startsWith(origin + "/"));
-  assert.deepEqual(offsite, []);
-  console.log("Article passed: selector views remount with shared state; topology compares independent clusters, repairs to 2 endpoints, shares HTTP 200 with k8s-view, fits mobile, and makes zero off-site requests.");
+  console.log("Article passed: selector/topology, shared workspace Apply/get/delete/repair/reset, readiness recovery, preview teardown, offline fallback, mobile layout, and zero off-site requests.");
+}
+
+async function checkPreviewCleanup({ command, evaluate, until, origin }) {
+  await evaluate(`(async()=>{
+    const {openLab} = await import("/assets/kubernetes-lab/engine.mjs");
+    const original = document.querySelector("markata-k8s-readiness").closest("article");
+    const preview = window.__preview = {
+      original,
+      current: original,
+      template: original.cloneNode(true),
+      handles: new Set(),
+      detachedRenders: 0,
+      rejections: [],
+      view() { return this.current.querySelector("markata-k8s-readiness"); },
+      stores() { return [...this.view().stores.values()]; },
+      starts() { return [...this.view().querySelectorAll('[data-operation="start"]')]; },
+      swap(next = this.template.cloneNode(true)) {
+        this.current.replaceWith(next);
+        this.current = next;
+      },
+      deferClose(lab, waitForClose) {
+        // Keep the adapter's own deadline and completion tracking around a gated cluster close.
+        const close = lab.close.bind(lab);
+        const deferred = openLab({
+          cleanupTimeout:100,
+          clusterFactory:()=>({
+            servers:[],registerImage(){},on(){},init(){},apply(){},
+            informer:()=>({stop(){}}),
+            api:{corev1:{listNamespacedService:()=>({items:[]})}},
+            async close() {
+              await waitForClose();
+              return close();
+            },
+          }),
+        });
+        void deferred.ready.catch(()=>{});
+        lab.close = deferred.close;
+        lab.cleanupCompletion = deferred.cleanupCompletion;
+      },
+      observe() {
+        const view = this.view();
+        const render = view.render;
+        view.render = () => {
+          if (!view.isConnected) this.detachedRenders++;
+          for (const {lab} of view.stores.values()) {
+            if (lab) this.handles.add(lab);
+          }
+          render.call(view);
+        };
+      },
+    };
+    window.addEventListener("unhandledrejection", event => preview.rejections.push(String(event.reason)));
+    preview.observe();
+    preview.starts().forEach(button => button.click());
+  })()`);
+  const preview = "window.__preview";
+  try {
+    await until(`${preview}.stores().every(store=>store.requestAdmission().allowed)`);
+  } catch (error) {
+    console.error("Preview request admission diagnostics:", await evaluate(`${preview}.stores().map(store=>({fixture:store.fixture,busy:store.busy,generation:store.mutationGeneration,converged:store.convergedMutationGeneration,pods:store.pods,resources:store.resourceSnapshots,state:store.lab?.state(),admission:store.requestAdmission()}))`));
+    throw error;
+  }
+  assert.equal(await evaluate(`${preview}.stores().every(store=>!window.__readinessLabs.includes(store.lab))`), true, "Start after a successful reset opens fresh adapters");
+  await evaluate(`{
+    const preview = ${preview};
+    preview.originalStores = preview.stores();
+    const [delayed, rejected] = preview.originalStores.map(store => store.lab);
+    preview.deferClose(delayed, () => new Promise(resolve => { preview.release = resolve }));
+    const close = delayed.close;
+    delayed.close = () => close().catch(error => {
+      preview.closeError = error.code;
+      throw error;
+    });
+    rejected.close = () => new Promise((resolve, reject) => { preview.reject = reject });
+    delayed.request = () => new Promise((resolve, reject) => { preview.rejectRequest = reject });
+    void preview.originalStores[0].perform("request");
+    preview.swap();
+  }`);
+  await until(`${preview}.reject && ${preview}.originalStores.every(store=>store.closed)`);
+  const startReasons = `${preview}.starts().map(button => document.getElementById(button.getAttribute("aria-describedby"))?.textContent)`;
+  await until(`${preview}.closeError === "MARKATA_LAB_TIMEOUT" && ${preview}.release && !${preview}.originalStores[0].cleanup`);
+  assert.equal(await evaluate(`${preview}.originalStores[0].lab !== null`), true, "a timed-out close keeps its slot while deferred cleanup runs");
+  assert.equal(await evaluate(`${preview}.starts().every(button=>button.getAttribute("aria-disabled") === "true")`), true);
+  assert.equal(await evaluate(`${startReasons}.every(reason=>reason?.includes("Waiting for clusters from the previous preview to close"))`), true);
+
+  // Remount the same article node, then replace it again while its old stores drain.
+  await evaluate(`${preview}.swap(${preview}.original)`);
+  assert.equal(await evaluate(`${preview}.stores().every(store=>!${preview}.originalStores.includes(store))`), true);
+  await evaluate(`${preview}.swap(); ${preview}.reject(new Error("preview close failed")); ${preview}.rejectRequest(new Error("disposed during request"))`);
+  await until(`${preview}.originalStores[1].cleanupError === "preview close failed"`);
+  for (let swap = 0; swap < 3; swap++) {
+    await evaluate(`${preview}.swap(); ${preview}.observe(); ${preview}.starts().forEach(button=>button.click())`);
+    await evaluate(`Promise.all(${preview}.stores().map(store=>store.perform("start")))`);
+    assert.equal(await evaluate(`${preview}.stores().every(store=>store.lab === null)`), true, "waiting and rejected cleanup still occupy their slots");
+    assert.equal(await evaluate(`${startReasons}.every(reason=>reason?.includes("Reload the page to start again"))`), true);
+    assert.equal(await evaluate(`${preview}.handles.size`), 2);
+  }
+
+  await evaluate(`${preview}.release()`);
+  await until(`${preview}.originalStores[0].lab === null && ${preview}.starts().every(button=>button.getAttribute("aria-disabled") === "false")`);
+  await evaluate(`{
+    const preview = ${preview};
+    const view = preview.view();
+    const render = view.render;
+    view.render = () => {
+      const [store] = preview.stores();
+      if (store.lab && !preview.stalledStore) {
+        preview.stalledStore = store;
+        const startup = store.lab.ready;
+        store.lab.ready = startup.then(() => new Promise(() => {}));
+        preview.deferClose(store.lab, () => new Promise(() => { preview.stalledCloseEntered = true; }));
+        const close = store.lab.close;
+        store.lab.close = () => {
+          preview.stalledCloseCalls = (preview.stalledCloseCalls || 0) + 1;
+          return close();
+        };
+      }
+      render.call(view);
+    };
+    preview.starts().forEach(button=>button.click());
+  }`);
+  await until(`${preview}.stalledStore?.busy && !${preview}.stores()[1].busy`);
+  assert.equal(await evaluate(`${preview}.stores()[1].lab`), null, "simultaneous starts compete for the single free slot");
+  await evaluate(`${preview}.swap()`);
+  await until(`${preview}.stalledCloseCalls === 1 && ${preview}.stalledCloseEntered && !${preview}.stalledStore.cleanup`);
+  for (let swap = 0; swap < 3; swap++) {
+    await evaluate(`${preview}.swap(); ${preview}.observe(); ${preview}.starts().forEach(button=>button.click())`);
+    await evaluate(`Promise.all(${preview}.stores().map(store=>store.perform("start")))`);
+    assert.equal(await evaluate(`${preview}.stores().every(store=>store.lab === null)`), true, "a never-settling close cannot free capacity");
+    assert.equal(await evaluate(`${preview}.handles.size`), 3);
+    assert.equal(await evaluate(`[...${preview}.handles].filter(lab=>!lab.state().closed).length`), 2);
+  }
+  assert.equal(await evaluate(`${preview}.originalStores[1].lab !== null && ${preview}.stalledStore.lab !== null`), true, "the page retains both unresolved adapters");
+  assert.equal(await evaluate(`${preview}.stalledCloseCalls`), 1, "later preview swaps do not restart a pending close");
+  assert.equal(await evaluate(`${preview}.originalStores.every(store=>store.views.size === 0) && ${preview}.stalledStore.views.size === 0`), true);
+  assert.equal(await evaluate(`${preview}.detachedRenders`), 0, "disposal and late request settlement never render detached subscribers");
+  assert.deepEqual(await evaluate(`${preview}.rejections`), []);
+
+  await command("Page.reload");
+  await until(`!window.__preview && document.querySelector('markata-k8s-readiness button[data-operation="start"]')?.getAttribute("aria-disabled") === "false"`);
+  await evaluate(`document.querySelectorAll('markata-k8s-readiness button[data-operation="start"]').forEach(button=>button.click())`);
+  await until(`[...document.querySelector("markata-k8s-readiness").stores.values()].every(store=>store.requestAdmission().allowed)`);
+  const probeStore = `document.querySelector("markata-k8s-readiness").stores.get("incident")`;
+  await until(`${probeStore}.pods[0]?.ready && ${probeStore}.lab.state().endpointCount === 1`);
+  await evaluate(`${probeStore}.perform("request")`);
+  assert.equal(await evaluate(`${probeStore}.lastSuccess`), "HTTP 200");
+  const closedViews = `(()=>{
+    const lane=document.querySelector('markata-k8s-readiness [data-lane="probe"]');
+    const mirror=document.querySelector('markata-k8s-view[data-fixture="readiness-probe"][data-cluster="incident"]');
+    return [${probeStore}.pods.length,${probeStore}.initialPodUID,
+      lane.querySelector("[data-lane-status]").textContent,
+      ...[lane,mirror].flatMap(view=>["uid","ready","count"].map(field=>view.querySelector("[data-"+field+"]").textContent)),
+      mirror.querySelector("[data-uid]").title,mirror.querySelector("[data-last-success]").textContent];
+  })()`;
+  const unobserved = ["Not observed", "Not observed", "Not observed"];
+  await expireRequest(evaluate, probeStore, {
+    async pending() {
+      await until("Boolean(window.__releaseRequestCleanup && window.__expireRequestCleanup)");
+      assert.equal(await evaluate(`${probeStore}.requestPending && !${probeStore}.operationError`), true, "the request must still be waiting for cleanup");
+      assert.deepEqual(await evaluate(closedViews), [0, null, "Working", ...unobserved, ...unobserved, "", "HTTP 200"],
+        "the adapter clears workload observations before request teardown completes");
+    },
+    async incomplete() {
+      assert.deepEqual(await evaluate(closedViews), [0, null, "Cleanup incomplete", ...unobserved, ...unobserved, "", "HTTP 200"]);
+      assert.match(await evaluate(`${probeStore}.cleanupError`), /Cluster teardown timed out/);
+    },
+  });
+  await until(`${probeStore}.cleanupError === null`);
+  assert.deepEqual(await evaluate(closedViews), [0, null, "Closed", ...unobserved, ...unobserved, "", "HTTP 200"]);
+  assert.match(await evaluate(`document.querySelector('[data-lane="probe"] [data-summary-result]').textContent`), /Request failed: Simulated request timed out/);
+  assert.match(await evaluate(`document.querySelector('markata-k8s-view[data-fixture="readiness-probe"][data-cluster="incident"] [data-result]').textContent`), /Request failed: Simulated request timed out/);
+  await evaluate(`document.querySelector('markata-k8s-readiness button[data-operation="reset"]').click()`);
+  await until(`document.querySelector("markata-k8s-readiness").article.resetPhase === null`);
+  await checkResetAfterFailedStart({ evaluate, until });
+
+  await command("Page.navigate", { url: origin + "/workspace/" });
+  await until('document.querySelector("markata-k8s-workspace button[data-op=start]")?.disabled === false');
+  const workspace = 'document.querySelector("markata-k8s-workspace[data-part=map]")';
+  const workspacePeer = 'document.querySelector("markata-k8s-workspace[data-part=editor]")';
+  const workspaceTerminal = 'document.querySelector("markata-k8s-workspace[data-part=terminal]")';
+  const workspaceTopology = 'document.querySelector("markata-k8s-topology")';
+  const workspaceAction = 'document.querySelector("markata-k8s-action[data-operation=request]")';
+  const applyReadyGate = await evaluate(`new Promise(resolve=>{
+    const prototype=Object.getPrototypeOf(${workspace});
+    let ready=false, settled=false, elapsed=null;
+    const observedPods=()=>Array.from({length:2},(_,index)=>({metadata:{name:"web-"+index},status:{phase:"Running",conditions:[{type:"Ready",status:ready?"True":"False"}]}}));
+    const deployment={metadata:{name:"web"},spec:{replicas:2},status:{readyReplicas:ready?2:0}};
+    const lab={
+      state:()=>({selectorApp:"web",ready,endpointSliceObserved:ready}),
+      resourceSnapshot:type=>type==="pods"?observedPods():type==="deployments"?[{...deployment,status:{readyReplicas:ready?2:0}}]:type==="services"?[{metadata:{name:"web"},spec:{selector:{app:"web"}}}]:type==="endpointslices"?[{endpoints:Array.from({length:2},()=>({conditions:{ready}}))}]:[],
+    };
+    const started=performance.now();
+    const waiting=prototype.waitForObserved.call({store:{lab}},{replicas:2,selector:"web"},[]).then(()=>{settled=true;elapsed=performance.now()-started});
+    setTimeout(()=>{const settledBeforeReady=settled;ready=true;waiting.then(()=>resolve({settledBeforeReady,elapsed}))},250);
+  })`);
+  assert.equal(applyReadyGate.settledBeforeReady, false, "Apply waits while Running Pods and the Deployment still report zero Ready replicas");
+  assert.ok(applyReadyGate.elapsed >= 200, `Apply settles only after Ready Pod and Deployment observations arrive: ${applyReadyGate.elapsed}ms`);
+  const setWorkspaceAt = async (target, replicas, selector) => {
+    const yaml = `apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: ${replicas}\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  selector:\n    app: ${selector}`;
+    await evaluate(`${target}.editor.value=${JSON.stringify(yaml)}; ${target}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
+  };
+  const setWorkspace = (replicas, selector) => setWorkspaceAt(workspacePeer, replicas, selector);
+  const initialWorkspaceYAML = await evaluate(`${workspacePeer}.editor.value`);
+  assert.match(initialWorkspaceYAML, /metadata:\n  name: web\nspec:\n  replicas: 2/, "the editor starts with ordinary block-style Kubernetes YAML");
+  await evaluate(`${workspacePeer}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
+  assert.match(await evaluate(`${workspacePeer}.querySelector('[data-diagnostic]').textContent`), /Draft accepted for the fixed fixture\. Apply is still required\./, "the default block-style manifest passes the fixed admission parser");
+  const commentedYAML = `# Fixed Deployment and Service documents\n${initialWorkspaceYAML.replace("  replicas: 2", "  replicas: 2 # desired workload size")}`;
+  await evaluate(`${workspacePeer}.editor.value=${JSON.stringify(commentedYAML)}; ${workspacePeer}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
+  assert.deepEqual(await evaluate(`[${workspacePeer}.draft.replicas,${workspacePeer}.draft.selector]`), [2, "web"], "full-line and inline YAML comments do not change the admitted config");
+  assert.match(await evaluate(`${workspacePeer}.editor.value`), /replicas: 2 # desired workload size/, "rendering preserves comments in an admitted draft");
+  const badIndentation = initialWorkspaceYAML.replace("  replicas: 2", "    replicas: 2");
+  await evaluate(`${workspacePeer}.editor.value=${JSON.stringify(badIndentation)}; ${workspacePeer}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
+  assert.match(await evaluate(`${workspacePeer}.querySelector('[data-diagnostic]').textContent`), /Unsupported YAML/, "block-style input with invalid Kubernetes nesting is rejected");
+  for (const scalar of ["2.0", "2e0", "+2", "02", "0x2"]) {
+    const nonIntegerBlock = initialWorkspaceYAML.replace("  replicas: 2", `  replicas: ${scalar}`);
+    await evaluate(`${workspacePeer}.editor.value=${JSON.stringify(nonIntegerBlock)}; ${workspacePeer}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
+    assert.match(await evaluate(`${workspacePeer}.querySelector('[data-diagnostic]').textContent`), /unsigned base-10 digits/, `block YAML rejects non-decimal integer scalar ${scalar}`);
+  }
+  const tabIndentation = initialWorkspaceYAML.replace("  replicas: 2", "\treplicas: 2");
+  await evaluate(`${workspacePeer}.editor.value=${JSON.stringify(tabIndentation)}; ${workspacePeer}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
+  assert.match(await evaluate(`${workspacePeer}.querySelector('[data-diagnostic]').textContent`), /spaces, not tabs/, "tab indentation is rejected with an explicit fix");
+  const previousFlowYAML = `apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\nspec: {replicas: 2}\n---\napiVersion: v1\nkind: Service\nmetadata: {name: web}\nspec: {selector: {app: web}}`;
+  await evaluate(`${workspacePeer}.editor.value=${JSON.stringify(previousFlowYAML)}; ${workspacePeer}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
+  assert.deepEqual(await evaluate(`[${workspacePeer}.draft.replicas,${workspacePeer}.draft.selector]`), [2, "web"], "the previous fixed flow-map representation remains accepted");
+  for (const scalar of ["2.0", "2e0", "+2", "02", "0x2"]) {
+    const nonIntegerFlow = previousFlowYAML.replace("replicas: 2", `replicas: ${scalar}`);
+    await evaluate(`${workspacePeer}.editor.value=${JSON.stringify(nonIntegerFlow)}; ${workspacePeer}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
+    assert.match(await evaluate(`${workspacePeer}.querySelector('[data-diagnostic]').textContent`), /unsigned base-10 digits/, `compact flow YAML rejects non-decimal integer scalar ${scalar}`);
+  }
+  const extraFieldYAML = initialWorkspaceYAML.replace("  replicas: 2", "  replicas: 2\n  template: {} ");
+  await evaluate(`${workspacePeer}.editor.value=${JSON.stringify(extraFieldYAML)}; ${workspacePeer}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
+  assert.match(await evaluate(`${workspacePeer}.querySelector('[data-diagnostic]').textContent`), /Unsupported YAML/, "fields outside the admitted manifest envelope remain rejected");
+  const extraDocumentYAML = `${initialWorkspaceYAML}\n---\napiVersion: v1\nkind: ConfigMap`;
+  await evaluate(`${workspacePeer}.editor.value=${JSON.stringify(extraDocumentYAML)}; ${workspacePeer}.editor.dispatchEvent(new Event("input",{bubbles:true}))`);
+  assert.match(await evaluate(`${workspacePeer}.querySelector('[data-diagnostic]').textContent`), /Unsupported YAML/, "additional YAML documents remain rejected");
+  await setWorkspace(2, "web");
+  await evaluate(`${workspacePeer}.localDiagnostic=""; ${workspacePeer}.render()`);
+  await evaluate(`${workspace}.querySelector('[data-op="start"]').click()`);
+  await until(`${workspace}.store.requestAdmission().allowed && ${workspace}.store.pods.length === 2`);
+  await evaluate(`(()=>{const store=${workspace}.store,generation=store.beginMutation();store.notify();return generation})()`);
+  assert.equal(await evaluate(`${workspace}.store.requestAdmission().code`), "mutation-not-converged", "an unconfirmed current mutation generation keeps stale snapshots from enabling requests");
+  assert.equal(await evaluate(`${workspace}.querySelector('[data-op="request"]').disabled`), true, "request controls stay disabled until the current generation is confirmed");
+  await evaluate(`(()=>{const store=${workspace}.store;store.confirmMutation(store.mutationGeneration);store.notify()})()`);
+  await until(`${workspace}.store.requestAdmission().allowed`);
+  await evaluate(`(()=>{const store=${workspace}.store;store.__confirmedWorkspaceConfig=store.workspaceApplied;store.workspaceApplied=Object.freeze({...store.workspaceApplied,selector:"missing"});store.notify()})()`);
+  assert.equal(await evaluate(`${workspace}.store.requestAdmission().code`), "applied-config-convergence", "observed routing cannot authorize a request for a selector different from the applied workspace config");
+  await evaluate(`(()=>{const store=${workspace}.store;store.workspaceApplied=store.__confirmedWorkspaceConfig;delete store.__confirmedWorkspaceConfig;store.notify()})()`);
+  await until(`${workspace}.store.requestAdmission().allowed`);
+  const hydratedWorkspaceDiagnostics = `Array.from(document.querySelectorAll("markata-k8s-workspace"))
+    .filter(view => view instanceof customElements.get("markata-k8s-workspace"))
+    .map(view => (view.dataset.part === "map" ? view.querySelector("[data-map-diagnostic]") : view.querySelector("[data-diagnostic]")).textContent)`;
+  const hydratedWorkspaceText = `Array.from(document.querySelectorAll("markata-k8s-workspace"))
+    .filter(view => view instanceof customElements.get("markata-k8s-workspace"))
+    .map(view => view.textContent)`;
+  const liveDiagnostics = await evaluate(hydratedWorkspaceDiagnostics);
+  assert.equal(liveDiagnostics.length, 3, "the combined workspace and both independent fences are hydrated");
+  assert.deepEqual(liveDiagnostics, [
+    "Observed state is current.",
+    "Cluster running. Draft and Apply state are shown above.",
+    "Commands read the shared observed resource snapshots.",
+  ], "map, editor, and terminal statuses describe their own shared-state role");
+  assert.ok((await evaluate(hydratedWorkspaceText)).every(text => !/JavaScript is required/i.test(text)), "no upgraded workspace retains JavaScript-required fallback copy");
+  await setWorkspace(6, "web");
+  assert.match(await evaluate(`${workspacePeer}.querySelector('[data-diagnostic]').textContent`), /Unsupported Deployment replicas/);
+  assert.equal(await evaluate(`${workspacePeer}.querySelector('[data-op="apply"]').disabled`), true, "unsupported YAML cannot be applied");
+  await setWorkspace(3, "missing");
+  assert.equal(await evaluate(`${workspacePeer}.querySelector('[data-op="apply"]').disabled`), true, "Apply admits one field per operation");
+  assert.match(await evaluate(`${workspacePeer}.querySelector('[data-diagnostic]').textContent`), /one admitted field at a time/);
+  assert.equal(await evaluate(`${workspacePeer}.dataset.part`), "editor", "the independently fenced YAML editor is its own visible component");
+  assert.equal(await evaluate(`${workspaceTerminal}.dataset.part`), "terminal", "the independently fenced simulated kubectl panel is its own visible component");
+  assert.equal(await evaluate(`${workspacePeer}.store === ${workspace}.store && ${workspaceTerminal}.store === ${workspace}.store`), true, "split workspace placements share one article-scoped store");
+  assert.equal(await evaluate(`Boolean(${workspacePeer}.querySelector("[data-editor]") && ${workspacePeer}.querySelector(".k8s-workspace__map")===null && ${workspacePeer}.querySelector("[data-command-input]")===null)`), true, "the YAML fence contains its editor and no bundled map or terminal controls");
+  assert.equal(await evaluate(`Boolean(${workspaceTerminal}.querySelector("[data-command-input]") && ${workspaceTerminal}.querySelector(".k8s-workspace__map")===null && ${workspaceTerminal}.querySelector("[data-editor]")===null)`), true, "the kubectl fence contains its terminal and no bundled map or editor controls");
+  assert.equal(await evaluate(`Boolean(${workspace}.querySelector(".k8s-workspace__map") && ${workspace}.querySelector(".k8s-workspace__editor")===null && ${workspace}.querySelector("[data-command-input]")===null)`), true, "the map-only workspace placement has no editor or terminal controls in its markup");
+  assert.equal(await evaluate(`Boolean(${workspace}.querySelector(".k8s-workspace__steps")===null && ${workspace}.querySelector(".k8s-workspace__static-note")===null)`), true, "map-only placement omits the all-in-one workflow rail and editor-only fixture caption");
+  assert.equal(await evaluate(`${workspace}.querySelector('[data-op="request"]').textContent.trim()`), "Send simulated request", "the map labels its request as simulated");
+  assert.equal(await evaluate(`${workspaceTopology}.store === ${workspace}.store && ${workspaceAction}.store === ${workspace}.store`), true, "topology and separate action use the same article store");
+  await setWorkspaceAt(workspacePeer, 3, "web");
+  await evaluate(`(()=>{
+    const lab=${workspace}.store.lab,store=${workspace}.store;
+    window.__transitionEvidence=null;
+    window.__transitionRequest=new Promise(resolve=>{
+      const timeout=setTimeout(()=>resolve({timeout:true,evidence:window.__transitionEvidence}),5000);
+      const unsubscribe=lab.subscribeResourceChanges(change=>{
+        if(change.kind!=="pods"||change.type!=="add"||!store.busy||store.activeOperation!=="apply")return;
+        const pods=lab.resourceSnapshot("pods");
+        if(pods.length!==3||pods.every(pod=>pod.status?.conditions?.some(condition=>condition.type==="Ready"&&condition.status==="True")))return;
+        window.__transitionEvidence={busy:store.busy,operation:store.activeOperation,podCount:pods.length,readyPods:pods.filter(pod=>pod.status?.conditions?.some(condition=>condition.type==="Ready"&&condition.status==="True")).length,endpoints:lab.state().endpointCount};
+        unsubscribe();
+        const request=${workspaceAction}.querySelector("button[data-operation=request]");
+        window.__transitionEvidence.admission=store.requestAdmission();
+        window.__transitionEvidence.disabled=request.disabled;
+        window.__transitionEvidence.ariaDisabled=request.getAttribute("aria-disabled");
+        request.click();
+        clearTimeout(timeout);
+        resolve({evidence:window.__transitionEvidence,requestPending:store.requestPending,lastAttempt:store.lastAttempt?.result||null});
+      });
+    });
+  })()`);
+  await evaluate(`${workspacePeer}.querySelector('[data-op="apply"]').click()`);
+  await until(`${workspace}.store.workspaceApplied?.replicas === 3 && !${workspace}.store.busy`);
+  const transitionRequest = await evaluate("window.__transitionRequest");
+  assert.equal(transitionRequest.timeout, undefined, "the intermediate request observer fired during real reconciliation");
+  assert.equal(transitionRequest.evidence.busy, true, "the real scale mutation is still reconciling when the guard is checked");
+  assert.equal(transitionRequest.evidence.operation, "apply");
+  assert.ok(transitionRequest.evidence.readyPods < 3 || transitionRequest.evidence.endpoints !== 3, "the test captured a real intermediate Pod or EndpointSlice observation");
+  assert.equal(transitionRequest.evidence.admission.allowed, false, "stale or incomplete snapshots cannot admit a request during Apply");
+  assert.equal(transitionRequest.evidence.admission.code, "busy");
+  assert.equal(transitionRequest.evidence.disabled, true, "the independent request button is disabled during Apply");
+  assert.equal(transitionRequest.evidence.ariaDisabled, "true");
+  assert.equal(transitionRequest.requestPending, false, "clicking the disabled action did not dispatch a request");
+  assert.equal(transitionRequest.lastAttempt, null, "no request result is manufactured from intermediate snapshots");
+  await until(`${workspace}.store.requestAdmission().allowed && !${workspace}.store.busy`);
+  await evaluate(`${workspaceAction}.querySelector("button[data-operation=request]").click()`);
+  await until(`${workspace}.store.lastAttempt?.result?.includes("HTTP 200")`);
+  assert.match(await evaluate(`${workspace}.store.lastAttempt.result`), /HTTP 200/, "a request is admitted after current mutation evidence converges");
+  const reconciledDiagnostics = await evaluate(hydratedWorkspaceDiagnostics);
+  assert.ok(reconciledDiagnostics.every(text => !/JavaScript is required/i.test(text)), "live workspace diagnostics remain hydrated after Apply");
+  assert.deepEqual(reconciledDiagnostics, [
+    "Observed state is current.",
+    "Cluster running. Draft and Apply state are shown above.",
+    "Commands read the shared observed resource snapshots.",
+  ], "split placements report observations and draft state without contradictory readiness wording");
+  assert.ok((await evaluate(hydratedWorkspaceText)).every(text => !/JavaScript is required/i.test(text)), "hydrated workspace copy remains free of the static fallback diagnostic after reconciliation");
+  assert.equal(await evaluate(`${workspaceTopology}.querySelectorAll('.k8s-topology__pod-name').length`), 3, "separately placed topology observes the scaled Pods");
+  assert.equal(await evaluate(`${workspacePeer}.querySelector('[data-config-state]').textContent`), "Applied · 3 replicas, selector app web.", "matching config values appear once with explicit draft/applied status");
+  assert.equal(await evaluate(`${workspace}.querySelectorAll('.k8s-workspace__steps li').length`), 0, "map-only placement does not imply it contains editor and terminal stages");
+  assert.equal(await evaluate(`${workspace}.querySelectorAll('[data-observed-pods] .k8s-workspace__pod-name').length`), 3, "workspace renders actual Pods as compact cards");
+  assert.equal(await evaluate(`${workspace}.querySelector('[data-endpoint-count]').textContent`), "3 ready endpoints", "Service route displays actual EndpointSlice endpoint count");
+  assert.equal(await evaluate(`${workspacePeer}.querySelector('[data-original]').closest('details').open`), false, "original fixture YAML stays collapsed beside the separately placed editor");
+  await evaluate(`${workspaceTerminal}.querySelector('[data-command-run]').closest("details").open=true; ${workspaceTerminal}.querySelector('[data-command-run]').click()`);
+  const listed = await evaluate(`${workspaceTerminal}.querySelector('[data-command-output]').textContent`);
+  assert.equal(listed.split("\n").length, 5, `the command prompt, header, and three observed Pods appear in the transcript: ${JSON.stringify(listed)}`);
+  assert.match(listed, /^\$ kubectl get pods\nNAME/, "the visible transcript identifies the simulated command that produced it");
+  assert.equal(await evaluate(`${workspaceTerminal}.querySelector('[data-command-output]').hidden`), false, "kubectl output is visible at the independently placed terminal fence after a command runs");
+  assert.equal(await evaluate(`${workspaceTerminal}.querySelector('[data-command-label]').hidden`), false);
+  const commandResources = ["deployments", "replicasets", "services", "endpointslices"];
+  for (const resourceKind of commandResources) {
+    await evaluate(`${workspaceTerminal}.querySelector('[data-command-input]').value=${JSON.stringify(`kubectl get ${resourceKind}`)}; ${workspaceTerminal}.querySelector('[data-command-run]').click()`);
+    const transcript = await evaluate(`${workspaceTerminal}.querySelector('[data-command-output]').textContent`);
+    const snapshot = await evaluate(`${workspace}.store.lab.resourceSnapshot(${JSON.stringify(resourceKind)})`);
+    assert.match(transcript, new RegExp(`^\\$ kubectl get ${resourceKind}\\n`), `${resourceKind} transcript identifies its simulated command`);
+    for (const resource of snapshot) assert.ok(transcript.includes(resource.metadata.name), `${resourceKind} output contains observed resource ${resource.metadata.name}`);
+  }
+  await evaluate(`${workspaceTerminal}.querySelector('[data-command-input]').value="kubectl get pods -o json"; ${workspaceTerminal}.querySelector('[data-command-run]').click()`);
+  const podJSON = JSON.parse(await evaluate(`${workspaceTerminal}.querySelector('[data-command-output]').textContent`));
+  const podSnapshot = await evaluate(`${workspace}.store.lab.resourceSnapshot("pods")`);
+  assert.equal(podJSON.kind, "PodList", "JSON formatting labels its list wrapper explicitly");
+  assert.deepEqual(podJSON.items.map(pod => pod.metadata.uid), podSnapshot.map(pod => pod.metadata.uid), "JSON output contains the same observed Pod UIDs as the shared cluster snapshot");
+  await evaluate(`${workspaceTerminal}.querySelector('[data-command-input]').value="kubectl get pods -o yaml"; ${workspaceTerminal}.querySelector('[data-command-run]').click()`);
+  const podYAML = await evaluate(`${workspaceTerminal}.querySelector('[data-command-output]').textContent`);
+  assert.match(podYAML, /^# Formatting envelope only; items are observed snapshots\.\n"apiVersion": "v1"\n"kind": "PodList"\n"items":\n  - "apiVersion":/);
+  assert.ok(podSnapshot.every(pod => podYAML.includes(pod.metadata.uid)), "YAML output serializes the observed Pods");
+  const podName = podSnapshot[0].metadata.name;
+  await evaluate(`${workspaceTerminal}.querySelector('[data-command-input]').value=${JSON.stringify(`kubectl describe pod ${podName}`)}; ${workspaceTerminal}.querySelector('[data-command-run]').click()`);
+  const described = await evaluate(`${workspaceTerminal}.querySelector('[data-command-output]').textContent`);
+  assert.match(described, new RegExp(`^\\$ kubectl describe pod ${podName}\\nName: ${podName}`));
+  assert.ok(described.includes(podSnapshot[0].metadata.uid), "describe reports the selected observed Pod UID");
+  assert.ok(described.includes(`Node: ${podSnapshot[0].spec.nodeName}`), "describe reports the selected observed Pod node");
+  assert.doesNotMatch(described, /Events:|Age:/, "describe does not invent event history or resource age");
+  await evaluate(`${workspaceTerminal}.querySelector('[data-command-input]').value="kubectl get pods -A"; ${workspaceTerminal}.querySelector('[data-command-run]').click()`);
+  assert.match(await evaluate(`${workspaceTerminal}.querySelector('[data-command-output]').textContent`), /Unsupported simulated kubectl command/);
+  await evaluate(`${workspaceTerminal}.querySelector('[data-command-input]').value="kubectl get pods -o wide"; ${workspaceTerminal}.querySelector('[data-command-run]').click()`);
+  assert.match(await evaluate(`${workspaceTerminal}.querySelector('[data-command-output]').textContent`), /Unsupported simulated kubectl command/);
+  await evaluate(`${workspaceTerminal}.querySelector('[data-command-input]').value="kubectl get pods"; ${workspaceTerminal}.querySelector('[data-command-run]').click()`);
+  assert.equal(await evaluate(`${workspaceTerminal}.querySelector('[data-command-output]').textContent`), listed, "the independent kubectl fence reads the same observed Pod snapshots");
+  assert.match(await evaluate(`${workspace}.querySelector('[data-resource-inspector]').textContent`), /\"kind\": \"Deployment\"/);
+  await evaluate(`${workspace}.querySelector('[data-op="request"]').click()`);
+  await until(`${workspace}.store.lastAttempt?.result === "HTTP 200"`);
+  assert.equal(await evaluate(`${workspace}.querySelector('[data-request-result]').textContent`), "HTTP 200", "the Service-local action reports its shared observed request result");
+  await setWorkspace(4, "web");
+  assert.equal(await evaluate(`${workspacePeer}.querySelector('[data-op="apply"]').disabled`), false, "the enabled Apply action is visually available for a changed draft");
+  assert.match(await evaluate(`${workspacePeer}.querySelector('[data-config-state]').textContent`), /Draft:/);
+  const workspaceScreenshotDir = new URL("./article/screenshots/", import.meta.url);
+  await mkdir(workspaceScreenshotDir, { recursive: true });
+  for (const [width, height, mode, label] of [
+    [1000, 900, "light", "desktop-light"], [1000, 900, "dark", "desktop-dark"],
+    [390, 844, "light", "mobile-light"], [390, 844, "dark", "mobile-dark"],
+  ]) {
+    await command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+    await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: mode }, { name: "prefers-reduced-motion", value: mode === "dark" ? "reduce" : "no-preference" }] });
+    await evaluate(`(()=>{const root=document.documentElement;const token=${JSON.stringify(mode === "light" ? "--palette-light" : "--palette-dark")};const palette=getComputedStyle(root).getPropertyValue(token).replace(/["']/g,"").trim();if(typeof window.markata?.paletteSwitcher?.setColorMode==="function")window.markata.paletteSwitcher.setColorMode(${JSON.stringify(mode)});else{root.dataset.theme=${JSON.stringify(mode)};root.classList.toggle("dark",${JSON.stringify(mode)}==="dark");root.dataset.palette=palette}})()`);
+    await until(`document.documentElement.dataset.theme === ${JSON.stringify(mode)}`);
+    await evaluate(`window.scrollTo({top:0,behavior:"instant"});new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
+    const topOfPage = await evaluate(`({x:0,y:0,width:document.documentElement.clientWidth,height:document.documentElement.scrollHeight})`);
+    const fullArticle = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { ...topOfPage, scale: 1 } });
+    await writeFile(new URL(`workspace-article-split-final8-${label}.png`, workspaceScreenshotDir), Buffer.from(fullArticle.data, "base64"));
+    await evaluate(`${workspace}.scrollIntoView({behavior:"instant",block:"start"});new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
+    assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), `workspace must not overflow at ${width}px`);
+    const terminalLayout = await evaluate(`(()=>{const terminal=${workspaceTerminal}.querySelector('[data-command-output]'),style=getComputedStyle(terminal);return{whiteSpace:style.whiteSpace,overflowX:style.overflowX,scrollWidth:terminal.scrollWidth,clientWidth:terminal.clientWidth}})()`);
+    assert.equal(terminalLayout.whiteSpace, width < 600 ? "pre-wrap" : "pre", `compact Pod output uses the expected wrapping mode at ${width}px`);
+    assert.equal(terminalLayout.overflowX, "auto", `long terminal rows can be read by horizontal scrolling at ${width}px`);
+    assert.ok(terminalLayout.scrollWidth <= terminalLayout.clientWidth + 1, `compact Pod output fits its responsive viewport at ${width}px`);
+    const endpointLayout = await evaluate(`(()=>{const map=${workspace}.querySelector('.k8s-workspace__map'),container=map.querySelector('[data-endpoint-targets]'),style=getComputedStyle(container),pods=[...map.querySelectorAll('[data-observed-pods] .k8s-workspace__pod-name')].map(node=>node.textContent.trim()),targets=[...container.querySelectorAll('.k8s-workspace__endpoint')],names=targets.map(node=>node.textContent.trim());return{overflowX:style.overflowX,scrollWidth:container.scrollWidth,clientWidth:container.clientWidth,pods,names,pills:targets.map(node=>{const pill=getComputedStyle(node),box=node.getBoundingClientRect();return{whiteSpace:pill.whiteSpace,overflowWrap:pill.overflowWrap,scrollWidth:node.scrollWidth,clientWidth:node.clientWidth,width:box.width,text:node.textContent}})}})()`);
+    assert.equal(endpointLayout.overflowX, "auto", `EndpointSlice targets remain accessible in a horizontal scroller at ${width}px`);
+    assert.deepEqual(endpointLayout.names, endpointLayout.pods, `EndpointSlice targets use the same stable Pod order at ${width}px`);
+    assert.ok(endpointLayout.pills.every(pill => pill.whiteSpace === "nowrap" && pill.overflowWrap === "normal" && pill.scrollWidth <= pill.clientWidth + 1), `endpoint identities stay intact on one line at ${width}px: ${JSON.stringify(endpointLayout.pills)}`);
+    if (width < 600) {
+      assert.ok(endpointLayout.scrollWidth > endpointLayout.clientWidth, `narrow EndpointSlice target list can be horizontally scrolled at ${width}px`);
+      await evaluate(`${workspace}.querySelector('[data-endpoint-targets]').scrollLeft=9999`);
+      const lastEndpointVisible = await evaluate(`(()=>{const container=${workspace}.querySelector('[data-endpoint-targets]'),last=container.lastElementChild,box=last.getBoundingClientRect(),parent=container.getBoundingClientRect();return container.scrollLeft>0&&box.right<=parent.right+1})()`);
+      assert.equal(lastEndpointVisible, true, "horizontal scrolling exposes the complete endpoint identity at 390px");
+      await evaluate(`${workspace}.querySelector('[data-endpoint-targets]').scrollLeft=0`);
+    }
+    const hintHidden = await evaluate(`${workspaceTerminal}.querySelector('[data-terminal-hint]').hidden`);
+    assert.equal(hintHidden, terminalLayout.scrollWidth <= terminalLayout.clientWidth + 1, `horizontal-scroll guidance appears only when output overflows at ${width}px`);
+    const background = await evaluate("getComputedStyle(document.body).backgroundColor");
+    const channel = background.match(/[\d.]+/g).slice(0, 3).map(value => Number(value) / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
+    const luminance = .2126 * channel[0] + .7152 * channel[1] + .0722 * channel[2];
+    assert.ok(mode === "light" ? luminance > .7 : luminance < .2, `${mode} workspace capture background luminance was ${luminance}`);
+    const clip = await evaluate(`(()=>{const rect=${workspace}.getBoundingClientRect();return{x:0,y:window.scrollY+rect.top,width:document.documentElement.clientWidth,height:Math.ceil(rect.height)}})()`);
+    const screenshot = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { ...clip, scale: 1 } });
+    await writeFile(new URL(`workspace-scale-split-final8-${label}.png`, workspaceScreenshotDir), Buffer.from(screenshot.data, "base64"));
+  }
+  await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "reduce" }] });
+  await evaluate(`(()=>{const root=document.documentElement;const palette=getComputedStyle(root).getPropertyValue("--palette-light").replace(/["']/g,"").trim();if(typeof window.markata?.paletteSwitcher?.setColorMode==="function")window.markata.paletteSwitcher.setColorMode("light");else{root.dataset.theme="light";root.classList.remove("dark");root.dataset.palette=palette}})()`);
+  await until('document.documentElement.dataset.theme === "light"');
+  assert.deepEqual(await evaluate("({width:innerWidth,height:innerHeight,deviceScaleFactor:devicePixelRatio})"), { width: 390, height: 844, deviceScaleFactor: 1 }, "focused mobile captures use a native 390×844 viewport at 1× scale");
+  const mobileFenceLabelGaps = await evaluate(`Array.from(document.querySelectorAll('.code-block[data-lang^="k8s-"]')).map(block=>{const header=block.querySelector('.code-block__header'),meta=block.querySelector('.code-block__meta');return{lang:block.dataset.lang,gap:meta.getBoundingClientRect().left-header.getBoundingClientRect().left}})`);
+  assert.ok(mobileFenceLabelGaps.length >= 3 && mobileFenceLabelGaps.every(item => item.gap >= 64), `mobile Kubernetes fence labels clear the traffic-light dots: ${JSON.stringify(mobileFenceLabelGaps)}`);
+  await evaluate(`(()=>{const map=${workspace}.querySelector(".k8s-workspace__map"),first=map.getBoundingClientRect();window.scrollTo({top:window.scrollY+first.top,behavior:"instant"});return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))})()`);
+  const mapEvidence = await evaluate(`(()=>{const map=${workspace}.querySelector(".k8s-workspace__map"),summary=${workspace}.querySelector("[data-observed-summary]"),container=map.querySelector("[data-endpoint-targets]"),rect=element=>{const box=element.getBoundingClientRect();return{top:box.top,bottom:box.bottom,left:box.left,right:box.right,width:box.width}},cards=["[data-deployment]","[data-replicaset]","[data-observed-pods]","[data-service]","[data-endpoints]"].map(selector=>{const element=map.querySelector(selector);return{selector,...rect(element),text:element.innerText}}),targets=[...container.querySelectorAll(".k8s-workspace__endpoint")].map(element=>({text:element.textContent.trim(),whiteSpace:getComputedStyle(element).whiteSpace,overflowWrap:getComputedStyle(element).overflowWrap,scrollWidth:element.scrollWidth,clientWidth:element.clientWidth,...rect(element)})),podNames=[...map.querySelectorAll("[data-observed-pods] .k8s-workspace__pod-name")].map(element=>element.textContent.trim());return{map:rect(map),summary:rect(summary),cards,targets,targetOverflowX:getComputedStyle(container).overflowX,targetScrollWidth:container.scrollWidth,targetClientWidth:container.clientWidth,podNames,podCount:${workspace}.querySelector("[data-pod-count]").textContent,request:${workspace}.querySelector("[data-request-result]").textContent,endpoints:${workspace}.querySelector("[data-endpoint-count]").textContent}})()`);
+  assert.ok(mapEvidence.map.top >= -1 && mapEvidence.map.bottom <= 844, `the complete mobile resource map fits inside the native viewport within the browser's one-pixel scroll rounding: ${JSON.stringify(mapEvidence.map)}`);
+  assert.ok(mapEvidence.summary.top >= 0 && mapEvidence.summary.bottom <= 844, `the observed-state caption fits below the mobile resource map: ${JSON.stringify(mapEvidence.summary)}`);
+  assert.ok(mapEvidence.cards.every(card => card.top >= -1 && card.bottom <= 844), `each workload and routing card is visible in the map capture within the browser's one-pixel scroll rounding: ${JSON.stringify(mapEvidence.cards)}`);
+  assert.equal(mapEvidence.cards.length, 5);
+  assert.equal(mapEvidence.targets.length, 3, "all three observed EndpointSlice targets appear in the mobile map");
+  assert.ok(mapEvidence.targets.every(target => target.top >= 0 && target.bottom <= 844), `each EndpointSlice target is inside the viewport: ${JSON.stringify(mapEvidence.targets)}`);
+  assert.deepEqual(mapEvidence.targets.map(target => target.text), mapEvidence.podNames, "EndpointSlice targets follow the exact same stable order as the observed Pods");
+  assert.equal(mapEvidence.targetOverflowX, "auto", "the mobile endpoint target list supports horizontal scrolling");
+  assert.ok(mapEvidence.targetScrollWidth > mapEvidence.targetClientWidth, "the complete endpoint identities remain accessible in the narrow horizontal list");
+  assert.ok(mapEvidence.targets.every(target => target.whiteSpace === "nowrap" && target.overflowWrap === "normal" && target.scrollWidth <= target.clientWidth + 1), `mobile EndpointSlice identities stay intact on one line: ${JSON.stringify(mapEvidence.targets)}`);
+  assert.match(mapEvidence.podCount, /3 observed/);
+  assert.equal(mapEvidence.request, "HTTP 200");
+  assert.equal(mapEvidence.endpoints, "3 ready endpoints");
+  assert.match(await evaluate(`${workspace}.querySelector('[data-observed-pods] button[data-op="delete"]').getAttribute("aria-label")`), /^Delete observed Pod /, "the destructive action is scoped to its observed Pod card");
+  const mapCapture = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+  const mapPNG = Buffer.from(mapCapture.data, "base64");
+  assert.deepEqual([mapPNG.readUInt32BE(16), mapPNG.readUInt32BE(20)], [390, 844], "the live-map screenshot is exactly 390×844 pixels");
+  await writeFile(new URL("workspace-mobile-map-split-final8-390x844.png", workspaceScreenshotDir), mapPNG);
+  await evaluate(`${workspacePeer}.querySelector("[data-editor]").scrollIntoView({behavior:"instant",block:"center"});new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
+  const splitEditorEvidence = await evaluate(`(()=>{const editor=${workspacePeer}.querySelector("[data-editor]"),apply=${workspacePeer}.querySelector('[data-op="apply"]');const field=editor.closest("label").getBoundingClientRect(),button=apply.getBoundingClientRect();return{fieldTop:field.top,fieldBottom:field.bottom,buttonTop:button.top,buttonBottom:button.bottom,editorVisible:getComputedStyle(editor).display!=="none",mapHidden:${workspacePeer}.querySelector(".k8s-workspace__map")===null,width:document.documentElement.scrollWidth,viewport:document.documentElement.clientWidth}})()`);
+  assert.ok(splitEditorEvidence.fieldTop >= 0 && splitEditorEvidence.fieldBottom <= 844 && splitEditorEvidence.buttonTop >= 0 && splitEditorEvidence.buttonBottom <= 844, `the independently placed YAML editor and Apply control fit the mobile viewport: ${JSON.stringify(splitEditorEvidence)}`);
+  assert.equal(splitEditorEvidence.editorVisible, true);
+  assert.equal(splitEditorEvidence.mapHidden, true, "the editor fence does not render its bundled resource map");
+  assert.ok(splitEditorEvidence.width <= splitEditorEvidence.viewport, "the independent editor fence has no mobile page overflow");
+  const splitEditorCapture = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+  const splitEditorPNG = Buffer.from(splitEditorCapture.data, "base64");
+  assert.deepEqual([splitEditorPNG.readUInt32BE(16), splitEditorPNG.readUInt32BE(20)], [390, 844]);
+  await writeFile(new URL("workspace-mobile-editor-split-final8-390x844.png", workspaceScreenshotDir), splitEditorPNG);
+  await evaluate(`${workspaceTerminal}.querySelector("[data-command-input]").scrollIntoView({behavior:"instant",block:"center"});new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
+  const splitTerminalEvidence = await evaluate(`(()=>{const input=${workspaceTerminal}.querySelector("[data-command-input]"),output=${workspaceTerminal}.querySelector("[data-command-output]");const inputRect=input.getBoundingClientRect(),outputRect=output.getBoundingClientRect();return{inputTop:inputRect.top,inputBottom:inputRect.bottom,outputTop:outputRect.top,outputBottom:outputRect.bottom,outputVisible:!output.hidden,terminalVisible:getComputedStyle(input).display!=="none",mapHidden:${workspaceTerminal}.querySelector(".k8s-workspace__map")===null,width:document.documentElement.scrollWidth,viewport:document.documentElement.clientWidth}})()`);
+  assert.ok(splitTerminalEvidence.inputTop >= 0 && splitTerminalEvidence.inputBottom <= 844 && splitTerminalEvidence.outputTop >= 0 && splitTerminalEvidence.outputBottom <= 844, `the independent simulated terminal fits the mobile viewport: ${JSON.stringify(splitTerminalEvidence)}`);
+  assert.equal(splitTerminalEvidence.outputVisible, true);
+  assert.equal(splitTerminalEvidence.terminalVisible, true);
+  assert.equal(splitTerminalEvidence.mapHidden, true, "the terminal fence does not render its bundled resource map");
+  assert.ok(splitTerminalEvidence.width <= splitTerminalEvidence.viewport, "the independent terminal fence has no mobile page overflow");
+  const splitTerminalCapture = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+  const splitTerminalPNG = Buffer.from(splitTerminalCapture.data, "base64");
+  assert.deepEqual([splitTerminalPNG.readUInt32BE(16), splitTerminalPNG.readUInt32BE(20)], [390, 844]);
+  await writeFile(new URL("workspace-mobile-terminal-split-final8-390x844.png", workspaceScreenshotDir), splitTerminalPNG);
+  const terminalOutputFit = await evaluate(`(()=>{const terminal=${workspaceTerminal}.querySelector("[data-command-output]");return{scrollWidth:terminal.scrollWidth,clientWidth:terminal.clientWidth,hasName:terminal.textContent.includes("NAME"),hasReady:terminal.textContent.includes("READY"),hasStatus:terminal.textContent.includes("STATUS")}})()`);
+  assert.ok(terminalOutputFit.scrollWidth <= terminalOutputFit.clientWidth + 1, `short Pod columns fit the narrow terminal while describe retains full UID and node details: ${JSON.stringify(terminalOutputFit)}`);
+  assert.deepEqual([terminalOutputFit.hasName, terminalOutputFit.hasReady, terminalOutputFit.hasStatus], [true, true, true]);
+  await command("Emulation.clearDeviceMetricsOverride");
+  await setWorkspace(3, "web");
+  const beforeDelete = await evaluate(`${workspace}.store.lab.resourceSnapshot("pods").map(p=>p.metadata.uid)`);
+  await evaluate(`(()=>{const button=${workspace}.querySelector('[data-observed-pods] button[data-op="delete"]');button.focus();button.click()})()`);
+  assert.equal(await evaluate(`document.activeElement === ${workspace}.querySelector("[data-map-diagnostic]")`), true, "deleting a focused Pod hands keyboard focus to the shared live status before replacing the Pod card");
+  await until(`${workspace}.store.lab.resourceSnapshot("pods").length === 3 && ${workspace}.store.lab.resourceSnapshot("pods").some(p=>!${JSON.stringify(beforeDelete)}.includes(p.metadata.uid)) && !${workspace}.store.busy`);
+  assert.equal(await evaluate(`document.activeElement === ${workspace}.querySelector("[data-map-diagnostic]")`), true, "the live status keeps focus after the replacement Pod is observed");
+  assert.equal(await evaluate(`${workspaceTopology}.querySelectorAll('.k8s-topology__pod-name').length`), 3, "topology continues to render the shared Pod set after deletion");
+  await setWorkspace(3, "missing");
+  await evaluate(`${workspacePeer}.querySelector('[data-op="apply"]').click()`);
+  await until(`${workspace}.store.workspaceApplied?.selector === "missing" && !${workspace}.store.busy`);
+  assert.equal(await evaluate(`${workspace}.store.lab.resourceSnapshot("endpointslices").flatMap(s=>s.endpoints||[]).filter(e=>e.conditions?.ready!==false).length`), 0);
+  await evaluate(`${workspaceAction}.querySelector('button[data-operation="request"]').click()`);
+  await until(`${workspace}.store.lastAttempt?.result.includes("ECONNREFUSED")`);
+  assert.match(await evaluate(`${workspaceAction}.querySelector("output").textContent`), /ECONNREFUSED/);
+  await setWorkspace(3, "web");
+  await evaluate(`${workspacePeer}.querySelector('[data-op="apply"]').click()`);
+  await until(`${workspace}.store.workspaceApplied?.selector === "web" && !${workspace}.store.busy`);
+  await evaluate(`${workspaceAction}.querySelector('button[data-operation="request"]').click()`);
+  await until(`${workspace}.store.lastAttempt?.result === "HTTP 200"`);
+  await evaluate(`${workspace}.querySelector('[data-op="reset"]').click()`);
+  await until(`!${workspace}.store.lab && !${workspace}.store.busy`);
+  assert.equal(await evaluate(`${workspace}.store.resourceSnapshots.pods`), undefined, "reset clears current resource observations");
+  assert.equal(await evaluate(`${workspacePeer}.querySelector('[data-config-state]').textContent`), "Applied · 2 replicas, selector app web.", "reset updates the shared last-applied fixture at every placement");
+  assert.equal(await evaluate(`${workspacePeer}.editor.value === ${workspacePeer}.workspaceYAML({replicas:2,selector:"web"})`), true, "reset restores the editor draft to the baseline YAML");
+  assert.equal(await evaluate(`${workspaceTerminal}.querySelector('[data-command-input]').value`), "", "reset clears the prior command input");
+  assert.equal(await evaluate(`${workspaceTerminal}.querySelector('[data-command-output]').hidden`), true, "reset hides output tied to the stopped cluster");
+  assert.equal(await evaluate(`${workspaceTerminal}.querySelector('[data-command-label]').hidden`), true, "reset clears the stale observed-output label");
+  assert.equal(await evaluate(`${workspace}.store.lastAttempt`), null, "reset clears the prior HTTP result");
+  assert.equal(await evaluate(`${workspaceTopology}.querySelector('[data-topology-status]').textContent`), "Cluster reset. Start this cluster again to begin.", "the topology mirror reports a stopped baseline without a stale cluster error");
+  assert.doesNotMatch(await evaluate(`${workspaceTopology}.querySelector('[data-topology-status]').textContent`), /Cluster error/);
+  assert.deepEqual(await evaluate(`[${workspaceTopology}.querySelector('[data-phase]').textContent,${workspaceTopology}.querySelector('[data-phase]').dataset.state]`), ["Idle", "idle"], "the topology badge returns to its idle state instead of showing Error after reset");
+  const resetDiagnostics = await evaluate(hydratedWorkspaceDiagnostics);
+  assert.deepEqual(resetDiagnostics, [
+    "Cluster stopped. No live observations.",
+    "Cluster stopped. Start the cluster before Apply.",
+    "Cluster stopped. No live observations.",
+  ], "every split placement returns to its appropriate stopped baseline");
+  assert.ok(resetDiagnostics.every(text => !/JavaScript is required/i.test(text)), "no upgraded workspace reverts to the static JavaScript fallback diagnostic after reset");
+  assert.ok((await evaluate(hydratedWorkspaceText)).every(text => !/JavaScript is required/i.test(text)), "no hydrated placement restores static JavaScript-required copy after reset");
+}
+
+async function expireRequest(evaluate, storeExpression, cleanupChecks) {
+  await evaluate(`(()=>{
+    const store=${storeExpression};
+    const schedule=window.setTimeout;
+    const allSettled=Promise.allSettled;
+    if (${Boolean(cleanupChecks)}) {
+      Promise.allSettled=function(tasks) {
+        Promise.allSettled=allSettled;
+        const gate=new Promise(resolve=>{window.__releaseRequestCleanup=resolve});
+        return Promise.all([allSettled.call(this,tasks),gate]).then(([results])=>results);
+      };
+    }
+    window.setTimeout=(callback,delay,...args)=>{
+      // Expire the adapter's real request deadline without waiting 15 seconds.
+      if(delay>=14900 && delay<=15000){
+        callback(...args);
+        return 0;
+      }
+      const timer=schedule(callback,delay,...args);
+      if (${Boolean(cleanupChecks)} && delay===5000 && !window.__expireRequestCleanup) {
+        window.__expireRequestCleanup=()=>{
+          clearTimeout(timer);
+          callback(...args);
+        };
+      }
+      return timer;
+    };
+    window.__expiringRequest=(async()=>{
+      try {
+        await store.perform("request");
+        return {closed:store.lab.state().closed, result:store.lastAttempt?.result};
+      } finally {
+        window.setTimeout=schedule;
+        Promise.allSettled=allSettled;
+      }
+    })().catch(error=>({error:String(error)}));
+  })()`);
+  if (cleanupChecks) {
+    try {
+      await cleanupChecks.pending();
+      await evaluate("window.__expireRequestCleanup()");
+      await evaluate("window.__expiringRequest");
+      await cleanupChecks.incomplete();
+    }
+    finally { await evaluate("window.__releaseRequestCleanup?.()"); }
+  }
+  const outcome = await evaluate("window.__expiringRequest");
+  assert.deepEqual(outcome, { closed: true, result: "Request failed: Simulated request timed out after 15000 ms" });
+}
+
+async function checkResetAfterFailedStart({ evaluate, until }) {
+  const readiness = `document.querySelector("markata-k8s-readiness")`;
+  const baseline = `${readiness}.querySelector('[data-lane="baseline"]')`;
+  const baseStore = `${readiness}.stores.get("healthy")`;
+  const probeStore = `${readiness}.stores.get("incident")`;
+  await evaluate(`{
+    const view=${readiness};
+    const store=${baseStore};
+    const render=view.render;
+    view.render=()=>{
+      if (store.lab) {
+        store.lab.waitForConvergence=async()=>{throw new Error("simulated startup failure")};
+        view.render=render;
+      }
+      render.call(view);
+    };
+    ${baseline}.querySelector('[data-operation="start"]').click();
+  }`);
+  await until(`${baseStore}.operationError?.operation === "start" && !${baseStore}.busy && !${baseStore}.lab`);
+  assert.equal(await evaluate(`${baseline}.querySelector("[data-lane-status]").textContent`), "Error");
+  await evaluate(`${readiness}.querySelector('[data-lane="probe"] [data-operation="start"]').click()`);
+  await until(`${probeStore}.requestAdmission().allowed`);
+  await evaluate(`${readiness}.querySelector('[data-operation="reset"]').click()`);
+  await until(`${readiness}.article.resetPhase === null && !${probeStore}.lab`);
+  assert.equal(await evaluate(`${baseStore}.operationError`), null, "reset clears a failed start even after its adapter is gone");
+  assert.equal(await evaluate(`${baseline}.querySelector("[data-lane-status]").textContent`), "Not started");
 }

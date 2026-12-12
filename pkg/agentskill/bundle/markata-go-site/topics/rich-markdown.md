@@ -321,21 +321,90 @@ with `cluster` in separate `k8s-view` and `k8s-action` fences. Put the view near
 the evidence it explains. Use `operation: request` or `operation: repair-selector`
 beside the relevant prose. Views of one name share state for that page.
 Use another name for an isolated comparison. Keep the expected outcome in prose.
-Every cluster used by an action needs at least one `k8s-view` or
-`k8s-topology` fence with a start control; a topology fence can start a cluster
-used by a separate action. Unused cluster definitions fail the build. Reload
-the article to reset its clusters. This integration uses root-relative assets
-with the default post template at the site origin root; custom templates and
-URL subpaths are not supported.
+`repair-selector` is valid only for `selector-mismatch`. `k8s-topology` is
+limited to the two selector fixtures; the readiness fixture uses
+`k8s-readiness` and `k8s-view` instead. The latest completed request attempt
+and last successful request are shared historical values across views; they
+do not replace the current Pod or EndpointSlice observations.
+Every cluster used by an action needs a start control in a `k8s-view`,
+`k8s-topology`, or `k8s-readiness` fence. Unused cluster definitions fail the
+build. Reload the article to reset its clusters. This integration uses
+root-relative assets with the default post
+template at the site origin root; custom templates and URL subpaths are not
+supported.
 Public author-configurable labs await issue #2279. Use the fixed selector
-article for the exact inline YAML contract. See `docs/guides/kubernetes-selector-lab.md`.
+article for the exact admitted YAML contract. See `docs/guides/kubernetes-selector-lab.md`.
+
+The experimental `k8s-workspace` fence requires both its `fixture` field and
+the referenced `k8s-cluster` definition to use the fixed `selector-match`
+fixture. A matching workspace declaration does not make a mismatching cluster
+valid. Allow one field per Apply: Deployment replicas 1–5 or Service
+selector app `web`/`missing`. It reads frozen resource snapshots and informer
+events from its article-scoped adapter. Keep draft, submitted, last-applied,
+desired, and observed values separate. Label the limited command panel as a
+simulated subset; supported `get` and `describe pod` commands must read the
+same observed resource snapshots shown by the inspector. Restrict output
+formats and command grammar explicitly. Reject every unsupported YAML field,
+command, verb, resource, and flag with a diagnostic. Never imply real kubectl
+or a real cluster. Separate `k8s-topology` and `k8s-action` request fences may
+share the workspace's cluster name. Requests remain disabled during Apply,
+observed Pod deletion, and other cluster mutations. After a mutation settles,
+admission checks the current workload, Service selector, EndpointSlice, and
+adapter routing observations before sending. Label the result as an actual
+simulated engine response.
+Lead the workspace with a compact observed resource map: Deployment →
+ReplicaSet → Pod cards, then Service → EndpointSlice endpoints and request
+result. Place deletion beside its observed Pod and the request beside Service.
+Keep the YAML editor as the visible change surface, collapse Original YAML by
+default, and put resource/command details in disclosures. Show draft,
+submitted, last-applied, and observed state separately. Explain the Edit →
+Apply → Observe → `kubectl` → Request order in the article, not in the
+map-only fence. After a simulated command runs, keep
+its observed output visible below its input. Show the horizontal scroll hint
+only when output overflows. Keep editor status concise because the map already
+shows observed counts and requests. Keep the request result visible beside
+the Service.
+
+The `k8s-yaml` and `k8s-kubectl` fences place the editor and simulated
+read-only command panel independently of `k8s-workspace`, `k8s-topology`, and
+`k8s-action`. Set the same `cluster` and `fixture: selector-match` on each
+fence so every placement reads and updates the one article-scoped store. The
+combined `k8s-workspace` fence remains available; `part: map` limits it to the
+observed resource map. This remains a fixed-fixture experiment, not a general
+manifest editor or the official kubectl binary.
+The static HTML retains its JavaScript-required diagnostic. After hydration,
+keep map status about observed resources and editor status about draft and
+Apply state. Reset every shared placement to its stopped baseline and clear
+output from the closed cluster. Keep the map fence scoped to observations; do
+not show an editor workflow rail or input-envelope caption there. Start the
+workspace editor with conventional block-style YAML; the previous compact flow-map form
+is also accepted. Keep the exact fixed Deployment and Service documents, key
+order, and nested indentation. Write replicas as unsigned base-10 digits from
+1 through 5; fractions, exponents, signs, and alternate numeric notation are
+rejected. Use spaces, not tabs. Blank lines and comments are allowed, while
+extra fields, documents, aliases, and unsupported syntax are rejected.
+
+For the fixed readiness lesson, define two clusters with
+`fixture: readiness-probe`, then reference them once with a `k8s-readiness`
+fence using `baseline` and `probe`. It exposes only the tested HTTP probe
+transition, observed Pod phase/Ready/UID/restart count, EndpointSlice count,
+and actual fixed-request result. The probe and restore controls change only
+the probe cluster; reset closes both clusters. A `k8s-view` placement that
+references either readiness cluster reads the same article-scoped state.
+The comparison shows the configured readiness response as input separately
+from observed Pod and EndpointSlice values. Start each lane independently; the
+matching probe action stays visible before startup with a reason, then changes
+between Fail and Restore as its response changes. Send
+request acts on one lane, and Reset experiment acts on both clusters.
+Without JavaScript, the article keeps a recorded sequence table; it does not
+show functional-looking controls. See `docs/guides/kubernetes-readiness-lab.md`.
 
 The optional `k8s-topology` fence accepts `cluster` and optional plain-text
-`title`. It has a start control and shows only the adapter's Pod snapshots,
-reported node names, Service selector, endpoint count, and simulated request
-result. Its controls appear below the title and share state with other views and
-actions that name the same cluster. The phase describes routing observation,
-not whole-cluster health. Node count is a summary; do not draw unnamed or apparently empty nodes.
+`title`. It shows only the adapter's Pod snapshots, reported node names,
+Service selector, endpoint count, and simulated request result. Its controls
+appear below the title and share state with other views and actions that name
+the same cluster. The phase describes routing observation, not whole-cluster
+health. Node count is a summary; do not draw unnamed or apparently empty nodes.
 Selector relationship text is derived from the fixed fixture, not observed Pod
 labels. Endpoint counts do not identify target Pods. Do not describe probes,
 Deployment ownership, events, logs, latency, production metrics, or real
