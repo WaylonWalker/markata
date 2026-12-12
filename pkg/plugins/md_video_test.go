@@ -155,8 +155,13 @@ func TestMDVideoPlugin_ProcessPost_DropperSTLImage(t *testing.T) {
 		`alt="Bracket &amp; clip" width="768" height="576" loading="lazy" decoding="async"`,
 		`Load interactive 3D view`,
 		`class="md-3d-model-canvas" role="group" tabindex="0"`,
-		`Drag or use arrow keys to rotate`,
-		`press 0 to reset`,
+		`Use arrow keys to rotate`,
+		`0 through 3 to snap views`,
+		`data-markata-camera-view="top"`,
+		`data-markata-camera-view="iso-front-left-top"`,
+		`data-markata-nav-layout`,
+		`<option value="solidworks">SolidWorks</option>`,
+		`class="md-3d-model-fullscreen"`,
 	} {
 		if !strings.Contains(post.ArticleHTML, want) {
 			t.Errorf("STL preview is missing %q: %s", want, post.ArticleHTML)

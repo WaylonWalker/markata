@@ -21,9 +21,10 @@
     <div class="card-excerpt p-summary">{% if feed_presentation == "editorial" %}{{ post.article_html|summary:320 | default:post.description }}{% else %}{{ post.article_html|summary:1000 | default:post.description }}{% endif %}</div>
 </div>
 <footer class="card-meta">
-{% if post.date %}<time class="dt-published" datetime="{{ post.date | atom_date }}">{{ post.date | human_date }}</time>{% endif %}
+{% if post.date %}<time class="dt-published" datetime="{{ post.date | atom_date }}"{% if post.feed_time_precision %} data-feed-time-precision="{{ post.feed_time_precision }}" title="{{ post.date | atom_date }}"{% endif %}>{{ post.date | human_date }}</time>{% endif %}
 {% if post.reading_time %}<span class="reading-time">{{ post.reading_time }} min read</span>{% endif %}
-{% include "partials/webmention-counts.html" %}
+{% include "partials/feed-media-inventory.html" %}
+    {% include "partials/webmention-counts.html" %}
 {% if post.tags %}<div class="card-tags">{% for tag in post.tags %}<a href="/tags/{{ tag | slugify }}/" class="tag p-category">{{ tag }}</a>{% endfor %}</div>{% endif %}
 </footer>
 </div>

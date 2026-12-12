@@ -23,6 +23,14 @@ import (
 	"github.com/WaylonWalker/markata/pkg/models"
 )
 
+func TestNoOpSnapshotChangesReportsOnlyComponentNames(t *testing.T) {
+	before := noOpSnapshot{SourceFingerprint: "source-before", InputFingerprint: "inputs-before"}
+	after := noOpSnapshot{SourceFingerprint: "source-after", InputFingerprint: "inputs-after", ConfigFingerprint: "config-after"}
+	if got := noOpSnapshotChanges(before, after); got != "source,inputs,config" {
+		t.Fatalf("snapshot changes = %q", got)
+	}
+}
+
 func TestNoOpCompletionRejectsExpiredOrCanceledVerification(t *testing.T) {
 	now := time.Unix(1700000000, 0)
 	ctx := context.Background()
@@ -809,6 +817,73 @@ func TestNoOpRequiresBuildTimeLinkAvatarCacheCoverage(t *testing.T) {
 	}
 	if err := checkNoOpLinkAvatarCache(context.Background(), root, "", siteConfig); err != nil {
 		t.Fatalf("complete link-avatar transform cache rejected: %v", err)
+	}
+}
+
+func TestNoOpAcceptsCachedEmptyLinkAvatarInput(t *testing.T) {
+	if !fileidentity.Available {
+		t.Skip("verified no-op requires Linux file identity")
+	}
+	svc, root := newNoOpFixture(t)
+	siteConfig, _, err := svc.loadNoOpSiteConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	siteConfig.Extra["link_avatars"] = map[string]any{"enabled": true, "mode": "local"}
+	writeNoOpFile(t, filepath.Join(root, "pages", "archive", "year.md"), "A template-only shadow page.\n")
+
+	cache, err := buildcache.Load(noOpBuildCacheDir(root, "", siteConfig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache.CacheLinkAvatarsHTML("pages/archive/year.md", buildcache.ContentHash(""), "")
+	if err := cache.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkNoOpLinkAvatarCache(context.Background(), root, "", siteConfig); err != nil {
+		t.Fatalf("cached empty link-avatar input rejected: %v", err)
+	}
+}
+
+func TestNoOpRejectsInconsistentEmptyLinkAvatarMarker(t *testing.T) {
+	cache := buildcache.New(t.TempDir())
+	const name = "posts/avatar.md"
+	if err := checkNoOpLinkAvatarCacheEntry(name, cache); err == nil {
+		t.Fatal("missing link-avatar cache entry was accepted")
+	}
+	cache.CacheLinkAvatarsHTML(name, buildcache.ContentHash(""), "<p>unexpected output</p>")
+	if err := checkNoOpLinkAvatarCacheEntry(name, cache); err == nil {
+		t.Fatal("empty-input hash with non-empty output was accepted")
+	}
+	cache.CacheLinkAvatarsHTML(name, buildcache.ContentHash("non-empty input"), "")
+	if err := checkNoOpLinkAvatarCacheEntry(name, cache); err == nil {
+		t.Fatal("non-empty-input hash with empty output was accepted")
+	}
+}
+
+func TestNoOpLinkAvatarCoverageDoesNotParseMarkdown(t *testing.T) {
+	if !fileidentity.Available {
+		t.Skip("verified no-op requires Linux file identity")
+	}
+	svc, root := newNoOpFixture(t)
+	siteConfig, _, err := svc.loadNoOpSiteConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	siteConfig.Extra["link_avatars"] = map[string]any{"enabled": true, "mode": "local"}
+	name := "posts/malformed-frontmatter.md"
+	writeNoOpFile(t, filepath.Join(root, filepath.FromSlash(name)), "---\n: invalid yaml [\n---\n")
+
+	cache, err := buildcache.Load(noOpBuildCacheDir(root, "", siteConfig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache.CacheLinkAvatarsHTML(name, "source-fingerprint-certified-input", "<p>cached</p>")
+	if err := cache.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkNoOpLinkAvatarCache(context.Background(), root, "", siteConfig); err != nil {
+		t.Fatalf("path-only link-avatar coverage check parsed Markdown or rejected its cache entry: %v", err)
 	}
 }
 

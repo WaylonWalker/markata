@@ -135,7 +135,12 @@
 .workspace-changes-intro{padding:11px 12px 12px;border-bottom:1px solid var(--editor-divider,#ddd)}
 #workspace-changes-summary{font-size:12px;font-weight:680;margin:0;line-height:1.4}
 #workspace-changes-panel .workspace-changes-help{font-size:11px;line-height:1.45;color:var(--color-text-muted,#777);margin:4px 0 10px}
+.workspace-changes-git-details{margin:0 0 10px;border:1px solid var(--editor-divider,#ddd);border-radius:6px;padding:6px 8px}
+.workspace-changes-git-details summary{cursor:pointer;font-size:10px;font-weight:650;color:var(--color-text-muted,#777)}
+.workspace-changes-git-details summary:focus-visible{outline:3px solid var(--color-primary,#245fc5);outline-offset:2px}
+#workspace-changes-raw-summary{font-size:10px;color:var(--color-text-muted,#777);margin:7px 0}
 .workspace-changes-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:0 0 10px}
+.workspace-changes-git-details .workspace-changes-stats{margin-bottom:0}
 .workspace-changes-stats>div{display:flex;align-items:baseline;justify-content:center;gap:5px;min-width:0;padding:6px 3px;border:1px solid var(--editor-divider,#ddd);border-radius:6px;background:color-mix(in srgb,var(--color-surface,#fafafa) 80%,transparent)}
 .workspace-changes-stats strong{font:700 12px ui-monospace,monospace}
 .workspace-changes-stats span{font-size:9px;color:var(--color-text-muted,#777)}
@@ -152,6 +157,7 @@
 .workspace-change[data-kind="modified"]{--change-tint:#b7791f}
 .workspace-change[data-kind="deleted"],.workspace-change[data-kind="conflict"]{--change-tint:#c53030}
 .workspace-change[data-kind="renamed"],.workspace-change[data-kind="copied"]{--change-tint:#3b6fd4}
+.workspace-change[data-sent="true"]{--change-tint:var(--color-success,#388463)}
 .workspace-change-code,.workspace-review-item-mark{flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:6px;font:750 10px ui-monospace,SFMono-Regular,Consolas,monospace;background:color-mix(in srgb,var(--change-tint,#888) 15%,transparent);color:var(--change-tint,#888)}
 .workspace-change-description{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}
 .workspace-change strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 11px/1.35 ui-monospace,SFMono-Regular,Consolas,monospace}
@@ -184,6 +190,7 @@
 .workspace-review-item[data-kind="modified"]{--change-tint:#b7791f}
 .workspace-review-item[data-kind="deleted"],.workspace-review-item[data-kind="conflict"]{--change-tint:#c53030}
 .workspace-review-item[data-kind="renamed"],.workspace-review-item[data-kind="copied"]{--change-tint:#3b6fd4}
+.workspace-review-item[data-sent="true"]{--change-tint:var(--color-success,#388463)}
 .workspace-review-item-copy{display:flex;flex:1;min-width:0;flex-direction:column;gap:2px}
 .workspace-review-item-copy strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 10px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace}
 .workspace-review-item-copy small{color:var(--color-text-muted,#777);font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -219,8 +226,12 @@
 .workspace-review-actions>div{display:flex;flex-direction:column;flex:1 1 220px;min-width:180px;gap:2px}
 .workspace-review-actions strong{font-size:10px}
 .workspace-review-actions span{color:var(--color-text-muted,#777);font-size:9px}
-.workspace-review-actions #workspace-review-reset{background:var(--color-primary,#245fc5);border-color:var(--color-primary,#245fc5);color:var(--color-on-primary,#fff)}
+.workspace-review-actions #workspace-review-publish{background:var(--color-primary,#245fc5);border-color:var(--color-primary,#245fc5);color:var(--color-on-primary,#fff)}
 .workspace-review-actions button:disabled{opacity:.48;cursor:not-allowed}
+#markata-editor-update{position:fixed;z-index:30;left:50%;bottom:48px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;max-width:min(92vw,520px);padding:10px 12px;border:1px solid var(--color-primary,#245fc5);border-radius:9px;background:var(--color-background,#fff);color:var(--color-text,#222);box-shadow:0 8px 30px #0005;font:12px/1.4 system-ui,sans-serif}
+#markata-editor-update button{flex:none;min-height:34px;border:0;border-radius:6px;padding:6px 10px;background:var(--color-primary,#245fc5);color:var(--color-on-primary,#fff);font:650 11px system-ui,sans-serif;cursor:pointer}
+#markata-editor-update button:disabled{opacity:.55;cursor:wait}
+#markata-editor-update button:focus-visible{outline:3px solid var(--color-primary,#245fc5);outline-offset:2px}
 @media(max-width:760px){
  #workspace-changes-review{width:100vw;max-width:none;height:100dvh;max-height:100dvh;border-radius:0;border:0}
  .workspace-review-header{align-items:flex-start;padding:12px;gap:9px}
@@ -243,6 +254,7 @@
  .workspace-review-actions{gap:6px;padding:8px}
  .workspace-review-actions>div{flex-basis:100%;min-width:0}
  .workspace-review-actions button{flex:1;padding:6px 7px;font-size:10px}
+ #markata-editor-update{bottom:12px;width:calc(100vw - 40px);max-width:none;justify-content:space-between}
 }
 
 #markata-publish-status{display:inline-flex;align-items:center;font:12px/1.4 system-ui,sans-serif;color:var(--color-text-muted,#777);max-width:30ch;overflow-wrap:anywhere}

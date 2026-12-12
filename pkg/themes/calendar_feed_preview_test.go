@@ -24,13 +24,18 @@ func TestCalendarFeedPreview_IsLazyAndUsesDropperThumbs(t *testing.T) {
 		"const ensurePreview = (details) => {",
 		"image.src = imageCandidates[0];",
 		"image.src = imageCandidates[1];",
-		"preview.style.pointerEvents = 'none';",
-		"preview.style.pointerEvents = 'auto';",
+		"preview.setAttribute('popover', 'manual')",
+		"preview.showPopover()",
+		"function positionPreview(details)",
+		"function closeDay(details)",
 		"event.preventDefault();",
 	} {
 		if !strings.Contains(js, needle) {
 			t.Fatalf("calendar-feed.js missing responsive preview behavior %q", needle)
 		}
+	}
+	if strings.Contains(js, "preview.style.pointerEvents = 'none'") {
+		t.Fatal("hover preview must not disable post links")
 	}
 }
 

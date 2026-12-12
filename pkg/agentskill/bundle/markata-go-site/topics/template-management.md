@@ -74,6 +74,8 @@ viewer. Keep original image links so the gallery works without JavaScript.
 For first sites, assume:
 
 - `post.html` is the single-content template
+
+Add `data-post-surface` to a custom post template’s article wrapper to use the default theme’s palette surface and border.
 - `feed.html` is the list/archive template
 - `base.html` provides the shared page shell
 

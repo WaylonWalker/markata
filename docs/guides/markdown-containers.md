@@ -70,6 +70,24 @@ Content
 
 This produces a container with the classes `panel`, `wide`, and `accent`, the ID `example`, and the custom `data-state` attribute.
 
+Site builds write attributes exactly as authored. When raw HTML is disabled, as
+in `markata render` without `--unsafe`, the Python and WASM renderers, and the
+editor preview, attributes that could run script or restyle the page are
+dropped:
+
+- event handlers such as `onclick`
+- `style` and `srcdoc`
+- form and URL-list attributes: `action`, `formaction`, `srcset`, `ping`,
+  `codebase`, `data`
+- `href`, `src`, `poster`, `cite` and `background` when the value is a
+  `javascript:`, `vbscript:`, `file:` or non-image `data:` URL
+- names with characters other than letters, digits and `-`, such as
+  `xlink:href`
+
+`data-*`, `aria-*`, `id`, classes and component attributes such as `label` or
+`variant` are kept. This is not a sanitizer: if you render Markdown from people
+you do not trust, still sanitize the HTML.
+
 ## Native tabs (no Web Awesome required)
 
 Native tabs use the same fenced-container syntax as `md-card`. Every

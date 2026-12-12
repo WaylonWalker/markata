@@ -1,6 +1,6 @@
 ---
 title: "Feed Views"
-description: "Choose default, simple, and calendar presentations globally or per feed"
+description: "Choose default, simple, calendar, shorts, and daily presentations globally or per feed"
 date: 2026-10-02
 published: true
 tags:
@@ -9,7 +9,7 @@ tags:
 ---
 
 
-Built-in feeds expose three presentation views by default: `default`, `simple`, and `calendar`. An opt-in fourth view, `shorts`, adds a full-screen photo/video player.
+Built-in feeds expose three presentation views by default: `default`, `simple`, and `calendar`. Two views are opt-in: `shorts` adds a full-screen photo/video player, and `daily` publishes one page per publishing day under `/<feed>/daily/` (see [Daily activity feeds](./feed-daily-activity.md)).
 `default` is the feed's normal card/grid page and is always required. `simple` is the compact
 `/simple/` page, and `calendar` is the interactive `?view=calendar` peer view.
 
