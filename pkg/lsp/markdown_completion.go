@@ -28,6 +28,7 @@ var containerClasses = []markdownSuggestion{
 	{"md-tab", "md-tab", "Native tab panel"}, {"md-tabs", "md-tabs", "Native accessible tabs"},
 	{"md-table", "md-table", "Searchable Markdown table"},
 	{"md-stat", "md-stat", "Metric statistic"}, {"md-status", "md-status", "Status badge"},
+	{"md-terminal", "md-terminal", "Recorded command and output transcript"},
 	{"wa-animated-image", "wa-animated-image", "Web Awesome animated image"}, {"wa-badge", "wa-badge", "Web Awesome badge"},
 	{"wa-carousel", "wa-carousel", "Web Awesome carousel"}, {"wa-comparison", "wa-comparison", "Web Awesome image comparison"},
 	{"wa-copy", "wa-copy", "Web Awesome copy button"}, {"wa-details", "wa-details", "Web Awesome details"},

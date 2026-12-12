@@ -457,6 +457,7 @@ func (r *containerHTMLRenderer) renderContainer(w util.BufWriter, _ []byte, n as
 		_, _ = w.WriteString(">\n")
 		r.renderGauge(w, container)
 		r.renderSparkline(w, container)
+		r.renderTerminalSummary(w, container)
 	} else {
 		_, _ = w.WriteString("</" + tag + ">\n")
 	}
