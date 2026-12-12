@@ -395,6 +395,12 @@ an option error, not silently select a mode. The shared Go option is
 `--kubernetes-labs off|static|interactive`. Transport bindings MUST preserve
 the same default and semantics.
 
+The CLI, stdio, Python sync/async/pool, and WASM worker bindings implement these
+modes. Go, Python, and static WASM workbench previews provide an explicit
+default-off selector and dispose scopes before replacement. Native appearance
+exports, the WASM static export, and workbench appearance serving include all
+four lab assets without adding them to eagerly loaded appearance scripts.
+
 | Mode | Required output |
 | --- | --- |
 | `off` (default) | Keep fences as escaped code blocks, emit no lab markup or lab assets, and do not validate or run their YAML. Existing hosts remain opted out. |

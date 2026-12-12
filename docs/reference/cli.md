@@ -2653,6 +2653,30 @@ sets the linked asset URL prefix (default `/markata-assets`). `--unsafe` permits
 raw authored HTML for trusted content. No site build or configuration is needed.
 See [Python and FastAPI rendering](/docs/guides/python-renderer/).
 
+Use `markata-go render --kubernetes-labs off|static|interactive` (also available
+through `markata render`) to opt into experimental fixed Kubernetes labs.
+The default is `off`; `static` emits read-only lab HTML without scripts, and
+`interactive` emits components plus ordered local assets. For example:
+
+```bash
+markata-go render --json --kubernetes-labs interactive \
+  --asset-base /markata-assets < lab.md
+markata-go render --appearance > appearance.json
+```
+
+Serve the appearance export's base64-decoded asset bytes under `/markata-assets`,
+including `assets/kubernetes-lab/{article.css,article.mjs,engine.mjs,LICENSES.txt}`.
+Preserve the result's `data-markata-k8s-scope` root, include its ordered head/body
+tags, and await `markataKubernetesLabs.dispose(root)` before replacing content.
+`resource` assets are served files, not executable tags. JSON output includes
+`features.kubernetes_labs` and `features.kubernetes_labs_error`; invalid modes
+fail, while invalid fences produce safe diagnostics. Capabilities include
+`kubernetes_labs_modes`. Labs do not resolve authored manifest sources.
+See the [complete embedding host and CSP example](../guides/python-renderer/#embed-an-experimental-kubernetes-lab):
+linked modules need `script-src 'self'`, the simulation needs no network
+connections (`connect-src 'none'`), and inline modules require exact-content
+hashes or nonces, with engine before article. No eval or blob URLs are required.
+
 `markata render --appearance` emits versioned JSON with reusable appearance picker
 markup, ordered style/script paths, and base64 asset bytes. It does not read stdin.
 Host applications serve these assets and insert the controls in their own layouts.
@@ -2667,8 +2691,10 @@ Use `markata render --stdio` for a long-running JSON Lines session. Send one
 JSON request per line with `id`, `op`, and, for rendering, `source`. Each
 nonempty request receives one JSON response line. Use `op: "capabilities"` to
 inspect support and `op: "shutdown"` to stop the process. Set render options
-per request in `options`; the command rejects `--workspace` and other render
-mode flags with `--stdio`. See the [stdio protocol](../../spec/spec/RENDERER_STDIO.md)
+per request in `options`, including `"kubernetes_labs":"interactive"`;
+the command rejects other render mode flags with `--stdio` (a host may pin
+site configuration using `--workspace`). The three lab modes share the existing
+eight-variant renderer cache bound. See the [stdio protocol](../../spec/spec/RENDERER_STDIO.md)
 for framing, limits, errors, and a working example.
 
 ## Go Markdown workbench demo

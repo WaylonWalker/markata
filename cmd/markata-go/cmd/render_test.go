@@ -18,6 +18,7 @@ func TestRenderCommand_JSON(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
+
 	var result plugins.StandaloneResult
 	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
 		t.Fatal(err)
@@ -27,6 +28,38 @@ func TestRenderCommand_JSON(t *testing.T) {
 	}
 }
 
+func TestRenderCommand_KubernetesLabs(t *testing.T) {
+	source := "```k8s-cluster\nname: demo\nfixture: selector-match\n```\n\n```k8s-view\ncluster: demo\n```\n"
+	for _, mode := range []string{"off", "static", "interactive", "invalid"} {
+		t.Run(mode, func(t *testing.T) {
+			cmd := newRenderCommand()
+			cmd.SetIn(strings.NewReader(source))
+			var out bytes.Buffer
+			cmd.SetOut(&out)
+			cmd.SetArgs([]string{"--json", "--kubernetes-labs", mode, "--asset-base", "/labs"})
+			err := cmd.Execute()
+			if mode == "invalid" {
+				if err == nil || !strings.Contains(err.Error(), "unsupported standalone Kubernetes labs mode") {
+					t.Fatalf("expected mode error, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var result plugins.StandaloneResult
+			if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			if result.Features["kubernetes_labs"] != (mode != "off") || result.Features["kubernetes_labs_error"] {
+				t.Fatalf("unexpected features: %v", result.Features)
+			}
+			if strings.Contains(result.BodyEndHTML, "/labs/assets/kubernetes-lab/article.mjs") != (mode == "interactive") {
+				t.Fatalf("incorrect lab assets: %s", result.BodyEndHTML)
+			}
+		})
+	}
+}
 func TestRenderCommand_Capabilities(t *testing.T) {
 	cmd := newRenderCommand()
 	cmd.SetIn(strings.NewReader("this is not rendered"))
@@ -96,6 +129,7 @@ func TestRenderCommand_StdioRejectsConflictingOptions(t *testing.T) {
 	for _, flags := range [][]string{
 		{"--stdio", "--unsafe"},
 		{"--stdio", "--inline-assets"},
+		{"--stdio", "--kubernetes-labs", "off"},
 	} {
 		cmd := newRenderCommand()
 		cmd.SetArgs(flags)

@@ -42,9 +42,11 @@ test('worker initialization is gated on an actual version and Worker capability'
 
 test('worker readiness and render results retain linear-memory measurements', async () => {
   let activeWorker;
+  const sent = [];
   class FakeWorker {
     constructor() { activeWorker = this; }
     postMessage(request) {
+      sent.push(request);
       this.onmessage({data: {type: 'result', revision: request.revision,
         result: {schema_version: 1, html: '<p>ok</p>', source_lines: [], assets: []},
         render_ms: 1, memory_bytes: 131072}});
@@ -59,5 +61,8 @@ test('worker readiness and render results retain linear-memory measurements', as
   assert.equal((await client.ready).memory_bytes, 65536);
   const result = await client.render('# sample');
   assert.equal(result.memory_bytes, 131072);
+  await client.render('# lab', {kubernetes_labs: 'interactive'});
+  assert.equal(sent[1].options.kubernetes_labs, 'interactive');
+  assert.deepEqual(Object.keys(sent[0].options), []);
   client.close();
 });

@@ -544,17 +544,25 @@ func (h *Handler) prepareRender(r *http.Request, req *renderRequest) (*renderRes
 	if !strings.Contains(*req.Markdown, "[[") && !strings.Contains(*req.Markdown, "![embed](") {
 		revision = 0
 	}
-	cacheKey := fmt.Sprintf("%d\x00%s", revision, markdown)
+	cacheKey := fmt.Sprintf("%d\x00%s\x00%s", revision, req.KubernetesLabs, markdown)
 	result := h.lastResult
 	cached := result != nil && h.lastSource == cacheKey
 	if !cached {
 		var err error
-		result, err = h.renderer.Render(markdown)
+		renderer := h.renderer
+		if req.KubernetesLabs != "" && req.KubernetesLabs != "off" {
+			renderer = plugins.NewStandaloneRenderer(plugins.StandaloneOptions{
+				Config: h.siteConfig, Unsafe: true, AssetBase: "/appearance", MermaidMode: "client",
+				KubernetesLabs: req.KubernetesLabs, InlineAssets: req.KubernetesLabs == "interactive",
+			})
+		}
+		result, err = renderer.Render(markdown)
 		if err != nil {
 			return nil, err
 		}
 		for _, asset := range result.Assets {
-			if !strings.HasPrefix(asset.ID, "generated-") && asset.Content != "" {
+			if !strings.HasPrefix(asset.ID, "generated-") && asset.Content != "" &&
+				!strings.HasPrefix(asset.ID, "assets/kubernetes-lab/") {
 				h.assets[asset.ID] = []byte(asset.Content)
 			}
 		}
@@ -587,6 +595,7 @@ type renderRequest struct {
 	SourcePath        string            `json:"source_path,omitempty"`
 	Appearance        map[string]string `json:"appearance"`
 	IncludeDocument   *bool             `json:"include_document"`
+	KubernetesLabs    string            `json:"kubernetes_labs,omitempty"`
 }
 
 // renderResponse matches the Python reference's full-document/fragment contract.
@@ -740,6 +749,11 @@ func (h *Handler) decodeRequest(w http.ResponseWriter, r *http.Request) *renderR
 	}
 	if req.Markdown == nil {
 		fail(w, 400, "markdown must be a string")
+		return nil
+	}
+	if req.KubernetesLabs != "" && req.KubernetesLabs != "off" &&
+		req.KubernetesLabs != "static" && req.KubernetesLabs != "interactive" {
+		fail(w, 400, "kubernetes_labs must be off, static, or interactive")
 		return nil
 	}
 	if len(*req.Markdown) > maxSource {

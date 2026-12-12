@@ -30,13 +30,13 @@ missing executables, and renderer errors raise `RenderError`.
 
 The shared
 [standalone embedding contract](KUBERNETES_LABS.md#standalone-and-embedded-rendering)
-defines a future `kubernetes_labs="off"|"static"|"interactive"` keyword for
+defines the `kubernetes_labs="off"|"static"|"interactive"` keyword for
 `markata.render`, `markata.render_async`, and persistent pool renders.
 Omission MUST select `off`; invalid values MUST raise an explicit option
 error. The synchronous/async subprocess argv and pool JSON options MUST
 forward identical values without a shell or cross-request mode leakage.
-These are specification requirements: the current signatures and forwarding
-in `python/markata/rendering.py` and `python/markata/pool.py` have no lab option.
+The signatures and forwarding in `python/markata/rendering.py` and
+`python/markata/pool.py` implement this option.
 
 Python results MUST preserve schema-v1 lab feature/error booleans and ordered
 style, module-script, and resource dependencies. `document()` MUST support
@@ -52,7 +52,7 @@ return surrounding HTML plus safe inline diagnostics, not `RenderError`
 unless a non-fence rendering/transport failure occurs. Interactive hosts
 MUST preserve explicit roots and call `dispose(root)` before replacement,
 using the markup/CSP contract above even with authored raw HTML disabled.
-This spec-only extension does not alter current Python behavior or user docs.
+The appearance bridge disposes every emitted scope before replacing content.
 
 ## Editor feature parity
 

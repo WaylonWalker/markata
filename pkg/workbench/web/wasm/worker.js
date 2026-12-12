@@ -30,7 +30,7 @@ importScripts('wasm_exec.js' + (new URL(location.href).searchParams.has('v')
         typeof data.source !== 'string') return;
     const started = performance.now();
     try {
-      const result = JSON.parse(markataRender(data.source));
+      const result = JSON.parse(markataRender(data.source, data.options || {}));
       postMessage({type: 'result', revision: data.revision, result,
         render_ms: performance.now() - started, memory_bytes: memoryBytes()});
     } catch (error) {

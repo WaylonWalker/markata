@@ -25,6 +25,18 @@ The preview does not build a site. The language service indexes Markdown and rea
 
 ### Experimental browser-local WASM preview
 
+The preview's **Kubernetes labs** selector defaults to **Off**. **Static**
+shows recorded, read-only evidence; **Interactive (experimental)** uses the
+fixed browser simulation and explicit Start controls. These previews stay on
+the native Go renderer. The `/render` request accepts `kubernetes_labs` with
+the same three modes and isolates cached results per mode. Lab assets are
+available under `/appearance/assets/kubernetes-lab/`, including engine and
+notices. The opaque-origin preview inlines the engine before the article
+module and disposes every scope before content replacement; cleanup failures
+leave the prior content in place and appear as preview errors.
+See the [embedding lifecycle and CSP example](python-renderer/#embed-an-experimental-kubernetes-lab)
+when reusing the render API in another host.
+
 When built using the repository's Dockerfile, the Go editor also embeds a
 release-matched browser WASM renderer and its Go JavaScript runtime. Ordinary
 local Go builds work without those assets and continue using native Go preview.

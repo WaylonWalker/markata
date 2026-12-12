@@ -13,15 +13,31 @@ import (
 )
 
 func main() {
-	renderer := plugins.NewStandaloneRenderer(plugins.StandaloneOptions{AssetBase: "./appearance", OmitAssetContent: true})
+	renderers := make(map[string]*plugins.StandaloneRenderer)
 	render := js.FuncOf(func(_ js.Value, args []js.Value) (response any) {
 		defer func() {
 			if value := recover(); value != nil {
 				response = errorJSON(fmt.Sprintf("render failed: %v", value))
 			}
 		}()
-		if len(args) != 1 || args[0].Type() != js.TypeString {
-			return errorJSON("Pass one Markdown string")
+		if len(args) < 1 || len(args) > 2 || args[0].Type() != js.TypeString {
+			return errorJSON("Pass a Markdown string and optional render options object")
+		}
+		var optionData []byte
+		if len(args) == 2 {
+			if args[1].Type() != js.TypeObject || args[1].IsNull() || js.Global().Get("Array").Call("isArray", args[1]).Bool() {
+				return errorJSON("Render options must be an object")
+			}
+			optionData = []byte(js.Global().Get("JSON").Call("stringify", args[1]).String())
+		}
+		options, err := parseRenderOptions(optionData)
+		if err != nil {
+			return errorJSON(err.Error())
+		}
+		renderer := renderers[options.KubernetesLabs]
+		if renderer == nil {
+			renderer = plugins.NewStandaloneRenderer(options)
+			renderers[options.KubernetesLabs] = renderer
 		}
 		source := args[0].String()
 		if len(source) > 200000 || !utf8.ValidString(source) {
