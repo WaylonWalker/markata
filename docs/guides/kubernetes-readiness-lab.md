@@ -1,0 +1,128 @@
+---
+title: "Author a Kubernetes readiness lab"
+description: "Use the fixed readiness fixture to show how Pod readiness changes Service endpoints."
+date: 2026-12-11
+published: true
+slug: docs/guides/kubernetes-readiness-lab
+tags: [documentation, kubernetes, markdown]
+---
+
+The optional `experimental_kubernetes_labs` hook can show how a readiness
+probe affects a Pod and its Service endpoints. It uses a fixed Webernetes
+0.6.1 fixture; it does not run real containers or connect to a Kubernetes
+cluster.
+
+## Enable the experimental hook
+
+Add the hook to your site configuration:
+
+```toml
+[markata-go]
+hooks = ["default", "experimental_kubernetes_labs"]
+```
+
+The hook is opt-in. The default hook set leaves Kubernetes lab fences as code.
+Readers do not need Node.js, a backend service, or a CDN.
+
+## Define the readiness comparison
+
+Use two distinct cluster names, assign them to the `baseline` and `probe`
+roles, and define both with the `readiness-probe` fixture:
+
+````markdown
+```k8s-readiness
+baseline: healthy
+probe: incident
+title: Readiness probe experiment
+```
+
+```k8s-cluster
+name: healthy
+fixture: readiness-probe
+```
+
+```k8s-cluster
+name: incident
+fixture: readiness-probe
+```
+````
+
+The `k8s-readiness` fence accepts `baseline`, `probe`, and an optional
+plain-text `title`. Cluster names start with a lowercase letter and use up to
+32 lowercase letters, digits, or hyphens. The two lane names must differ.
+Definitions may appear after the comparison. If you repeat a comparison in the
+same article, keep each name in its original lane; swapping the roles is a
+build error.
+
+## Explain the evidence and controls
+
+Each lane starts only when its **Start cluster** control is activated. The
+lanes are independent: starting, changing readiness, and sending a request in
+one does not operate on the other. The healthy reference lane remains at HTTP
+200. In the Probe lane, **Fail readiness probe** changes the fixture response
+from HTTP 200 to HTTP 503; **Restore readiness probe** changes it back. Fail is
+shown while the configured response is HTTP 200, and Restore while it is HTTP
+503. The active control remains visible while its operation runs, and
+unavailable actions show a reason beside the control.
+
+The configured probe response is input, not a Pod observation. After the
+change settles, the lane reports the Pod phase and Ready condition, the
+EndpointSlice ready endpoint count, the latest request, and the restart count.
+Expand **Pod details** for the Pod name and UID. The fixed Pod stays Running
+with the same UID and restart count across the probe transition; compare UIDs
+only within their own lane because the two independent clusters have different
+Pods.
+
+Each **Send request** control sends the same fixed simulated request in that
+lane only. It is unavailable until Pod and EndpointSlice observations settle,
+and while a cluster mutation is in progress. With the probe failed, the Pod
+should be Not Ready, the EndpointSlice should have zero ready endpoints, and
+the request should report **Connection refused (`ECONNREFUSED`)**. After
+restoring readiness, the Pod should become Ready, one ready endpoint should be
+reported, and a request should return HTTP 200. Endpoint count and request
+result are separate observations: neither alone proves the cause of the
+other.
+
+Request history is separate from current Pod and endpoint state. The lane
+shows the latest completed attempt and last successful request separately; a
+failed attempt does not erase the previous success. A `k8s-view` fence for
+either readiness cluster is a read-only mirror of that lane's state. It does
+not start a second cluster or provide another readiness control.
+
+**Reset experiment** closes both clusters and clears their observations and
+request history. The reset control is hidden until at least one lane has
+started. Start each lane again to create fresh cluster instances; reset does
+not replay a Pod UID. If cleanup fails, retry Reset experiment or reload the
+page.
+
+## Place a read-only mirror
+
+You can place a mirror near the prose that discusses its evidence:
+
+````markdown
+```k8s-view
+cluster: incident
+title: Probe lane - read-only mirror
+```
+````
+
+The cluster must also be referenced by a `k8s-readiness` fence. Multiple
+`k8s-view` placements for that name share the same state and remain read-only.
+The readiness comparison is the only supported way to start or change a
+readiness fixture in an article.
+
+## Scope and fallback
+
+With JavaScript disabled, the article retains its prose and a recorded
+fixed-fixture sequence table. The table is not a live run, and its controls are
+not interactive.
+
+This fixture supports only the fixed HTTP readiness transition. It does not
+provide arbitrary probes, manifests, images, commands, liveness restarts,
+rollouts, node failures, production metrics, real traffic, `kubectl`, or K9s.
+The article remains an experimental local demonstration, not Kubernetes
+conformance or real-cluster guidance.
+
+See the [readiness probe article source](https://github.com/WaylonWalker/markata/blob/main/tools/kubernetes-labs/article/pages/readiness.md), the
+[selector lab author guide](/docs/guides/kubernetes-selector-lab/), and the
+[Kubernetes labs specification](https://github.com/WaylonWalker/markata/blob/main/spec/spec/KUBERNETES_LABS.md).

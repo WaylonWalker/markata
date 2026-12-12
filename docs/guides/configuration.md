@@ -3245,4 +3245,5 @@ own autoplay attribute rather than the Markdown setting. See
 
 Add `experimental_kubernetes_labs` to `markata-go.hooks` alongside `default`
 to render fixed selector lab fences. The default hook set leaves them as code.
-See the [local selector lab guide](/docs/guides/kubernetes-selector-lab/).
+See the [local selector lab guide](/docs/guides/kubernetes-selector-lab/) and
+[readiness lab guide](/docs/guides/kubernetes-readiness-lab/).
