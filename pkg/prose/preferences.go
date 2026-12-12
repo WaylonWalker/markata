@@ -196,7 +196,7 @@ func writeAcceptedWord(name, word string, add bool) (string, error) {
 	return updatePreferences(name, func(p *Preferences) bool {
 		index := -1
 		for i, existing := range p.AcceptedWords {
-			if strings.ToLower(existing) == normalized {
+			if strings.EqualFold(existing, normalized) {
 				index = i
 				break
 			}

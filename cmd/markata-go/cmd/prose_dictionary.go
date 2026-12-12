@@ -16,7 +16,7 @@ var proseDictionaryCmd = &cobra.Command{
 }
 
 func proseDictionaryDocument(args []string, index int) (string, error) {
-	path := "untitled.md"
+	path := proseDefaultDocument
 	if len(args) > index {
 		path = args[index]
 	}
