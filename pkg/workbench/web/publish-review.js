@@ -7,12 +7,63 @@
   const sourceLimit = 200000;
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const esc = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-  const state = {path:null, data:null, mode:'rich', loading:false, commit:null, busy:false};
+  const state = {path:null, data:null, mode:'rich', loading:false, commit:null, busy:false, originReview:null};
+  let lastPushedCommit = null, liveCheckButton = null;
+  // A draft replaced with the origin copy derives from that origin commit, so
+  // its next publish may use the reviewed commit as its baseline.
+  const reviewedOrigins = new Map();
   let reviewGeneration = 0;
   let reviewRenderPromise = null;
   let reviewRenderController = null;
   const comparisonMaps = {before:[],after:[]};
   const comparisonMax = {before:0,after:0};
+  const loadedEditorVersion = new URL(document.currentScript?.src || location.href).searchParams.get('v') || '';
+  let editorUpdateNotice = null;
+
+  async function checkForEditorUpdate() {
+    if (!loadedEditorVersion || editorUpdateNotice || document.visibilityState !== 'visible') return;
+    try {
+      const response = await fetch('/editor/publish-review.js', {method:'HEAD',cache:'no-store'});
+      if (!response.ok) return;
+      const currentVersion = response.headers.get('ETag')?.replace(/^"|"$/g,'').slice(0, 16);
+      if (currentVersion && currentVersion !== loadedEditorVersion) showEditorUpdateNotice();
+    } catch { /* A failed check must not interrupt writing. */ }
+  }
+
+  function showEditorUpdateNotice() {
+    if (editorUpdateNotice) return;
+    const banner = document.createElement('div');
+    banner.id = 'markata-editor-update';
+    banner.setAttribute('role', 'status');
+    const message = document.createElement('span');
+    message.textContent = 'Editor update ready. Reload to use the latest controls.';
+    const reload = document.createElement('button');
+    reload.type = 'button';
+    reload.textContent = 'Save and reload';
+    reload.addEventListener('click', async () => {
+      reload.disabled = true;
+      const snapshot = editor?.getValue();
+      const path = canOpen();
+      try {
+        if (typeof snapshot !== 'string') throw new Error('Editor is still loading. Try again.');
+        if (path) await awaitSaved(path, snapshot);
+        else {
+          window.MarkataSiteTree?.save?.();
+          if (document.querySelector('#saved')?.textContent !== 'Draft saved on this device')
+            throw new Error('Browser draft could not be saved. Keep this tab open.');
+        }
+        if (editor.getValue() !== snapshot || canOpen() !== path)
+          throw new Error('The active text changed while saving. Try again.');
+        location.reload();
+      } catch (error) {
+        message.textContent = error.message;
+        reload.disabled = false;
+      }
+    });
+    banner.append(message, reload);
+    document.body.append(banner);
+    editorUpdateNotice = banner;
+  }
 
   function titleFromSource(source) {
     const front = source.match(/^---\r?\n([\s\S]*?)\r?\n---/);
@@ -48,6 +99,34 @@
     notice.hidden = !message;
     notice.textContent = message || '';
     notice.dataset.level = level;
+  }
+  function compactStatus(message, level) {
+    if (level === 'loading') return 'Publishing…';
+    if (level === 'warning') return 'Review needed';
+    if (/^Live · Verified source revision/i.test(message)) return 'Live on site';
+    if (/sent to the site|pushed to origin|published to git/i.test(message)) return 'Sent to site';
+    return message.length > 24 ? 'Status updated' : message;
+  }
+  function setPagePublishStatus(message, level='info') {
+    if (publishStatus) {
+      publishStatus.textContent = compactStatus(message, level);
+      publishStatus.dataset.state = level;
+      publishStatus.title = message;
+    }
+    window.dispatchEvent(new CustomEvent('markata:publish-status', {
+      detail: {message, type:level, pending:false}
+    }));
+  }
+  function finishPush() {
+    if (!state.commit?.commit) return;
+    lastPushedCommit = {...state.commit, path:state.path};
+    setPagePublishStatus('Pushed to origin · live status not verified.');
+    if (liveCheckButton) liveCheckButton.hidden = false;
+    dialog.close();
+    schedulePublishStateRefresh();
+  }
+  function isRemoteBranchRace(status, message) {
+    return status === 409 && /remote branch changed|sync and review again/i.test(message || '');
   }
   let pierreRequest;
   function loadPierre() {
@@ -133,7 +212,7 @@
     if ((after.draft==='true' && after.published==='true') || (after.draft==='false' && after.published==='false'))
       chip('Conflicting publication flags','warning');
     chip(data.changed ? 'Content changes detected' : 'No changes','info');
-    chip('Compared with last Git commit','muted');
+    chip(data.baseline_kind==='origin' ? 'Compared with origin' : 'Compared with last Git commit','muted');
   }
   function diffLines(oldText,newText) {
     const before=oldText.split('\n'), after=newText.split('\n');
@@ -344,6 +423,7 @@
     dialog.querySelector('[data-publish-mode="rich"]').disabled=false;
     dialog.querySelector('#publish-confirm').hidden=false;
     dialog.querySelector('#publish-confirm').disabled=true;
+    dialog.querySelector('#publish-back').textContent='Back to editing';
     const commitPushBtn=dialog.querySelector('#publish-commit-and-push');
     if(commitPushBtn){commitPushBtn.hidden=false;commitPushBtn.disabled=true;}
     dialog.querySelector('#publish-discard').hidden=true;
@@ -352,8 +432,12 @@
     dialog.querySelector('#publish-no-changes').hidden=true;
     dialog.querySelector('.publish-mode-tabs').hidden=false;
     dialog.querySelector('#publish-push').hidden=true;
+    dialog.querySelector('#publish-push').disabled=false;
     dialog.querySelector('#publish-live-check').hidden=true;
     dialog.querySelector('#publish-mark-public').hidden=true;
+    dialog.querySelector('#publish-keep-mine').hidden=true;
+    dialog.querySelector('#publish-take-origin').hidden=true;
+    state.originReview=null;
     dialog.showModal();
     dialog.querySelector('#publish-body').hidden=true;
     dialog.querySelector('#publish-title').textContent='Preparing review…';
@@ -384,7 +468,7 @@
       const commitDisabled=!data.changed || fields.published!=='true' || fields.draft==='true';
       dialog.querySelector('#publish-confirm').disabled=commitDisabled;
       const commitPushBtn2=dialog.querySelector('#publish-commit-and-push');
-      if(commitPushBtn2)commitPushBtn2.disabled=commitDisabled;
+      if(commitPushBtn2)commitPushBtn2.disabled=fields.published!=='true' || fields.draft==='true';
       dialog.querySelector('#publish-commit-message').value=`Publish: ${path}`;
       updateCommitMessage();
       comparisonMaps.before=[];comparisonMaps.after=[];
@@ -396,7 +480,7 @@
       dialog.querySelector('.publish-mode-tabs').hidden=noChanges;
       for(const panel of dialog.querySelectorAll('[data-publish-view]'))if(noChanges)panel.hidden=true;
       if(noChanges){
-        setNotice('Your saved file matches the last Git commit. No changes need review or commit.','info');
+        setNotice('Your saved file matches the local commit. You can still send it to the site.','info');
       }else{
         setNotice('Source diff ready. Choose Rendered diff or Side by side to load the full page render. A commit alone does not deploy.','info');
       }
@@ -410,6 +494,121 @@
       // A previous request must not clear the loading flag of a newer review.
       if(generation===reviewGeneration) state.loading=false;
     }
+  }
+  async function postPublishSync(path, head, version) {
+    const response = await fetch('/workspace/publish/sync', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({path,head,version})
+    });
+    const result = await response.json();
+    return {response,result};
+  }
+  async function showOriginComparison(path, result, current) {
+    if (canOpen() !== path || editor.getValue() !== current) {
+      reportQuick('Origin changed. Your saved post is safe. Reopen Review after confirming the active post.', 'warning');
+      return;
+    }
+    if (!dialog.open) await open();
+    if (state.path !== path || !state.data || state.data.current !== current) {
+      reportQuick('Origin changed. Your saved post is safe. Open Review to compare it with origin.', 'warning');
+      return;
+    }
+    // remote_exists means nothing unless origin's copy could be inspected; an
+    // unreadable copy must not look like a deleted post.
+    const readable = result.remote_readable === true;
+    state.data.baseline = readable && result.remote_exists ? result.remote_source || '' : '';
+    state.data.baseline_exists = readable && Boolean(result.remote_exists);
+    state.data.baseline_kind = 'origin';
+    state.data.changed = state.data.baseline !== current;
+    dialog.querySelector('#publish-before-name').textContent = !readable ? 'Origin copy unavailable' :
+      result.remote_exists ? 'Origin version' : 'No origin copy';
+    dialog.querySelector('#publish-title').textContent = titleFromSource(current) || path.split('/').pop();
+    dialog.querySelector('#publish-path').textContent = path;
+    renderChips(state.data);
+    renderDiff(state.data);
+    dialog.querySelector('#publish-confirm').hidden = true;
+    dialog.querySelector('#publish-commit-and-push').hidden = true;
+    dialog.querySelector('#publish-push').hidden = true;
+    dialog.querySelector('#publish-mark-public').hidden = true;
+    dialog.querySelector('#publish-discard').hidden = true;
+    dialog.querySelector('#publish-no-changes').hidden = true;
+    // Without origin's copy there is nothing to compare, so show only the notice.
+    dialog.querySelector('.publish-mode-tabs').hidden = !readable;
+    setMode('source');
+    dialog.querySelector('#publish-body').hidden = !readable;
+    // Only a same-post conflict with a readable origin copy offers a choice;
+    // workspace problems and rebase recovery steps keep their own message.
+    const reviewable = readable && result.resolvable === true && /^[0-9a-f]{40}$/.test(result.remote_head || '');
+    state.originReview = reviewable ? {
+      path, current, remoteHead:result.remote_head,
+      remoteExists:Boolean(result.remote_exists), remoteSource:result.remote_source || ''
+    } : null;
+    reviewedOrigins.delete(path);
+    const keep = dialog.querySelector('#publish-keep-mine');
+    const take = dialog.querySelector('#publish-take-origin');
+    keep.hidden = !reviewable;
+    keep.disabled = false;
+    take.hidden = !reviewable || !result.remote_exists;
+    take.disabled = false;
+    setNotice((result.message || 'The published post changed. Compare it with your saved draft.') +
+      (reviewable ? ' Publish my version keeps your saved draft, including any origin changes you merged into it. Use origin version replaces your draft with the origin copy.' : ''), 'warning');
+  }
+  async function useOriginVersion() {
+    const review = state.originReview;
+    if (state.busy || !review || !review.remoteExists) return;
+    if (canOpen() !== review.path || editor.getValue() !== review.current) {
+      setNotice('The document changed. Close and reopen review before choosing a version.', 'warning');
+      return;
+    }
+    state.busy = true;
+    const keep = dialog.querySelector('#publish-keep-mine');
+    const take = dialog.querySelector('#publish-take-origin');
+    keep.disabled = true;
+    take.disabled = true;
+    try {
+      // replaceRange keeps editor undo, so the writer can recover their draft.
+      editor.operation(() => editor.replaceRange(review.remoteSource, {line:0,ch:0},
+        {line:editor.lastLine(),ch:editor.getLine(editor.lastLine()).length}, '+origin-version'));
+      await awaitSaved(review.path, review.remoteSource);
+      reviewedOrigins.set(review.path, review.remoteHead);
+      refreshWorkspaceChanges();
+      refreshChangeGutter();
+      dialog.close();
+      reportQuick('Draft replaced with the origin version. Nothing was published.');
+    } catch (error) {
+      setNotice(error.message, 'warning');
+      keep.disabled = false;
+      take.disabled = false;
+    } finally {
+      state.busy = false;
+    }
+  }
+  async function pushWithOneSync(pending, version) {
+    const push = async commit => {
+      const response = await fetch('/workspace/publish/push?path=' + encodeURIComponent(pending.path), {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({commit,branch:pending.branch})
+      });
+      return {response,result:await response.json()};
+    };
+    let attempt = await push(pending.commit);
+    if (attempt.response.ok || !isRemoteBranchRace(attempt.response.status, attempt.result.error))
+      return {...attempt,pending};
+    const sync = await postPublishSync(pending.path, pending.commit, version);
+    if (!sync.response.ok || sync.result.status !== 'synced')
+      return {...attempt,pending,
+        syncConflict:sync.result.status === 'review-required' ? sync.result : null,
+        syncError:sync.result.error || sync.result.message || 'Could not safely sync with origin.'};
+    const updated = {...pending,commit:sync.result.head};
+    attempt = await push(updated.commit);
+    return {...attempt,pending:updated};
+  }
+  function showRemoteBranchRace() {
+    const retry = dialog.querySelector('#publish-push');
+    retry.hidden = true;
+    retry.disabled = true;
+    dialog.querySelector('#publish-back').textContent = 'Close and keep local commit';
+    setNotice('Origin changed again while publishing. Your local commit is retained. Review the branch before retrying.', 'warning');
   }
   function markPublicAndReviewAgain() {
     const source=editor.getValue();
@@ -525,9 +724,10 @@
     }catch(err){setNotice(err.message,'warning');btn.disabled=false;}
     finally{state.busy=false;btn.textContent='Commit selected page';}
   }
-  async function commitAndPushReview() {
+  async function commitAndPushReview(reviewedOrigin='') {
     if(state.busy||!state.data)return;
     const data=state.data;
+    reviewedOrigin=reviewedOrigin||reviewedOrigins.get(state.path)||'';
     const messageField=dialog.querySelector('#publish-commit-message');
     const message=messageField.value.trim();
     if(messageField.value!==message){messageField.value=message;updateCommitMessage();}
@@ -540,73 +740,95 @@
     state.busy=true;
     const pushBtn=dialog.querySelector('#publish-commit-and-push');
     const commitBtn=dialog.querySelector('#publish-confirm');
-    pushBtn.disabled=true;commitBtn.disabled=true;
+    const keepBtn=dialog.querySelector('#publish-keep-mine');
+    pushBtn.disabled=true;commitBtn.disabled=true;keepBtn.disabled=true;
     pushBtn.textContent='Publishing…';
     try{
-      const response=await fetch('/workspace/publish/commit',{
+      const request={path:data.path,head:data.head,version:data.version,message};
+      if(reviewedOrigin)request.reviewed_origin=reviewedOrigin;
+      const response=await fetch('/workspace/publish/isolated',{
         method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({path:data.path,head:data.head,version:data.version,message})
+        body:JSON.stringify(request)
       });
       const result=await response.json();
-      if(!response.ok)throw new Error(result.error||'Cannot commit this revision.');
-      state.commit=result;
-      refreshChangeGutter();
-      refreshWorkspaceChanges();
-      commitBtn.hidden=true;
-      pushBtn.hidden=true;
-      dialog.querySelector('#publish-mark-public').hidden=true;
-      const pushResp=await fetch('/workspace/publish/push?path='+encodeURIComponent(state.path),{
-        method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({commit:state.commit.commit,branch:state.commit.branch})
-      });
-      const pushResult=await pushResp.json();
-      if(!pushResp.ok){
-        dialog.querySelector('#publish-push').hidden=false;
-        throw new Error(pushResult.error||'Committed locally, but push failed. Click Push to origin to retry.');
+      if(response.ok)reviewedOrigins.delete(data.path);
+      if(result.status==='review-required'){
+        await showOriginComparison(state.path,result,data.current);
+        return;
       }
+      if(!response.ok)throw new Error(result.error||'Could not publish this revision.');
+      state.commit=result;
       refreshWorkspaceChanges();
-      dialog.querySelector('#publish-live-check').hidden=false;
-      setNotice('Committed and pushed to origin. Click Check live status to verify the builder release, if configured.','info');
+      refreshChangeGutter();
+      if(result.status==='already-at-origin'){
+        lastPushedCommit={commit:result.commit,branch:result.branch,path:state.path};
+        setPagePublishStatus('Already sent to the site · live status not verified');
+        dialog.close();
+      }else finishPush();
     }catch(err){
       setNotice(err.message,'warning');
-      if(!state.commit){pushBtn.disabled=false;commitBtn.disabled=false;}
+      pushBtn.disabled=false;commitBtn.disabled=false;keepBtn.disabled=false;
     }finally{
       state.busy=false;
-      pushBtn.textContent='Commit & Push';
+      pushBtn.textContent='Publish post';
     }
   }
+  function publishReviewedVersion() {
+    const review=state.originReview;
+    if(!review||state.path!==review.path||state.data?.current!==review.current)return;
+    commitAndPushReview(review.remoteHead);
+  }
   async function checkLiveDeployment() {
-    if(!state.commit || state.busy)return;
+    const receipt = state.commit?.commit ? state.commit : lastPushedCommit;
+    if(!receipt || state.busy)return;
     const btn=dialog.querySelector('#publish-live-check');
-    state.busy=true;btn.disabled=true;btn.textContent='Checking…';
+    const pageBtn=liveCheckButton;
+    state.busy=true;
+    if (btn) { btn.disabled=true; btn.textContent='Checking…'; }
+    if (pageBtn) { pageBtn.disabled=true; pageBtn.textContent='Checking…'; }
+    const report = (message, level='info') => {
+      if (dialog.open) setNotice(message, level);
+      else setPagePublishStatus(message, level);
+    };
     try{
-      const response=await fetch('/workspace/publish/deployment?commit='+encodeURIComponent(state.commit.commit),{cache:'no-store'});
+      const response=await fetch('/workspace/publish/deployment?commit='+encodeURIComponent(receipt.commit),{cache:'no-store'});
       const result=await response.json();
       if(!response.ok)throw new Error(result.error||'Cannot verify deployment.');
       if(result.verified){
-        btn.hidden=true;
-        setNotice('Live · Verified source revision '+result.live_source_commit.slice(0,10)+(result.release_id?' · release '+result.release_id:'')+'.','info');
+        if (btn) btn.hidden=true;
+        if (pageBtn) pageBtn.hidden=true;
+        report('Live · Verified source revision '+result.live_source_commit.slice(0,10)+(result.release_id?' · release '+result.release_id:'')+'.','info');
       } else {
-        setNotice(result.message||'Deployment has not been verified.','warning');
+        report(result.message||'Deployment has not been verified.','warning');
       }
-    }catch(error){setNotice(error.message,'warning');}
-    finally{state.busy=false;btn.disabled=false;btn.textContent='Check live status';}
+    }catch(error){report(error.message,'warning');}
+    finally{
+      state.busy=false;
+      if (btn) { btn.disabled=false; btn.textContent='Check live status'; }
+      if (pageBtn) { pageBtn.disabled=false; pageBtn.textContent='Check live status'; }
+    }
   }
   async function pushReview() {
     if(state.busy||!state.commit)return;
     const btn=dialog.querySelector('#publish-push');
     state.busy=true;btn.disabled=true;btn.textContent='Pushing…';
     try {
-      const response=await fetch('/workspace/publish/push?path='+encodeURIComponent(state.path),{
-        method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({commit:state.commit.commit,branch:state.commit.branch})
-      });
-      const result=await response.json();
-      if(!response.ok)throw new Error(result.error||'Push failed. The local commit is retained.');
-      btn.hidden=true;
+      const pushed=await pushWithOneSync({path:state.path,commit:state.commit.commit,branch:state.commit.branch},state.data?.version);
+      state.commit={...state.commit,commit:pushed.pending.commit};
+      if(pushed.syncConflict){
+        await showOriginComparison(state.path,pushed.syncConflict,state.data?.current||editor.getValue());
+        return;
+      }
+      if(pushed.syncError){showRemoteBranchRace();setNotice(pushed.syncError+' Your local commit is retained.','warning');return;}
+      if(!pushed.response.ok) {
+        if (isRemoteBranchRace(pushed.response.status, pushed.result.error)) {
+          showRemoteBranchRace();
+          return;
+        }
+        throw new Error(pushed.result.error||'Push failed. The local commit is retained.');
+      }
       refreshWorkspaceChanges();
-      dialog.querySelector('#publish-live-check').hidden=false;
-      setNotice('Pushed to origin. Click Check live status to verify the current builder release, if configured.','info');
+      finishPush();
     }catch(err){setNotice(err.message,'warning');btn.disabled=false;}
     finally{state.busy=false;btn.textContent='Push to origin';}
   }
@@ -657,13 +879,17 @@
   let publishRefreshTimer = null;
   function reportQuick(message, type='info') {
     if (publishStatus) {
-      publishStatus.textContent = message;
+      publishStatus.textContent = compactStatus(message, type);
       publishStatus.dataset.state = type;
       publishStatus.title = message;
     }
-    window.dispatchEvent(new CustomEvent('markata:publish-status', {
-      detail: { message, type, pending: Boolean(pendingQuick) }
-    }));
+    if (dialog?.open && type === 'warning') {
+      window.dispatchEvent(new CustomEvent('markata:publish-status', {detail: {dismiss: true}}));
+    } else {
+      window.dispatchEvent(new CustomEvent('markata:publish-status', {
+        detail: { message, type, pending: Boolean(pendingQuick && !pendingQuick.blocked) }
+      }));
+    }
   }
   async function saveAsDraft() {
     if (quickBusy || state.busy) return;
@@ -694,14 +920,35 @@
   }
   async function finishQuickPush(pending) {
     reportQuick('Publishing to your site…', 'loading');
-    const response = await fetch('/workspace/publish/push?path=' +
-      encodeURIComponent(pending.path), {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({commit:pending.commit,branch:pending.branch})
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || 'Could not push. Your local commit is retained.');
+    const pushed = await pushWithOneSync(pending,pending.version);
+    pending.commit = pushed.pending.commit;
+    if (pushed.syncConflict) {
+      pending.blocked = true;
+      pendingQuick = pending;
+      await showOriginComparison(pending.path,pushed.syncConflict,pending.source);
+      reportQuick('Origin changed this post. Your saved copy is shown beside the origin copy for review.', 'warning');
+      return;
+    }
+    if (pushed.syncError) {
+      pending.blocked = true;
+      pendingQuick = pending;
+      reportQuick(pushed.syncError+' Your local commit is retained.', 'warning');
+      updatePublishButton();
+      return;
+    }
+    if (!pushed.response.ok) {
+      if (isRemoteBranchRace(pushed.response.status, pushed.result.error)) {
+        pending.blocked = true;
+        pendingQuick = pending;
+        reportQuick('Origin changed again while publishing. Your local commit is retained; review the branch before retrying.', 'warning');
+        updatePublishButton();
+        return;
+      }
+      throw new Error(pushed.result.error || 'Could not push. Your local commit is retained.');
+    }
     pendingQuick = null;
+    lastPushedCommit = {commit:pending.commit, branch:pending.branch, path:pending.path};
+    if (liveCheckButton) liveCheckButton.hidden = false;
     reportQuick('Published to Git · site build not yet verified', 'info');
     refreshWorkspaceChanges();
     refreshChangeGutter();
@@ -740,39 +987,34 @@
       await awaitSaved(path, snapshot);
       if (window.MarkataSiteTree?.activeFile?.() !== path || editor.getValue() !== snapshot)
         throw new Error('Post changed during save. Try Publish again.');
-      const reviewResponse = await fetch('/workspace/publish/review?path=' + encodeURIComponent(path),
+      let reviewResponse = await fetch('/workspace/publish/review?path=' + encodeURIComponent(path),
         {cache:'no-store'});
-      const reviewData = await reviewResponse.json();
+      let reviewData = await reviewResponse.json();
       if (!reviewResponse.ok)
         throw new Error(reviewData.error || 'Could not check current post.');
-      if (!reviewData.changed) {
-        reportQuick('No unpublished content changes. Git does not confirm your site is live.');
-        refreshWorkspaceChanges();
-        return;
-      }
       if (reviewData.current !== snapshot)
         throw new Error('Saved post changed during publication. Retry after reviewing the latest version.');
-      reportQuick('Checking publishing safety…', 'loading');
-      const readyResponse = await fetch('/workspace/publish/readiness?path=' +
-        encodeURIComponent(path), {cache:'no-store'});
-      const ready = await readyResponse.json();
-      if (!readyResponse.ok || !ready.ready)
-        throw new Error(ready.error || 'Publishing safety check failed.');
-      if (ready.head !== reviewData.head)
-        throw new Error('Git changed during publishing. Please retry after syncing your branch.');
       reportQuick('Publishing this post…', 'loading');
-      const commitResponse = await fetch('/workspace/publish/commit', {
+      const request = {path,head:reviewData.head,version:reviewData.version,message:'Publish: '+path};
+      if (reviewedOrigins.has(path)) request.reviewed_origin = reviewedOrigins.get(path);
+      const commitResponse = await fetch('/workspace/publish/isolated', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({
-          path,head:reviewData.head,version:reviewData.version,message:'Publish: '+path
-        })
+        body:JSON.stringify(request)
       });
       const commit = await commitResponse.json();
+      if (commitResponse.ok) reviewedOrigins.delete(path);
+      if(commit.status==='review-required') {
+        await showOriginComparison(path,commit,snapshot);
+        reportQuick('The published post changed. Review both versions.', 'warning');
+        return;
+      }
       if (!commitResponse.ok)
-        throw new Error(commit.error || 'Could not prepare publication.');
-      pendingQuick = {path,source:snapshot,commit:commit.commit,branch:commit.branch};
+        throw new Error(commit.error || 'Could not publish this post.');
       refreshWorkspaceChanges();
-      await finishQuickPush(pendingQuick);
+      refreshChangeGutter();
+      lastPushedCommit = {commit:commit.commit,branch:commit.branch,path};
+      if (liveCheckButton) liveCheckButton.hidden = false;
+      reportQuick(commit.status==='already-at-origin'?'Already sent to the site · live status not verified':'Sent to the site · live status not verified');
     } catch (error) {
       reportQuick('Not published: ' + error.message, 'warning');
     } finally {
@@ -784,14 +1026,9 @@
   function updatePublishButton() {
     if (!button || !editor) return;
     const path = canOpen();
-    const snapshot = publishSnapshot?.path === path ? publishSnapshot : null;
-    const source = editor.getValue();
-    const fields = frontmatter(source);
-    const upToDate = Boolean(snapshot && snapshot.baselineExists && !snapshot.changed &&
-      snapshot.current === source && fields.published === 'true' && fields.draft !== 'true');
-    const publishState = quickBusy ? 'publishing' : pendingQuick ? 'retry' :
-      !path ? 'no-post' : upToDate ? 'up-to-date' : 'ready';
-    const label = {publishing:'Publishing…',retry:'Retry publish','no-post':'Choose post',
+    const publishState = quickBusy ? 'publishing' : pendingQuick?.blocked ? 'sync-needed' : pendingQuick ? 'retry' :
+      !path ? 'no-post' : 'ready';
+    const label = {publishing:'Publishing…',retry:'Retry publish','sync-needed':'Remote changed','no-post':'Choose post',
       'up-to-date':'Up to date',ready:'Publish post'}[publishState];
     if (button.dataset.publishState !== publishState) {
       const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -801,13 +1038,14 @@
       button.replaceChildren(icon,document.createTextNode(label));
     }
     button.dataset.publishState = publishState;
-    button.disabled = quickBusy || publishState === 'up-to-date' || !path;
+    button.disabled = quickBusy || publishState === 'up-to-date' || publishState === 'sync-needed' || !path;
     button.setAttribute('aria-busy',String(quickBusy));
     button.setAttribute('aria-label',publishState==='up-to-date'?'Up to date in Git; deployment not verified':
-      publishState==='retry'?'Retry pending publish':publishState==='no-post'?'Choose a site post to publish':
+      publishState==='retry'?'Retry pending publish':publishState==='sync-needed'?'Remote branch changed; review before publishing again':publishState==='no-post'?'Choose a site post to publish':
       publishState==='publishing'?'Publishing current post':'Publish current post');
     button.title = publishState==='up-to-date'?
       'This saved post matches its local Git commit. Remote push and site deployment are not verified.':
+      publishState==='sync-needed'?'Origin changed. The local commit is retained; review and sync the branch before another push.':
       'Publish this post only (Ctrl/Cmd+S). Review changes with Ctrl/Cmd+Shift+Enter.';
   }
 
@@ -821,8 +1059,9 @@
     publishRefreshTimer = setTimeout(refreshChangeGutter,180);
   }
 
-  // Git-style gutter. Compare the visible editor to Git HEAD, not autosave.
-  let gutterPath=null, gutterBase=null, gutterRequest=0, gutterTimer=null, gutterStatus=null;
+  // Compare against the last sent source when available, otherwise local HEAD.
+  // Autosave is never the baseline, so fresh edits remain visible.
+  let gutterPath=null, gutterBase=null, gutterKind='last-committed', gutterRequest=0, gutterTimer=null, gutterStatus=null;
   function reportGutter(message, kind='info') {
     if (!gutterStatus) return;
     gutterStatus.textContent=message;
@@ -837,7 +1076,7 @@
     const marker=document.createElement('span');
     marker.className='markata-change-marker '+type;
     marker.setAttribute('aria-label',type==='add'?'Added line':type==='del'?'Deleted lines above':'Modified line');
-    marker.title=marker.getAttribute('aria-label')+' since last Git commit';
+    marker.title=marker.getAttribute('aria-label')+(gutterKind==='last-sent'?' since last sent version':' since last Git commit');
     editor.setGutterMarker(line,'markata-change-gutter',marker);
   }
   // Trim unchanged leading/trailing lines before invoking the bounded LCS.
@@ -891,13 +1130,15 @@
         if(change.deleted&&!change.added){markChange(Math.min(change.line,editor.lineCount()-1),'del');marked++;}
       }
     });
-    reportGutter(changes.length?(changes.length+' Git change region'+(changes.length===1?'':'s')):'No Git changes',changes.length?'changed':'clean');
+    const label=gutterKind==='last-sent'?'unsent change':'Git change';
+    reportGutter(changes.length?(changes.length+' '+label+' region'+(changes.length===1?'':'s')):
+      (gutterKind==='last-sent'?'No unsent changes':'No Git changes'),changes.length?'changed':'clean');
   }
   async function refreshChangeGutter() {
     const path=canOpen(), request=++gutterRequest;
     clearTimeout(publishRefreshTimer);
     publishSnapshot=null;updatePublishButton();
-    gutterPath=path;gutterBase=null;clearChangeGutter();
+    gutterPath=path;gutterBase=null;gutterKind='last-committed';clearChangeGutter();
     if(!path){reportGutter('Git gutter: select a site Markdown file','muted');return;}
     reportGutter('Loading Git change gutter…','loading');
     try {
@@ -909,7 +1150,8 @@
       const data=await response.json();
       if(request!==gutterRequest||canOpen()!==path)return;
       if(typeof data.baseline!=='string')throw new Error('missing committed baseline');
-      gutterBase=data.baseline_exists?data.baseline:'';
+      gutterKind=typeof data.last_sent_source==='string'?'last-sent':'last-committed';
+      gutterBase=gutterKind==='last-sent'?data.last_sent_source:(data.baseline_exists?data.baseline:'');
       if (typeof data.current==='string' && typeof data.changed==='boolean') {
         publishSnapshot={path,current:data.current,baselineExists:data.baseline_exists===true,changed:data.changed};
       }
@@ -967,6 +1209,7 @@
     }
   }
   function changeLabel(entry) {
+    if (entry.confirmed_sent) return 'Sent to GitHub';
     if (entry.untracked) return 'New / untracked';
     if (entry.kind === 'conflict') return 'Git conflict';
     if (entry.kind === 'deleted') return 'Deleted';
@@ -976,6 +1219,7 @@
     return 'Modified';
   }
   function changeCode(change) {
+    if (change.confirmed_sent) return '✓';
     if (change.untracked) return 'U';
     if (change.kind === 'conflict') return '!';
     if (change.kind === 'deleted') return 'D';
@@ -997,6 +1241,7 @@
   function filteredChanges(entries, filter, query) {
     const needle = String(query || '').trim().toLocaleLowerCase();
     return entries.filter(change => {
+      if (Boolean(change.confirmed_sent) !== (filter === 'sent')) return false;
       if (filter === 'posts' && !change.markdown) return false;
       if (filter === 'other' && change.markdown) return false;
       return !needle || (change.path + ' ' + change.status + ' ' + changeLabel(change))
@@ -1004,6 +1249,8 @@
     }).sort((a, b) => Number(!a.markdown) - Number(!b.markdown) || a.path.localeCompare(b.path));
   }
   function changeStateText(change) {
+    if (change.confirmed_sent) return change.untracked
+      ? 'no local commit for this file' : 'last local commit still differs';
     const states = [];
     if (change.staged) states.push('staged');
     if (change.unstaged) states.push('unstaged');
@@ -1020,9 +1267,9 @@
     if (!entries.length) {
       const empty = document.createElement('p');
       empty.className = 'workspace-changes-empty';
-      empty.textContent = changesSnapshot.total
-        ? 'No files match this filter.'
-        : 'All caught up. No working-tree changes. Unpushed commits may still exist.';
+      empty.textContent = changesFilter === 'sent' ? 'No posts have been sent from this workspace yet.' :
+        changesSnapshot.attention ? 'No files match this filter.' :
+        'Nothing to review. Sent posts are available in the Sent tab.';
       changesList.append(empty);
       return;
     }
@@ -1041,6 +1288,7 @@
       row.type = 'button';
       row.className = 'workspace-change';
       row.dataset.kind = change.untracked ? 'untracked' : change.kind || 'modified';
+      if (change.confirmed_sent) row.dataset.sent = 'true';
       row.setAttribute('aria-label', change.path + ', ' + changeLabel(change) + ', ' + changeStateText(change));
       const code = document.createElement('span');
       code.className = 'workspace-change-code';
@@ -1067,13 +1315,15 @@
   function showWorkspaceChanges(data, force = false) {
     const changed = !changesSnapshot || changeInventorySignature(data) !== changeInventorySignature(changesSnapshot);
     changesSnapshot = data;
-    setChangesCount(data.total ? String(data.total) : '', data.total ? data.total + ' with changes' : '');
+    const attention = Number.isInteger(data.attention) ? data.attention : data.total;
+    const sent = Number.isInteger(data.sent) ? data.sent : 0;
+    setChangesCount(attention ? String(attention) : '',
+      attention + ' to review' + (sent ? ' · ' + sent + ' already sent' : ''));
     const heading = changesPanel.querySelector('#workspace-changes-summary');
-    heading.textContent = data.total
-      ? data.total + (data.total === 1 ? ' file' : ' files') + ' with changes · ' +
-        data.staged + ' staged · ' + data.unstaged + ' unstaged'
-      : 'Nothing to review';
-    changesPanel.querySelector('#workspace-changes-review-open').disabled = !data.total;
+    heading.textContent = attention + ' to review' + (sent ? ' · ' + sent + ' already sent' : '');
+    changesPanel.querySelector('#workspace-changes-raw-summary').textContent =
+      data.total + ' local Git ' + (data.total === 1 ? 'difference' : 'differences');
+    changesPanel.querySelector('#workspace-changes-review-open').disabled = !attention;
     changesPanel.querySelector('#workspace-changes-review-open').textContent = 'Review queue';
     changesPanel.querySelector('#workspace-changes-staged').textContent = data.staged;
     changesPanel.querySelector('#workspace-changes-unstaged').textContent = data.unstaged;
@@ -1082,6 +1332,7 @@
     if (changesReviewDialog?.open) {
       renderChangesReviewQueue();
       if (changesReviewPath && (changed || force)) selectWorkspaceChange(changesReviewPath);
+      else if (!changesReviewPath) showWorkspaceChangeUnavailable('Nothing to review in this view.');
     }
   }
   function changesReviewEntries() {
@@ -1098,7 +1349,8 @@
     if (!entries.length) {
       const empty = document.createElement('p');
       empty.className = 'workspace-review-queue-empty';
-      empty.textContent = changesSnapshot.total ? 'No files match this filter.' : 'No working-tree changes.';
+      empty.textContent = changesReviewFilter === 'sent' ? 'No sent posts match this filter.' :
+        changesSnapshot.attention ? 'No files match this filter.' : 'Nothing to review.';
       changesReviewQueue.append(empty);
     }
     let group = null;
@@ -1115,6 +1367,7 @@
       row.type = 'button';
       row.className = 'workspace-review-item';
       row.dataset.kind = change.untracked ? 'untracked' : change.kind || 'modified';
+      if (change.confirmed_sent) row.dataset.sent = 'true';
       row.dataset.path = change.path;
       row.setAttribute('aria-current', String(change.path === changesReviewPath));
       row.setAttribute('aria-label', change.path + ', ' + changeLabel(change) + ', ' + changeStateText(change));
@@ -1131,8 +1384,8 @@
       stateText.textContent = changeLabel(change) + ' · ' + changeStateText(change);
       copy.append(path, stateText);
       const flag = document.createElement('span');
-      flag.className = changesReviewed.has(change.path) ? 'workspace-review-kept' : 'workspace-review-pending';
-      flag.textContent = changesReviewed.has(change.path) ? 'Kept' : 'Review';
+      flag.className = change.confirmed_sent || changesReviewed.has(change.path) ? 'workspace-review-kept' : 'workspace-review-pending';
+      flag.textContent = change.confirmed_sent ? 'Sent' : changesReviewed.has(change.path) ? 'Kept' : 'Review';
       row.append(mark, copy, flag);
       row.addEventListener('click', () => selectWorkspaceChange(change.path));
       changesReviewQueue.append(row);
@@ -1140,12 +1393,16 @@
     const position = entries.findIndex(change => change.path === changesReviewPath);
     changesReviewDialog.querySelector('#workspace-review-position').textContent =
       position < 0 ? '0 / ' + entries.length : (position + 1) + ' / ' + entries.length;
+    const kept = changesSnapshot.entries.filter(change => !change.confirmed_sent && changesReviewed.has(change.path)).length;
+    const attention = Number.isInteger(changesSnapshot.attention) ? changesSnapshot.attention : changesSnapshot.total;
     changesReviewDialog.querySelector('#workspace-review-progress').textContent =
-      changesReviewed.size + ' kept · ' + Math.max(0, changesSnapshot.total - changesReviewed.size) + ' to review';
+      changesReviewFilter === 'sent' ? changesSnapshot.sent + ' already sent' :
+      kept + ' kept · ' + Math.max(0, attention - kept) + ' to review';
     const active = changesReviewQueue.querySelector('[aria-current="true"]');
     active?.scrollIntoView({block:'nearest'});
   }
   function resetUnavailableReason(change) {
+    if (change.confirmed_sent) return 'This saved post was already sent to GitHub. Resetting its local copy could undo that text.';
     if (!change.workspace) return 'This file is outside the selected site.';
     if (change.staged) return 'Reset is unavailable while this file has staged changes.';
     if (change.kind === 'deleted') return 'Deleted files cannot be restored from this review queue.';
@@ -1153,6 +1410,15 @@
     if (!change.markdown) return 'Reset is available from the workbench for Markdown posts only.';
     if (!isOpenableWorkspacePost(change))
       return 'This Markdown file is not available in the editor workspace.';
+    return '';
+  }
+  function publishUnavailableReason(change) {
+    if (change.confirmed_sent) return 'This saved post was already sent to GitHub.';
+    if (!change.workspace) return 'This file is outside the selected site.';
+    if (change.kind === 'deleted') return 'Deleted files cannot be published.';
+    if (change.kind === 'conflict') return 'Resolve this Git conflict before publishing.';
+    if (!change.markdown) return 'Only site Markdown posts can be published.';
+    if (!isOpenableWorkspacePost(change)) return 'This post is not available in the editor workspace.';
     return '';
   }
   function isOpenableWorkspacePost(change) {
@@ -1173,9 +1439,10 @@
       diff.append(empty);
     }
     detail.querySelector('#workspace-review-baseline').textContent = data.baseline_exists
-      ? 'Last commit · ' + data.head.slice(0, 8)
+      ? (change.confirmed_sent ? 'Older local commit · ' : 'Last commit · ') + data.head.slice(0, 8)
       : 'No committed baseline · new file';
-    detail.querySelector('#workspace-review-working').textContent = 'Saved workspace version';
+    detail.querySelector('#workspace-review-working').textContent = change.confirmed_sent
+      ? 'Saved copy · already sent to GitHub' : 'Saved workspace version';
     detail.querySelector('#workspace-review-meta').textContent = change.previous_path
       ? 'Renamed from ' + change.previous_path + ' · ' + changeStateText(change)
       : changeStateText(change);
@@ -1198,6 +1465,11 @@
     const detail = changesReviewDetail;
     changesReviewGeneration++;
     window.MarkataPierreDiff?.release?.(detail.querySelector('#workspace-review-diff'));
+    if (!changesReviewPath) {
+      detail.innerHTML = '<header class="workspace-review-detail-head"><div><small>NO FILE SELECTED</small><h3>Nothing to review here</h3><p id="workspace-review-empty-message"></p></div></header>';
+      detail.querySelector('#workspace-review-empty-message').textContent = message;
+      return;
+    }
     const load = detail.querySelector('#workspace-review-load');
     if (load) load.hidden = true;
     detail.querySelector('#workspace-review-diff-wrap').hidden = true;
@@ -1207,6 +1479,25 @@
     detail.querySelector('#workspace-review-diff-count').textContent = '';
     detail.querySelector('#workspace-review-baseline').textContent = 'Baseline unavailable';
     detail.querySelector('#workspace-review-working').textContent = '';
+  }
+  async function openWorkspacePostReview(change, button, failureLabel) {
+    if (button.disabled) return;
+    const originalLabel = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Opening review…';
+    try {
+      if (!window.MarkataSiteTree?.openFile || !window.MarkataPublishReview?.open)
+        throw new Error('Post review is unavailable. Reload the editor and try again.');
+      await window.MarkataSiteTree.openFile(change.editor_path);
+      if (window.MarkataSiteTree.activeFile?.() !== change.editor_path)
+        throw new Error('The selected file is not available in the editor workspace.');
+      changesReviewDialog.close();
+      await window.MarkataPublishReview.open();
+    } catch (error) {
+      button.disabled = false;
+      button.textContent = originalLabel;
+      showWorkspaceChangeUnavailable('Could not open the ' + failureLabel + ': ' + error.message);
+    }
   }
   async function selectWorkspaceChange(path) {
     if (!changesReviewDialog?.open) return;
@@ -1222,7 +1513,7 @@
       '<p class="workspace-review-load" id="workspace-review-load" role="status">Loading saved source comparison…</p>' +
       '<div class="workspace-review-diff-wrap" id="workspace-review-diff-wrap" hidden><div class="workspace-review-diff" id="workspace-review-diff" role="region" tabindex="0" aria-label="Source diff"></div></div>' +
       '<p class="workspace-review-unavailable" id="workspace-review-unavailable" role="status" hidden></p>' +
-      '<footer class="workspace-review-actions"><div><strong>Keep leaves this saved file unchanged.</strong><span id="workspace-review-reset-note">Full review has rendered, side-by-side, source, and full diff modes; reset needs confirmation.</span></div><button type="button" id="workspace-review-keep">Keep in workspace</button><button type="button" id="workspace-review-open-file">Open in editor</button><button type="button" id="workspace-review-reset">Review and reset…</button></footer>';
+      '<footer class="workspace-review-actions"><div><strong id="workspace-review-action-summary">Keep leaves this saved file unchanged.</strong><span id="workspace-review-reset-note">Full review has rendered, side-by-side, source, and full diff modes; reset needs confirmation.</span></div><button type="button" id="workspace-review-keep">Keep in workspace</button><button type="button" id="workspace-review-open-file">Open in editor</button><button type="button" id="workspace-review-reset">Review and reset…</button><button type="button" id="workspace-review-publish">Publish post…</button></footer>';
     const detail = changesReviewDetail;
     detail.querySelector('#workspace-review-kind').textContent = changeLabel(change) + ' · ' + change.status;
     detail.querySelector('#workspace-review-path').textContent = change.path;
@@ -1230,6 +1521,7 @@
       ? 'Renamed from ' + change.previous_path + ' · ' + changeStateText(change)
       : changeStateText(change);
     const keep = detail.querySelector('#workspace-review-keep');
+    keep.hidden = change.confirmed_sent;
     keep.disabled = changesReviewed.has(change.path);
     keep.textContent = changesReviewed.has(change.path) ? 'Kept for this review' : 'Keep in workspace';
     keep.addEventListener('click', () => {
@@ -1246,7 +1538,15 @@
     const reset = detail.querySelector('#workspace-review-reset');
     const formats = detail.querySelector('#workspace-review-formats');
     const openFile = detail.querySelector('#workspace-review-open-file');
+    const publish = detail.querySelector('#workspace-review-publish');
+    reset.hidden = change.confirmed_sent;
+    publish.hidden = change.confirmed_sent;
     const resetReason = resetUnavailableReason(change);
+    const publishReason = publishUnavailableReason(change);
+    publish.disabled = Boolean(publishReason);
+    publish.title = publishReason || 'Open final review to publish only this post.';
+    detail.querySelector('#workspace-review-action-summary').textContent = publishReason ||
+      'Publish sends only this post after a final review.';
     reset.disabled = Boolean(resetReason);
     detail.querySelector('#workspace-review-reset-note').textContent = resetReason || 'Full review has rendered, side-by-side, source, and full diff modes; reset needs confirmation.';
     reset.title = resetReason || 'Open the saved Markdown post and review its reset safeguards.';
@@ -1254,22 +1554,7 @@
     formats.title = formats.disabled
       ? 'Full review modes are available for Markdown posts in this workspace.'
       : 'Choose rendered, side-by-side, source, or full diff.';
-    formats.addEventListener('click', async () => {
-      if (formats.disabled || !window.MarkataSiteTree?.openFile || !window.MarkataPublishReview?.open) return;
-      formats.disabled = true;
-      formats.textContent = 'Opening review…';
-      try {
-        await window.MarkataSiteTree.openFile(change.editor_path);
-        if (window.MarkataSiteTree.activeFile?.() !== change.editor_path)
-          throw new Error('The selected file is not available in the editor workspace.');
-        changesReviewDialog.close();
-        await window.MarkataPublishReview.open();
-      } catch (error) {
-        formats.disabled = false;
-        formats.textContent = 'Full review…';
-        showWorkspaceChangeUnavailable('Could not open the full post review: ' + error.message);
-      }
-    });
+    formats.addEventListener('click', () => openWorkspacePostReview(change, formats, 'full post review'));
     openFile.disabled = !isOpenableWorkspacePost(change);
     openFile.title = openFile.disabled ? resetReason || 'This file cannot be opened in the editor.' : 'Open this Markdown post in the editor.';
     openFile.addEventListener('click', async () => {
@@ -1286,22 +1571,8 @@
         showWorkspaceChangeUnavailable('Could not open this file: ' + error.message);
       }
     });
-    reset.addEventListener('click', async () => {
-      if (reset.disabled || !window.MarkataSiteTree?.openFile || !window.MarkataPublishReview?.open) return;
-      reset.disabled = true;
-      reset.textContent = 'Opening review…';
-      try {
-        await window.MarkataSiteTree.openFile(change.editor_path);
-        if (window.MarkataSiteTree.activeFile?.() !== change.editor_path)
-          throw new Error('The selected file is not available in the editor workspace.');
-        changesReviewDialog.close();
-        await window.MarkataPublishReview.open();
-      } catch (error) {
-        reset.disabled = false;
-        reset.textContent = 'Review and reset…';
-        showWorkspaceChangeUnavailable('Could not open the post review: ' + error.message);
-      }
-    });
+    reset.addEventListener('click', () => openWorkspacePostReview(change, reset, 'post review'));
+    publish.addEventListener('click', () => openWorkspacePostReview(change, publish, 'publish review'));
     if (resetReason) reset.title = resetReason;
     if (!change.workspace) {
       showWorkspaceChangeUnavailable('This change is outside the selected site. Its path and Git status are listed here, but source content is not opened from this workspace.');
@@ -1343,20 +1614,20 @@
       if (!changesSnapshot) return;
     }
     changesReviewed.clear();
-    changesReviewFilter = 'all';
+    changesReviewFilter = changesSnapshot.entries.find(change => change.path === path)?.confirmed_sent ? 'sent' : 'all';
     changesReviewDialog.querySelector('#workspace-review-search').value = '';
     for (const button of changesReviewDialog.querySelectorAll('[data-review-filter]')) {
-      const selected = button.dataset.reviewFilter === 'all';
+      const selected = button.dataset.reviewFilter === changesReviewFilter;
       button.setAttribute('aria-pressed', String(selected));
     }
-    changesReviewPath = path || changesSnapshot.entries[0]?.path || null;
+    changesReviewPath = path || changesSnapshot.entries.find(change => !change.confirmed_sent)?.path || null;
     renderChangesReviewQueue();
     changesReviewDialog.showModal();
     if (changesReviewPath) {
       selectWorkspaceChange(changesReviewPath);
       changesReviewQueue.querySelector('[aria-current="true"]')?.focus();
     }
-    else showWorkspaceChangeUnavailable('There are no workspace changes to review. Unpushed commits may still exist.');
+    else showWorkspaceChangeUnavailable('Nothing to review. Sent posts are available in the Sent tab.');
   }
   async function refreshWorkspaceChanges(force = false) {
     if (!changesPanel) return;
@@ -1374,10 +1645,14 @@
         showWorkspaceChanges(data, force);
       } else {
         changesSnapshot = data;
-        setChangesCount(data.total ? String(data.total) : '', data.total ? data.total + ' with changes' : '');
+        const attention = Number.isInteger(data.attention) ? data.attention : data.total;
+        const sent = Number.isInteger(data.sent) ? data.sent : 0;
+        setChangesCount(attention ? String(attention) : '',
+          attention + ' to review' + (sent ? ' · ' + sent + ' already sent' : ''));
         if (changesReviewDialog?.open) {
           renderChangesReviewQueue();
           if (changesReviewPath && (changed || force)) selectWorkspaceChange(changesReviewPath);
+          else if (!changesReviewPath) showWorkspaceChangeUnavailable('Nothing to review in this view.');
         }
       }
     } catch (error) {
@@ -1399,21 +1674,23 @@
     changesPanel.hidden = true;
     changesPanel.setAttribute('aria-label', 'Workspace changes');
     changesPanel.innerHTML =
-      '<header class="workspace-changes-header"><div class="workspace-changes-heading"><small>WORKTREE</small><h2>Changes</h2></div>' +
+      '<header class="workspace-changes-header"><div class="workspace-changes-heading"><small>WORKSPACE</small><h2>Changes</h2></div>' +
       '<div class="workspace-changes-tools"><button type="button" id="workspace-changes-review-open">Review changes</button>' +
       '<button type="button" id="workspace-changes-refresh" aria-label="Refresh changes" title="Refresh changes">↻</button>' +
       '<button type="button" id="workspace-changes-close" aria-label="Close changes panel" title="Close">×</button></div></header>' +
-      '<div class="workspace-changes-intro"><p id="workspace-changes-summary" role="status">Checking all Git changes…</p>' +
-      '<p class="workspace-changes-help">Review saved files against the last commit. Keeping leaves them in the worktree.</p>' +
-      '<div class="workspace-changes-stats" aria-label="Change status counts">' +
+      '<div class="workspace-changes-intro"><p id="workspace-changes-summary" role="status">Checking saved changes…</p>' +
+      '<p class="workspace-changes-help">Review files that still need attention. Sent posts are in the Sent tab.</p>' +
+      '<details class="workspace-changes-git-details"><summary>Local Git details</summary><p id="workspace-changes-raw-summary"></p>' +
+      '<div class="workspace-changes-stats" aria-label="Local Git status counts">' +
       '<div><strong id="workspace-changes-staged">0</strong><span>Staged</span></div>' +
       '<div><strong id="workspace-changes-unstaged">0</strong><span>Unstaged</span></div>' +
-      '<div><strong id="workspace-changes-untracked">0</strong><span>Untracked</span></div></div>' +
+      '<div><strong id="workspace-changes-untracked">0</strong><span>Untracked</span></div></div></details>' +
       '<label class="workspace-changes-search"><span>Find a file</span><input id="workspace-changes-search" type="search" placeholder="Filter by path" autocomplete="off"></label>' +
       '<div class="workspace-changes-filters" role="group" aria-label="Filter change list">' +
-      '<button type="button" data-inventory-filter="all" aria-pressed="true">All</button>' +
+      '<button type="button" data-inventory-filter="all" aria-pressed="true">To review</button>' +
       '<button type="button" data-inventory-filter="posts" aria-pressed="false">Posts</button>' +
-      '<button type="button" data-inventory-filter="other" aria-pressed="false">Other</button></div></div>' +
+      '<button type="button" data-inventory-filter="other" aria-pressed="false">Other</button>' +
+      '<button type="button" data-inventory-filter="sent" aria-pressed="false">Sent</button></div></div>' +
       '<div id="workspace-changes-list" role="group" aria-label="Changed files"></div>';
     changesHost.append(changesPanel);
     changesList = changesPanel.querySelector('#workspace-changes-list');
@@ -1436,16 +1713,17 @@
     changesReviewDialog.setAttribute('aria-labelledby', 'workspace-review-title');
     changesReviewDialog.innerHTML =
       '<header class="workspace-review-header"><div><small>WORKSPACE REVIEW</small><h2 id="workspace-review-title">Review changes</h2>' +
-      '<p>Compare saved files with the last committed version. This review does not publish anything.</p></div>' +
+      '<p>Select a file to compare. Publishing a post requires a final review.</p></div>' +
       '<div class="workspace-review-header-tools"><span id="workspace-review-position">0 / 0</span><span id="workspace-review-progress">0 kept · 0 to review</span>' +
       '<button type="button" id="workspace-review-refresh" title="Refresh inventory">Refresh</button>' +
       '<button type="button" id="workspace-review-close" aria-label="Close review">×</button></div></header>' +
       '<div class="workspace-review-layout"><aside class="workspace-review-sidebar" aria-label="Changed files">' +
       '<label class="workspace-review-search"><span>Find a file</span><input id="workspace-review-search" type="search" placeholder="Filter by path" autocomplete="off"></label>' +
       '<div class="workspace-review-filters" role="group" aria-label="Filter review queue">' +
-      '<button type="button" data-review-filter="all" aria-pressed="true">All</button>' +
+      '<button type="button" data-review-filter="all" aria-pressed="true">To review</button>' +
       '<button type="button" data-review-filter="posts" aria-pressed="false">Posts</button>' +
-      '<button type="button" data-review-filter="other" aria-pressed="false">Other</button></div>' +
+      '<button type="button" data-review-filter="other" aria-pressed="false">Other</button>' +
+      '<button type="button" data-review-filter="sent" aria-pressed="false">Sent</button></div>' +
       '<div id="workspace-review-queue" role="group" aria-label="Changes to review"></div></aside>' +
       '<section class="workspace-review-detail" aria-label="Selected change">' +
       '<header class="workspace-review-detail-head"><div><small>SELECT A FILE</small><h3>Review workspace changes</h3><p>Choose a file to compare it with the last commit.</p></div></header>' +
@@ -1512,6 +1790,9 @@
 
   function attach(instance) {
     editor=instance;
+    window.addEventListener('focus', checkForEditorUpdate);
+    document.addEventListener('visibilitychange', checkForEditorUpdate);
+    setInterval(checkForEditorUpdate, 60000);
     editor.setOption('gutters',['CodeMirror-linenumbers','markata-change-gutter']);
     gutterStatus=document.createElement('span');
     gutterStatus.id='markata-gutter-status';
@@ -1545,7 +1826,7 @@
     '<div id="publish-view-message" role="tabpanel" aria-labelledby="publish-tab-message" data-publish-view="message" hidden><label for="publish-commit-message">Commit message</label><textarea id="publish-commit-message" rows="4" maxlength="4000" spellcheck="true"></textarea><p class="publish-message-help"><span id="publish-message-count">0 / 4000 bytes</span> Used for the local commit. Nothing is pushed from this screen.</p></div></div>'+
     '<div id="publish-discard-warning" hidden role="status"></div>'+
     '<div id="publish-discard-confirmation" hidden role="alertdialog" aria-label="Confirm discard"><p id="publish-discard-description">Restore this document to its last committed version? This removes your reviewed unpublished changes, without changing Git history.</p><button type="button" id="publish-discard-cancel">Cancel</button><button type="button" id="publish-discard-accept">Discard reviewed changes</button></div>'+
-    '<footer class="publish-actions"><span>A Git commit is not a verified deployment.</span><button type="button" id="publish-discard" hidden>Discard changes…</button><button type="button" id="publish-back">Back to editing</button><button type="button" id="publish-mark-public" hidden>Mark as public</button><button type="button" id="publish-confirm" disabled>Commit selected page</button><button type="button" id="publish-commit-and-push" disabled>Commit &amp; Push</button><button type="button" id="publish-push" hidden>Push to origin</button><button type="button" id="publish-live-check" hidden>Check live status</button></footer>';
+    '<footer class="publish-actions"><span>A Git commit is not a verified deployment.</span><button type="button" id="publish-discard" hidden>Discard changes…</button><button type="button" id="publish-back">Back to editing</button><button type="button" id="publish-mark-public" hidden>Mark as public</button><button type="button" id="publish-take-origin" hidden>Use origin version</button><button type="button" id="publish-keep-mine" hidden>Publish my version</button><button type="button" id="publish-confirm" disabled>Commit selected page</button><button type="button" id="publish-commit-and-push" disabled>Publish post</button><button type="button" id="publish-push" hidden>Push to origin</button><button type="button" id="publish-live-check" hidden>Check live status</button></footer>';
     document.body.append(doc);dialog=doc;notice=doc.querySelector('#publish-notice');panels=doc.querySelector('#publish-body');
     button.addEventListener('click',quickPublish);
     // Keep detailed review discoverable without making it a publish prerequisite.
@@ -1563,6 +1844,14 @@
     publishStatus.setAttribute('aria-live','polite');
     publishStatus.textContent='Not published';
     document.querySelector('#saved')?.insertAdjacentElement('afterend',publishStatus);
+    liveCheckButton=document.createElement('button');
+    liveCheckButton.type='button';
+    liveCheckButton.id='markata-live-check';
+    liveCheckButton.textContent='Check live status';
+    liveCheckButton.setAttribute('aria-label','Check the last pushed revision for deployment status');
+    liveCheckButton.hidden=true;
+    liveCheckButton.addEventListener('click',checkLiveDeployment);
+    publishStatus.insertAdjacentElement('afterend',liveCheckButton);
     attachWorkspaceChanges();
     const changesHeader=changesPanel?.querySelector('header');
     const changesTools=changesPanel?.querySelector('.workspace-changes-tools');
@@ -1586,7 +1875,9 @@
     doc.querySelector('#publish-discard-accept').addEventListener('click',discardReviewed);
     doc.querySelector('#publish-mark-public').addEventListener('click',markPublicAndReviewAgain);
     doc.querySelector('#publish-confirm').addEventListener('click',commitReview);
-    doc.querySelector('#publish-commit-and-push').addEventListener('click',commitAndPushReview);
+    doc.querySelector('#publish-commit-and-push').addEventListener('click',()=>commitAndPushReview());
+    doc.querySelector('#publish-keep-mine').addEventListener('click',publishReviewedVersion);
+    doc.querySelector('#publish-take-origin').addEventListener('click',useOriginVersion);
     doc.querySelector('#publish-push').addEventListener('click',pushReview);
     doc.querySelector('#publish-live-check').addEventListener('click',checkLiveDeployment);
     doc.addEventListener('close',()=>{

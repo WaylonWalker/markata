@@ -5,6 +5,33 @@ A Commands button, Ctrl+K (Cmd+K on macOS), and Ctrl+Shift+P (Cmd+Shift+P on mac
 The shortcut MUST work with every supported editor keymap, outside IME composition.
 The palette MUST use local assets and MUST work in the offline WASM workbench.
 
+## Writing prompts
+
+The palette MUST offer three writing prompts selected from a curated local
+library. Selection MUST use the device's local date and time to favor relevant
+daily, weekly, monthly, quarterly, seasonal, and yearly prompts. The three choices MUST
+vary by topic or direction when the available candidates allow it. They MUST
+work without network access or an AI service.
+
+Searches for `writing prompt`, `writer`, or `writer block` MUST find the current
+three suggestions. **More writing prompts** MUST show a different set without
+repeating the most recently shown set. Each suggestion MUST describe its topic
+or direction before insertion.
+
+Selecting a prompt MUST replace the selection saved when the palette opened
+with a blockquote headed **Writing prompt**. The question MUST end with the
+invisible `<!-- #prompt -->` marker. The marker MUST be recognized outside
+fenced code and MUST NOT appear in rendered text. After insertion, the editor
+MUST place the caret after the prompt block so the writer can continue below
+it. The edit MUST be one undoable operation and MUST trigger the existing draft
+save and preview update.
+
+Prompt ranking MUST consider marked prompts in the open document and recent
+selections in browser-local history. Browser history MUST store only selected
+prompt text and dates, MUST be bounded, and MUST NOT store document content or
+the writer's answer. Storage failures MUST leave the picker usable. This
+version does not inspect the bodies of other site files.
+
 Search MUST match all query words against command labels, descriptions, syntax,
 and aliases without case sensitivity. Results MUST show the label, description,
 and syntax hint. Empty results MUST explain how to recover.
@@ -19,6 +46,10 @@ add blank lines around their output when surrounding text requires separation.
 The inserted placeholder MUST be selected for replacement. Insertion MUST be one
 undoable editor operation and MUST trigger existing draft saving and rendering.
 The initial version operates on the primary selection.
+
+Prompt commands are an exception to placeholder selection: the caret MUST land
+after the inserted prompt so the writer can begin an answer without replacing
+the question.
 
 The catalog MUST cover every documented custom Markdown family: all admonition
 types, collapsible variants and split layouts; all eight road styles and

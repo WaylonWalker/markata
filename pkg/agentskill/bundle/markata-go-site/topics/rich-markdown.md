@@ -71,6 +71,21 @@ frontmatter.title, avoid duplicating it as the first body H1.
    it; custom `preserve` lists replace the defaults. Verify the *published*
    code.css still has `.md-code-copy` and `.md-code-enhanced` positioning.
 
+## Dropper-hosted STL models
+
+Use Markdown image syntax for STL files on a trusted Dropper host:
+
+```markdown
+![Part name](https://dropper.waylonwalker.com/file/part.stl)
+```
+
+Markata renders a WebP poster from Dropper's preview API. Selecting the poster
+loads the STL and an interactive browser viewer in the same page. Drag or use
+arrow keys to rotate. Scroll or press **+**/**−** to zoom; press **0** to
+reset. The site build and editor preview use the same rendering. Dropper must
+allow the page origin through CORS. Local STL files and files on untrusted
+hosts stay unchanged.
+
 ## Native Markdown tabs
 
 For install alternatives and code examples in different languages, prefer
@@ -282,3 +297,49 @@ Official renderer wheels include readable Lucide/Feather notices in dist-info/li
 Executable installed wheels can render from read-only site-packages. Preserve
 the executable bit when packaging; prefer the persistent Go server for frequent
 interactive renders. See the Python renderer guide for packaging and size details.
+
+## Searchable tables
+
+Wrap one GFM table in `::: md-table` to opt in to reader-side search and a column selector. Ordinary Markdown tables remain sortable without search controls. Keep all data in the Markdown body for static reading and print. Do not use the component for a two-row table when ordinary prose or a comparison is clearer.
+
+## Experimental Kubernetes selector article
+
+For a local fixed-fixture experiment, enable the optional
+`experimental_kubernetes_labs` hook. Use a `k8s-cluster` fence with `name` and
+`fixture: selector-mismatch` or `fixture: selector-match`. Reference that name
+with `cluster` in separate `k8s-view` and `k8s-action` fences. Put the view near
+the evidence it explains. Use `operation: request` or `operation: repair-selector`
+beside the relevant prose. Views of one name share state for that page.
+Use another name for an isolated comparison. Keep the expected outcome in prose.
+Every cluster used by an action needs at least one `k8s-view` or
+`k8s-topology` fence with a start control; a topology fence can start a cluster
+used by a separate action. Unused cluster definitions fail the build. Reload
+the article to reset its clusters. This integration uses root-relative assets
+with the default post template at the site origin root; custom templates and
+URL subpaths are not supported.
+Public author-configurable labs await issue #2279. Use the fixed selector
+article for the exact inline YAML contract. See `docs/guides/kubernetes-selector-lab.md`.
+
+The optional `k8s-topology` fence accepts `cluster` and optional plain-text
+`title`. It has a start control and shows only the adapter's Pod snapshots,
+reported node names, Service selector, endpoint count, and simulated request
+result. Its controls appear below the title and share state with other views and
+actions that name the same cluster. The phase describes routing observation,
+not whole-cluster health. Node count is a summary; do not draw unnamed or apparently empty nodes.
+Selector relationship text is derived from the fixed fixture, not observed Pod
+labels. Endpoint counts do not identify target Pods. Do not describe probes,
+Deployment ownership, events, logs, latency, production metrics, or real
+cluster state unless a future adapter exposes and verifies those fields.
+Topology Send and standalone `k8s-action` request controls use the same
+evidence-based gate. Wait for the observed Service, EndpointSlice, and complete
+Pod snapshot for the fixture. For a matching `app: web` selector, endpoint
+count must equal Ready Pod count. For `app: missing`, zero reported endpoints
+is a valid demonstration of connection refusal. An unready readiness fixture
+can also send when its Pod is observed but not Ready and the endpoint count is
+zero. Keep the visible block reason next to the control, and recheck admission
+at dispatch. Never imply that a prior request result reports the cluster's
+current routing state.
+When the current selector matches `app=web`, Send waits until the endpoint count
+equals the Ready Pod snapshot, including after repair. Keep repair failures
+visible in the action's live status if endpoint convergence fails after the
+selector changes.

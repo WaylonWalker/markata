@@ -16,6 +16,7 @@ import (
 	"github.com/WaylonWalker/markata/pkg/lifecycle"
 	"github.com/WaylonWalker/markata/pkg/models"
 	"github.com/WaylonWalker/markata/pkg/pageweight"
+	"github.com/WaylonWalker/markata/pkg/runtimeenv"
 	"github.com/spf13/cobra"
 )
 
@@ -112,6 +113,7 @@ func init() {
 }
 
 func runBuildCommand(cmd *cobra.Command, args []string) error {
+	managedCacheDir := os.Getenv(runtimeenv.EnvBuilderCleanCacheDir)
 	if err := validateDAGEnvironment(cmd); err != nil {
 		return err
 	}
@@ -134,6 +136,9 @@ func runBuildCommand(cmd *cobra.Command, args []string) error {
 	}
 	if err != nil {
 		return fmt.Errorf("initialization failed: %w", err)
+	}
+	if buildClean && managedCacheDir != "" {
+		m.Config().Extra["cache_dir"] = managedCacheDir
 	}
 	configureLoggerForManager(m)
 

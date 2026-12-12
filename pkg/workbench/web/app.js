@@ -771,8 +771,16 @@ document.querySelector('#create-form').addEventListener('submit',async event => 
     }
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Cannot create this file.');
-    window.MarkataSiteTree?.activate(path);
-    createDialog.close(); location.reload();
+    createDialog.close();
+    try {
+      await workspaceReady;
+      if (!await window.MarkataSiteTree.openCreatedFile(path,title))
+        throw new Error('The editor could not open the new file. Find it in Files.');
+    } catch (openError) {
+      const box=document.querySelector('#error');
+      box.textContent=`Created ${path}, but could not open it: ${openError.message}`;
+      box.hidden=false;
+    }
   } catch (error) { createError.textContent = error.message; createError.hidden = false; }
   finally {submitButton.disabled=false;}
 });

@@ -114,8 +114,11 @@ admonitions, Mermaid, Chart.js, roads, sortable tables, and opt-in checklists. R
 site-dependent link resolution, embeds, image transforms, and other lifecycle
 plugins are outside this API.
 
-Raw authored HTML is disabled by default. Set `unsafe=True` only for trusted
-content. Rich Markdown output is **not an HTML sanitizer**; sanitize untrusted
+Raw authored HTML is disabled by default. In that mode, container attribute
+blocks also drop event handlers, `style`, and script URLs (see
+[Markdown containers](markdown-containers.md#classes-and-attributes)). Set
+`unsafe=True` only for trusted content. Rich Markdown output is **not an HTML
+sanitizer**; sanitize untrusted
 content using your application's policy. Inline styles and scripts also require
 a compatible Content Security Policy. Applications with strict CSP should serve
 assets themselves and apply their own nonce/hash policy to initialization scripts.
@@ -178,6 +181,16 @@ icons, appearance picker, and assets. Applications must explicitly enable
 
 The renderer retains the full pinned `lucide-static` 1.48.0 catalog for offline icon shortcodes.
 This provides consistent icon availability without downloads or a configurable subset.
+
+`render()`, `render_async()`, `RendererPool.render()` and `markata render` expand
+`:lucide-name:` shortcodes themselves, so applications do not need their own
+icon pass or icon data. `Launch :lucide-rocket: now` renders as inline SVG:
+
+```html
+<p>Launch <span class="icon" data-icon="lucide/rocket" aria-hidden="true" …><svg class="lucide lucide-rocket" …>…</svg></span> now</p>
+```
+
+Unknown icon names are left as written.
 The catalog contains 2,118 SVG files: 1,026,506 source bytes, or approximately 0.98 MiB.
 Compressing their concatenated bytes with gzip produces approximately 97 KiB.
 These asset measurements do not measure the catalog's exact contribution to a compiled binary or wheel.
