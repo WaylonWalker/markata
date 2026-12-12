@@ -206,7 +206,13 @@ export function openLab({
         serviceResourceVersionFloor = null;
         serviceObservationSequence = -1;
       } else {
-        if (!service && awaitingFreshEndpointSlice) {
+        const replacedServiceIdentity = service && !sameResourceIdentity(service, value);
+        if (replacedServiceIdentity) {
+          routingGeneration++;
+          awaitingFreshEndpointSlice = true;
+          serviceResourceVersionFloor = numericResourceVersion(value.metadata?.resourceVersion);
+          serviceObservationSequence = sequence;
+        } else if (!service && awaitingFreshEndpointSlice) {
           serviceResourceVersionFloor = numericResourceVersion(value.metadata?.resourceVersion);
           serviceObservationSequence = sequence;
         }

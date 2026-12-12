@@ -54,9 +54,12 @@ observed state.
 Service and EndpointSlice observations belong to a Service lifecycle. A
 Service delete may clear the current Service snapshot and invalidate routing
 only when its UID matches the currently observed Service. A delayed delete for
-an older UID must not remove a replacement Service with the same name. After a
-Service lifecycle change, requests remain unavailable until a fresh
-EndpointSlice observation establishes the current route.
+an older UID must not remove a replacement Service with the same name. A
+Service add or update that reports a different UID also starts a new lifecycle:
+it invalidates EndpointSlice observations from the previous UID immediately,
+even if that UID's delete event has not arrived yet. After any Service
+lifecycle change, requests remain unavailable until a fresh EndpointSlice
+observation establishes the current route.
 
 The typed `deletePod(name)` operation only accepts a Pod name in the current
 observed fixed workload. It waits for the informer delete before resolving;

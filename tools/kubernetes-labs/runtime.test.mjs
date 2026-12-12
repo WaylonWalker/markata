@@ -541,6 +541,7 @@ test("routing stays pending if the EndpointSlice informer has delivered no event
 test("Service and EndpointSlice observations must belong to the current Service lifecycle", async () => {
   const callbacks = new Map();
   const deliveredKinds = [];
+  let fetchCalls = 0;
   const endpointSlice = {
     metadata: {
       namespace: "default",
@@ -571,6 +572,10 @@ test("Service and EndpointSlice observations must belong to the current Service 
         deliveredKinds.push("services");
         callbacks.get("services")("add", service);
       },
+      async fetch() {
+        fetchCalls++;
+        return { status: 200, body: "ok" };
+      },
       async close() {},
     }),
   });
@@ -580,14 +585,19 @@ test("Service and EndpointSlice observations must belong to the current Service 
     assert.equal(lab.state().ready, true, "a later Service event recomputes an already-observed EndpointSlice route");
     assert.equal(lab.state().endpointCount, 1);
 
-    callbacks.get("services")("delete", service);
-    assert.equal(lab.state().ready, false, "Service deletion invalidates route readiness");
+    const recreatedService = { ...service, metadata: { ...service.metadata, uid: "service-uid-2", resourceVersion: "20" } };
+    callbacks.get("services")("add", recreatedService);
+    assert.equal(lab.state().ready, false, "a new Service UID invalidates route readiness before its old delete arrives");
     assert.equal(lab.state().endpointSliceObserved, false, "old slices are not current route evidence");
     assert.equal(lab.state().endpointCount, 0, "old slices do not contribute to current endpoint counts");
 
-    const recreatedService = { ...service, metadata: { ...service.metadata, uid: "service-uid-2", resourceVersion: "20" } };
-    callbacks.get("services")("add", recreatedService);
-    assert.equal(lab.state().ready, false, "re-adding a Service cannot reuse the prior slice snapshot");
+    const pendingRequest = lab.request();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(fetchCalls, 0, "requests do not reach the old route while the new Service awaits a slice");
+
+    callbacks.get("services")("delete", service);
+    assert.equal(lab.state().ready, false, "a delayed old-UID delete leaves the new Service awaiting a slice");
+    assert.deepEqual(lab.resourceSnapshot("services").map(current => current.metadata.uid), ["service-uid-2"]);
 
     callbacks.get("endpointslices")("update", endpointSlice);
     assert.equal(lab.state().ready, false, "an identical delayed event is not fresh evidence");
@@ -599,7 +609,8 @@ test("Service and EndpointSlice observations must belong to the current Service 
     callbacks.get("endpointslices")("update", freshSlice);
     assert.equal(lab.state().ready, true, "a fresh EndpointSlice observation restores route readiness");
     assert.equal(lab.state().endpointCount, 1);
-    callbacks.get("services")("delete", service);
+    assert.deepEqual(await pendingRequest, { status: 200, body: "ok", error: null, code: null });
+    assert.equal(fetchCalls, 1, "the request runs after current EndpointSlice evidence arrives");
     assert.equal(lab.state().ready, true, "a delayed delete for the previous Service UID cannot invalidate its replacement route");
     assert.equal(lab.state().selectorApp, "web");
     assert.equal(lab.state().endpointCount, 1);
