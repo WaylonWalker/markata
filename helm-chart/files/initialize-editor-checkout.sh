@@ -10,6 +10,10 @@ legacy_volume="${7:-/data/legacy-source}"
 checkout="$volume/checkout"
 legacy_backup="$volume/legacy-checkout"
 
+legacy_git() {
+  git -c "safe.directory=$legacy_backup" -C "$legacy_backup" "$@"
+}
+
 if [ -d "$checkout/.git" ] && [ ! -L "$checkout" ]; then
   exit 0
 fi
@@ -52,17 +56,18 @@ else
   git clone --depth="$depth" --branch="$branch" -- "$repository" "$bootstrap/checkout"
 fi
 if [ "$mode" = copy-legacy ]; then
-  if [ "$(git -C "$legacy_backup" branch --show-current)" != "$branch" ]; then
+  if [ "$(legacy_git branch --show-current)" != "$branch" ]; then
     echo "legacy editor branch differs from the configured publication branch" >&2
     exit 1
   fi
   old_ref="refs/markata/legacy/$branch"
-  git -C "$bootstrap/checkout" fetch --no-tags "$legacy_backup" "refs/heads/$branch:$old_ref"
+  git -c "safe.directory=$legacy_backup" \
+    -C "$bootstrap/checkout" fetch --no-tags "$legacy_backup" "refs/heads/$branch:$old_ref"
   base=$(git -C "$bootstrap/checkout" merge-base HEAD "$old_ref")
   paths="$bootstrap/local-paths"
   git -C "$bootstrap/checkout" diff --name-only "$base" "$old_ref" > "$paths"
-  git -C "$legacy_backup" ls-files --modified --deleted --others --exclude-standard >> "$paths"
-  git -C "$legacy_backup" diff --cached --name-only >> "$paths"
+  legacy_git ls-files --modified --deleted --others --exclude-standard >> "$paths"
+  legacy_git diff --cached --name-only >> "$paths"
   sort -u "$paths" > "$bootstrap/unique-paths"
   while IFS= read -r path; do
     [ -n "$path" ] || continue
