@@ -1266,6 +1266,12 @@ func (h *Handler) serveWorkspace(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
+	if h.hostedAuth != nil && (r.URL.Path == "/workspace/publish/commit" ||
+		r.URL.Path == "/workspace/publish/push" ||
+		r.URL.Path == "/workspace/publish/sync") {
+		fail(w, http.StatusForbidden, "hosted editor publishes directly to origin; refresh and use Publish post")
+		return
+	}
 	if r.URL.Path == "/workspace/publish/commit" {
 		h.workspaceWriteMu.Lock()
 		defer h.workspaceWriteMu.Unlock()

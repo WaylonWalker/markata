@@ -48,34 +48,35 @@ const pageWeightReportPath = ".markata/page-weight.json"
 var ErrBuildQueueFull = errors.New("build queue is full")
 
 type Config struct {
-	Host                 string
-	Port                 int
-	SourceDir            string
-	BuilderVersion       string
-	BuilderCommit        string
-	SiteDir              string
-	WorkDir              string
-	ConfigPath           string
-	CacheMount           string
-	HistoryDir           string
-	WatchEnabled         bool
-	AutoBuildOnUpgrade   bool
-	WatchDebounce        time.Duration
-	Fast                 bool
-	SkipPageWeight       bool
-	MermaidMode          string
-	ReleasesKeep         int
-	SuccessfulBuildsKeep int
-	FailedBuildsKeep     int
-	RefreshRunsKeep      int
-	RefreshTasks         []RefreshTaskConfig
-	BuildTimeout         time.Duration
-	TrustedProxyCIDRs    []string
-	AuthHeaders          AuthHeaders
-	PublicAuthOrigin     string
-	PublicOrigin         string
-	PreviewOrigin        string
-	Webhook              WebhookConfig
+	Host                  string
+	Port                  int
+	SourceDir             string
+	BuilderVersion        string
+	BuilderCommit         string
+	SiteDir               string
+	WorkDir               string
+	ConfigPath            string
+	CacheMount            string
+	HistoryDir            string
+	WatchEnabled          bool
+	AutoBuildOnUpgrade    bool
+	WatchDebounce         time.Duration
+	Fast                  bool
+	SkipPageWeight        bool
+	MermaidMode           string
+	ReleasesKeep          int
+	SuccessfulBuildsKeep  int
+	FailedBuildsKeep      int
+	RefreshRunsKeep       int
+	RefreshTasks          []RefreshTaskConfig
+	BuildTimeout          time.Duration
+	TrustedProxyCIDRs     []string
+	AuthHeaders           AuthHeaders
+	PublicAuthOrigin      string
+	PublicOrigin          string
+	PreviewOrigin         string
+	Webhook               WebhookConfig
+	SyncSourceBeforeBuild bool
 }
 
 // WebhookConfig configures a signed GitHub or Forgejo push webhook.
@@ -1061,7 +1062,7 @@ func (s *Service) process(ctx context.Context, req queueRequest) {
 	s.removeQueued(req.ID)
 	switch req.Kind {
 	case "build":
-		if req.SyncSource {
+		if req.SyncSource || s.cfg.SyncSourceBeforeBuild {
 			s.updateRunningPhase("sync source")
 			syncCtx, cancel := context.WithTimeout(ctx, s.cfg.BuildTimeout)
 			changed, err := s.pullSource(syncCtx)
@@ -1070,7 +1071,7 @@ func (s *Service) process(ctx context.Context, req queueRequest) {
 				s.finishWebhookSyncFailure(req, err)
 				return
 			}
-			if !changed {
+			if req.SyncSource && !changed {
 				return
 			}
 		}
