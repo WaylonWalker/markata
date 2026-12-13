@@ -11,6 +11,18 @@ fail() {
   exit 1
 }
 
+run_initializer() {
+  if [ "$(id -u)" -eq 0 ]; then
+    sh "$chart/files/initialize-editor-checkout.sh" "$@"
+  else
+    local test_bin="$tmp_dir/test-bin"
+    mkdir -p "$test_bin"
+    printf '%s\n' '#!/bin/sh' 'exit 0' >"$test_bin/chown"
+    chmod +x "$test_bin/chown"
+    PATH="$test_bin:$PATH" sh "$chart/files/initialize-editor-checkout.sh" "$@"
+  fi
+}
+
 common=(
   --set-string project_identifier=editor-test
   --set builderAdmin.enabled=true
@@ -206,7 +218,7 @@ printf 'new remote version\n' >"$updater/published.md"
 git -C "$updater" commit -qam 'remote update'
 git -C "$updater" push -q
 printf 'new remote version\n' >"$legacy/published.md"
-sh "$chart/files/initialize-editor-checkout.sh" copy-legacy '' "$remote" "$branch" 0 "$editor_volume" "$legacy"
+run_initializer copy-legacy '' "$remote" "$branch" 0 "$editor_volume" "$legacy"
 cmp "$legacy/draft.md" "$editor_volume/checkout/draft.md" || fail "draft was not migrated"
 cmp "$legacy/local.md" "$editor_volume/checkout/local.md" || fail "local-only post was not migrated"
 test "$(git -C "$legacy" rev-parse HEAD)" = "$(git -C "$editor_volume/legacy-checkout" rev-parse HEAD)" || fail "local commits were not backed up"
@@ -215,11 +227,11 @@ if git -C "$editor_volume/checkout" status --short | grep -q 'published.md'; the
   fail "a workspace file already on origin was incorrectly retained as a draft"
 fi
 printf 'new source draft\n' >"$legacy/draft.md"
-sh "$chart/files/initialize-editor-checkout.sh" copy-legacy '' "$remote" "$branch" 0 "$editor_volume" "$legacy"
+run_initializer copy-legacy '' "$remote" "$branch" 0 "$editor_volume" "$legacy"
 grep -q '^unpublished draft$' "$editor_volume/checkout/draft.md" || fail "later bootstrap overwrote the editor draft"
 clone_volume="$tmp_dir/clone-volume"
 mkdir "$clone_volume"
-sh "$chart/files/initialize-editor-checkout.sh" clone '' "$remote" "$branch" 0 "$clone_volume" "$legacy"
+run_initializer clone '' "$remote" "$branch" 0 "$clone_volume" "$legacy"
 test -d "$clone_volume/checkout/.git" || fail "fresh editor clone is not a Git checkout"
 cmp "$legacy/published.md" "$clone_volume/checkout/published.md" || fail "fresh editor clone has the wrong source"
 if test -e "$clone_volume/checkout/draft.md"; then
