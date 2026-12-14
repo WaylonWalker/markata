@@ -6,13 +6,21 @@
 
 {% block body_class %}layout layout--bare{% endblock %}
 
+{% block meta %}
+{{ block.Super() }}
+{% if post.Extra.has_kubernetes_lab and body and '<markata-k8s-' in body %}
+<link rel="stylesheet" href="/assets/kubernetes-lab/article.css">
+<script type="module" src="/assets/kubernetes-lab/article.mjs"></script>
+{% endif %}
+{% endblock %}
+
 {% block header %}
 {# No header in bare layout #}
 {% endblock %}
 
 {% block main %}
 <main class="layout-content layout-content--bare" id="main-content" tabindex="-1" style="--content-max-width: {{ config.layout.bare.content_max_width | default:'100%' }}">
-    <div class="post-content{% if post.css_class %} {{ post.css_class }}{% endif %}">
+    <div class="post-content{% if post.css_class %} {{ post.css_class }}{% endif %}"{% if post.Extra.has_kubernetes_lab %} data-markata-k8s-scope{% endif %}>
         {{ body | safe }}
     </div>
 </main>

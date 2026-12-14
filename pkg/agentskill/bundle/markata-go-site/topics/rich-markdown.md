@@ -94,6 +94,12 @@ same-node sharing. No authored workload data, images, paths or commands.
 Reset awaits teardown; hosts dispose only the exact outer scope. Standalone
 rendering still diagnoses this fence as unsupported. See the volume lab guide.
 
+Site labs run on posts and every built-in layout (`docs`, `blog`, `landing`,
+`bare`). A custom page template must copy the `post.html` host block: the
+`data-markata-k8s-scope` attribute on the body wrapper when
+`post.Extra.has_kubernetes_lab` is set, and the two `/assets/kubernetes-lab/`
+assets in `meta` after `{{ block.Super() }}`. Otherwise controls stay inert.
+
 The experimental site hook and standalone renderer are separate opt-ins.
 Standalone Go rendering defaults to inert `k8s-*` code; Go hosts can choose
 `StandaloneOptions.KubernetesLabs: "static"` for read-only fixture descriptions
