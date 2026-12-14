@@ -1313,6 +1313,26 @@ th, td {
   transform: translateX(-50%);
 }
 
+/* A sidebar or table of contents shares the row on wide screens, so the
+   viewport-centered breakout would slide under it. Keep tables in the column:
+   headers wrap at spaces, and a table that still needs room scrolls. */
+@media (min-width: 1025px) {
+  .layout-container:has(> .layout-sidebar, > .layout-toc) .post-content > table {
+    display: block;
+    left: auto;
+    width: max-content;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
+    transform: none;
+  }
+
+  .layout-container:has(> .layout-sidebar, > .layout-toc) .post-content > table th {
+    white-space: normal;
+  }
+}
+
 /* Keep table values intact; the table itself scrolls when its columns need room. */
 .post-content :is(th, td) {
   overflow-wrap: normal;
