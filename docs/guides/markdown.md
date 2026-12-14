@@ -496,6 +496,12 @@ numeric values sort numerically, and empty cells stay at the end. The sorting
 controls are keyboard accessible. The small sorting script is loaded only on
 pages that contain a header table.
 
+On pages without a sidebar, tables grow wider than the text column, up to
+1200px or the window width. On wide screens with a docs sidebar or table of
+contents, tables stay inside the text column so they never cover the
+navigation. There, headers wrap between words. A table that still does not
+fit scrolls sideways inside the column, not the whole page.
+
 **Input:**
 
 ```markdown

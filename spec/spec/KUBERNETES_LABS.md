@@ -750,6 +750,11 @@ DOM element, not the attribute value. A host inserting several documents MUST
 preserve a separate root for each and MUST NOT nest scope roots. No `<article>`
 wrapper or page-navigation event is required for correctness.
 
+In site builds, `post.html` and every built-in layout template (`docs`,
+`blog`, `landing` and `bare`, in both template trees) are hosts. Each marks
+its content container as the scope root and loads `article.css` and
+`article.mjs` only when the post sets `has_kubernetes_lab`.
+
 Hosts sanitizing interactive renderer output MUST preserve this contract:
 
 | Surface | Elements / attributes |
