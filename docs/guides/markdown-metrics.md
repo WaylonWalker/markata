@@ -38,6 +38,19 @@ numbers `data-value` and `data-max` where max is positive and
 0 ≤ value ≤ max. They also **require** a descriptive `data-label`, which
 becomes the accessible label on the native HTML element.
 
+`data-label` is read aloud by screen readers, but it is **not shown** on the
+page. The visible caption is the container content, and the gauge does not
+print its value or percent. Put the label and the number you want readers to
+see in the content:
+
+````markdown
+::: md-progress {data-value="93" data-max="100" data-label="Units this quarter"}
+
+**Units this quarter:** 51,880 of 56,000 units (93%)
+
+:::
+````
+
 When an attribute is missing or invalid, the container still renders its
 Markdown body normally and no graphical gauge is added. The text should
 always include the exact value so the page is understandable in text-only
@@ -112,7 +125,8 @@ A sparkline shows the shape of a series next to the number it explains.
 Give `data-values` as two or more finite numbers, separated by spaces or
 commas, and a descriptive `data-label`. The line is drawn at build time as an
 inline SVG, so it needs no JavaScript. The Markdown body stays as a visible
-caption.
+caption. As with gauges, `data-label` is only read aloud; write the visible
+caption in the content.
 
 ````markdown
 ::: md-stat {data-tone="success"}

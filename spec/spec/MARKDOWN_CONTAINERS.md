@@ -189,6 +189,17 @@ monospace kickers. `::: md-grid pending` gives cards dashed borders, transparent
 backgrounds and muted icons. These features MUST work without JavaScript and
 respect reduced-motion preferences.
 
+## Gauges
+
+`::: md-meter` and `::: md-progress` with finite `data-value` and `data-max`
+(0 ≤ value ≤ max, max > 0) and a nonempty `data-label` MUST render a native
+`<meter>` or `<progress>` element as the first child of the container. The
+element MUST carry the canonical numbers as `value` and `max` and the escaped
+`data-label` as `aria-label`. `data-label` MUST NOT be rendered as visible
+text: the visible caption is the container body, which MUST render unchanged.
+Authors who want the label or the value shown MUST write it in the body. With
+invalid or missing data, no element is emitted and the body renders unchanged.
+
 ## Sparklines
 
 `::: md-sparkline` with a `data-values` attribute of 2–500 finite numbers
@@ -206,7 +217,8 @@ decimals. Finite input values MUST produce finite coordinates even when the
 series range exceeds the largest representable float.
 
 The SVG `aria-label` MUST be `<label>: <n> points from <first> to <last>, low
-<low>, high <high>`, HTML-escaped. With invalid, missing or unlabeled data, no
+<low>, high <high>`, HTML-escaped. As with gauges, `data-label` MUST NOT be
+rendered as visible text. With invalid, missing or unlabeled data, no
 SVG is emitted and the container body MUST render unchanged. Other containers
 MUST NOT emit a sparkline, even with the same attributes. The default theme
 colors the line with `data-tone` like the other reporting components. It MUST
