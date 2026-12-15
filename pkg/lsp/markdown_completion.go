@@ -52,7 +52,7 @@ var containerAttributes = []markdownSuggestion{
 	{"data-columns", "data-columns", "Grid columns: 2, 3, or 4"},
 	{"data-direction", "data-direction", "Connector direction"},
 	{"data-gap", "data-gap", "Grid or stack spacing"},
-	{"data-label", "data-label", "Accessible label"},
+	{"data-label", "data-label", "Screen-reader label; only md-terminal shows it"},
 	{"data-max", "data-max", "Meter maximum"},
 	{"data-size", "data-size", "Icon size"},
 	{"data-tone", "data-tone", "Status color"},
