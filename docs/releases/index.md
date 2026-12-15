@@ -12,6 +12,9 @@ readers, and links to the original source and downloadable release.
 
 ## Recent releases
 
+- [v0.16.1 — Labs in Every Layout](/docs/releases/v0-16-1/) — Kubernetes
+  labs in every built-in layout, tables clear of the sidebar, and separate
+  hosted editor checkouts.
 - [v0.16.0 — Interactive Markdown and Safer Embedding](/docs/releases/v0-16-0/)
   — experimental Kubernetes lessons, native Mermaid SVG, warm renderer pools,
   and isolated editor publishing.
