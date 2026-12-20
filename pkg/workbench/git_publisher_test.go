@@ -595,6 +595,22 @@ func assertOriginUnchanged(t *testing.T, f hostilePublisherFixture) {
 	}
 }
 
+func TestGitPublisherPushesValidCandidate(t *testing.T) {
+	f := newHostilePublisherFixture(t)
+	request := gitPublisherCandidateRequest{
+		Branch: publisherTestBranch,
+		Commit: f.commit,
+		Path:   "posts/one.md",
+		Blob:   isolatedGit(t, f.checkout, "rev-parse", f.commit+":posts/one.md"),
+	}
+	if err := f.service.pushCandidate(context.Background(), request); err != nil {
+		t.Fatalf("pushCandidate() error = %v", err)
+	}
+	if got := isolatedGit(t, f.bare, "rev-parse", publisherTestBranch); got != f.commit {
+		t.Fatalf("origin head = %s, want %s", got, f.commit)
+	}
+}
+
 func TestGitPublisherCandidateIgnoresCheckoutReplacementRefs(t *testing.T) {
 	f := newHostilePublisherFixture(t)
 	smuggled, blob := smuggledCandidateForTest(t, f, f.parent)

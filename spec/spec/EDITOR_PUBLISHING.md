@@ -481,7 +481,8 @@ are editor-writable and could otherwise show verification a different commit
 graph. Every publisher Git command MUST also set `GIT_NO_REPLACE_OBJECTS=1` and
 `GIT_GRAFT_FILE=/dev/null`. Remaining local plumbing in the checkout
 (`rev-parse`, `symbolic-ref`, `config --get`, `update-ref`) MUST NOT contact a
-remote.
+remote. The publisher MUST parse Git stdout independently of stderr diagnostics
+and treat a nonzero exit status as a failed command.
 
 The publisher MUST log each accepted or rejected push with the branch, short
 commit ID, and outcome. Logs MUST NOT include document source, authentication
