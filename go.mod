@@ -38,7 +38,7 @@ require (
 	github.com/zkrebbekx/go-mermaid v0.1.6
 	go.abhg.dev/goldmark/anchor v0.2.0
 	golang.org/x/crypto v0.60.0
-	golang.org/x/image v0.48.0
+	golang.org/x/image v0.49.0
 	golang.org/x/net v0.64.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
