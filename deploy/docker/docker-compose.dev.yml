@@ -7,7 +7,7 @@
 
 services:
   markata:
-    image: golang:1.22-alpine
+    image: golang:1.27-alpine
     working_dir: /site
     volumes:
       # Mount your site content

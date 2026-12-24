@@ -27,7 +27,10 @@ Without a config file, build and serve use built-in defaults plus
 run `markata-go config init` to create a local one. The default output directory
 is `output/`. Builds read settings only from the `[markata-go]` table; if
 `config get` warns that a key is set at the top level, move it under
-`[markata-go]`. `config set` edits a TOML value in place and keeps comments.
+`[markata-go]`. `config set` edits a scalar or string-list value in place and
+keeps comments; use `feeds[0].title` (not `feeds.title`) for list entries. If
+it stops because the change would rewrite a commented file, edit the file by
+hand rather than passing `--reformat`, unless losing comments is acceptable.
 
 ## High-Value Commands
 

@@ -58,8 +58,8 @@ jobs:
 
       - name: Install markata-go
         run: |
-          wget -qO- "https://github.com/WaylonWalker/markata-go/releases/latest/download/markata-go_linux_x86_64.tar.gz" | tar xz
-          sudo mv markata-go /usr/local/bin/
+          curl -fsSL https://markata.dev/install.sh | MARKATA_INSTALL_DIR="$HOME/.local/bin" bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Build site
         run: markata-go build --clean
@@ -168,8 +168,8 @@ jobs:
 
       - name: Install markata-go
         run: |
-          wget -qO- "https://github.com/WaylonWalker/markata-go/releases/latest/download/markata-go_linux_x86_64.tar.gz" | tar xz
-          sudo mv markata-go /usr/local/bin/
+          curl -fsSL https://markata.dev/install.sh | MARKATA_INSTALL_DIR="$HOME/.local/bin" bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Build site
         run: markata-go build --clean
@@ -226,8 +226,8 @@ jobs:
 
       - name: Install markata-go
         run: |
-          wget -qO- "https://github.com/WaylonWalker/markata-go/releases/latest/download/markata-go_linux_x86_64.tar.gz" | tar xz
-          sudo mv markata-go /usr/local/bin/
+          curl -fsSL https://markata.dev/install.sh | MARKATA_INSTALL_DIR="$HOME/.local/bin" bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Build site
         run: markata-go build --clean
@@ -271,8 +271,8 @@ jobs:
 
       - name: Install markata-go
         run: |
-          wget -qO- "https://github.com/WaylonWalker/markata-go/releases/latest/download/markata-go_linux_x86_64.tar.gz" | tar xz
-          sudo mv markata-go /usr/local/bin/
+          curl -fsSL https://markata.dev/install.sh | MARKATA_INSTALL_DIR="$HOME/.local/bin" bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Build site
         run: markata-go build --clean
@@ -345,8 +345,8 @@ jobs:
 
       - name: Install markata-go
         run: |
-          wget -qO- "https://github.com/WaylonWalker/markata-go/releases/latest/download/markata-go_linux_x86_64.tar.gz" | tar xz
-          sudo mv markata-go /usr/local/bin/
+          curl -fsSL https://markata.dev/install.sh | MARKATA_INSTALL_DIR="$HOME/.local/bin" bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Build site
         run: markata-go build --clean
@@ -450,8 +450,8 @@ jobs:
 
       - name: Install markata-go
         run: |
-          wget -qO- "https://github.com/WaylonWalker/markata-go/releases/latest/download/markata-go_linux_x86_64.tar.gz" | tar xz
-          sudo mv markata-go /usr/local/bin/
+          curl -fsSL https://markata.dev/install.sh | MARKATA_INSTALL_DIR="$HOME/.local/bin" bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Determine environment
         id: env
@@ -534,18 +534,19 @@ Speed up builds by caching dependencies and build artifacts.
 ### Cache markata-go Binary
 
 ```yaml
-- name: Cache markata-go
+- name: Cache markata
   id: cache-markata
   uses: actions/cache@v4
   with:
-    path: /usr/local/bin/markata-go
-    key: markata-go-${{ runner.os }}-v0.1.0
+    path: ~/.markata/bin
+    key: markata-${{ runner.os }}-v0.16.1
 
-- name: Install markata-go
+- name: Install markata
   if: steps.cache-markata.outputs.cache-hit != 'true'
-  run: |
-    wget -qO- "https://github.com/WaylonWalker/markata-go/releases/download/v0.1.0/markata-go_0.1.0_linux_x86_64.tar.gz" | tar xz
-    sudo mv markata-go /usr/local/bin/
+  run: curl -fsSL https://markata.dev/install.sh | MARKATA_VERSION=v0.16.1 MARKATA_INSTALL_DIR="$HOME/.markata/bin" bash
+
+- name: Add markata to PATH
+  run: echo "$HOME/.markata/bin" >> "$GITHUB_PATH"
 ```
 
 ### Cache Go Modules (if building from source)
@@ -554,7 +555,7 @@ Speed up builds by caching dependencies and build artifacts.
 - name: Setup Go
   uses: actions/setup-go@v5
   with:
-    go-version: '1.22'
+    go-version: '1.27'
     cache: true
 
 - name: Install markata-go
@@ -587,18 +588,29 @@ jobs:
         with:
           fetch-depth: 0  # Full history for git dates
 
-      - name: Cache markata-go
-        id: cache-markata
-        uses: actions/cache@v4
-        with:
-          path: /usr/local/bin/markata-go
-          key: markata-go-${{ runner.os }}-v0.1.0
+      - name: Cache markata
 
-      - name: Install markata-go
+        id: cache-markata
+
+        uses: actions/cache@v4
+
+        with:
+
+          path: ~/.markata/bin
+
+          key: markata-${{ runner.os }}-v0.16.1
+
+
+      - name: Install markata
+
         if: steps.cache-markata.outputs.cache-hit != 'true'
-        run: |
-          wget -qO- "https://github.com/WaylonWalker/markata-go/releases/download/v0.1.0/markata-go_0.1.0_linux_x86_64.tar.gz" | tar xz
-          sudo mv markata-go /usr/local/bin/
+
+        run: curl -fsSL https://markata.dev/install.sh | MARKATA_VERSION=v0.16.1 MARKATA_INSTALL_DIR="$HOME/.markata/bin" bash
+
+
+      - name: Add markata to PATH
+
+        run: echo "$HOME/.markata/bin" >> "$GITHUB_PATH"
 
       - name: Build site
         run: markata-go build --clean

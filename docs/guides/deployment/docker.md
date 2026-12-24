@@ -210,7 +210,7 @@ Build the site inside Docker for fully reproducible builds.
 
 ```dockerfile
 # Stage 1: Build the site
-FROM golang:1.22-alpine AS builder
+FROM golang:1.27-alpine AS builder
 
 # Install git (needed for go install)
 RUN apk add --no-cache git
@@ -310,7 +310,7 @@ version: '3.8'
 
 services:
   dev:
-    image: golang:1.22-alpine
+    image: golang:1.27-alpine
     working_dir: /site
     volumes:
       - .:/site

@@ -62,7 +62,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
+          go-version: '1.27'
           cache: true
 
       - name: Install markata-go
@@ -207,7 +207,7 @@ Ensure Go is set up correctly in your workflow:
 - name: Setup Go
   uses: actions/setup-go@v5
   with:
-    go-version: '1.22'
+    go-version: '1.27'
     cache: true
 
 - name: Install markata-go
@@ -290,7 +290,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
+          go-version: '1.27'
 
       - name: Build
         run: |

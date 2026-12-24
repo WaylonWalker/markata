@@ -49,7 +49,7 @@ Set these options:
 
 **Build Command:**
 ```bash
-curl -sSL https://go.dev/dl/go1.22.0.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata/cmd/markata@latest && ~/go/bin/markata build --clean
+curl -sSL https://go.dev/dl/go1.27.3.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata/cmd/markata@latest && ~/go/bin/markata build --clean
 ```
 
 ### Step 3: Set Environment Variables
@@ -70,7 +70,7 @@ Create `vercel.json` in your repository root for more control:
 
 ```json
 {
-  "buildCommand": "curl -sSL https://go.dev/dl/go1.22.0.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata/cmd/markata@latest && ~/go/bin/markata build --clean",
+  "buildCommand": "curl -sSL https://go.dev/dl/go1.27.3.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata/cmd/markata@latest && ~/go/bin/markata build --clean",
   "outputDirectory": "output",
   "installCommand": "echo 'No npm dependencies'",
   "framework": null,
@@ -263,7 +263,7 @@ The build command needs to install Go first. Ensure your build command is correc
 
 ```json
 {
-  "buildCommand": "curl -sSL https://go.dev/dl/go1.22.0.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata/cmd/markata@latest && ~/go/bin/markata build --clean"
+  "buildCommand": "curl -sSL https://go.dev/dl/go1.27.3.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata/cmd/markata@latest && ~/go/bin/markata build --clean"
 }
 ```
 

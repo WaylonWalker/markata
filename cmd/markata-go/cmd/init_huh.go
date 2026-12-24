@@ -951,9 +951,14 @@ func newEnabledDisabledSelect(title, description string, value *bool) *huh.Selec
 
 // createFirstPost writes posts/<slug>.md for a new project. Both init
 // wizards use it, so the post gets the title the user entered (not the site
-// title) and the same published frontmatter that `new` writes.
+// title) and is published (title, slug, date, published: true, draft: false,
+// tags, description). A title with no ASCII letters or digits, such as
+// "日本語", gets the slug "first-post" instead of an empty file name.
 func createFirstPost(postTitle string, force bool) error {
 	slug := generateSlug(postTitle)
+	if slug == "" {
+		slug = "first-post"
+	}
 	fullPath := filepath.Join("posts", slug+".md")
 
 	// Check if file already exists

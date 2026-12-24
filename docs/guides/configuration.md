@@ -2702,7 +2702,9 @@ markata-go config set url "https://example.com"
 markata-go config set glob.patterns '["posts/**/*.md", "pages/**/*.md"]'
 ```
 
-`config set` preserves file permissions for TOML, YAML, and JSON files. In TOML, setting a string, boolean, number, or list of strings changes only that value, so comments, blank lines, and key order stay intact. Settings live under `[markata-go]`: `config get` and `config set` also find a key written at the top level of the file, update it in place, and warn that builds ignore it until you move it under `[markata-go]`.
+`config set` preserves file permissions for TOML, YAML, and JSON files. Setting a string, boolean, number, or list of strings changes only that value, so comments, blank lines, and key order stay intact. It refuses paths that would delete or retype settings, such as `feeds.title` when `feeds` is a list (use `feeds[0].title`). If a change can only be made by rewriting a commented file, it stops and suggests `--reformat`.
+
+Settings live under `[markata-go]`. `config get` also finds a key written at the top level of the file and warns that builds ignore it. `config set` writes into `[markata-go]` when the file has that table, and updates a top-level key in place only in a file with no `[markata-go]` table.
 
 ### `config validate`
 

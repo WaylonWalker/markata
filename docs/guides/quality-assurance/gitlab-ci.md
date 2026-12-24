@@ -92,7 +92,7 @@ stages:
 
 variables:
   SITE_URL: https://example.com
-  GO_VERSION: "1.22"
+  GO_VERSION: "1.27"
 
 default:
   image: golang:${GO_VERSION}-alpine
@@ -123,7 +123,7 @@ stages:
   - build
 
 variables:
-  GO_VERSION: "1.22"
+  GO_VERSION: "1.27"
 
 build:
   stage: build
@@ -151,7 +151,7 @@ build:
 ```yaml
 build:
   stage: build
-  image: golang:1.22-alpine
+  image: golang:1.27-alpine
   
   before_script:
     - go install github.com/WaylonWalker/markata/cmd/markata@latest
@@ -375,7 +375,7 @@ stages:
   - deploy
 
 variables:
-  GO_VERSION: "1.22"
+  GO_VERSION: "1.27"
   NODE_VERSION: "20"
   SITE_URL: https://example.com
 
@@ -560,7 +560,7 @@ variables:
 
 build:
   stage: build
-  image: golang:1.22-alpine
+  image: golang:1.27-alpine
   
   cache:
     key: go-modules-$CI_COMMIT_REF_SLUG

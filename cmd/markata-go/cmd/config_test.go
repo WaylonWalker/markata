@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -29,6 +30,8 @@ func TestParseValue(t *testing.T) {
 		{"int negative", "-5", -5},
 		{"float", "3.14", 3.14},
 		{"json array", `["a", "b", "c"]`, []interface{}{"a", "b", "c"}},
+		{"json integer array", `[1, 2]`, []interface{}{int64(1), int64(2)}},
+		{"json mixed number array", `[1, 2.5]`, []interface{}{int64(1), 2.5}},
 		{"json object", `{"key": "value"}`, map[string]interface{}{"key": "value"}},
 		{"string that looks like number", "007", 7}, // Note: leading zeros are parsed as int
 		{"url", "https://example.com", "https://example.com"},
@@ -46,7 +49,7 @@ func TestParseValue(t *testing.T) {
 					t.Errorf("parseValue(%q) = %T, want []interface{}", tt.input, got)
 					return
 				}
-				if len(gotSlice) != len(expected) {
+				if !reflect.DeepEqual(gotSlice, expected) {
 					t.Errorf("parseValue(%q) = %v, want %v", tt.input, got, tt.expected)
 				}
 			case map[string]interface{}:
@@ -181,7 +184,7 @@ concurrency = 2
 			format:        formatYAML,
 			key:           "title",
 			value:         "New Title",
-			checkContains: "title: New Title",
+			checkContains: `title: "New Title"`,
 		},
 		{
 			name:           "set json bool",

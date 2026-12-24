@@ -13,7 +13,7 @@ NC='\033[0m' # No Color
 # Configuration
 SITE_DIR="${SITE_DIR:-/var/www/mysite}"
 SITE_URL="${SITE_URL:-https://example.com}"
-GO_VERSION="${GO_VERSION:-1.22.0}"
+GO_VERSION="${GO_VERSION:-1.27.3}"
 SERVICE_USER="${SERVICE_USER:-markata}"
 
 echo -e "${GREEN}markata-go systemd Installation Script${NC}"

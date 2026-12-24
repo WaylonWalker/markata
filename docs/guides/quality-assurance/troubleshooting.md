@@ -663,10 +663,12 @@ jobs:
           path: output/
 ```
 
-**GitLab CI:**
+**GitLab CI** (GitLab Pages needs `public/`, so build into it with `-o public`):
 
 ```yaml
 build:
+  script:
+    - markata build --clean -o public
   artifacts:
     paths:
       - public/

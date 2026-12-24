@@ -42,14 +42,13 @@ stages:
   - deploy
 
 variables:
-  MARKATA_VERSION: "0.1.0"
+  MARKATA_VERSION: "v0.16.1"
 
 build:
   stage: build
   before_script:
-    - apk add --no-cache wget tar
-    - wget -qO- "https://github.com/WaylonWalker/markata-go/releases/download/v${MARKATA_VERSION}/markata-go_${MARKATA_VERSION}_linux_x86_64.tar.gz" | tar xz
-    - mv markata-go /usr/local/bin/
+    - apk add --no-cache bash curl
+    - curl -fsSL https://markata.dev/install.sh | bash
   script:
     - markata-go build --clean -o public
   artifacts:
@@ -100,16 +99,15 @@ The key requirements:
 
 ```yaml
 variables:
-  MARKATA_VERSION: "0.1.0"
+  MARKATA_VERSION: "v0.16.1"
   SITE_URL: "https://mygroup.gitlab.io/myproject"
 
 build:
   stage: build
   image: alpine:latest
   before_script:
-    - apk add --no-cache wget tar
-    - wget -qO- "https://github.com/WaylonWalker/markata-go/releases/download/v${MARKATA_VERSION}/markata-go_${MARKATA_VERSION}_linux_x86_64.tar.gz" | tar xz
-    - mv markata-go /usr/local/bin/
+    - apk add --no-cache bash curl
+    - curl -fsSL https://markata.dev/install.sh | bash
   script:
     - MARKATA_GO_URL=$SITE_URL markata-go build --clean -o public
   artifacts:
@@ -182,7 +180,7 @@ stages:
   - deploy
 
 variables:
-  MARKATA_VERSION: "0.1.0"
+  MARKATA_VERSION: "v0.16.1"
   # Cache configuration
   GOPATH: ${CI_PROJECT_DIR}/.go
 
@@ -195,11 +193,10 @@ cache:
 # Reusable template for markata-go setup
 .markata-setup: &markata-setup
   before_script:
-    - apk add --no-cache wget tar
+    - apk add --no-cache bash curl
     - |
-      if [ ! -f /usr/local/bin/markata-go ]; then
-        wget -qO- "https://github.com/WaylonWalker/markata-go/releases/download/v${MARKATA_VERSION}/markata-go_${MARKATA_VERSION}_linux_x86_64.tar.gz" | tar xz
-        mv markata-go /usr/local/bin/
+      if [ ! -f /usr/local/bin/markata ]; then
+        curl -fsSL https://markata.dev/install.sh | bash
       fi
 
 # Validate configuration
@@ -286,15 +283,14 @@ stages:
   - deploy
 
 variables:
-  MARKATA_VERSION: "0.1.0"
+  MARKATA_VERSION: "v0.16.1"
 
 .build-template: &build-template
   stage: build
   image: alpine:latest
   before_script:
-    - apk add --no-cache wget tar
-    - wget -qO- "https://github.com/WaylonWalker/markata-go/releases/download/v${MARKATA_VERSION}/markata-go_${MARKATA_VERSION}_linux_x86_64.tar.gz" | tar xz
-    - mv markata-go /usr/local/bin/
+    - apk add --no-cache bash curl
+    - curl -fsSL https://markata.dev/install.sh | bash
   script:
     - markata-go build --clean -o public
 
@@ -364,16 +360,15 @@ stages:
   - cleanup
 
 variables:
-  MARKATA_VERSION: "0.1.0"
+  MARKATA_VERSION: "v0.16.1"
 
 # Build for merge request review
 build:review:
   stage: build
   image: alpine:latest
   before_script:
-    - apk add --no-cache wget tar
-    - wget -qO- "https://github.com/WaylonWalker/markata-go/releases/download/v${MARKATA_VERSION}/markata-go_${MARKATA_VERSION}_linux_x86_64.tar.gz" | tar xz
-    - mv markata-go /usr/local/bin/
+    - apk add --no-cache bash curl
+    - curl -fsSL https://markata.dev/install.sh | bash
   script:
     - MARKATA_GO_URL="https://${CI_PROJECT_NAMESPACE}.gitlab.io/-/${CI_PROJECT_NAME}/-/jobs/${CI_JOB_ID}/artifacts/public" markata-go build --clean -o public
   artifacts:
@@ -423,27 +418,23 @@ For more robust review apps, consider deploying to external services like Netlif
 
 ```yaml
 variables:
-  MARKATA_VERSION: "0.1.0"
+  MARKATA_VERSION: "v0.16.1"
 
 cache:
-  key: markata-go-${MARKATA_VERSION}
+  key: markata-${MARKATA_VERSION}
   paths:
-    - .cache/markata-go
+    - .cache/markata-bin
 
 build:
   stage: build
   image: alpine:latest
   before_script:
-    - mkdir -p .cache
     - |
-      if [ -f .cache/markata-go ]; then
-        cp .cache/markata-go /usr/local/bin/
-      else
-        apk add --no-cache wget tar
-        wget -qO- "https://github.com/WaylonWalker/markata-go/releases/download/v${MARKATA_VERSION}/markata-go_${MARKATA_VERSION}_linux_x86_64.tar.gz" | tar xz
-        cp markata-go .cache/
-        mv markata-go /usr/local/bin/
+      if [ ! -x .cache/markata-bin/markata ]; then
+        apk add --no-cache bash curl
+        curl -fsSL https://markata.dev/install.sh | MARKATA_INSTALL_DIR="$PWD/.cache/markata-bin" bash
       fi
+    - export PATH="$PWD/.cache/markata-bin:$PATH"
   script:
     - markata-go build --clean -o public
 ```
@@ -464,7 +455,7 @@ cache:
 
 build:
   stage: build
-  image: golang:1.22
+  image: golang:1.27
   script:
     - |
       if [ ! -f ${GOPATH}/bin/markata-go ]; then
@@ -577,12 +568,11 @@ Create a custom Docker image for faster builds:
 # Dockerfile
 FROM alpine:latest
 
-ARG MARKATA_VERSION=0.1.0
+ARG MARKATA_VERSION=v0.16.1
 
-RUN apk add --no-cache wget tar ca-certificates \
-    && wget -qO- "https://github.com/WaylonWalker/markata-go/releases/download/v${MARKATA_VERSION}/markata-go_${MARKATA_VERSION}_linux_x86_64.tar.gz" | tar xz \
-    && mv markata-go /usr/local/bin/ \
-    && apk del wget tar
+RUN apk add --no-cache bash curl ca-certificates \
+    && curl -fsSL https://markata.dev/install.sh | MARKATA_VERSION="${MARKATA_VERSION}" bash \
+    && apk del bash curl
 
 ENTRYPOINT ["markata-go"]
 ```
@@ -602,7 +592,7 @@ build:
 ```yaml
 build:
   stage: build
-  image: golang:1.22-alpine
+  image: golang:1.27-alpine
   before_script:
     - go install github.com/WaylonWalker/markata/cmd/markata@latest
   script:

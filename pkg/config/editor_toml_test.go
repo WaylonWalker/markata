@@ -23,9 +23,9 @@ palette = "light"
 		t.Fatalf("ParseKeyPath error: %v", err)
 	}
 	path = normalizeConfigPath(path)
-	updated, err := setTomlValue(input, path, "dark")
-	if err != nil {
-		t.Fatalf("setTomlValue error: %v", err)
+	updated, ok := editTomlInPlace(input, path, "dark")
+	if !ok {
+		t.Fatal("editTomlInPlace found no edit")
 	}
 	result := string(updated)
 	if !containsAll(result, []string{"# keep me", "palette = \"dark\""}) || strings.Contains(result, "light") || strings.Count(result, "[markata-go.theme]") != 1 {

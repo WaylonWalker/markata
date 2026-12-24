@@ -52,7 +52,7 @@ Click **Advanced** and add:
 
 | Key | Value |
 |-----|-------|
-| `GO_VERSION` | `1.22` |
+| `GO_VERSION` | `1.27` |
 | `MARKATA_GO_URL` | `https://your-site.netlify.app` |
 
 ### Step 4: Deploy
@@ -69,7 +69,7 @@ For more control, create `netlify.toml` in your repository root:
   publish = "output"
 
 [build.environment]
-  GO_VERSION = "1.22"
+  GO_VERSION = "1.27"
   MARKATA_GO_URL = "https://your-site.netlify.app"
 
 # Production context
@@ -250,7 +250,7 @@ Ensure `GO_VERSION` is set in environment variables:
 
 ```toml
 [build.environment]
-  GO_VERSION = "1.22"
+  GO_VERSION = "1.27"
 ```
 
 ### Build Timeout

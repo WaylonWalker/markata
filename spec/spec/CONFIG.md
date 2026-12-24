@@ -642,8 +642,8 @@ Behavior:
   the namespace), it prints that top-level value and warns on stderr that
   builds read only the namespace, so the value has no effect.
 - Index paths such as `feeds[0].title` address an array of tables.
-- Uses tree-sitter parsing for TOML/YAML in CGO-enabled builds to locate byte ranges without reformatting.
-- CGO-disabled builds parse TOML/YAML via full decode.
+- Values are read from the decoded file, so comments (including a trailing
+  `# comment` after a value) never affect the result.
 - JSON output may be re-emitted for structured values.
 ["**/*.md"]
 ```
@@ -659,20 +659,35 @@ $ my-ssg config set glob.patterns '["posts/*.md", "pages/*.md"]'
 
 Behavior:
 
-- The key is written under the tool namespace. If the key is absent there but
-  already set at the top level of the file, that top-level value is updated in
-  place (with the same stderr warning as `config get`); `config set` never adds
-  a second copy of a key.
-- TOML keys under the namespace with a string, boolean, number, or string-list
-  value are edited line by line in every build (CGO or not): only the value
-  changes, and comments, blank lines, and key order stay. The edit is
-  re-parsed and must differ from the original only by that value.
-- Other TOML edits (index paths, mixed arrays, inline tables) use tree-sitter
-  byte-range edits in CGO-enabled builds. If an edit does not decode to
-  exactly the requested change, the document is re-encoded instead, which
-  drops comments; `config set` never writes a file that fails to parse.
-- YAML is updated with byte-range edits in CGO-enabled builds; CGO-disabled
-  builds re-emit YAML with the standard encoder.
+- Where the value goes: under the tool namespace. Only when the file has no
+  `[markata-go]` table at all and already sets the key at the top level is
+  that top-level value updated in place, with the same stderr warning as
+  `config get`. When the file has a `[markata-go]` table and a stray
+  top-level copy of the key, the value is written into the table and a
+  warning says the top-level line is ignored and can be removed. `config set`
+  never adds a second copy of a key in the same table.
+- `config set` never deletes or changes the kind of existing data. It fails
+  with an error that names the right path, and writes nothing, when the path
+  goes through a scalar (`title.sub`), through a list without an index
+  (`feeds.title` when `feeds` is a list of tables: use `feeds[0].title`),
+  uses an index outside the existing entries (new entries are added by hand),
+  or would replace a table or a list of tables with a scalar.
+- Edits are tried in this order, and each result must re-parse to the
+  original document with only the one value changed (integers and floats are
+  kept apart in TOML and YAML):
+  1. TOML and YAML keys under the namespace with a string, boolean, number,
+     or string-list value are edited line by line in every build (CGO or
+     not): only the value changes, and comments (including a trailing comment
+     on the same line), blank lines, and key order stay.
+  2. In CGO-enabled builds, other TOML and YAML edits (index paths, number
+     lists, inline tables) use tree-sitter byte-range edits.
+  3. Otherwise the whole file is re-encoded, which drops comments and key
+     order. When the file contains comments, this happens only with
+     `--reformat`; without it the command fails and suggests `--reformat`
+     (with `--backup`) or a hand edit. After re-encoding, a note on stderr says
+     the comments were not kept.
+- Floats are written with full precision and stay floats (`2.0`, not `2`).
+  JSON arrays given on the command line keep integers as integers.
 - JSON is re-emitted with stable indentation.
 - File permissions are preserved.
 ```

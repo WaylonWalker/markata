@@ -166,6 +166,10 @@ var (
 
 	// configSetBackup creates a backup before modifying.
 	configSetBackup bool
+
+	// configSetReformat allows re-encoding the whole file, which drops
+	// comments, when a value cannot be edited in place.
+	configSetReformat bool
 )
 
 func init() {
@@ -189,6 +193,7 @@ func init() {
 
 	configSetCmd.Flags().BoolVar(&configSetDryRun, "dry-run", false, "show what would be changed without writing")
 	configSetCmd.Flags().BoolVar(&configSetBackup, "backup", false, "create backup before modifying")
+	configSetCmd.Flags().BoolVar(&configSetReformat, "reformat", false, "allow rewriting the whole file (drops comments) when the value cannot be edited in place")
 }
 
 func runConfigCommand(cmd *cobra.Command, _ []string) error {
@@ -724,7 +729,7 @@ func runConfigSetCommand(_ *cobra.Command, args []string) error {
 	// Parse the value with automatic type detection
 	parsedValue := parseValue(value)
 
-	oldValue, topLevel, err := config.LookupValueInFile(configPath, key)
+	oldValue, _, err := config.LookupValueInFile(configPath, key)
 	if err != nil {
 		oldValue = nil
 		if errors.Is(err, config.ErrKeyNotFound) {
@@ -753,13 +758,24 @@ func runConfigSetCommand(_ *cobra.Command, args []string) error {
 		errlnf("Created backup: %s", backupPath)
 	}
 
-	if err := config.SetValueInFile(configPath, key, parsedValue); err != nil {
+	result, err := config.SetValueInFileWithResult(configPath, key, parsedValue, config.SetOptions{AllowReformat: configSetReformat})
+	if errors.Is(err, config.ErrSetNeedsReformat) {
+		return fmt.Errorf("failed to set value: %w\nNext: Edit %s by hand, or rerun with --reformat (add --backup to keep a copy) to rewrite it without comments", err, configPath)
+	}
+	if err != nil {
 		return fmt.Errorf("failed to set value: %w", err)
 	}
 
 	outlnf("Updated %s in %s", key, configPath)
-	if topLevel {
+	switch {
+	case result.TopLevel:
 		warnTopLevelConfigKey(key, configPath)
+	case result.StrayTopLevel:
+		errlnf("Warning: %s is also set at the top level of %s, outside the [markata-go] table.", key, configPath)
+		errln("Builds ignore that top-level value; the new value is under [markata-go], and the top-level line can be removed.")
+	}
+	if result.Reformatted {
+		errlnf("Note: %s was rewritten to apply this change; comments and key order were not kept.", configPath)
 	}
 	return nil
 }
@@ -836,6 +852,34 @@ func parseConfigToMap(data []byte, format string) (map[string]interface{}, error
 	return wrapper, nil
 }
 
+// jsonNumbersToGo converts json.Number values to int64 when integral and
+// float64 otherwise, recursively.
+func jsonNumbersToGo(value interface{}) interface{} {
+	switch v := value.(type) {
+	case json.Number:
+		if i, err := v.Int64(); err == nil {
+			return i
+		}
+		f, err := v.Float64()
+		if err != nil {
+			return v.String()
+		}
+		return f
+	case []interface{}:
+		for i, item := range v {
+			v[i] = jsonNumbersToGo(item)
+		}
+		return v
+	case map[string]interface{}:
+		for key, item := range v {
+			v[key] = jsonNumbersToGo(item)
+		}
+		return v
+	default:
+		return value
+	}
+}
+
 // parseValue parses a string value with automatic type detection.
 func parseValue(value string) interface{} {
 	// Check for boolean
@@ -860,11 +904,14 @@ func parseValue(value string) interface{} {
 		}
 	}
 
-	// Check for JSON array or object
+	// Check for JSON array or object. Integers stay integers, so [1, 2] is
+	// not written back as [1.0, 2.0].
 	if strings.HasPrefix(value, "[") || strings.HasPrefix(value, "{") {
+		decoder := json.NewDecoder(strings.NewReader(value))
+		decoder.UseNumber()
 		var jsonVal interface{}
-		if err := json.Unmarshal([]byte(value), &jsonVal); err == nil {
-			return jsonVal
+		if err := decoder.Decode(&jsonVal); err == nil && !decoder.More() {
+			return jsonNumbersToGo(jsonVal)
 		}
 	}
 

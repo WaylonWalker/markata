@@ -1,33 +1,9 @@
 package config
 
 import (
-	"encoding/json"
+	"errors"
 	"fmt"
 )
-
-func getJSONValue(data []byte, path []KeySegment) (any, error) {
-	var doc any
-	if err := json.Unmarshal(data, &doc); err != nil {
-		return nil, err
-	}
-	value, err := getValueByPath(doc, path)
-	if err != nil {
-		return nil, err
-	}
-	return value, nil
-}
-
-func setJSONValue(data []byte, path []KeySegment, value any) ([]byte, error) {
-	var doc any
-	if err := json.Unmarshal(data, &doc); err != nil {
-		return nil, err
-	}
-	updated, err := setValueByPath(doc, path, value)
-	if err != nil {
-		return nil, err
-	}
-	return json.MarshalIndent(updated, "", "  ")
-}
 
 func getValueByPath(doc any, path []KeySegment) (any, error) {
 	current := doc
@@ -55,65 +31,69 @@ func getValueByPath(doc any, path []KeySegment) (any, error) {
 	return current, nil
 }
 
+// setValueByPath sets value at path in doc, creating missing tables. It
+// never replaces existing data of another kind: a scalar or list where the
+// path needs a table, or a non-list where the path has an index, is an error.
+// An index may address an existing entry or append one at len(list). Lists
+// of tables must be []any (see normalizeValue).
 func setValueByPath(doc any, path []KeySegment, value any) (any, error) {
 	if len(path) == 0 {
 		return value, nil
 	}
-	current, ok := doc.(map[string]any)
+	root, ok := doc.(map[string]any)
 	if !ok {
-		current = map[string]any{}
+		if doc != nil {
+			return nil, errors.New("config document is not a table")
+		}
+		root = map[string]any{}
 	}
-	root := current
+	current := root
 	for i, segment := range path {
-		if i == len(path)-1 {
-			if segment.Index == nil {
-				current[segment.Key] = value
+		last := i == len(path)-1
+		existing, exists := current[segment.Key]
+		if segment.Index != nil {
+			items, isList := existing.([]any)
+			if exists && !isList {
+				return nil, fmt.Errorf("%s is not a list", segment.Key)
+			}
+			index := *segment.Index
+			if index < 0 || index > len(items) {
+				return nil, fmt.Errorf("index %d is out of range for %s (%d entries)", index, segment.Key, len(items))
+			}
+			if index == len(items) {
+				var entry any = map[string]any{}
+				if last {
+					entry = value
+				}
+				items = append(items, entry)
+			}
+			current[segment.Key] = items
+			if last {
+				items[index] = value
 				return root, nil
 			}
-			arr, ok := current[segment.Key].([]any)
-			if !ok {
-				arr = []any{}
-			}
-			if *segment.Index < 0 {
-				return nil, fmt.Errorf("index out of range")
-			}
-			for len(arr) <= *segment.Index {
-				arr = append(arr, nil)
-			}
-			arr[*segment.Index] = value
-			current[segment.Key] = arr
-			return root, nil
-		}
-
-		next, ok := current[segment.Key]
-		if !ok {
-			current[segment.Key] = map[string]any{}
-			next = current[segment.Key]
-		}
-		if segment.Index != nil {
-			arr, ok := next.([]any)
-			if !ok {
-				arr = []any{}
-			}
-			for len(arr) <= *segment.Index {
-				arr = append(arr, map[string]any{})
-			}
-			current[segment.Key] = arr
-			child, ok := arr[*segment.Index].(map[string]any)
-			if !ok {
-				child = map[string]any{}
-				arr[*segment.Index] = child
+			child, isTable := items[index].(map[string]any)
+			if !isTable {
+				return nil, fmt.Errorf("%s[%d] is not a table", segment.Key, index)
 			}
 			current = child
 			continue
 		}
-		child, ok := next.(map[string]any)
-		if !ok {
-			child = map[string]any{}
+		if last {
+			current[segment.Key] = value
+			return root, nil
 		}
-		current[segment.Key] = child
+		if !exists {
+			child := map[string]any{}
+			current[segment.Key] = child
+			current = child
+			continue
+		}
+		child, isTable := existing.(map[string]any)
+		if !isTable {
+			return nil, fmt.Errorf("%s is not a table", segment.Key)
+		}
 		current = child
 	}
-
 	return root, nil
 }

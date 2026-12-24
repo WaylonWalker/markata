@@ -12,7 +12,7 @@
 services:
   # Build the static site
   builder:
-    image: golang:1.22-alpine
+    image: golang:1.27-alpine
     working_dir: /site
     volumes:
       - ${SITE_DIR:-./../..}:/site:ro

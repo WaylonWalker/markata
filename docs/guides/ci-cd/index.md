@@ -67,15 +67,16 @@ docker run --rm \
   sh -c 'markata-go build --clean'
 ```
 
-If you prefer installing a binary directly, download the pre-built release:
+If you prefer installing a binary directly, use the install script. It picks
+the right release archive for your OS and architecture and installs `markata`
+(plus the `markata-go` alias):
 
 ```bash
-# Download latest release (Linux x86_64)
-MARKATA_VERSION="v0.1.0"
-wget -qO- "https://github.com/WaylonWalker/markata-go/releases/download/${MARKATA_VERSION}/markata-go_${MARKATA_VERSION#v}_linux_x86_64.tar.gz" | tar xz
+# Pin a release for reproducible builds; omit MARKATA_VERSION for the latest
+curl -fsSL https://markata.dev/install.sh | MARKATA_VERSION=v0.16.1 MARKATA_INSTALL_DIR="$HOME/.local/bin" bash
 
 # Run the build
-./markata-go build --clean
+"$HOME/.local/bin/markata" build --clean
 ```
 
 Alternatively, if Go is available in your CI environment:

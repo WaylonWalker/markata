@@ -229,7 +229,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
+          go-version: '1.27'
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4

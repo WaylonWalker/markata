@@ -83,3 +83,27 @@ func TestNewHelp_ExamplesMatchStarterPlacement(t *testing.T) {
 		t.Error("new --help still claims a slug field is generated")
 	}
 }
+
+func TestCreateFirstPost_NonASCIITitleGetsSafeSlug(t *testing.T) {
+	t.Chdir(t.TempDir())
+	previousCmd := currentCmd
+	t.Cleanup(func() { currentCmd = previousCmd })
+	var stdout strings.Builder
+	command := &cobra.Command{}
+	command.SetOut(&stdout)
+	currentCmd = command
+
+	if err := createFirstPost("日本語", false); err != nil {
+		t.Fatalf("createFirstPost: %v", err)
+	}
+	post, err := os.ReadFile(filepath.Join("posts", "first-post.md"))
+	if err != nil {
+		t.Fatalf("expected posts/first-post.md: %v", err)
+	}
+	if !strings.Contains(string(post), `title: "日本語"`) {
+		t.Fatalf("first post lost its title:\n%s", post)
+	}
+	if _, err := os.Stat(filepath.Join("posts", ".md")); err == nil {
+		t.Fatal("createFirstPost wrote posts/.md")
+	}
+}

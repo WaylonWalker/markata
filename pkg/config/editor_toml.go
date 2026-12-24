@@ -5,36 +5,22 @@ package config
 import (
 	"context"
 	"fmt"
-	"reflect"
+	"sort"
 	"strings"
 
-	"github.com/BurntSushi/toml"
 	sitter "github.com/smacker/go-tree-sitter"
 	tstoml "github.com/smacker/go-tree-sitter/toml"
 )
 
-func getTomlValue(data []byte, path []KeySegment) (any, error) {
-	valueNode, err := findTomlValueNode(data, path)
-	if err != nil {
-		return nil, err
-	}
-	valueText := strings.TrimSpace(nodeText(data, valueNode))
-	return decodeTomlValue(valueText)
-}
-
-// setTomlValue edits one key with a tree-sitter byte-range edit and
-// re-encodes the document when that edit does not produce exactly the
-// requested change (for example a key inside a table, which the byte-range
-// lookup does not find).
-func setTomlValue(data []byte, path []KeySegment, value any) ([]byte, error) {
+// editTomlInPlace sets one key with a tree-sitter byte-range edit, so the
+// rest of the file keeps its comments and layout. The caller verifies the
+// result; ok is false when no edit could be built.
+func editTomlInPlace(data []byte, path []KeySegment, value any) ([]byte, bool) {
 	valueText, err := encodeTomlValue(value)
 	if err != nil {
-		return nil, err
+		return nil, false
 	}
-	if updated, ok := setTomlValueTreeSitter(data, path, valueText); ok && tomlEditMatches(data, updated, path, valueText) {
-		return updated, nil
-	}
-	return reencodeTomlValue(data, path, value)
+	return setTomlValueTreeSitter(data, path, valueText)
 }
 
 func setTomlValueTreeSitter(data []byte, path []KeySegment, valueText string) ([]byte, bool) {
@@ -109,9 +95,8 @@ func findTomlValueNode(data []byte, path []KeySegment) (*sitter.Node, error) {
 	}
 	for _, section := range sections {
 		for _, pair := range section.pairs {
-			keyNode := pair.NamedChild(0)
-			valueNode := pair.NamedChild(int(pair.NamedChildCount()) - 1)
-			if keyNode == nil || valueNode == nil || pair.NamedChildCount() < 2 {
+			keyNode, valueNode := tomlPairParts(pair)
+			if keyNode == nil || valueNode == nil {
 				continue
 			}
 			segments := parseTomlKeyText(nodeText(data, keyNode))
@@ -173,6 +158,28 @@ func parseTomlTablePath(data []byte, node *sitter.Node, arrayIndices map[string]
 	return segments
 }
 
+// tomlPairParts returns the key and value nodes of a pair. The grammar has no
+// field names, and a trailing comment is also a named child of the pair, so
+// the value is the first named child after "=" that is not a comment.
+func tomlPairParts(pair *sitter.Node) (key, value *sitter.Node) {
+	seenEquals := false
+	for i := 0; i < int(pair.ChildCount()); i++ {
+		child := pair.Child(i)
+		switch {
+		case !child.IsNamed():
+			if child.Type() == "=" {
+				seenEquals = true
+			}
+		case child.Type() == "comment":
+		case !seenEquals && key == nil:
+			key = child
+		case seenEquals && value == nil:
+			value = child
+		}
+	}
+	return key, value
+}
+
 func isTomlKeyNode(node *sitter.Node) bool {
 	return strings.HasSuffix(node.Type(), "key")
 }
@@ -195,30 +202,6 @@ func nodeText(data []byte, node *sitter.Node) string {
 		return ""
 	}
 	return string(data[node.StartByte():node.EndByte()])
-}
-
-// tomlEditMatches reports whether edited decodes to original with only the
-// value at path set to valueText.
-func tomlEditMatches(original, edited []byte, path []KeySegment, valueText string) bool {
-	var before, after map[string]any
-	if err := toml.Unmarshal(original, &before); err != nil {
-		return false
-	}
-	if err := toml.Unmarshal(edited, &after); err != nil {
-		return false
-	}
-	want, err := decodeTomlValue(valueText)
-	if err != nil {
-		return false
-	}
-	if before == nil {
-		before = map[string]any{}
-	}
-	expected, err := setValueByPath(normalizeValue(before), path, normalizeValue(want))
-	if err != nil {
-		return false
-	}
-	return reflect.DeepEqual(expected, normalizeValue(after))
 }
 
 func tomlTablePathString(path []KeySegment) string {
@@ -247,36 +230,12 @@ func parseTomlKeyText(text string) []KeySegment {
 	return segments
 }
 
-func decodeTomlValue(valueText string) (any, error) {
-	var wrapper map[string]any
-	_, err := toml.Decode("value = "+valueText, &wrapper)
-	if err != nil {
-		return nil, err
-	}
-	return wrapper["value"], nil
-}
-
 func encodeTomlValue(value any) (string, error) {
 	switch v := value.(type) {
 	case string:
-		return fmt.Sprintf("%q", v), nil
-	case bool:
-		if v {
-			return BoolTrue, nil
-		}
-		return BoolFalse, nil
-	case int:
-		return fmt.Sprintf("%d", v), nil
-	case int64:
-		return fmt.Sprintf("%d", v), nil
-	case float64:
-		return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%f", v), "0"), "."), nil
-	case []string:
-		items := make([]string, 0, len(v))
-		for _, item := range v {
-			items = append(items, fmt.Sprintf("%q", item))
-		}
-		return "[" + strings.Join(items, ", ") + "]", nil
+		return bakeQuote(v), nil
+	case bool, int, int64, float64, []string:
+		return bakeScalar(v), nil
 	case []any:
 		items := make([]string, 0, len(v))
 		for _, item := range v {
@@ -288,16 +247,25 @@ func encodeTomlValue(value any) (string, error) {
 		}
 		return "[" + strings.Join(items, ", ") + "]", nil
 	case map[string]any:
+		keys := make([]string, 0, len(v))
+		for key := range v {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
 		parts := make([]string, 0, len(v))
-		for key, item := range v {
-			text, err := encodeTomlValue(item)
+		for _, key := range keys {
+			text, err := encodeTomlValue(v[key])
 			if err != nil {
 				return "", err
 			}
-			parts = append(parts, fmt.Sprintf("%s = %s", key, text))
+			name := key
+			if !bakeKeyPattern.MatchString(key) {
+				name = bakeQuote(key)
+			}
+			parts = append(parts, name+" = "+text)
 		}
 		return "{" + strings.Join(parts, ", ") + "}", nil
 	default:
-		return jsonValueString(value), nil
+		return "", fmt.Errorf("unsupported TOML value type %T", value)
 	}
 }

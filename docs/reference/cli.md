@@ -2095,8 +2095,7 @@ Notes:
 - Values are read directly from the config file; `config get` does not synthesize absent defaults.
 - Keys are read from the `[markata-go]` table. If a key is only set at the top level of the file, `config get` prints it and warns that builds ignore it; move it under `[markata-go]`.
 - Use an index for arrays of tables, for example `config get feeds[0].title`.
-- TOML/YAML are parsed with tree-sitter in CGO-enabled builds to preserve formatting.
-- CGO-disabled builds parse TOML/YAML via full decode.
+- Comments, including a trailing `# comment` after a value, do not affect the result.
 - JSON values may be re-emitted for structured output.
 
 ##### set
@@ -2122,10 +2121,11 @@ markata-go config set glob.patterns '["pages/**/*.md", "posts/**/*.md"]'
 
 Notes:
 
-- New keys go under `[markata-go]`. A key already set at the top level of the file is updated where it is (with a warning that builds ignore it), never duplicated.
-- In TOML, setting a string, boolean, number, or list of strings changes only that value: comments, blank lines, and key order stay.
-- Other TOML edits, such as `feeds[0].title`, keep formatting in CGO-enabled builds; if that is not possible the file is rewritten without comments rather than left invalid.
-- YAML keeps formatting in CGO-enabled builds; CGO-disabled builds re-emit YAML with the standard encoder.
+- Values go under `[markata-go]`. Only a file with no `[markata-go]` table has a top-level key updated where it is, with a warning that builds ignore it. If the file has a `[markata-go]` table and a stray top-level copy of the key, the value goes into the table and the warning says the top-level line can be removed.
+- `config set` refuses, and changes nothing, when a path would delete or retype existing settings: `feeds.title` when `feeds` is a list (use `feeds[0].title`), `title.sub` when `title` is a string, an index past the last entry, or a plain value over a table.
+- Setting a string, boolean, number, or list of strings in TOML or YAML changes only that value: comments, blank lines, and key order stay. Other edits, such as `feeds[0].title`, also keep formatting in CGO-enabled builds.
+- If a change can only be made by rewriting the whole file and the file has comments, the command stops. Rerun with `--reformat` (add `--backup` to keep a copy) to rewrite it without comments, or edit the file by hand.
+- Floats keep full precision and stay floats; `'[1, 2]'` stays a list of integers.
 - JSON is re-emitted with stable indentation.
 - File permissions are preserved.
 

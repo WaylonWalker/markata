@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -165,5 +166,129 @@ func TestParseKeyPath_IndexFollowedByKey(t *testing.T) {
 	}
 	if _, err := ParseKeyPath("feeds..title"); err == nil {
 		t.Fatal("ParseKeyPath(feeds..title) succeeded, want error")
+	}
+}
+
+const commentedTOML = `[markata-go]
+title = "My Site" # site name
+nums = [1] # nc
+ratio = 0.5
+
+[[markata-go.feeds]]
+slug = "archive"
+
+[[markata-go.feeds]]
+slug = "notes"
+`
+
+func TestSetValueInFile_TrailingCommentsAndNumberTypes(t *testing.T) {
+	path := writeEditorTestConfig(t, commentedTOML)
+	if title, err := GetValueFromFile(path, "title"); err != nil || title != "My Site" {
+		t.Fatalf("get title with trailing comment = %v, %v; want My Site", title, err)
+	}
+
+	// Scalars go through the bake editor in every build, which keeps the
+	// trailing comment.
+	if err := SetValueInFile(path, "title", "New"); err != nil {
+		t.Fatalf("set title: %v", err)
+	}
+	if content := readEditorTestConfig(t, path); !strings.Contains(content, `title = "New" # site name`) {
+		t.Fatalf("set title dropped its trailing comment:\n%s", content)
+	}
+
+	steps := []struct {
+		key   string
+		value any
+		want  any
+	}{
+		{"nums", []any{int64(1), int64(2)}, []any{int64(1), int64(2)}},
+		{"ratio", 0.1234567, 0.1234567},
+		{"ratio", 0.0000001, 0.0000001},
+		{"ratio", 2.0, 2.0},
+	}
+	for _, step := range steps {
+		if err := SetValueInFile(path, step.key, step.value); err != nil {
+			t.Fatalf("set %s: %v", step.key, err)
+		}
+		got, err := GetValueFromFile(path, step.key)
+		if err != nil || !reflect.DeepEqual(got, step.want) {
+			t.Fatalf("after set %s = %#v: get = %#v, %v", step.key, step.value, got, err)
+		}
+	}
+}
+
+func TestSetValueInFile_RefusesDestructivePaths(t *testing.T) {
+	tests := []struct {
+		key     string
+		value   any
+		wantErr string
+	}{
+		{"feeds.title", "X", "feeds[0].title"},
+		{"title.sub", "x", "title is a string, not a table"},
+		{"feeds[3].title", "X", "feeds has 2 entries"},
+		{"feeds[2].title", "X", "feeds has 2 entries"},
+		{"feeds", "X", "list of tables"},
+		{"missing[0].title", "X", "missing is not set"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.key, func(t *testing.T) {
+			path := writeEditorTestConfig(t, commentedTOML)
+			err := SetValueInFile(path, tt.key, tt.value)
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("SetValueInFile(%s) error = %v, want it to mention %q", tt.key, err, tt.wantErr)
+			}
+			if got := readEditorTestConfig(t, path); got != commentedTOML {
+				t.Fatalf("refused set still changed the file:\n%s", got)
+			}
+		})
+	}
+}
+
+func TestSetValueInFile_StrayTopLevelKeyGoesUnderNamespace(t *testing.T) {
+	path := writeEditorTestConfig(t, "title = \"Top\"\n\n[markata-go]\nurl = \"https://example.com\"\n")
+	result, err := SetValueInFileWithResult(path, "title", "New", SetOptions{})
+	if err != nil {
+		t.Fatalf("SetValueInFileWithResult: %v", err)
+	}
+	if !result.StrayTopLevel || result.TopLevel {
+		t.Fatalf("result = %+v, want StrayTopLevel only", result)
+	}
+	cfg, err := Load(path)
+	if err != nil || cfg.Title != "New" {
+		t.Fatalf("loaded title = %q, %v; want New", cfg.Title, err)
+	}
+	if top, err := getValueAt([]byte(readEditorTestConfig(t, path)), FormatTOML, []KeySegment{{Key: "title"}}); err != nil || top != "Top" {
+		t.Fatalf("stray top-level title = %v, %v; want it left as Top", top, err)
+	}
+}
+
+func TestSetValueInFile_YAMLStaysValid(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "markata-go.yaml")
+	content := "markata-go:\n  # site name\n  title: a\n  feeds:\n    - slug: archive\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	if err := SetValueInFile(path, "title", "b"); err != nil {
+		t.Fatalf("set title: %v", err)
+	}
+	if err := SetValueInFile(path, "feeds[0].title", "Everything"); err != nil {
+		t.Fatalf("set feeds[0].title: %v", err)
+	}
+	got := readEditorTestConfig(t, path)
+	if strings.Count(got, "markata-go:") != 1 {
+		t.Fatalf("YAML set duplicated the markata-go mapping:\n%s", got)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load after YAML set: %v\n%s", err, got)
+	}
+	if cfg.Title != "b" || len(cfg.Feeds) != 1 || cfg.Feeds[0].Title != "Everything" {
+		t.Fatalf("loaded title %q, feeds %+v", cfg.Title, cfg.Feeds)
+	}
+}
+
+func TestBakeQuote_EscapesDelete(t *testing.T) {
+	if got := bakeQuote("a\x7fb"); got != `"a\u007Fb"` {
+		t.Fatalf("bakeQuote(DEL) = %s", got)
 	}
 }
