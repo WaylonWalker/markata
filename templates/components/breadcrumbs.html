@@ -1,6 +1,6 @@
 {# Breadcrumbs Navigation Component #}
-{#
-   Usage: {% include "components/breadcrumbs.html" %}
+{% comment %}
+   Usage: include "components/breadcrumbs.html" from a post template.
 
    Requires post.breadcrumbs to be set by the breadcrumbs plugin.
    Generates semantic HTML with ARIA labels for accessibility.
@@ -9,7 +9,7 @@
    - post.breadcrumbs: Array of breadcrumb items
    - post.breadcrumb_separator: Separator character (default: "/")
    - post.breadcrumbs_jsonld: JSON-LD structured data for SEO
-#}
+{% endcomment %}
 {% if post.breadcrumbs and post.breadcrumbs|length > 0 %}
 <nav class="breadcrumbs" aria-label="Breadcrumb navigation" data-pagefind-ignore>
   <ol class="breadcrumb-list" itemscope itemtype="https://schema.org/BreadcrumbList">

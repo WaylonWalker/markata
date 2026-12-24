@@ -29,9 +29,9 @@ func TestLoadChangedPosts_ParsesAllChangedFiles(t *testing.T) {
 		changed[path] = true
 	}
 
-	posts, err := loadChangedPosts(dir, changed, nil, 4)
-	if err != nil {
-		t.Fatalf("loadChangedPosts() error = %v", err)
+	posts, skipped := loadChangedPosts(dir, changed, nil, 4)
+	if len(skipped) != 0 {
+		t.Fatalf("loadChangedPosts() skipped = %v, want none", skipped)
 	}
 	if len(posts) != len(changed) {
 		t.Fatalf("loadChangedPosts() returned %d posts, want %d", len(posts), len(changed))

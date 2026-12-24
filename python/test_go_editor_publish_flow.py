@@ -1015,10 +1015,40 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         expect(page.locator("#files-results")).to_contain_text(destination)
         page.locator(".file-picker .commands-close").click()
         page.locator("#workspace-tab-files").click()
-        expect(page.locator("#site-files").get_by_role("treeitem", name=destination.split("/")[-1])).to_be_visible()
-        page.locator("#site-files").get_by_role("treeitem", name="draft.md").click()
+        expect(self.reveal_tree_item(page, destination.split("/")[-1])).to_be_visible()
+        # Return to the unsaved scratch buffer through the Open file dialog.
+        # The tree is virtualized, so its draft.md row may not be rendered.
+        self.open_with_picker(page, "draft.md")
+        expect(page.locator("#active-file")).to_have_text("draft.md")
         self.assertEqual(page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()"),
                          "# Scratch kept across creation\n")
+
+    @staticmethod
+    def open_with_picker(page, path):
+        # Open a workspace entry, including the unsaved scratch buffer, the
+        # way a user does: Open file dialog, type the name, choose the row.
+        page.evaluate("window.MarkataSiteTree.openPicker()")
+        page.locator("#files-query").fill(path)
+        page.locator("#files-results [role=option]").filter(
+            has=page.locator(".file-result-path", has_text=re.compile(f"^{re.escape(path)}$"))
+        ).click()
+        expect(page.locator(".file-picker")).not_to_be_visible()
+
+    @staticmethod
+    def reveal_tree_item(page, name, max_scrolls=40):
+        # The file tree renders only the rows near its viewport. Fixture
+        # posts created by earlier tests can push a row out of the DOM, so
+        # scroll the tree from the top until the row is rendered.
+        tree = page.locator("#site-files")
+        item = tree.get_by_role("treeitem", name=name, exact=True)
+        tree.get_by_role("treeitem").first.hover()
+        page.mouse.wheel(0, -100000)
+        for _ in range(max_scrolls):
+            if item.count():
+                break
+            page.mouse.wheel(0, 300)
+            page.wait_for_timeout(50)
+        return item
 
     def test_quick_publish_only_active_post(self):
         context = self.browser.new_context()
