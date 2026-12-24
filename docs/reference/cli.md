@@ -87,7 +87,9 @@ markata cli inventory > commands.json
 
 The JSON includes nested command paths, aliases, hidden and deprecated
 commands, registered argument validators, examples and declared flags
-(including inherited flags). This is an inventory, not a certification
+(including inherited flags). It also lists the `--help` flag, and `--version`
+on the root command, which the CLI adds when a command runs. Usage lines match
+what `--help` prints. This is an inventory, not a certification
 that every runtime behavior or error has been audited.
 
 ### Manage external subscriptions

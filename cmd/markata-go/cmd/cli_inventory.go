@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"sort"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -65,9 +66,10 @@ func cliCommandInventory(root *cobra.Command) []cliInventoryEntry {
 	result := make([]cliInventoryEntry, 0)
 	var walk func(*cobra.Command)
 	walk = func(cmd *cobra.Command) {
+		flags := cliCommandFlags(cmd)
 		entry := cliInventoryEntry{
 			Path:        cmd.CommandPath(),
-			Usage:       cmd.UseLine(),
+			Usage:       cliUseLine(cmd, flags),
 			Summary:     cmd.Short,
 			Aliases:     cmd.Aliases,
 			Hidden:      cmd.Hidden,
@@ -75,7 +77,7 @@ func cliCommandInventory(root *cobra.Command) []cliInventoryEntry {
 			Runnable:    cmd.Runnable(),
 			ArgsChecked: cmd.Args != nil,
 			Examples:    cmd.Example,
-			Flags:       cliCommandFlags(cmd),
+			Flags:       flags,
 		}
 		result = append(result, entry)
 		for _, child := range cmd.Commands() {
@@ -129,17 +131,67 @@ func cliCommandFlags(cmd *cobra.Command) []cliInventoryFlag {
 		flags = append(flags, newCLIInventoryFlag(inherited[name], true))
 	}
 
-	// cobra adds --help to a command only when it executes. Report the
-	// flag it would add unless the command declares its own help flag.
-	if local[cliHelpFlagName] == nil && inherited[cliHelpFlagName] == nil {
-		help := pflag.NewFlagSet(cmd.DisplayName(), pflag.ContinueOnError)
-		help.BoolP(cliHelpFlagName, "h", false, "help for "+cmd.DisplayName())
-		flags = append(flags, newCLIInventoryFlag(help.Lookup(cliHelpFlagName), false))
+	// cobra adds --help, and --version when the command has a Version, only
+	// when the command executes. Report the flags it would add unless the
+	// command declares its own. As in cobra, --version takes -v only when no
+	// other flag owns it. cobra would panic on a second -h, so --help also
+	// drops its shorthand in that case rather than claim a taken one.
+	shorthands := make(map[string]bool, len(flags))
+	for i := range flags {
+		shorthands[flags[i].Shorthand] = true
+	}
+	synthesize := func(name, shorthand, usage string) {
+		if local[name] != nil || inherited[name] != nil {
+			return
+		}
+		if shorthands[shorthand] {
+			shorthand = ""
+		}
+		shorthands[shorthand] = true
+		set := pflag.NewFlagSet(cmd.DisplayName(), pflag.ContinueOnError)
+		set.BoolP(name, shorthand, false, usage)
+		flags = append(flags, newCLIInventoryFlag(set.Lookup(name), false))
+	}
+	synthesize(cliHelpFlagName, "h", "help for "+cliFlagSubject(cmd.DisplayName()))
+	if cmd.Version != "" {
+		subject := cliFlagSubject(cmd.Name())
+		if cmd.Name() != "" {
+			subject = cmd.DisplayName()
+		}
+		synthesize(cliVersionFlagName, "v", "version for "+subject)
 	}
 	return flags
 }
 
-const cliHelpFlagName = "help"
+const (
+	cliHelpFlagName    = "help"
+	cliVersionFlagName = "version"
+)
+
+// cliFlagSubject matches the wording cobra uses for --help and --version.
+func cliFlagSubject(name string) string {
+	if name == "" {
+		return "this command"
+	}
+	return name
+}
+
+// cliUseLine returns the usage line that the command's --help shows. cobra's
+// UseLine appends "[flags]" only when Flags() already holds an available
+// flag, which is true at execution time (--help is always added) but not for
+// an unexecuted command. The inventory flags stand in for that runtime set.
+func cliUseLine(cmd *cobra.Command, flags []cliInventoryFlag) string {
+	useline := cmd.UseLine()
+	if cmd.DisableFlagsInUseLine || strings.Contains(useline, "[flags]") {
+		return useline
+	}
+	for i := range flags {
+		if !flags[i].Hidden && flags[i].Deprecated == "" {
+			return useline + " [flags]"
+		}
+	}
+	return useline
+}
 
 func newCLIInventoryFlag(flag *pflag.Flag, inherited bool) cliInventoryFlag {
 	return cliInventoryFlag{
