@@ -18,6 +18,7 @@ var containerClasses = []markdownSuggestion{
 	{"md-box", "md-box", "Bounded box"}, {"md-card", "md-card", "Article card"},
 	{"md-checklist", "md-checklist", "Interactive checklist"}, {"md-columns", "md-columns", "Card columns"},
 	{"md-connector", "md-connector", "Diagram connector"}, {"md-delta", "md-delta", "Before and after metric"},
+	{"md-diff", "md-diff", "Unified diff with change summary"},
 	{"md-divider", "md-divider", "Layout divider"}, {"md-feature", "md-feature", "Icon feature row"},
 	{"md-feature-body", "md-feature-body", "Feature text"}, {"md-feature-icon", "md-feature-icon", "Feature icon"},
 	{"md-grid", "md-grid", "Responsive card grid"}, {"md-icon", "md-icon", "Icon tile"},

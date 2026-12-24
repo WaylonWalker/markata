@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	stdhtml "html"
 	"regexp"
 	"strings"
 
@@ -245,7 +246,7 @@ func (r *AdmonitionRenderer) renderEntering(w util.BufWriter, ad *Admonition) {
 		}
 		_, _ = w.WriteString(">\n")
 		_, _ = w.WriteString("<summary class=\"admonition-title\">")
-		_, _ = w.WriteString(ad.AdmonitionTitle)
+		_, _ = w.WriteString(r.title(ad))
 		_, _ = w.WriteString("</summary>\n")
 	case ad.AdmonitionType == AdmonitionTypeAside:
 		// Aside uses <aside> element with position classes
@@ -260,7 +261,7 @@ func (r *AdmonitionRenderer) renderEntering(w util.BufWriter, ad *Admonition) {
 		_, _ = w.WriteString("\">\n")
 		if ad.AdmonitionTitle != "" {
 			_, _ = w.WriteString("<p class=\"admonition-title\">")
-			_, _ = w.WriteString(ad.AdmonitionTitle)
+			_, _ = w.WriteString(r.title(ad))
 			_, _ = w.WriteString("</p>\n")
 		}
 	default:
@@ -269,9 +270,19 @@ func (r *AdmonitionRenderer) renderEntering(w util.BufWriter, ad *Admonition) {
 		_, _ = w.WriteString(ad.AdmonitionType)
 		_, _ = w.WriteString("\">\n")
 		_, _ = w.WriteString("<p class=\"admonition-title\">")
-		_, _ = w.WriteString(ad.AdmonitionTitle)
+		_, _ = w.WriteString(r.title(ad))
 		_, _ = w.WriteString("</p>\n")
 	}
+}
+
+// title returns the admonition title as HTML text. Site builds allow raw
+// HTML (plugins such as mentions add markup to titles). Without raw HTML a
+// title is authored text, so it must not add elements or attributes.
+func (r *AdmonitionRenderer) title(ad *Admonition) string {
+	if r.Unsafe {
+		return ad.AdmonitionTitle
+	}
+	return stdhtml.EscapeString(ad.AdmonitionTitle)
 }
 
 // renderExiting renders the closing tags for an admonition.
