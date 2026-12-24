@@ -9,6 +9,21 @@ tags:
   - diagrams
 ---
 
+Create and edit **Excalidraw** diagrams directly inside the Go or FastAPI Markata workbench—saved cleanly as JSON inside an `excalidraw` Markdown code fence and published as static SVG.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to create a new Excalidraw scene from the editor, reopen and edit existing scenes, and verify live preview and static SVG site output.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Workflow | Creating a drawing, editing an existing drawing, preview and static SVG output | [Create a drawing](#create-a-drawing) · [Edit a drawing](#edit-a-drawing) · [Preview and site output](#preview-and-site-output) |
+
+:::
+
 The Go and FastAPI workbenches can open Excalidraw inside the Markdown editor.
 The drawing is saved as JSON in an `excalidraw` code fence in the current page.
 

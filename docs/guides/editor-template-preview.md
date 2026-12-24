@@ -9,6 +9,11 @@ tags:
   - templates
 ---
 
+Preview unsaved Markdown and frontmatter metadata with **template-aware draft previews**—including shot/photo/link metadata and optional site-specific companion templates under `<templates_dir>/editor/`.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to understand how the Go editor resolves production HTML templates for unsaved drafts and how to add safe companion fragments for custom layouts.
+
 The Go editor renders unsaved Markdown and frontmatter. The production HTML
 template selector resolves per-format overrides, presets, explicit templates,
 layout rules and global defaults. Shot/photo and link metadata are displayed

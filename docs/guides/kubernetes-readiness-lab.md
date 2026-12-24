@@ -7,6 +7,22 @@ slug: docs/guides/kubernetes-readiness-lab
 tags: [documentation, kubernetes, markdown]
 ---
 
+Show how **Pod readiness probes** add and remove Service endpoints using Markata's `experimental_kubernetes_labs` hook—with read-only mirrors, motion scenes, and static fallbacks.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to enable the experimental hook, define a readiness comparison, explain evidence and controls, embed a read-only mirror, build motion scenes, and check scope and fallback behavior.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Setup & Controls | Enabling the hook, defining readiness comparisons, evidence & controls, read-only mirror | [Enable the experimental hook](#enable-the-experimental-hook) · [Define the readiness comparison](#define-the-readiness-comparison) · [Explain the evidence and controls](#explain-the-evidence-and-controls) · [Place a read-only mirror](#place-a-read-only-mirror) |
+| Scenes & Scope | Motion scenes, scope and fallback rules | [Tell the story with motion scenes](#tell-the-story-with-motion-scenes) · [Scope and fallback](#scope-and-fallback) |
+
+:::
+
 The optional `experimental_kubernetes_labs` hook can show how a readiness
 probe affects a Pod and its Service endpoints. It uses a fixed Webernetes
 0.6.1 fixture; it does not run real containers or connect to a Kubernetes

@@ -8,6 +8,22 @@ tags:
   - diagrams
 ---
 
+Render **Mermaid diagrams** natively inside the Go build process as static SVGs—no Chromium, no `mmdc`, and no client-side `mermaid.js` required—with automatic Markata palette integration.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to understand the default native SVG mode vs `client`/`cli`/`chromium` modes, customize Mermaid rendering in your site config, configure the Python/FastAPI render pool, and check CI compatibility and performance.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Defaults & Config | Native SVG default behavior, customizing Mermaid mode and palettes | [Native Mermaid SVG renderer (default)](#native-mermaid-svg-renderer-default) · [Customize in a site](#customize-in-a-site) |
+| Pool & CI | Python/FastAPI warm pool, compatibility, performance, and CI notes | [Python/FastAPI pool](#pythonfastapi-pool) · [Compatibility, performance and CI](#compatibility-performance-and-ci) |
+
+:::
+
 ## Native Mermaid SVG renderer (default)
 
 Markata can render Mermaid diagrams entirely inside its Go process, without

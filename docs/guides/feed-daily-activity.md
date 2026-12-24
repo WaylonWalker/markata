@@ -8,6 +8,11 @@ tags:
   - feeds
 ---
 
+Browse high-volume feeds one publishing day at a time at `/<slug>/daily/`, with shareable date URLs, compact hourly headings, and zero-JavaScript pagination.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to enable `"daily"` in a feed's `views` list and understand hourly grouping, timezone offset labels, and pagination behavior.
+
 Enable the optional daily view in a feed configuration:
 
 ```toml

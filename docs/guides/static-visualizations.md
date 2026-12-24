@@ -7,6 +7,22 @@ tags: [documentation, rendering, performance, development]
 ---
 
 
+Publish **finished static SVG assets** from Excalidraw scenes at build time via Markata's shared backend rendering pipeline—shipping zero visualization engines to the reader's browser.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to understand what the shared SVG foundation provides, integrate a custom backend renderer in Go, review safety and size constraints, and see what comes next.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Foundation & Go API | Bounded SVG checks, hashing, intrinsic dimensions, integrating a Go backend | [What the foundation provides](#what-the-foundation-provides) · [Integrate a backend in Go](#integrate-a-backend-in-go) |
+| Design & Roadmap | Why the constraints matter, upcoming backends | [Why the constraints matter](#why-the-constraints-matter) · [What comes next](#what-comes-next) |
+
+:::
+
 Markata's shared backend rendering pipeline publishes **finished SVG assets**,
 with no visualization engine running in the reader's browser.
 

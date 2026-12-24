@@ -12,12 +12,13 @@ tags:
 ---
 
 
-markata-go provides a powerful sidebar system that adapts to your site structure. You can have different sidebars for different sections, auto-generate navigation from feeds, or combine multiple feeds into a unified sidebar.
+markata-go provides a flexible sidebar navigation system that adapts to your site structure—define manual links, assign different sidebars by URL path, auto-generate trees from directories or feeds, or combine multiple feeds into one unified sidebar.
 
-Large sites reuse sidebar link projections within each build, avoiding repeated
-URL processing for the same post and feed. This requires no configuration:
-titles, links, feed selection, and the current-page highlight remain page-correct,
-and the temporary cache is reset for the next template-render stage.
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to configure `[markata-go.sidebar]`, choose between manual, path-based, feed-linked, directory auto-generated, and multi-feed sidebars, control ordering with `nav_order`, integrate sidebars in templates, and override visibility per page.
+
+!!! info "Large-site build performance"
+    Large sites reuse sidebar link projections within each build, avoiding repeated URL processing for the same post and feed. This requires no configuration: titles, links, feed selection, and the current-page highlight remain page-correct, and the temporary cache is reset for the next template-render stage.
 
 ## Quick Start
 
@@ -40,6 +41,19 @@ href = "/docs/"
 title = "Blog"
 href = "/blog/"
 ```
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Modes & Manual Nav | Manual, path-based, and multi-feed modes; `[markata-go.sidebar]` settings; `sidebar.nav` properties | [Sidebar Modes](#sidebar-modes) · [Basic Configuration](#basic-configuration) |
+| Dynamic Sidebars | Path-based sidebars, feed-linked grouping, directory auto-generation & `nav_order`, multi-feed | [Path-Based Sidebars](#path-based-sidebars) · [Feed-Linked Sidebars](#feed-linked-sidebars) · [Auto-Generated Sidebars](#auto-generated-sidebars) · [Multi-Feed Sidebars](#multi-feed-sidebars) |
+| Templates & Overrides | Template integration, sidebar variables, per-page frontmatter overrides | [Template Integration](#template-integration) · [Per-Page Overrides](#per-page-overrides) |
+| Examples & Help | Docs, blog, multi-section, and versioned docs examples; best practices; troubleshooting | [Examples](#examples) · [Best Practices](#best-practices) · [Troubleshooting](#troubleshooting) |
+
+:::
 
 ---
 
@@ -414,6 +428,10 @@ layout: landing         # Landing layout has no sidebar
 
 ## Examples
 
+::: md-tabs {data-label="Sidebar example" style="boxed"}
+
+:::: md-tab {label="Documentation Site"}
+
 ### Documentation Site
 
 ```toml
@@ -429,6 +447,10 @@ title = "API Reference"
 auto_generate = { directory = "api", order_by = "title" }
 ```
 
+::::
+
+:::: md-tab {label="Blog with Categories"}
+
 ### Blog with Categories
 
 ```toml
@@ -442,6 +464,10 @@ sidebar_group_by = "category"
 [markata-go.sidebar.paths."/blog/"]
 feed = "posts"
 ```
+
+::::
+
+:::: md-tab {label="Multi-Section Site"}
 
 ### Multi-Section Site
 
@@ -468,6 +494,10 @@ sidebar = true
 sidebar_order = 3
 ```
 
+::::
+
+:::: md-tab {label="Versioned Docs"}
+
 ### Versioned Documentation
 
 ```toml
@@ -479,6 +509,10 @@ auto_generate = { directory = "v1" }
 title = "v2 Documentation"
 auto_generate = { directory = "v2" }
 ```
+
+::::
+
+:::
 
 ---
 
@@ -527,7 +561,26 @@ auto_generate = { directory = "v2" }
 
 ## Related
 
-- [[configuration|Configuration Guide]] - Full configuration reference
-- [[feeds|Feeds Guide]] - Creating and configuring feeds
-- [[templates|Templates Guide]] - Customizing sidebar templates
-- [[themes|Themes Guide]] - Styling your sidebar
+::: md-grid {data-columns="2" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-settings: Configuration & feeds
+
+Configure global layout settings and link feeds to navigation sidebars.
+
+[[configuration|Configuration Guide]] · [[feeds|Feeds Guide]]
+
+::::
+
+:::: md-card
+
+### :lucide-palette: Templates & themes
+
+Customize sidebar HTML templates and style active items with theme palettes.
+
+[[templates|Templates Guide]] · [[themes|Themes Guide]]
+
+::::
+
+:::

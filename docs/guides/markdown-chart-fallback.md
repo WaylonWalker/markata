@@ -6,6 +6,22 @@ published: true
 ---
 
 
+Make every `chartjs` fenced block **accessible and JavaScript-free by default**—emitting a build-time HTML data table alongside the interactive canvas, plus optional titles, captions, and compact figures.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to add chart titles, captions, and compact sizing, control the initial data disclosure state, and understand horizontal bar defaults and fallback behavior.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Authoring & Layout | Working chart example, titles, captions, compact figures | [Example](#example) · [Titles, captions, and compact figures](#titles-captions-and-compact-figures) |
+| Disclosure & Defaults | Initial data disclosure state, JS/no-JS behavior, horizontal bar defaults | [Initial data disclosure state](#initial-data-disclosure-state) · [Behavior](#behavior) · [Horizontal bar defaults](#horizontal-bar-defaults) |
+
+:::
+
 `chartjs` fenced blocks render a standard HTML **data table at build time**.
 They retain a JavaScript-free representation even if the Chart.js CDN is
 unavailable, the reader disables JavaScript, or interactive rendering fails.

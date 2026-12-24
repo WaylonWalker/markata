@@ -7,6 +7,22 @@ tags: [documentation, agents]
 ---
 
 
+Install or print the release-matched **Markata agent skill** bundled directly in the Go binary so OpenCode, Codex, Claude Code, Cursor, and other coding agents follow current Markata conventions.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to print the self-contained skill with `markata --skill`, install project or global skills for detected agents, verify installation, run starter prompts, visualize sessions, and fix common setup issues.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Install & Verify | `markata --skill`, opening your repo, installing project/global skills, checking status | [Start without installing](#start-without-installing-an-agent-integration) · [Install the skill](#2-install-the-skill) · [Check it](#3-check-it) |
+| Workflows & Help | Starter prompts, visualizing a session or topic, troubleshooting fixes | [Start with a small instruction](#4-start-with-a-small-instruction) · [Visualize a session or topic](#visualize-a-session-or-topic) · [Fixes](#fixes) |
+
+:::
+
 Let's be honest: a lot of websites get built alongside coding agents. **Give the agent the instructions that ship with Markata**, rather than a stale prompt found in a chat.
 
 The skill is bundled with the **Go binary**; you don't need a separate installer or a proprietary cloud service.

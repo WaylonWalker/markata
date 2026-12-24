@@ -8,6 +8,11 @@ tags:
   - kubernetes
 ---
 
+Author a self-contained **finite Kubernetes Job lab** (`k8s-job`) that pairs observed Pod exits with bounded Markata Job status (`completions`, `parallelism`, `backoffLimit`).
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to enable `experimental_kubernetes_labs`, write a `k8s-job` fence without a conflicting `k8s-cluster` definition, and configure success/failure outcomes and retry limits.
+
 Enable the `experimental_kubernetes_labs` hook and write a self-contained
 fence; do not add a `k8s-cluster` definition for the same name:
 
