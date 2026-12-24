@@ -32,10 +32,15 @@ RUN mkdir -p pkg/workbench/web/wasm \
     && cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" pkg/workbench/web/wasm/wasm_exec.js \
     && gzip -n -9 -c pkg/workbench/web/wasm/markata.wasm > pkg/workbench/web/wasm/markata.wasm.gz
 
+# Compress embedded asset trees (including the wasm renderer above) for the
+# markata_packedassets build below.
+RUN go run ./internal/assetpack/cmd/assetpack
+
 # Build static binary with version information
 # CGO_ENABLED=0 ensures fully static binary
 # -s -w strips debug information for smaller binary
-RUN CGO_ENABLED=0 GOOS=linux go build \
+# markata_packedassets embeds the compressed asset archives
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -tags markata_packedassets \
     -ldflags="-s -w \
         -X github.com/WaylonWalker/markata/cmd/markata-go/cmd.Version=${VERSION} \
         -X github.com/WaylonWalker/markata/cmd/markata-go/cmd.Commit=${COMMIT} \

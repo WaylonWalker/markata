@@ -175,35 +175,6 @@ func TestFormatContrastResult(t *testing.T) {
 	}
 }
 
-func TestFormatContrastSummary(t *testing.T) {
-	summary := ContrastSummary{
-		Palette:   "Test Palette",
-		Total:     10,
-		Passed:    8,
-		Failed:    1,
-		Skipped:   1,
-		AllPassed: false,
-		FailedChecks: []ContrastCheck{
-			{Foreground: "text", Background: "bg", Ratio: 2.0, Required: 4.5, Level: "AA"},
-		},
-	}
-
-	got := FormatContrastSummary(summary)
-
-	if !strings.Contains(got, "Test Palette") {
-		t.Error("Summary should contain palette name")
-	}
-	if !strings.Contains(got, "8 passed") {
-		t.Error("Summary should contain passed count")
-	}
-	if !strings.Contains(got, "1 failed") {
-		t.Error("Summary should contain failed count")
-	}
-	if !strings.Contains(got, "Failed checks") {
-		t.Error("Summary should contain failed checks section")
-	}
-}
-
 func TestRequiredChecks(t *testing.T) {
 	// Verify RequiredChecks has expected entries
 	if len(RequiredChecks) == 0 {

@@ -256,7 +256,9 @@ NAS + ZFS
 Other sizes are `data-size="sm"` and the default icon size. These CSS-only
 containers retain readable content without JS, stack on narrow widths and
 inherit the active theme. Markdown container closers must be bare colon lines
-that match their corresponding opening length; use blank lines before closers.
+that match their corresponding opening length. A closer closes the nearest
+open container with the same colon count; blank lines around fences are
+optional, and a `:::` line inside a code fence never closes a container.
 
 ## Distinguish icon shortcodes from component libraries
 

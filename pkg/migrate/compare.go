@@ -44,18 +44,6 @@ type CompareOptions struct {
 	IgnorePatterns []string
 }
 
-// DefaultCompareOptions returns sensible defaults for comparing SSG output.
-func DefaultCompareOptions() CompareOptions {
-	return CompareOptions{
-		Extensions: []string{".html"},
-		IgnorePatterns: []string{
-			"**/assets/**",
-			"**/_pagefind/**",
-			"**/static/**",
-		},
-	}
-}
-
 // Compare compares two directories and returns the differences.
 func Compare(oldDir, newDir string, opts CompareOptions) (*CompareResult, error) {
 	result := &CompareResult{

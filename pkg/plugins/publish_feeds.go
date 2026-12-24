@@ -576,11 +576,7 @@ func computePrivateFeedItemHash(post *models.Post) string {
 // Returns (skip bool, hash string) - hash is returned so callers can reuse it
 // for caching without recomputing.
 func (p *PublishFeedsPlugin) shouldSkipFeed(fc *models.FeedConfig, cache interface{}, outputDir string) (skip bool, hash string) {
-	return p.shouldSkipFeedWithConfig(fc, cache, outputDir, nil)
-}
-
-func (p *PublishFeedsPlugin) shouldSkipFeedWithConfig(fc *models.FeedConfig, cache interface{}, outputDir string, config *lifecycle.Config) (skip bool, hash string) {
-	return p.shouldSkipFeedWithConfigAndChanges(fc, cache, outputDir, config, nil)
+	return p.shouldSkipFeedWithConfigAndChanges(fc, cache, outputDir, nil, nil)
 }
 
 func (p *PublishFeedsPlugin) shouldSkipFeedWithConfigAndChanges(
@@ -979,16 +975,6 @@ func ensureDefaultCollectionPage(fc *models.FeedConfig) {
 		ItemsPerPage:   fc.ItemsPerPage,
 		PaginationType: fc.PaginationType,
 	}}
-}
-
-func feedConfigWithOutputPosts(fc *models.FeedConfig) *models.FeedConfig {
-	clone := cloneFeedConfigWithPosts(fc, filterFeedOutputPosts(fc.Posts, fc.IncludesPrivate()))
-	baseURL := "/" + clone.Slug
-	if clone.Slug == "" {
-		baseURL = "/"
-	}
-	clone.Paginate(baseURL)
-	return clone
 }
 
 // determineFeedDir returns the output directory for a feed based on its slug.

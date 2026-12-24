@@ -1726,13 +1726,3 @@ func (c Context) Clone() Context {
 
 	return clone
 }
-
-// TimeValue is a helper type to make time.Time work better in templates.
-type TimeValue struct {
-	time.Time
-}
-
-// String returns the time formatted as RFC3339.
-func (t TimeValue) String() string {
-	return t.Time.Format(time.RFC3339)
-}

@@ -357,7 +357,7 @@ the repository has no Markata config.
 
 - Use a clear title, restrained card count, readable typography, and generous but economical spacing. Prefer one strong visual over decorative charts everywhere.
 - Prefer theme tokens and built-in `md-*` layouts; do not hardcode light-only colors, install an icon font, or invent a heavy JavaScript UI.
-- Nested `:::` containers use progressively longer opening and matching closing fences, with bare colon-only closing lines and blank lines before closers.
+- Nested `:::` containers give each level its own colon count, usually progressively longer (`::: md-columns` around `:::: md-stat`), and close it with a bare colon-only line of the same count. A closing line closes the nearest open container with that count, so the reverse order (`:::: md-scrolly` around `::: md-step`) also works. Blank lines around fences are optional. Close inner containers first; do not rely on an outer fence to close them.
 - Use semantic headings, HTML tables, labeled gauges, text equivalents for diagrams, visible status words, and focusable controls. Color and iconography alone cannot communicate state.
 - Mobile layouts must stack or scroll intentionally at 320, 360, 412, 768, and 1440 pixels; test dark/light/custom palettes.
 - Check with JavaScript disabled, reduced motion, keyboard access, print where relevant, and code-copy controls that do not obscure code. Record screenshots after final build.

@@ -323,81 +323,6 @@ func LoadFromString(data string, format Format) (*models.Config, error) {
 	return config, nil
 }
 
-// MustLoad loads configuration and panics on error.
-// This is useful for initialization code where config loading failure
-// should be fatal.
-func MustLoad(configPath string) *models.Config {
-	config, err := Load(configPath)
-	if err != nil {
-		panic(fmt.Sprintf("failed to load config: %v", err))
-	}
-	return config
-}
-
-// LoadAndValidate loads and validates configuration.
-// Returns the config and any validation errors/warnings.
-func LoadAndValidate(configPath string) (*models.Config, []error, error) {
-	config, err := Load(configPath)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	validationErrs := ValidateConfig(config)
-	return config, validationErrs, nil
-}
-
-// LoadAndValidateWithPositions loads configuration and validates it with
-// position tracking for enhanced error messages.
-// Returns the config, detailed errors with file positions, and any loading error.
-func LoadAndValidateWithPositions(configPath string) (*models.Config, *ConfigErrors, error) {
-	var actualPath string
-	var err error
-
-	if configPath == "" {
-		// Try to discover a config file
-		actualPath, err = Discover()
-		if err != nil {
-			if errors.Is(err, ErrConfigNotFound) {
-				// No config file found, use defaults with env overrides
-				config, loadErr := LoadWithDefaults()
-				if loadErr != nil {
-					return nil, nil, loadErr
-				}
-				// Validate without position tracking since there's no file
-				configErrors := ValidateConfigWithPositions(config, nil)
-				return config, configErrors, nil
-			}
-			return nil, nil, err
-		}
-	} else {
-		actualPath = configPath
-	}
-
-	// Read the root file for position tracking.
-	data, err := os.ReadFile(actualPath)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to read config file %s: %w", actualPath, err)
-	}
-
-	tracker := NewPositionTracker(data, actualPath)
-
-	config, err := Load(actualPath)
-	if err != nil {
-		configErrors := &ConfigErrors{}
-		configErrors.Add(&ConfigError{
-			File:    actualPath,
-			Message: fmt.Sprintf("failed to parse configuration: %v", err),
-			Field:   "syntax",
-		})
-		return nil, configErrors, err
-	}
-
-	// Validate with position tracking
-	configErrors := ValidateConfigWithPositions(config, tracker)
-
-	return config, configErrors, nil
-}
-
 // formatFromPath determines the config format from a file path.
 func formatFromPath(path string) Format {
 	ext := strings.ToLower(filepath.Ext(path))
@@ -427,40 +352,6 @@ type Path struct {
 	Path   string // Full path to the config file
 	Format Format // Format of the config file
 	Source string // Where it was found: "cli", "cwd", "user"
-}
-
-// DiscoverAll finds all config files in the standard locations.
-// This is useful for debugging or showing available configs.
-func DiscoverAll() []Path {
-	var found []Path
-
-	cwd, err := os.Getwd()
-	if err == nil {
-		for _, name := range configFileNames {
-			path := filepath.Join(cwd, name)
-			if fileExists(path) {
-				found = append(found, Path{
-					Path:   path,
-					Format: formatFromPath(path),
-					Source: "cwd",
-				})
-			}
-		}
-	}
-
-	homeDir, err := os.UserHomeDir()
-	if err == nil {
-		userConfigPath := filepath.Join(homeDir, ".config", "markata-go", "config.toml")
-		if fileExists(userConfigPath) {
-			found = append(found, Path{
-				Path:   userConfigPath,
-				Format: FormatTOML,
-				Source: "user",
-			})
-		}
-	}
-
-	return found
 }
 
 // removeRawSetting deletes markata-go.<path...> from raw, a merged config

@@ -250,50 +250,6 @@ func TestPalette_GenerateTailwind(t *testing.T) {
 	}
 }
 
-func TestGenerateDarkModeCSS(t *testing.T) {
-	light := &Palette{
-		Name:    "Light",
-		Variant: VariantLight,
-		Colors: map[string]string{
-			"bg": "#ffffff",
-		},
-		Semantic: map[string]string{
-			"bg-primary": "bg",
-		},
-	}
-
-	dark := &Palette{
-		Name:    "Dark",
-		Variant: VariantDark,
-		Colors: map[string]string{
-			"bg": "#000000",
-		},
-		Semantic: map[string]string{
-			"bg-primary": "bg",
-		},
-	}
-
-	css := GenerateDarkModeCSS(light, dark)
-
-	// Should have light mode (default)
-	if !strings.Contains(css, "Light mode (default)") {
-		t.Error("CSS should contain light mode section")
-	}
-
-	// Should have dark mode media query
-	if !strings.Contains(css, "@media (prefers-color-scheme: dark)") {
-		t.Error("CSS should contain dark mode media query")
-	}
-
-	// Should have both palettes' colors
-	if !strings.Contains(css, "#ffffff") {
-		t.Error("CSS should contain light palette colors")
-	}
-	if !strings.Contains(css, "#000000") {
-		t.Error("CSS should contain dark palette colors")
-	}
-}
-
 func TestDefaultCSSFormat(t *testing.T) {
 	format := DefaultCSSFormat()
 

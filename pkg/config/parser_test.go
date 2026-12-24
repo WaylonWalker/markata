@@ -1776,16 +1776,6 @@ native = true
 	if defaults.Native != nil && *defaults.Native {
 		t.Fatalf("native navigation must be opt-in: %+v", defaults)
 	}
-
-	disabled := false
-	merged := mergeViewTransitionsConfig(defaults, models.ViewTransitionsConfig{Native: &enabled})
-	if merged.Native == nil || !*merged.Native {
-		t.Fatalf("native flag lost during merge: %+v", merged)
-	}
-	merged = mergeViewTransitionsConfig(merged, models.ViewTransitionsConfig{Native: &disabled})
-	if merged.Native == nil || *merged.Native {
-		t.Fatalf("explicit native=false ignored during merge: %+v", merged)
-	}
 }
 
 func TestParsedFeedFormatFalseAcrossFormats(t *testing.T) {
@@ -1844,4 +1834,27 @@ func TestDefaultArchiveFeedInheritsFormats(t *testing.T) {
 		return
 	}
 	t.Fatal("built-in archive feed missing")
+}
+
+func TestParseTOML_ThemeNumericPresence(t *testing.T) {
+	config, err := ParseTOML([]byte(`[markata-go.theme.texture]
+color_mix = 0
+
+[markata-go.theme.heading_texture]
+color_mix = 0
+
+[markata-go.theme.motif]
+color_mix = 0
+row_offset = 0
+wobble = 0
+scatter = 0
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !config.Theme.Texture.ColorMixSet || !config.Theme.HeadingTexture.ColorMixSet ||
+		!config.Theme.Motif.ColorMixSet || !config.Theme.Motif.RowOffsetSet ||
+		!config.Theme.Motif.WobbleSet || !config.Theme.Motif.ScatterSet {
+		t.Fatalf("parsed numeric presence not recorded: %+v %+v %+v", config.Theme.Texture, config.Theme.HeadingTexture, config.Theme.Motif)
+	}
 }
