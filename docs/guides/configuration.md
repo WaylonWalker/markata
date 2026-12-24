@@ -2551,6 +2551,36 @@ MARKATA_GO_URL=https://staging.example.com markata-go build
 MARKATA_GO_CONCURRENCY=8 markata-go build
 ```
 
+### Garbage Collector Settings
+
+On Linux, markata-go tunes the Go garbage collector at startup when neither
+`GOGC` nor `GOMEMLIMIT` is set:
+
+- `GOGC=200`: the collector runs about half as often as Go's default (`100`).
+- `GOMEMLIMIT` = 70% of the memory budget: the smaller of physical memory
+  (`/proc/meminfo`) and the tightest cgroup memory limit on the process's own
+  cgroup or any parent (for example a container, or a systemd unit or slice
+  with `MemoryMax=`). Near this limit the collector runs more often instead of
+  growing the heap.
+
+On a 4,000-post site this cut a semi-cold build from 152 to 118 CPU seconds.
+Peak memory rose from 2.6 GB to 3.8 GB on a 62 GB machine.
+
+Set either variable to keep Go's own behavior for both:
+
+```bash
+# Restore the stock Go collector
+GOGC=100 markata-go build
+
+# Cap the heap explicitly; GOGC then stays at Go's default of 100,
+# not markata-go's 200
+GOMEMLIMIT=2GiB markata-go build
+```
+
+On other platforms, or when no memory budget can be read, markata-go leaves
+the Go defaults unchanged. These variables are read when the process starts,
+so set them in the shell or service environment, not in the site's `.env` file.
+
 ## Multiple Config Files (Config Merging)
 
 You can merge multiple configuration files together using the `--merge-config` (or `-m`) flag. This is useful for:
@@ -3281,7 +3311,10 @@ Comments already removed require regeneration from authoritative source, not
 recovery from a historical cache snapshot.
 Reuse requires the exact transform input and matching recipe, never a prior
 output or retry digest. Hits still publish atomically with normal `0644`
-permissions (except empty JavaScript); repeated retained CSS output may need
+permissions (except empty JavaScript, and except targets that already hold the
+result bytes with an ordinary web mode such as `0644` or `0664` and no other
+hard links, which stay untouched);
+repeated retained CSS output may need
 fresh transformations because comment handling can be non-idempotent.
 Fast mode, exclusions, disabled plugins, and `_pagefind` remain skipped.
 See [Persistent CSS and JavaScript Minification](/docs/guides/performance/#persistent-css-and-javascript-minification)

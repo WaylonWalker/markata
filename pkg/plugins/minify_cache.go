@@ -295,12 +295,17 @@ func (c *minifyCache) readBlob(hash string) ([]byte, error) {
 	return data, nil
 }
 
-func (c *minifyCache) persist(record *minifyRecord, result []byte) error {
+// persist stores the output blob and its record. previous is the record read
+// for this asset before transforming; an identical record is not rewritten.
+func (c *minifyCache) persist(record, previous *minifyRecord, result []byte) error {
 	if c.setupErr != nil {
 		return c.setupErr
 	}
 	if err := c.storeBlob(record.OutputHash, result); err != nil {
 		return err
+	}
+	if previous != nil && *previous == *record {
+		return nil
 	}
 	data, err := json.Marshal(record)
 	if err != nil {
