@@ -30,7 +30,7 @@ This guide is for power users who want to leverage markata-go's full capabilitie
 
 The feed system is markata-go's most powerful feature. Beyond basic usage, you can create sophisticated content architectures with multiple feeds, nested hierarchies, and custom API endpoints.
 
-**Related guides:** [[feeds-guide|Feeds Guide]], [[syndication-feeds|Syndication Feeds]]
+**Related guides:** [[docs/guides/feeds|Feeds Guide]], [[docs/guides/syndication-feeds|Syndication Feeds]]
 
 ### Multiple Feeds with Different Filters
 
@@ -325,7 +325,7 @@ fetch('/search-index/feed.json')
 
 The `jinja_md` plugin enables powerful dynamic content generation directly within your Markdown files.
 
-**Related guide:** [[dynamic-content|Dynamic Content]]
+**Related guide:** [[docs/guides/dynamic-content|Dynamic Content]]
 
 ### Embedding Post Lists in Content
 
@@ -488,7 +488,7 @@ jinja: true
 
 The filter expression system supports complex queries for precise content selection.
 
-**Related guides:** [[frontmatter-guide|Frontmatter]], [[feeds-guide|Feeds Guide]]
+**Related guides:** [[docs/guides/frontmatter|Frontmatter]], [[docs/guides/feeds|Feeds Guide]]
 
 ### Complex Filter Expressions
 
@@ -598,7 +598,7 @@ filter = "published == True and category.startswith('Web')"
 
 When built-in functionality isn't enough, write custom plugins to extend markata-go.
 
-**Related guide:** [[plugin-development|Plugin Development]]
+**Related guide:** [[docs/guides/plugin-development|Plugin Development]]
 
 ### When to Write a Plugin
 
@@ -945,7 +945,7 @@ For sites with 1000+ posts:
 
 Configure markata-go for different deployment environments.
 
-**Related guides:** [[configuration-guide|Configuration]], [[deployment-guide|Deployment]]
+**Related guides:** [[docs/guides/configuration|Configuration]], [[docs/guides/deployment-guide|Deployment]]
 
 ### Staging vs Production
 
@@ -1076,7 +1076,7 @@ docker build --build-arg MARKATA_GO_URL=https://staging.example.com -t site:stag
 
 Master template inheritance, conditionals, and reusable components.
 
-**Related guide:** [[templates-guide|Templates Guide]]
+**Related guide:** [[docs/guides/templates|Templates Guide]]
 
 ### Template Inheritance Patterns
 
@@ -1315,19 +1315,25 @@ See also:
 
 ### Broken Link Detection
 
-markata-go validates wikilinks during build and warns about broken links:
+markata-go validates wikilinks during build and prints a content warning for
+each wikilink whose target post does not exist. The page still builds, and the
+literal `[[...]]` text stays on the page:
 
 ```
 $ markata-go build
-Warning: Broken wikilink in posts/go-structs.md: [[go-embedding]] (post not found)
-Warning: Broken wikilink in posts/intro.md: [[getting-started#setup]] (section not found)
+  Content:
+    ...
+    Warnings: 1  Errors: 0
+Content warning: posts/go-structs.md:12 broken-wikilink: wikilink target "go-embedding" was not found; the link stays as literal text
 ```
 
-Enable strict mode to fail builds on broken links:
+Wikilink syntax inside code blocks and inline code never warns. Only the
+target post is checked; a missing `#section` on an existing post is not
+reported. To silence these warnings, set:
 
 ```toml
 [markata-go]
-strict_wikilinks = true    # Fail build on broken links
+wikilinks_warn_broken = false
 ```
 
 ### Backlinks
@@ -1629,11 +1635,11 @@ Renders as:
 
 ## See Also
 
-- [[feeds-guide|Feeds Guide]] - Complete feed system documentation
-- [[templates-guide|Templates Guide]] - Template system reference
-- [[configuration-guide|Configuration Guide]] - Full configuration options
-- [[plugin-development|Plugin Development]] - Create custom plugins
-- [[dynamic-content|Dynamic Content]] - Jinja-in-Markdown guide
-- [[deployment-guide|Deployment]] - Deployment and CI/CD
-- [[frontmatter-guide|Frontmatter]] - Frontmatter field reference
-- [[syndication-feeds|Syndication Feeds]] - RSS, Atom, JSON feeds
+- [[docs/guides/feeds|Feeds Guide]] - Complete feed system documentation
+- [[docs/guides/templates|Templates Guide]] - Template system reference
+- [[docs/guides/configuration|Configuration Guide]] - Full configuration options
+- [[docs/guides/plugin-development|Plugin Development]] - Create custom plugins
+- [[docs/guides/dynamic-content|Dynamic Content]] - Jinja-in-Markdown guide
+- [[docs/guides/deployment-guide|Deployment]] - Deployment and CI/CD
+- [[docs/guides/frontmatter|Frontmatter]] - Frontmatter field reference
+- [[docs/guides/syndication-feeds|Syndication Feeds]] - RSS, Atom, JSON feeds

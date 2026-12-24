@@ -21,7 +21,7 @@ Eliminate hundreds of unnecessary `dns-prefetch` links on archive and blogroll p
 
 | Area | Topics covered | Jump to |
 |---|---|---|
-| Summary & Action | TL;DR, what changed, whether you need config changes, build speed | [TL;DR](#tldr) · [What Changed](#what-changed) · [Do You Need to Change Anything?](#do-you-need-to-change-anything) |
+| Summary & Action | TL;DR, what changed, whether you need config changes, build speed | [TL;DR](#tl-dr) · [What Changed](#what-changed) · [Do You Need to Change Anything?](#do-you-need-to-change-anything) |
 | Overrides & Verification | Restoring site-wide domains, next steps, verifying rendered HTML | [What If I Want the Old Behavior?](#what-if-i-want-the-old-behavior) · [Verification](#verification) |
 
 :::
@@ -101,6 +101,6 @@ grep 'dns-prefetch' markout/archive/index.html
 
 ## See Also
 
-- [[resource-hints|Resource Hints Guide]] - Full documentation
-- [[performance|Performance Guide]] - Overall optimization tips
+- [[docs/guides/resource-hints|Resource Hints Guide]] - Full documentation
+- [[docs/guides/performance|Performance Guide]] - Overall optimization tips
 - `examples/resource_hints.toml` - Configuration examples

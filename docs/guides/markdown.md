@@ -1390,10 +1390,6 @@ The most common use case is adding CSS classes to images for styling:
 ![Product photo](product.jpg){.shadow .rounded}
 ```
 
-**Live example:**
-
-![Beautiful sunset](sunset.webp){.more-cinematic}
-
 **Output:**
 
 ```html
@@ -1956,36 +1952,39 @@ Control positioning with inline modifiers:
     Floats to the right of content (default).
 ```
 
-See [Advanced Usage](../advanced-usage.md#admonitions-and-callouts) for styling and customization options.
+See [Advanced Usage](/docs/advanced-usage/#admonitions-and-callouts) for styling and customization options.
 
 ---
 
 ## Wikilinks
 
 Wikilinks provide an easy way to link between posts using `[[slug]]` syntax.
+The target is the post's slug. This site uses `slug_mode = "path"`, so its
+slugs include the directory, such as `docs/getting-started`. A site with flat
+slugs writes `[[getting-started]]` instead.
 
 ### Basic Syntax
 
 **Input:**
 
 ```markdown
-Check out [[getting-started]] for installation instructions.
+Check out [[docs/getting-started]] for installation instructions.
 
-See also: [[quickstart]], [[advanced-usage]]
+See also: [[docs/quickstart]], [[docs/advanced-usage]]
 ```
 
 **Live example:**
 
-Check out [[getting-started]] for installation instructions.
+Check out [[docs/getting-started]] for installation instructions.
 
-See also: [[quickstart]], [[advanced-usage]]
+See also: [[docs/quickstart]], [[docs/advanced-usage]]
 
 **Output (when posts exist):**
 
 ```html
-<p>Check out <a href="/getting-started/" class="wikilink">Getting Started</a> for installation instructions.</p>
+<p>Check out <a href="/docs/getting-started/" class="wikilink">Getting Started</a> for installation instructions.</p>
 
-<p>See also: <a href="/quickstart/" class="wikilink">Quickstart</a>, <a href="/advanced-usage/" class="wikilink">Advanced Usage</a></p>
+<p>See also: <a href="/docs/quickstart/" class="wikilink">Quickstart</a>, <a href="/docs/advanced-usage/" class="wikilink">Advanced Usage</a></p>
 ```
 
 ### Custom Link Text
@@ -1995,23 +1994,23 @@ Use the pipe (`|`) to specify custom link text:
 **Input:**
 
 ```markdown
-Read the [[getting-started|installation guide]] first.
+Read the [[docs/getting-started|installation guide]] first.
 
-For more details, see [[advanced-usage|the advanced guide]].
+For more details, see [[docs/advanced-usage|the advanced guide]].
 ```
 
 **Live example:**
 
-Read the [[getting-started|installation guide]] first.
+Read the [[docs/getting-started|installation guide]] first.
 
-For more details, see [[advanced-usage|the advanced guide]].
+For more details, see [[docs/advanced-usage|the advanced guide]].
 
 **Output:**
 
 ```html
-<p>Read the <a href="/getting-started/" class="wikilink">installation guide</a> first.</p>
+<p>Read the <a href="/docs/getting-started/" class="wikilink">installation guide</a> first.</p>
 
-<p>For more details, see <a href="/advanced-usage/" class="wikilink">the advanced guide</a>.</p>
+<p>For more details, see <a href="/docs/advanced-usage/" class="wikilink">the advanced guide</a>.</p>
 ```
 
 ### Linking to Sections
@@ -2019,16 +2018,16 @@ For more details, see [[advanced-usage|the advanced guide]].
 Link to specific headings within posts:
 
 ```markdown
-See [[feeds-guide#feed-configuration]] for feed setup.
+See [[docs/guides/feeds#basic-feed-configuration]] for feed setup.
 
-Check the [[templates-guide#available-variables|template variables section]].
+Check the [[docs/guides/templates#available-variables|template variables section]].
 ```
 
 **Live example:**
 
-See [[feeds-guide#feed-configuration]] for feed setup.
+See [[docs/guides/feeds#basic-feed-configuration]] for feed setup.
 
-Check the [[templates-guide#available-variables|template variables section]].
+Check the [[docs/guides/templates#available-variables|template variables section]].
 
 ### Wikilink Resolution
 
@@ -2037,7 +2036,9 @@ markata-go resolves wikilinks by:
 1. Finding a post where `slug == link_target` (case-insensitive)
 2. If no slug match, checking for posts with matching `aliases` in frontmatter
 3. If found: renders as `<a href="{post.href}">{text}</a>`
-4. If not found: leaves as literal `[[link]]` and warns
+4. If not found: leaves the literal `[[link]]` text and prints a
+   `broken-wikilink` content warning with the file and line in the build
+   summary. Wikilink syntax inside code never warns.
 
 ### Using Aliases
 
@@ -2097,15 +2098,12 @@ See [[nonexistent-post]] for more.
 **Build warning:**
 
 ```
-Warning: Broken wikilink in posts/my-post.md: [[nonexistent-post]] (post not found)
+Content warning: posts/my-post.md:3 broken-wikilink: wikilink target "nonexistent-post" was not found; the link stays as literal text
 ```
 
-Enable strict mode to fail builds on broken links:
-
-```toml
-[markata-go]
-strict_wikilinks = true
-```
+The warning is counted in the build summary's `Warnings` total. It does not
+fail the build. Set `wikilinks_warn_broken = false` under `[markata-go]` to
+silence it.
 
 ### Syntax Reference
 
@@ -2396,7 +2394,7 @@ Include the TOC in your post template:
 </div>
 ```
 
-See [[templates-guide|Templates]] for more template examples.
+See [[docs/guides/templates|Templates]] for more template examples.
 
 ### Configuration
 
@@ -2778,7 +2776,7 @@ img.glightbox {
 
 Use TOC and rendered content in templates, or evaluate Jinja in Markdown.
 
-[[templates-guide|Templates]] · [[dynamic-content|Dynamic Content]] · [[advanced-usage|Advanced Usage]]
+[[docs/guides/templates|Templates]] · [[docs/guides/dynamic-content|Dynamic Content]] · [[docs/advanced-usage|Advanced Usage]]
 
 ::::
 
@@ -2788,7 +2786,7 @@ Use TOC and rendered content in templates, or evaluate Jinja in Markdown.
 
 Configure Markdown extensions, frontmatter metadata, and site-wide defaults.
 
-[[frontmatter-guide|Frontmatter]] · [[configuration-guide|Configuration]]
+[[docs/guides/frontmatter|Frontmatter]] · [[docs/guides/configuration|Configuration]]
 
 ::::
 

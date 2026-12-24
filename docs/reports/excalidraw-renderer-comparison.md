@@ -69,7 +69,7 @@ Measurements were captured on 2026-11-17 on Linux x86-64 GNU:
 | `excalidraw-render` | 0.1.0 |
 
 The corpus in
-[`pkg/plugins/testdata/excalidraw/renderer-corpus/`](../../pkg/plugins/testdata/excalidraw/renderer-corpus/)
+[`pkg/plugins/testdata/excalidraw/renderer-corpus/`](https://github.com/WaylonWalker/markata/tree/main/pkg/plugins/testdata/excalidraw/renderer-corpus/)
 contains rectangles, ellipses, diamonds, lines, arrows, rough fills, rotation,
 bound text, five font-family values, multiline text, freehand strokes, frames,
 grouping, inline and external images, a 360-element large scene with unusual
@@ -246,7 +246,7 @@ validation path with focused tests.
 
 ## Reproduction
 
-See [`tools/excalidraw-renderer-spike/README.md`](../../tools/excalidraw-renderer-spike/README.md)
+See [`tools/excalidraw-renderer-spike/README.md`](https://github.com/WaylonWalker/markata/blob/main/tools/excalidraw-renderer-spike/README.md)
 for fixture generation, pinned dependency installs, and exact benchmark
 commands. The ordinary Go test suite does not run Chromium; the reference test
 is behind the `excalidraw_spike` build tag.

@@ -348,7 +348,7 @@ func TestHeadingHighlightMigration_SkippedEncryptedAndSyntheticUntouched(t *test
 	if len(lifecycle.GetServeAffectedPaths(m)) != 0 {
 		t.Fatal("ineligible source enqueued for migration")
 	}
-	if cache.GetCachedArticleHTML(encrypted.Path, buildcache.ContentHash(encrypted.Content)) != "" {
+	if cache.GetCachedArticleHTML(encrypted.Path, articleHTMLCacheKey(encrypted.Content)) != "" {
 		t.Fatal("plaintext source-encrypted article was cached")
 	}
 	if err := page.Render(m); err != nil {

@@ -208,9 +208,15 @@ test('relative feed timestamps preserve source precision and absolute fallback',
       '>Dec 5, 2026</time></footer></article>').join('') + '</main>');
     await page.addScriptTag({content: fs.readFileSync(path.join(root, 'js/feed-relative-time.js'), 'utf8')});
     await page.addScriptTag({content: fs.readFileSync(path.join(root, 'js/tooltips.js'), 'utf8')});
-    for (const [id, stamp, , label] of rows) {
+    // The script keeps the server date as an aria-hidden sizer span and writes
+    // the label into the last span (FEED_RELATIVE_TIME.md, Layout stability).
+    const label = id => page.locator('#' + id).evaluate(el => {
+      const sizer = el.querySelector(':scope > span[aria-hidden="true"]');
+      return sizer ? el.lastElementChild.textContent : el.textContent;
+    });
+    for (const [id, stamp, , text] of rows) {
       const el = page.locator('#' + id);
-      assert.equal(await el.textContent(), label, id);
+      assert.equal(await label(id), text, id);
       assert.equal(await el.getAttribute('datetime'), stamp, 'semantic datetime stays intact');
     }
     await page.keyboard.press('Tab');
@@ -219,10 +225,10 @@ test('relative feed timestamps preserve source precision and absolute fallback',
     assert.match(await page.locator('.hover-card').textContent(), /Published/);
     await page.keyboard.press('Escape');
     await page.clock.runFor(5000);
-    assert.equal(await page.locator('#future').textContent(), '0s ago');
+    assert.equal(await label('future'), '0s ago');
     await page.clock.runFor(25000);
-    assert.equal(await page.locator('#seconds').textContent(), '1min ago');
-    assert.equal(await page.locator('#minute').textContent(), '1min ago');
+    assert.equal(await label('seconds'), '1min ago');
+    assert.equal(await label('minute'), '1min ago');
     await page.evaluate(() => {
       const el = document.createElement('time');
       el.id = 'swapped';
@@ -232,7 +238,7 @@ test('relative feed timestamps preserve source precision and absolute fallback',
       document.body.append(el);
       window.dispatchEvent(new Event('view-transition-complete'));
     });
-    assert.equal(await page.locator('#swapped').textContent(), '30s ago');
+    assert.equal(await label('swapped'), '30s ago');
   } finally {
     await browser.close();
   }

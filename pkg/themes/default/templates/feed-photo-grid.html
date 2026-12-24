@@ -1,42 +1,16 @@
 {% extends "base.html" %}
 
-{% block title %}{% if feed.title and feed.title != config.title %}{{ feed.title }} | {{ config.title | default:"My Site" }}{% else %}{{ feed.title | default:config.title | default:"Posts" }}{% endif %}{% endblock %}
-{% block description %}{{ feed.description | default:config.description | default:"" }}{% endblock %}
+{% block title %}{% if feed.title and feed.title != config.title %}{{ feed.title }}{% if page and page.number > 1 %} – Page {{ page.number }}{% endif %} | {{ config.title | default:"My Site" }}{% else %}{{ feed.title | default:config.title | default:"Posts" }}{% if page and page.number > 1 %} – Page {{ page.number }}{% endif %}{% endif %}{% endblock %}
+{% block description %}{{ feed.description | default:config.description | default:"" }}{% if page and page.number > 1 %} (Page {{ page.number }}){% endif %}{% endblock %}
 {% block meta %}
 {{ block.Super() }}
-{% if config.url %}
-<link rel="canonical" href="{{ config.url }}{% if feed.slug %}/{{ feed.slug }}/{% else %}/{% endif %}{% if page and page.number > 1 %}page/{{ page.number }}/{% endif %}">
-<meta property="og:site_name" content="{{ config.title }}">
-<meta property="og:title" content="{{ feed.title | default:config.title | default:'Posts' }}">
-<meta property="og:type" content="website">
-<meta property="og:url" content="{{ config.url }}{% if feed.slug %}/{{ feed.slug }}/{% else %}/{% endif %}{% if page and page.number > 1 %}page/{{ page.number }}/{% endif %}">
-{% if feed.description or config.description %}
-<meta property="og:description" content="{{ feed.description | default:config.description }}">
-{% endif %}
-{% if config.seo.default_image %}
-<meta property="og:image" content="{% if config.seo.default_image | startswith:'http' %}{{ config.seo.default_image }}{% else %}{{ config.url }}{{ config.seo.default_image }}{% endif %}">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="{% if config.seo.default_image | startswith:'http' %}{{ config.seo.default_image }}{% else %}{{ config.url }}{{ config.seo.default_image }}{% endif %}">
-{% else %}
-<meta name="twitter:card" content="summary">
-{% endif %}
-{% if config.seo.twitter_handle %}
-<meta name="twitter:site" content="@{{ config.seo.twitter_handle }}">
-{% endif %}
-<meta name="twitter:title" content="{{ feed.title | default:config.title | default:'Posts' }}">
-{% if feed.description or config.description %}
-<meta name="twitter:description" content="{{ feed.description | default:config.description }}">
-{% endif %}
-{% endif %}
 {% if feed.slug %}
 {% if feed.formats.rss %}<link rel="alternate" type="application/rss+xml" title="{{ feed.title | default:feed.slug }} (RSS)" href="/{{ feed.slug }}/rss.xml">{% endif %}
 {% if feed.formats.atom %}<link rel="alternate" type="application/atom+xml" title="{{ feed.title | default:feed.slug }} (Atom)" href="/{{ feed.slug }}/atom.xml">{% endif %}
 {% if feed.formats.json %}<link rel="alternate" type="application/feed+json" title="{{ feed.title | default:feed.slug }} (JSON)" href="/{{ feed.slug }}/feed.json">{% endif %}
 {% endif %}
-{% if config.url %}
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"CollectionPage","name":"{{ feed.title | default:config.title | escapejs }}","description":"{{ feed.description | default:config.description | escapejs }}","url":"{{ config.url }}{% if feed.slug %}/{{ feed.slug }}/{% else %}/{% endif %}"}</script>
-{% endif %}
 {% endblock %}
+{% block seo_meta %}{% include "partials/feed-seo-meta.html" %}{% endblock %}
 {% block page_wrapper_class %} page-wrapper--feed-only{% endblock %}
 {% block head %}
 {{ block.Super() }}
@@ -131,7 +105,7 @@
     {% elif config.seo.default_image %}
     <img class="u-photo" src="{% if config.seo.default_image | startswith:'http' %}{{ config.seo.default_image }}{% else %}{{ config.url }}{{ config.seo.default_image }}{% endif %}" alt="{{ config.author | default:config.title }} avatar" width="44" height="44" loading="lazy">
     {% endif %}
-    <a class="u-url u-uid p-name" href="{{ config.url }}" rel="author">{{ config.author }}</a>
+    <a class="u-url u-uid p-name" href="{{ config.url }}" rel="author" tabindex="-1">{{ config.author }}</a>
   </div>
   {% endif %}
 

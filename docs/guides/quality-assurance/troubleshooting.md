@@ -22,8 +22,8 @@ Diagnose and fix common **pre-commit hook, Markdown linting, YAML frontmatter, l
 
 | Area | Topics covered | Jump to |
 |---|---|---|
-| Local Checks | Pre-commit hooks, Markdown linting, YAML/frontmatter, link checking | [Pre-commit Hook Issues](#pre-commit-hook-issues) · [Markdown Linting Issues](#markdown-linting-issues) · [YAML/Frontmatter Issues](#yamlfrontmatter-issues) · [Link Checking Issues](#link-checking-issues) |
-| CI, Speed & Migration | CI/CD pipeline issues, performance issues, migrating from other tools, getting help | [CI/CD Pipeline Issues](#cicd-pipeline-issues) · [Performance Issues](#performance-issues) · [Migration from Other Tools](#migration-from-other-tools) · [Getting Help](#getting-help) · [See Also](#see-also) |
+| Local Checks | Pre-commit hooks, Markdown linting, YAML/frontmatter, link checking | [Pre-commit Hook Issues](#pre-commit-hook-issues) · [Markdown Linting Issues](#markdown-linting-issues) · [YAML/Frontmatter Issues](#yaml-frontmatter-issues) · [Link Checking Issues](#link-checking-issues) |
+| CI, Speed & Migration | CI/CD pipeline issues, performance issues, migrating from other tools, getting help | [CI/CD Pipeline Issues](#ci-cd-pipeline-issues) · [Performance Issues](#performance-issues) · [Migration from Other Tools](#migration-from-other-tools) · [Getting Help](#getting-help) · [See Also](#see-also) |
 
 :::
 
@@ -33,9 +33,9 @@ This guide covers common issues you may encounter when setting up and running co
 
 - [Pre-commit Hook Issues](#pre-commit-hook-issues)
 - [Markdown Linting Issues](#markdown-linting-issues)
-- [YAML/Frontmatter Issues](#yamlfrontmatter-issues)
+- [YAML/Frontmatter Issues](#yaml-frontmatter-issues)
 - [Link Checking Issues](#link-checking-issues)
-- [CI/CD Pipeline Issues](#cicd-pipeline-issues)
+- [CI/CD Pipeline Issues](#ci-cd-pipeline-issues)
 - [Performance Issues](#performance-issues)
 - [Migration from Other Tools](#migration-from-other-tools)
 
@@ -902,7 +902,7 @@ If you can't resolve an issue:
 
 ## See Also
 
-- [Pre-commit Hooks](pre-commit-hooks/) - Hook setup and configuration
-- [GitHub Actions](github-actions/) - CI/CD for GitHub
-- [GitLab CI](gitlab-ci/) - CI/CD for GitLab
-- [Custom Rules](custom-rules/) - Creating custom linting rules
+- [Pre-commit Hooks](/docs/guides/quality-assurance/pre-commit-hooks/) - Hook setup and configuration
+- [GitHub Actions](/docs/guides/quality-assurance/github-actions/) - CI/CD for GitHub
+- [GitLab CI](/docs/guides/quality-assurance/gitlab-ci/) - CI/CD for GitLab
+- [Custom Rules](/docs/guides/quality-assurance/custom-rules/) - Creating custom linting rules
