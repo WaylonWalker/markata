@@ -8,9 +8,10 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Iterable, Sequence
 
-from .rendering import RenderError, RenderResult, _command, _result, _validate_kubernetes_labs
+from .rendering import (RenderError, RenderResult, _command, _result, _validate_kubernetes_labs,
+                        _validate_safety)
 
 _MAX_SOURCE_BYTES = 200_000
 _MAX_RESPONSE_BYTES = 16 * 1024 * 1024
@@ -128,8 +129,12 @@ class RendererPool:
     async def render(self, markdown: str, *, inline_assets: bool = False,
                      asset_base: str = "/markata-assets", unsafe: bool = False,
                      mermaid_mode: str = "go", kubernetes_labs: str = "off",
-                     timeout: float = 30) -> RenderResult:
-        """Render on a warm worker; cancellation/timeout replaces that worker."""
+                     timeout: float = 30, safe_attrs: bool = False,
+                     video_hosts: Iterable[str] | None = None) -> RenderResult:
+        """Render on a warm worker; cancellation/timeout replaces that worker.
+
+        safe_attrs and video_hosts match markata.render().
+        """
         if not self._started or self._closed:
             raise RenderError("RendererPool must be started inside an async lifespan")
         if self._failure is not None:
@@ -139,6 +144,14 @@ class RendererPool:
         if mermaid_mode not in ("client", "go"):
             raise ValueError("mermaid_mode must be client or go")
         _validate_kubernetes_labs(kubernetes_labs)
+        hosts = _validate_safety(unsafe, safe_attrs, video_hosts)
+        options = {"inline_assets": inline_assets, "asset_base": asset_base,
+                   "unsafe": unsafe, "mermaid_mode": mermaid_mode,
+                   "kubernetes_labs": kubernetes_labs}
+        if safe_attrs:
+            options["safe_attrs"] = True
+        if hosts is not None:
+            options["video_hosts"] = hosts
         if not isinstance(markdown, str):
             raise TypeError("markdown must be a string")
         if len(markdown.encode("utf-8")) > _MAX_SOURCE_BYTES:
@@ -152,11 +165,7 @@ class RendererPool:
                     worker = await self._idle.get()
                     try:
                         response = await self._exchange(
-                            worker, "render", source=markdown,
-                            options={"inline_assets": inline_assets,
-                                     "asset_base": asset_base, "unsafe": unsafe,
-                                     "mermaid_mode": mermaid_mode,
-                                     "kubernetes_labs": kubernetes_labs},
+                            worker, "render", source=markdown, options=options,
                         )
                     except BaseException:
                         self._retire(worker)

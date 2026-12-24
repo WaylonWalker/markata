@@ -1,5 +1,6 @@
 """Tests for FastAPI-owned persistent rendering without requiring a Go build."""
 import asyncio
+import json
 import os
 import sys
 import unittest
@@ -36,6 +37,10 @@ for line in sys.stdin:
         else:
             if source == "OPTIONS":
                 source = request["options"]["kubernetes_labs"]
+            if source == "SAFETY":
+                options = request["options"]
+                source = json.dumps([options.get("safe_attrs", "absent"),
+                                     options.get("video_hosts", "absent")])
             response = {"id": request["id"], "ok": True,
                         "result": {"schema_version": 1,
                                    "html": f"<p>{os.getpid()}:{source}</p>",
@@ -63,6 +68,23 @@ class PoolTest(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(ValueError, "kubernetes_labs"):
                     await renderer.render("OPTIONS", kubernetes_labs=mode)
             self.assertIn(":off</p>", (await renderer.render("OPTIONS")).html)
+
+    async def test_safety_options(self):
+        async with pool() as renderer:
+            cases = [
+                ({}, ["absent", "absent"]),
+                ({"safe_attrs": True}, [True, "absent"]),
+                ({"video_hosts": []}, ["absent", []]),
+                ({"safe_attrs": True, "video_hosts": ("videos.example.com", "'self'")},
+                 [True, ["videos.example.com", "'self'"]]),
+            ]
+            for kwargs, expected in cases:
+                result = await renderer.render("SAFETY", **kwargs)
+                self.assertEqual(json.loads(result.html.split(":", 1)[1][:-4]), expected)
+            with self.assertRaisesRegex(ValueError, "safe_attrs cannot be combined"):
+                await renderer.render("SAFETY", safe_attrs=True, unsafe=True)
+            with self.assertRaisesRegex(TypeError, "not a string"):
+                await renderer.render("SAFETY", video_hosts="videos.example.com")
 
     async def test_reuses_warm_process(self):
         async with pool() as renderer:

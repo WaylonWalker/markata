@@ -245,7 +245,7 @@ func (r *AdmonitionRenderer) renderEntering(w util.BufWriter, ad *Admonition) {
 		}
 		_, _ = w.WriteString(">\n")
 		_, _ = w.WriteString("<summary class=\"admonition-title\">")
-		_, _ = w.WriteString(ad.AdmonitionTitle)
+		_, _ = w.WriteString(r.title(ad))
 		_, _ = w.WriteString("</summary>\n")
 	case ad.AdmonitionType == AdmonitionTypeAside:
 		// Aside uses <aside> element with position classes
@@ -260,7 +260,7 @@ func (r *AdmonitionRenderer) renderEntering(w util.BufWriter, ad *Admonition) {
 		_, _ = w.WriteString("\">\n")
 		if ad.AdmonitionTitle != "" {
 			_, _ = w.WriteString("<p class=\"admonition-title\">")
-			_, _ = w.WriteString(ad.AdmonitionTitle)
+			_, _ = w.WriteString(r.title(ad))
 			_, _ = w.WriteString("</p>\n")
 		}
 	default:
@@ -269,9 +269,23 @@ func (r *AdmonitionRenderer) renderEntering(w util.BufWriter, ad *Admonition) {
 		_, _ = w.WriteString(ad.AdmonitionType)
 		_, _ = w.WriteString("\">\n")
 		_, _ = w.WriteString("<p class=\"admonition-title\">")
-		_, _ = w.WriteString(ad.AdmonitionTitle)
+		_, _ = w.WriteString(r.title(ad))
 		_, _ = w.WriteString("</p>\n")
 	}
+}
+
+// admonitionTitleEscaper escapes tag delimiters in a title. Character
+// references such as &amp; keep working, and "&" alone cannot start markup.
+var admonitionTitleEscaper = strings.NewReplacer("<", "&lt;", ">", "&gt;")
+
+// title returns the admonition title for HTML text. Site builds allow raw
+// HTML (plugins such as mentions add markup to titles); without raw HTML a
+// title is authored text, so it must not add elements or attributes.
+func (r *AdmonitionRenderer) title(ad *Admonition) string {
+	if r.Unsafe {
+		return ad.AdmonitionTitle
+	}
+	return admonitionTitleEscaper.Replace(ad.AdmonitionTitle)
 }
 
 // renderExiting renders the closing tags for an admonition.

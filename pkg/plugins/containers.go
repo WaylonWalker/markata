@@ -162,6 +162,9 @@ type Container struct {
 	Depth    int
 	TabsID   int
 	TabIndex int
+	// safeAttrs limits written extra attributes to the safe attribute
+	// allowlist (safeAttributeAllowed). The safe attribute transformer sets it.
+	safeAttrs bool
 }
 
 // Kind returns the kind of this node.
@@ -471,15 +474,25 @@ func (r *containerHTMLRenderer) renderContainer(w util.BufWriter, _ []byte, n as
 		// Add other attributes in a stable order. Without raw HTML, an attribute
 		// block must not add what raw HTML would have provided.
 		keys := make([]string, 0, len(container.ExtraAttrs))
+		names := make(map[string]string, len(container.ExtraAttrs))
 		for key := range container.ExtraAttrs {
-			if r.Unsafe || safeContainerAttribute(key, container.ExtraAttrs[key]) {
+			if containerAttributeWritable(container, key, r.Unsafe) {
 				keys = append(keys, key)
+				names[key] = key
+				if container.safeAttrs {
+					names[key] = strings.ToLower(key)
+				}
 			}
 		}
-		sort.Strings(keys)
+		sort.Slice(keys, func(i, j int) bool {
+			if names[keys[i]] != names[keys[j]] {
+				return names[keys[i]] < names[keys[j]]
+			}
+			return keys[i] < keys[j]
+		})
 		for _, key := range keys {
 			_, _ = w.WriteString(` `)
-			_, _ = w.WriteString(escapeHTMLAttr(key))
+			_, _ = w.WriteString(escapeHTMLAttr(names[key]))
 			_, _ = w.WriteString(`="`)
 			_, _ = w.WriteString(escapeHTMLAttr(container.ExtraAttrs[key]))
 			_, _ = w.WriteString(`"`)
@@ -696,6 +709,19 @@ func attributeNameSet(names string) map[string]bool {
 		set[name] = true
 	}
 	return set
+}
+
+// containerAttributeWritable reports whether an extra container attribute is
+// written. Safe attribute mode allows only safeAttributeAllowed names and
+// leaves id and class to the container's validated ID and classes; it applies
+// even when raw HTML is enabled.
+func containerAttributeWritable(container *Container, key string, unsafeHTML bool) bool {
+	value := container.ExtraAttrs[key]
+	if container.safeAttrs {
+		lower := strings.ToLower(key)
+		return lower != "id" && lower != htmlAttrClass && safeAttributeAllowed(key, value)
+	}
+	return unsafeHTML || safeContainerAttribute(key, value)
 }
 
 // safeContainerAttribute reports whether a container attribute may be written

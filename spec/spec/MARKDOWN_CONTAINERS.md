@@ -161,6 +161,19 @@ attributes before filtering, so a dropped attribute never changes how a
 component such as `md-tabs` is built. This filter is not an HTML sanitizer:
 hosts that render untrusted Markdown still sanitize the output.
 
+### Safe attribute mode
+
+Standalone renders MAY opt into safe attribute mode (`--safe-attrs`,
+`safe_attrs=True`), defined in
+[PYTHON_RENDERER.md](PYTHON_RENDERER.md#safe-attribute-mode). It applies a
+stricter allowlist than the filter above, even to container attributes: only
+`id`, `class`, `role`, `title`, `aria-*` and `data-*` (except the reserved
+`data-markata-*`) are written; `id` and class tokens MUST be plain tokens (no
+quotes, spaces, `<`, `>`, `&`, `=`, `/`, `\` or controls), and invalid ones
+are dropped. Attribute names are written in lowercase, and `id` and `class`
+keys in an attribute block never add a second `id` or `class`. Components
+still read their settings (for example `label` on `md-tab`) before the filter.
+
 The default theme gives some container classes extra behavior. For example,
 `::: road STYLE` creates a scroll-drawn road, as defined in [ROADS.md](ROADS.md).
 Editorial roads accept independent `story` (heavier typography) and `reveal`
@@ -268,7 +281,8 @@ Implementations SHOULD test at minimum:
 4. named and attributed `:::` lines are treated as openers
 5. bare colon-only markers are the documented closing form
 6. with raw HTML disabled, event-handler, `style` and dangerous-URL attributes
-   are dropped while `data-*`, `aria-*` and component attributes are kept
+   are dropped while `data-*`, `aria-*` and component attributes are kept;
+   in safe attribute mode only the safe attribute allowlist is written
 7. both nesting orders (outer longer and outer shorter) at two and three
    levels, tight and blank-line separated, with siblings at one level
 8. colon-only lines inside backtick and tilde code fences in a container

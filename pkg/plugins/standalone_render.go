@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"html"
 	"strings"
@@ -32,6 +33,15 @@ type StandaloneOptions struct {
 	// OmitAssetContent keeps bundled assets linked and omits their bytes.
 	// Browser hosts must export and serve the native presentation bundle.
 	OmitAssetContent bool
+	// SafeAttrs limits authored Markdown attributes to id, class, role,
+	// title, aria-* and data-* (except data-markata-*), and link and image
+	// URLs to a scheme allowlist. It cannot be combined with Unsafe.
+	SafeAttrs bool
+	// VideoHosts, when non-nil, lists the hosts whose video URLs may render
+	// as <video>; other videos render as links. An empty, non-nil slice
+	// allows none. Entries are "host", "host:port", ".example.com" for
+	// subdomains, or VideoHostSelf for relative URLs. nil keeps the default.
+	VideoHosts []string
 }
 
 const (
@@ -77,6 +87,10 @@ func RenderStandalone(source string, options StandaloneOptions) (*StandaloneResu
 type StandaloneRenderer struct {
 	parser  *RenderMarkdownPlugin
 	options StandaloneOptions
+	// videoHosts is the parsed VideoHosts policy; optionsErr reports
+	// invalid options from every Render call.
+	videoHosts *videoHostPolicy
+	optionsErr error
 }
 
 // SourceLines returns the zero-based source line for each top-level rendered block.
@@ -113,12 +127,31 @@ func NewStandaloneRenderer(options StandaloneOptions) *StandaloneRenderer {
 		chroma, numbers := p.resolveHighlightConfig(extra)
 		p.md = createMarkdownRenderer(chroma, numbers, p.resolveExtensionConfig(extra), options.Unsafe)
 	}
-	return &StandaloneRenderer{parser: p, options: options}
+	renderer := &StandaloneRenderer{parser: p, options: options}
+	if options.SafeAttrs {
+		enableSafeAttributes(p.md)
+		if options.Unsafe {
+			renderer.optionsErr = errSafeAttrsWithUnsafe
+		}
+	}
+	policy, err := newVideoHostPolicy(options.VideoHosts)
+	if err != nil && renderer.optionsErr == nil {
+		renderer.optionsErr = err
+	}
+	renderer.videoHosts = policy
+	return renderer
 }
+
+// errSafeAttrsWithUnsafe rejects a contradictory option pair: raw HTML can
+// write any attribute, so safe attribute mode could not hold.
+var errSafeAttrsWithUnsafe = errors.New("safe_attrs cannot be combined with unsafe raw HTML")
 
 // Render renders one independent document with fresh IDs and feature signals.
 func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, error) {
 	p, options := renderer.parser, renderer.options
+	if renderer.optionsErr != nil {
+		return nil, renderer.optionsErr
+	}
 	if options.KubernetesLabs != "" && options.KubernetesLabs != labModeOff &&
 		options.KubernetesLabs != labModeStatic && options.KubernetesLabs != labModeInteractive {
 		return nil, fmt.Errorf("unsupported standalone Kubernetes labs mode %q", options.KubernetesLabs)
@@ -145,6 +178,8 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 	if err := r.renderDiagrams(post, options); err != nil {
 		return nil, err
 	}
+	// After every transform that can emit <video>, before feature detection.
+	post.ArticleHTML = applyVideoHostPolicy(post.ArticleHTML, renderer.videoHosts, options.Config)
 	r.Features["kubernetes_labs"], r.Features["kubernetes_labs_error"] = false, false
 	labHTML := ""
 	if options.KubernetesLabs == labModeStatic || options.KubernetesLabs == labModeInteractive {

@@ -30,6 +30,43 @@ class RenderingTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "kubernetes_labs"):
                 rendering.render('lab', kubernetes_labs=mode)
 
+    def test_safety_options_forwarded(self):
+        cases = [
+            ({}, []),
+            ({'safe_attrs': True}, ['--safe-attrs']),
+            ({'video_hosts': []}, ['--video-hosts=']),
+            ({'video_hosts': ('videos.example.com', '.cdn.example.org', "'self'")},
+             ["--video-hosts=videos.example.com,.cdn.example.org,'self'"]),
+            ({'safe_attrs': True, 'video_hosts': iter(['a.example'])},
+             ['--safe-attrs', '--video-hosts=a.example']),
+        ]
+        for kwargs, expected in cases:
+            with patch.object(rendering, '_command', return_value=['renderer']):
+                with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, json.dumps(PAYLOAD).encode(), b'')) as run:
+                    rendering.render('x', **kwargs)
+            args = run.call_args.args[0]
+            self.assertEqual([a for a in args if a.startswith(('--safe-attrs', '--video-hosts'))], expected, kwargs)
+
+    def test_safety_options_validated(self):
+        invalid = [
+            ({'safe_attrs': True, 'unsafe': True}, ValueError, 'safe_attrs cannot be combined'),
+            ({'safe_attrs': 'yes'}, TypeError, 'safe_attrs must be a bool'),
+            ({'safe_attrs': 1}, TypeError, 'safe_attrs must be a bool'),
+            ({'video_hosts': 'videos.example.com'}, TypeError, 'not a string'),
+            ({'video_hosts': b'videos.example.com'}, TypeError, 'not a string'),
+            ({'video_hosts': [1]}, TypeError, 'entries must be strings'),
+            ({'video_hosts': ['']}, ValueError, 'invalid video host'),
+            ({'video_hosts': ['a.example,b.example']}, ValueError, 'invalid video host'),
+            ({'video_hosts': ['"a.example"']}, ValueError, 'invalid video host'),
+            ({'video_hosts': ['a.example\n--unsafe']}, ValueError, 'invalid video host'),
+        ]
+        with patch.object(rendering, '_command', return_value=['renderer']):
+            with patch.object(subprocess, 'run') as run:
+                for kwargs, error, message in invalid:
+                    with self.assertRaisesRegex(error, message):
+                        rendering.render('x', **kwargs)
+        run.assert_not_called()
+
     def test_sync_protocol_and_document_escaping(self):
         with patch.object(rendering, '_command', return_value=['renderer']) as command:
             with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, json.dumps(PAYLOAD).encode(), b'')) as run:
@@ -127,6 +164,20 @@ class AsyncRenderingTest(unittest.IsolatedAsyncioTestCase):
         for mode in ("", "bad", None, True):
             with self.assertRaisesRegex(ValueError, "kubernetes_labs"):
                 await rendering.render_async('lab', kubernetes_labs=mode)
+
+    async def test_safety_options_forwarded(self):
+        program = 'import sys; print(' + repr(json.dumps(PAYLOAD)) + ')'
+        original = asyncio.create_subprocess_exec
+        with patch.object(rendering, '_command', side_effect=lambda *_: [sys.executable, '-c', program]):
+            with patch.object(asyncio, 'create_subprocess_exec', wraps=original) as spawn:
+                await rendering.render_async('x', safe_attrs=True, video_hosts=['videos.example.com'])
+                args = spawn.call_args.args
+                self.assertIn('--safe-attrs', args)
+                self.assertIn('--video-hosts=videos.example.com', args)
+                await rendering.render_async('x')
+                self.assertFalse([a for a in spawn.call_args.args if a.startswith(('--safe-attrs', '--video-hosts'))])
+        with self.assertRaisesRegex(ValueError, 'safe_attrs cannot be combined'):
+            await rendering.render_async('x', safe_attrs=True, unsafe=True)
 
     async def test_real_subprocess_protocol(self):
         program = 'import sys; sys.stdin.read(); print(' + repr(json.dumps(PAYLOAD)) + ')'

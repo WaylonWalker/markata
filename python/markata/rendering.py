@@ -12,7 +12,7 @@ import subprocess
 from dataclasses import dataclass, field
 from html import escape
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 
 class RenderError(RuntimeError):
@@ -270,22 +270,64 @@ def _validate_kubernetes_labs(mode: str) -> None:
         raise ValueError("kubernetes_labs must be off, static, or interactive")
 
 
+def _validate_safety(unsafe: bool, safe_attrs: bool,
+                     video_hosts: Iterable[str] | None) -> list[str] | None:
+    """Check the multi-user safety options; return video hosts as a list.
+
+    The renderer validates each host entry. Python rejects shapes that could
+    not reach it intact: a bare string (it would iterate characters) and
+    entries that would split or quote the comma-separated CLI value.
+    """
+    if type(safe_attrs) is not bool:
+        raise TypeError("safe_attrs must be a bool")
+    if safe_attrs and unsafe:
+        raise ValueError("safe_attrs cannot be combined with unsafe raw HTML")
+    if video_hosts is None:
+        return None
+    if isinstance(video_hosts, (str, bytes)):
+        raise TypeError("video_hosts must be a list of host names, not a string")
+    hosts = list(video_hosts)
+    for host in hosts:
+        if not isinstance(host, str):
+            raise TypeError("video_hosts entries must be strings")
+        if not host or any(c in host for c in ',"\r\n'):
+            raise ValueError(f"invalid video host {host!r}")
+    return hosts
+
+
+def _safety_args(safe_attrs: bool, video_hosts: list[str] | None) -> list[str]:
+    args = ["--safe-attrs"] if safe_attrs else []
+    if video_hosts is not None:
+        # The = form keeps an empty list (allow no host) as one argument.
+        args.append("--video-hosts=" + ",".join(video_hosts))
+    return args
+
+
 def render(markdown: str, *, inline_assets: bool = False,
            asset_base: str = "/markata-assets", unsafe: bool = False,
            mermaid_mode: str = "go", kubernetes_labs: str = "off",
-           timeout: float = 30, workspace: str | None = None) -> RenderResult:
+           timeout: float = 30, workspace: str | None = None,
+           safe_attrs: bool = False,
+           video_hosts: Iterable[str] | None = None) -> RenderResult:
     """Render using one bundled Go process; input is passed over stdin, never a shell.
 
     For a standalone response, use inline_assets=True and result.document().
     Otherwise serve bundled asset contents from result.assets below asset_base.
     Rich Markdown output is not an HTML sanitizer. Sanitize untrusted input/output.
+
+    For Markdown written by other people, pass safe_attrs=True (authored
+    attributes limited to id, class, role, title, aria-* and data-*; link and
+    image URLs limited to safe schemes) and video_hosts=[...] (only these
+    hosts play as <video>; other videos become links; [] allows none).
     """
     if mermaid_mode not in ("client", "go"):
         raise ValueError("mermaid_mode must be client or go")
     _validate_kubernetes_labs(kubernetes_labs)
+    hosts = _validate_safety(unsafe, safe_attrs, video_hosts)
     command = _command(inline_assets, asset_base, unsafe)
     command += ["--mermaid-mode", mermaid_mode]
     command += ["--kubernetes-labs", kubernetes_labs]
+    command += _safety_args(safe_attrs, hosts)
     if workspace is not None:
         command += ['--workspace', str(workspace)]
     try:
@@ -299,14 +341,21 @@ def render(markdown: str, *, inline_assets: bool = False,
 async def render_async(markdown: str, *, inline_assets: bool = False,
                        asset_base: str = "/markata-assets", unsafe: bool = False,
                        mermaid_mode: str = "go", kubernetes_labs: str = "off",
-                       timeout: float = 30, workspace: str | None = None) -> RenderResult:
-    """Render without blocking an ASGI event loop; reap the process on cancellation."""
+                       timeout: float = 30, workspace: str | None = None,
+                       safe_attrs: bool = False,
+                       video_hosts: Iterable[str] | None = None) -> RenderResult:
+    """Render without blocking an ASGI event loop; reap the process on cancellation.
+
+    Options match render(), including safe_attrs and video_hosts.
+    """
     if mermaid_mode not in ("client", "go"):
         raise ValueError("mermaid_mode must be client or go")
     _validate_kubernetes_labs(kubernetes_labs)
+    hosts = _validate_safety(unsafe, safe_attrs, video_hosts)
     command = _command(inline_assets, asset_base, unsafe)
     command += ["--mermaid-mode", mermaid_mode]
     command += ["--kubernetes-labs", kubernetes_labs]
+    command += _safety_args(safe_attrs, hosts)
     if workspace is not None:
         command += ['--workspace', str(workspace)]
     try:

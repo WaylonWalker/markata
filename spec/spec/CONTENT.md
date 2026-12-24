@@ -666,6 +666,12 @@ markup for the owning plugin.
 </div>
 ```
 
+Site builds allow raw HTML, so a title is written as authored (plugins such as
+mentions add markup to it). When raw HTML is disabled (standalone, Python and
+WASM renders without `unsafe`), the title is text: `<` and `>` MUST be escaped
+so a title cannot add elements or attributes. Character references such as
+`&amp;` still render.
+
 ### Collapsible (Optional)
 
 ```markdown

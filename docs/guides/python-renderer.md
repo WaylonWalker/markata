@@ -20,7 +20,7 @@ Render Markata Markdown directly from **Python and FastAPI** using the bundled G
 
 | Area | Topics covered | Jump to |
 |---|---|---|
-| Python & FastAPI API | Fragments and signals, serving assets separately, scope and trusted content | [Fragments and signals](#fragments-and-signals) · [Serve assets separately](#serve-assets-separately) · [Scope and trusted content](#scope-and-trusted-content) |
+| Python & FastAPI API | Fragments and signals, serving assets separately, scope and trusted content, Markdown from many authors | [Fragments and signals](#fragments-and-signals) · [Serve assets separately](#serve-assets-separately) · [Scope and trusted content](#scope-and-trusted-content) · [Render Markdown from many authors](#render-markdown-from-many-authors) |
 | Protocol & Assets | CLI protocol, appearance controls, installation size and offline icons | [CLI protocol](#cli-protocol) · [Reuse the site's appearance controls](#reuse-the-sites-appearance-controls) · [Installation size and offline icons](#installation-size-and-offline-icons) |
 
 :::
@@ -259,6 +259,128 @@ content using your application's policy. Inline styles and scripts also require
 a compatible Content Security Policy. Applications with strict CSP should serve
 assets themselves and apply their own nonce/hash policy to initialization scripts.
 
+## Render Markdown from many authors
+
+When one person's Markdown is shown to other people (team notes, reports,
+feedback), turn on two options:
+
+- `safe_attrs=True` keeps only safe attributes from `{...}` attribute blocks.
+- `video_hosts=[...]` plays videos only from the hosts you trust.
+
+```python
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse
+from markata import RendererPool
+
+# Your video server, its CDN subdomains, and files on this app's own origin.
+VIDEO_HOSTS = ["videos.example.com", ".cdn.example.org", "'self'"]
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    async with RendererPool(workers=2) as pool:
+        app.state.renderer_pool = pool
+        yield
+
+app = FastAPI(lifespan=lifespan)
+
+
+@app.get("/notes/{note_id}", response_class=HTMLResponse)
+async def show_note(note_id: int, request: Request):
+    note = load_note(note_id)  # Markdown that any signed-in user can write
+    result = await request.app.state.renderer_pool.render(
+        note.markdown,
+        inline_assets=True,
+        safe_attrs=True,
+        video_hosts=VIDEO_HOSTS,
+    )
+    return HTMLResponse(result.document(title=note.title))
+```
+
+The same options work with `render()` and `render_async()`, and on the command
+line as `--safe-attrs` and `--video-hosts videos.example.com,.cdn.example.org`.
+
+### What `safe_attrs=True` keeps
+
+Attribute blocks on containers, headings, paragraphs, images, links, list items
+and table cells keep only these attributes. Everything else is removed.
+
+| Attribute | Kept when |
+|---|---|
+| `id` | it is one plain token: letters, digits, `_`, `-`, `:` or `.` |
+| `class` | each class is a plain token; other classes are removed |
+| `role`, `title` | always (the value is escaped) |
+| `aria-*` | the name is lowercase words joined by `-` |
+| `data-*` | the name is lowercase words joined by `-`, and does not start with `data-markata-` |
+
+For example, this note:
+
+```markdown
+::: md-card {#plan .wide data-tone="info" onclick="steal()" style="position:fixed;inset:0"}
+[Open](javascript:steal()) the plan.
+:::
+```
+
+renders as:
+
+```html
+<div id="plan" class="md-card wide" data-tone="info">
+<p><a href="">Open</a> the plan.</p>
+</div>
+```
+
+Links can use `http`, `https`, `mailto`, `tel` or a relative URL. Images can
+use `http`, `https`, a relative URL or a `data:image/png`, `gif`, `jpeg` or
+`webp` URL. Other URLs, such as `javascript:` written as `JaVaScRiPt:`,
+`java&#9;script:` or `&#106;avascript:`, become an empty link or image.
+
+Markata components keep working: `md-tabs` labels, `md-scrolly` steps, grids,
+gauges, sparklines, roads and charts render the same as without the option.
+These attributes are removed, so do not rely on them in shared notes: `style`,
+image `width` and `height`, link `target`, `tabindex`, and Web Awesome
+attributes such as `label` or `variant` on `wa-*` containers.
+
+`safe_attrs=True` together with `unsafe=True` raises `ValueError`.
+
+!!! warning "Your own scripts still see `data-*` and `id`"
+    Authors can still write any `data-*` attribute (except `data-markata-*`)
+    and any plain `id`. If your page's JavaScript acts on `data-*` attributes
+    or element IDs, attach those handlers to your own markup only, not to the
+    rendered note. Otherwise an author can trigger your handlers.
+
+### Choose the video hosts
+
+A Markdown image of a video file, such as `![Demo](https://videos.example.com/demo.mp4)`,
+becomes a `<video>` only when its host is in `video_hosts`. Any other video
+becomes a plain link to the file:
+
+```html
+<a class="md-video-link" href="https://other.example/demo.mp4">Demo</a>
+```
+
+| Entry | Plays videos from |
+|---|---|
+| `videos.example.com` | `https://videos.example.com/...` |
+| `videos.example.com:8443` | that host on port 8443 only |
+| `.cdn.example.org` | any subdomain, such as `https://eu.cdn.example.org/...` (not `cdn.example.org` itself) |
+| `'self'` | relative URLs on your own site, such as `/media/demo.mp4` |
+
+Only `https` URLs match a host. Markata compares hosts in lowercase after
+international domain names are converted, and it never plays a URL that hides
+another host, such as `https://videos.example.com@other.example/x.mp4`,
+`https://videos.example.com.other.example/x.mp4` or `//videos.example.com/x.mp4`.
+`video_hosts=[]` plays no video. Without `video_hosts`, video handling does not
+change. An entry with a scheme, path or wildcard is an error.
+
+YouTube links and embed cards render as plain link cards in standalone renders,
+so they never load a player and `video_hosts` does not change them.
+
+Neither option makes the output a full HTML sanitizer. Images and links can
+still point to any `http` or `https` host; use a Content Security Policy if you
+must stop readers' browsers from loading them.
+
 ## CLI protocol
 
 The Python API uses the same machine-readable interface available to other languages:
@@ -268,7 +390,9 @@ printf '# Hello\n' | markata render --json --inline-assets
 ```
 
 Without `--json`, `markata render` emits just the HTML fragment. `--unsafe` enables
-raw HTML; `--asset-base /static/markdown` changes linked bundled asset URLs. This
+raw HTML; `--asset-base /static/markdown` changes linked bundled asset URLs.
+`--safe-attrs` and `--video-hosts HOST,HOST` match the Python options in
+[Render Markdown from many authors](#render-markdown-from-many-authors). This
 command reads stdin without discovering a site configuration or writing files.
 
 ## Reuse the site's appearance controls

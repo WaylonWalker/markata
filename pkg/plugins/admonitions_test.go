@@ -1210,3 +1210,22 @@ func TestAdmonitionParser_FirstBodyLineIsNotCodeBlock(t *testing.T) {
 		})
 	}
 }
+
+func TestAdmonitionRender_TitleEscapedWithoutRawHTML(t *testing.T) {
+	source := "!!! note \"<img src=x onerror=alert(1)> Q&amp;A\"\n    body\n\n??? tip <svg onload=alert(2)>\n    body\n\n!!! aside left \"<b>x</b>\"\n    body\n"
+	html := renderMarkdownModeForTest(t, source, false)
+	for _, never := range []string{"<img", "<svg", "<b>"} {
+		if strings.Contains(html, never) {
+			t.Errorf("admonition title without raw HTML rendered %s:\n%s", never, html)
+		}
+	}
+	for _, want := range []string{`&lt;img src=x onerror=alert(1)&gt; Q&amp;A</p>`, `&lt;svg onload=alert(2)&gt;</summary>`, `&lt;b&gt;x&lt;/b&gt;</p>`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("escaped admonition title missing %s:\n%s", want, html)
+		}
+	}
+	// Site builds allow raw HTML, so titles keep plugin markup such as mentions.
+	if html := renderMarkdownModeForTest(t, "!!! note \"<b>x</b>\"\n    body\n", true); !strings.Contains(html, `<p class="admonition-title"><b>x</b></p>`) {
+		t.Errorf("site build admonition title changed:\n%s", html)
+	}
+}
