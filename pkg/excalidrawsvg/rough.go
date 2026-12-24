@@ -13,6 +13,7 @@ package excalidrawsvg
 // lets native output reproduce the strokes of Excalidraw's own exporter.
 
 import (
+	"fmt"
 	"math"
 	"sort"
 )
@@ -79,6 +80,8 @@ type roughOptions struct {
 	strokeLineDash         []float64
 
 	randomizer *roughRandom
+	// budget is shared by every copy of the options, like randomizer.
+	budget *workBudget
 }
 
 func defaultRoughOptions() roughOptions {
@@ -255,9 +258,9 @@ func genCurve(points []point, options *roughOptions) drawable {
 			case len(points) < 3:
 				polyPoints = append(polyPoints, points...)
 			case len(points) == 3:
-				polyPoints = append(polyPoints, pointsOnBezierCurves(curveToBezier([]point{points[0], points[0], points[1], points[2]}, 0), 10, (1+o.roughness)/2)...)
+				polyPoints = append(polyPoints, pointsOnBezierCurves(curveToBezier([]point{points[0], points[0], points[1], points[2]}, 0), 10, (1+o.roughness)/2, o.budget)...)
 			default:
-				polyPoints = append(polyPoints, pointsOnBezierCurves(curveToBezier(points, 0), 10, (1+o.roughness)/2)...)
+				polyPoints = append(polyPoints, pointsOnBezierCurves(curveToBezier(points, 0), 10, (1+o.roughness)/2, o.budget)...)
 			}
 			if len(polyPoints) > 0 {
 				paths = append(paths, patternFillPolygons([][]point{polyPoints}, o))
@@ -281,7 +284,7 @@ func genPath(segments []pathSegment, options *roughOptions) drawable {
 	hasFill := o.fill != "" && o.fill != defaultBackgroundColor && o.fill != paintNone
 	hasStroke := o.stroke != paintNone
 	distance := (1 + o.roughness) / 2
-	sets := pointsOnPath(normalized, 1, distance)
+	sets := pointsOnPath(normalized, 1, distance, o.budget)
 	shape := svgPath(normalized, o)
 	if hasFill {
 		if o.fillStyle == fillStyleSolid {
@@ -662,6 +665,11 @@ func hachureFill(polygonList [][]point, o *roughOptions) opSet {
 }
 
 func renderHachureLines(lines [][2]point, o *roughOptions) []roughOp {
+	// Each line becomes a move and a curve, twice unless multi-stroke fills
+	// are disabled.
+	if !o.budget.spend(len(lines) * 4) {
+		return nil
+	}
 	ops := make([]roughOp, 0, len(lines)*4)
 	for _, line := range lines {
 		ops = append(ops, doubleLine(line[0][0], line[0][1], line[1][0], line[1][1], o, true)...)
@@ -718,7 +726,7 @@ func polygonHachureLines(polygonList [][]point, o *roughOptions) [][2]point {
 	if skipOffset == 0 {
 		skipOffset = 1
 	}
-	return hachureLines(polygonList, gap, angle, skipOffset)
+	return hachureLines(polygonList, gap, angle, skipOffset, o.budget)
 }
 
 func rotatePoints(points []point, center point, degrees float64) {
@@ -745,7 +753,7 @@ type activeEdge struct {
 // gap cannot stall a build. Larger fills are reported by the caller.
 const maxHachureScanLines = 2_000_000
 
-func hachureLines(polygons [][]point, hachureGap, hachureAngle, stepOffset float64) [][2]point {
+func hachureLines(polygons [][]point, hachureGap, hachureAngle, stepOffset float64, budget *workBudget) [][2]point {
 	gap := math.Max(hachureGap, 0.1)
 	// The reference rotates the caller's points in place and back again; the
 	// copies below avoid mutating geometry that the caller still uses.
@@ -756,7 +764,10 @@ func hachureLines(polygons [][]point, hachureGap, hachureAngle, stepOffset float
 			rotatePoints(rotated[i], point{0, 0}, hachureAngle)
 		}
 	}
-	lines := straightHachureLines(rotated, gap, stepOffset)
+	lines := straightHachureLines(rotated, gap, stepOffset, budget)
+	if !budget.ok() {
+		return nil
+	}
 	if hachureAngle != 0 {
 		for i := range lines {
 			pts := lines[i][:]
@@ -767,7 +778,7 @@ func hachureLines(polygons [][]point, hachureGap, hachureAngle, stepOffset float
 }
 
 //nolint:gocyclo // Faithful port of hachure-fill's scan-line fill; splitting it would obscure the parity with upstream.
-func straightHachureLines(polygons [][]point, gap, stepOffset float64) [][2]point {
+func straightHachureLines(polygons [][]point, gap, stepOffset float64, budget *workBudget) [][2]point {
 	var vertexArray [][]point
 	for _, polygon := range polygons {
 		if len(polygon) == 0 {
@@ -803,6 +814,10 @@ func straightHachureLines(polygons [][]point, gap, stepOffset float64) [][2]poin
 			}
 		}
 	}
+	if len(edges) > maxFillEdges {
+		budget.fail(fmt.Sprintf("a pattern fill with %d edges (at most %d)", len(edges), maxFillEdges))
+		return nil
+	}
 	sort.SliceStable(edges, func(i, j int) bool {
 		e1, e2 := edges[i], edges[j]
 		if e1.ymin != e2.ymin {
@@ -822,6 +837,11 @@ func straightHachureLines(polygons [][]point, gap, stepOffset float64) [][2]poin
 	for len(active) > 0 || len(edges) > 0 {
 		if iteration > maxHachureScanLines {
 			break
+		}
+		// Charging before the work keeps a polygon with many active edges
+		// from spending unbounded time between emitted lines.
+		if !budget.step(len(active) + 1) {
+			return lines
 		}
 		if len(edges) > 0 {
 			ix := -1
@@ -852,6 +872,9 @@ func straightHachureLines(polygons [][]point, gap, stepOffset float64) [][2]poin
 					next := i + 1
 					if next >= len(active) {
 						break
+					}
+					if !budget.spend(1) {
+						return lines
 					}
 					ce := active[i].edge
 					ne := active[next].edge
@@ -908,7 +931,10 @@ func flatness(points []point, off int) float64 {
 	return ux + uy
 }
 
-func pointsOnBezierCurveWithSplitting(points []point, off int, tolerance float64, out []point, depth int) []point {
+func pointsOnBezierCurveWithSplitting(points []point, off int, tolerance float64, out []point, depth int, budget *workBudget) []point {
+	if !budget.spend(1) {
+		return out
+	}
 	if flatness(points, off) < tolerance || depth > 48 {
 		p0 := points[off]
 		if len(out) > 0 {
@@ -928,11 +954,15 @@ func pointsOnBezierCurveWithSplitting(points []point, off int, tolerance float64
 	r1 := lerpPoint(q1, q2, t)
 	r2 := lerpPoint(q2, q3, t)
 	red := lerpPoint(r1, r2, t)
-	out = pointsOnBezierCurveWithSplitting([]point{p1, q1, r1, red}, 0, tolerance, out, depth+1)
-	return pointsOnBezierCurveWithSplitting([]point{red, r2, q3, p4}, 0, tolerance, out, depth+1)
+	out = pointsOnBezierCurveWithSplitting([]point{p1, q1, r1, red}, 0, tolerance, out, depth+1, budget)
+	return pointsOnBezierCurveWithSplitting([]point{red, r2, q3, p4}, 0, tolerance, out, depth+1, budget)
 }
 
-func simplifyPoints(points []point, start, end int, epsilon float64, out []point) []point {
+func simplifyPoints(points []point, start, end int, epsilon float64, out []point, budget *workBudget) []point {
+	// Douglas-Peucker is quadratic in the worst case; charge every scan.
+	if !budget.step(end - start) {
+		return out
+	}
 	s := points[start]
 	e := points[end-1]
 	maxDistSq := 0.0
@@ -945,8 +975,8 @@ func simplifyPoints(points []point, start, end int, epsilon float64, out []point
 		}
 	}
 	if math.Sqrt(maxDistSq) > epsilon {
-		out = simplifyPoints(points, start, maxNdx+1, epsilon, out)
-		out = simplifyPoints(points, maxNdx, end, epsilon, out)
+		out = simplifyPoints(points, start, maxNdx+1, epsilon, out, budget)
+		out = simplifyPoints(points, maxNdx, end, epsilon, out, budget)
 	} else {
 		if len(out) == 0 {
 			out = append(out, s)
@@ -956,21 +986,21 @@ func simplifyPoints(points []point, start, end int, epsilon float64, out []point
 	return out
 }
 
-func simplify(points []point, distance float64) []point {
+func simplify(points []point, distance float64, budget *workBudget) []point {
 	if len(points) == 0 {
 		return nil
 	}
-	return simplifyPoints(points, 0, len(points), distance, nil)
+	return simplifyPoints(points, 0, len(points), distance, nil, budget)
 }
 
-func pointsOnBezierCurves(points []point, tolerance, distance float64) []point {
+func pointsOnBezierCurves(points []point, tolerance, distance float64, budget *workBudget) []point {
 	var newPoints []point
 	numSegments := (len(points) - 1) / 3
 	for i := 0; i < numSegments; i++ {
-		newPoints = pointsOnBezierCurveWithSplitting(points, i*3, tolerance, newPoints, 0)
+		newPoints = pointsOnBezierCurveWithSplitting(points, i*3, tolerance, newPoints, 0, budget)
 	}
 	if distance > 0 && len(newPoints) > 0 {
-		return simplifyPoints(newPoints, 0, len(newPoints), distance, nil)
+		return simplifyPoints(newPoints, 0, len(newPoints), distance, nil, budget)
 	}
 	return newPoints
 }
@@ -1039,14 +1069,14 @@ func normalizePath(segments []pathSegment) []pathSegment {
 	return out
 }
 
-func pointsOnPath(segments []pathSegment, tolerance, distance float64) [][]point {
+func pointsOnPath(segments []pathSegment, tolerance, distance float64, budget *workBudget) [][]point {
 	var sets [][]point
 	var current []point
 	start := point{0, 0}
 	var pending []point
 	appendPendingCurve := func() {
 		if len(pending) >= 4 {
-			current = append(current, pointsOnBezierCurves(pending, tolerance, 0)...)
+			current = append(current, pointsOnBezierCurves(pending, tolerance, 0, budget)...)
 		}
 		pending = nil
 	}
@@ -1087,7 +1117,7 @@ func pointsOnPath(segments []pathSegment, tolerance, distance float64) [][]point
 	}
 	var out [][]point
 	for _, set := range sets {
-		simplified := simplify(set, distance)
+		simplified := simplify(set, distance, budget)
 		if len(simplified) > 0 {
 			out = append(out, simplified)
 		}

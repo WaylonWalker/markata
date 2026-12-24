@@ -128,6 +128,15 @@ resources remain blocked by SVG validation. See the
 [renderer comparison report](/docs/reports/excalidraw-renderer-comparison/)
 for measured fidelity.
 
+The native renderer accepts the values the Excalidraw editor writes. It
+rejects a scene, with an error that names the element and field, when a value
+is far outside that range: `roughness` above 4 or below 0, a negative
+`roundness.value`, a negative or huge `fontSize` or `lineHeight`, or a
+freehand pressure outside 0 to 1. A frame name longer than 4,096 characters is
+shortened, with a warning. A scene that would generate more geometry than its
+4 MiB SVG limit allows (for example a closed zigzag line with thousands of
+points and a hachure fill) stops early with a "work budget" size error.
+
 ## What comes next
 
 D2 is the next intended backend adapter, followed by Vega-Lite through

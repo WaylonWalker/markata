@@ -4,6 +4,7 @@ package plugins
 
 import (
 	"errors"
+	"fmt"
 	"html"
 	"log"
 	"sort"
@@ -119,14 +120,14 @@ func TestMermaidPlugin_GoModeFallsBackToClientWithoutBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.renderer = renderer
-	// go-mermaid v0.1.6 cannot parse critical/option blocks; Mermaid.js can.
-	unparsed := "sequenceDiagram\n  critical Connect <img src=x onerror=alert(1)>\n    A->>B: x\n  option Fail\n    A->>B: y\n  end"
+	// go-mermaid v0.1.6 does not know the classDiagram-v2 keyword; Mermaid.js does.
+	unsupported := "classDiagram-v2\n  class Animal\n  note \"<img src=x onerror=alert(1)>\""
 	// Neither go-mermaid v0.1.6 nor the bundled Mermaid.js 10.9.5 draws this.
 	architecture := "architecture-beta\n  service db(database)[DB]"
 	block := func(source string) string {
 		return `<pre><code class="language-mermaid">` + html.EscapeString(source) + `</code></pre>`
 	}
-	post := &models.Post{Path: "posts/arch.md", ArticleHTML: block("flowchart LR\n  A --> B") + block(unparsed) + block(architecture)}
+	post := &models.Post{Path: "posts/arch.md", ArticleHTML: block("flowchart LR\n  A --> B") + block(unsupported) + block(architecture)}
 	if err := p.processPost(post); err != nil {
 		t.Fatalf("processPost() error = %v, want client fallback", err)
 	}
@@ -147,7 +148,7 @@ func TestMermaidPlugin_GoModeFallsBackToClientWithoutBrowser(t *testing.T) {
 		t.Error("client script does not skip static SVG blocks")
 	}
 	warning := logs.String()
-	for _, want := range []string{"posts/arch.md", `"sequenceDiagram" diagram`, `mode = "chromium"`, `"architecture-beta" diagram`, "published as a code block"} {
+	for _, want := range []string{"posts/arch.md", `"classDiagram-v2" diagram`, `mode = "chromium"`, `"architecture-beta" diagram`, "published as a code block"} {
 		if !strings.Contains(warning, want) {
 			t.Errorf("warning is missing %q: %s", want, warning)
 		}
@@ -157,5 +158,100 @@ func TestMermaidPlugin_GoModeFallsBackToClientWithoutBrowser(t *testing.T) {
 	}
 	if len(launches) > 0 {
 		t.Fatalf("default Mermaid mode started a browser: %v", launches)
+	}
+}
+
+// fakeNativeMermaidRenderer stands in for go-mermaid so each error class can
+// be checked without depending on which inputs the library rejects.
+type fakeNativeMermaidRenderer struct{ err error }
+
+func (f fakeNativeMermaidRenderer) render(string) (string, error) { return "", f.err }
+func (fakeNativeMermaidRenderer) close() error                    { return nil }
+
+// TestMermaidPlugin_GoModeFallsBackOnlyForRendererGaps checks the fallback
+// decision: an unsupported type or layout gap in go-mermaid falls back to
+// client-side Mermaid, while syntax errors, render errors, and sanitizer
+// rejections still fail the build.
+func TestMermaidPlugin_GoModeFallsBackOnlyForRendererGaps(t *testing.T) {
+	var logs strings.Builder
+	previous := log.Writer()
+	log.SetOutput(&logs)
+	defer log.SetOutput(previous)
+
+	tests := []struct {
+		name         string
+		err          error
+		wantFallback bool
+	}{
+		{"unsupported type", fmt.Errorf("native Mermaid: %w", fmt.Errorf("%w: unrecognized diagram type", gomermaid.ErrUnsupported)), true},
+		{"layout gap", fmt.Errorf("native Mermaid: %w", fmt.Errorf("%w: nested subgraph", gomermaid.ErrLayout)), true},
+		{"syntax error", fmt.Errorf("native Mermaid: %w", fmt.Errorf("%w: line 2 col 3", gomermaid.ErrParse)), false},
+		{"render error", fmt.Errorf("native Mermaid: %w", fmt.Errorf("%w: internal panic", gomermaid.ErrRender)), false},
+		{"sanitizer rejection", fmt.Errorf("reject unsafe native Mermaid output: %w", errors.New("native Mermaid SVG has an unbalanced element")), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := NewMermaidPlugin()
+			p.renderer = fakeNativeMermaidRenderer{err: tt.err}
+			post := &models.Post{Path: "posts/x.md", ArticleHTML: `<pre><code class="language-mermaid">flowchart LR
+  A --&gt; B</code></pre>`}
+			err := p.processPost(post)
+			if tt.wantFallback {
+				if err != nil {
+					t.Fatalf("processPost() error = %v, want a client fallback", err)
+				}
+				if !strings.Contains(post.ArticleHTML, mermaidClientFallbackAttr) {
+					t.Fatalf("no client fallback block:\n%s", post.ArticleHTML)
+				}
+				return
+			}
+			var renderErr *models.MermaidRenderError
+			if !errors.As(err, &renderErr) {
+				t.Fatalf("processPost() error = %v, want a MermaidRenderError build failure", err)
+			}
+			if strings.Contains(post.ArticleHTML, mermaidClientFallbackAttr) {
+				t.Fatal("a diagram error was published as a client fallback")
+			}
+		})
+	}
+
+	// The real renderer reports a syntax error go-mermaid cannot parse.
+	p := NewMermaidPlugin()
+	renderer, err := newMermaidRenderer(p.config, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.renderer = renderer
+	unparsed := "sequenceDiagram\n  critical Connect\n    A->>B: x\n  option Fail\n    A->>B: y\n  end"
+	post := &models.Post{Path: "posts/syntax.md", ArticleHTML: `<pre><code class="language-mermaid">` + html.EscapeString(unparsed) + `</code></pre>`}
+	var renderErr *models.MermaidRenderError
+	if err := p.processPost(post); !errors.As(err, &renderErr) || !errors.Is(err, gomermaid.ErrParse) {
+		t.Fatalf("processPost() error = %v, want a MermaidRenderError wrapping go-mermaid ErrParse", err)
+	}
+}
+
+// TestMermaidPlugin_GoModeMarksEveryServerSVGStatic covers pages that inline
+// several posts: a post without a fallback still marks its SVG static, so a
+// fallback script from another post on the same page skips it.
+func TestMermaidPlugin_GoModeMarksEveryServerSVGStatic(t *testing.T) {
+	p := NewMermaidPlugin()
+	renderer, err := newMermaidRenderer(p.config, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.renderer = renderer
+	post := &models.Post{Path: "posts/b.md", ArticleHTML: `<pre><code class="language-mermaid">flowchart LR
+  A --&gt; B</code></pre>`}
+	if err := p.processPost(post); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(post.ArticleHTML, `<pre class="mermaid" `+mermaidStaticAttr+`>`+"\n<svg") {
+		t.Fatalf("server-rendered SVG in a post without a fallback is not marked static:\n%.300s", post.ArticleHTML)
+	}
+	if strings.Contains(post.ArticleHTML, `<pre class="mermaid">`) {
+		t.Fatal("an unmarked Mermaid block remains")
+	}
+	if strings.Contains(post.ArticleHTML, "mermaid.initialize") {
+		t.Fatal("a post without a fallback injected the client Mermaid script")
 	}
 }

@@ -1458,8 +1458,8 @@ uses the Mermaid CLI theme and configuration.
     A browser is used only when you opt in with `mode = "chromium"` (use the
     `markata-browser-builder` image) or `mode = "cli"` (mmdc drives a browser).
 
-When the `go` renderer cannot draw a diagram, only that diagram falls back and
-the build continues:
+When the `go` renderer does not support a diagram type, or cannot lay out a
+diagram, only that diagram falls back and the build continues:
 
 - If the bundled Mermaid.js 10.9.5 supports the diagram type, the diagram is
   rendered by Mermaid in the reader's browser (client-side). The build logs a
@@ -1468,6 +1468,11 @@ the build continues:
 - If Mermaid.js 10.9.5 does not support the type either (for example
   `architecture-beta`), the diagram stays a code block and the warning says
   so. Chromium mode would not help, because it uses the same Mermaid.js.
+
+A syntax error is not a fallback case. The build fails with an error that
+names the post, as in `chromium` mode. If a diagram uses syntax that only
+Mermaid.js parses (for example sequence `critical`/`option` blocks), set
+`mode = "client"` or `mode = "chromium"`.
 
 The native renderer draws flowchart, sequence, class, state, ER, gantt, pie,
 journey, gitGraph, mindmap, timeline, quadrant, sankey, xychart, block,

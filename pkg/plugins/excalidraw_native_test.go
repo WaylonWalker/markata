@@ -121,3 +121,52 @@ func TestExcalidrawNativeMode_ReportsUnsafeImage(t *testing.T) {
 		t.Fatalf("native renderer error = %v, want a rejected nested SVG", err)
 	}
 }
+
+func TestNativeExcalidrawRenderer_DiagnosticsAreHandedOverOnce(t *testing.T) {
+	renderer, err := newNativeExcalidrawRenderer(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	approximated := strings.Replace(testExcalidrawRectScene, `"fillStyle":"hachure"`, `"fillStyle":"dots"`, 1)
+	for _, source := range []string{approximated, testExcalidrawRectScene} {
+		if _, err := renderer.RenderSVG(context.Background(), visualizations.Request{Source: source}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notes := renderer.Diagnostics(approximated)
+	if len(notes) != 1 || !strings.Contains(notes[0], "drawn as hachure") {
+		t.Fatalf("Diagnostics() = %v, want the fill-style note", notes)
+	}
+	if again := renderer.Diagnostics(approximated); len(again) != 0 {
+		t.Fatalf("second Diagnostics() = %v, want the notes handed over only once", again)
+	}
+	renderer.mu.Lock()
+	defer renderer.mu.Unlock()
+	if len(renderer.diagnostics) != 0 {
+		t.Fatalf("renderer still holds %d diagnostic entries, want none between renders", len(renderer.diagnostics))
+	}
+}
+
+func TestExcalidrawAutoMode_ArtifactMustPassStrictPolicy(t *testing.T) {
+	cached := newTestCachedExcalidrawRenderer(t, excalidrawModeAuto, true)
+	png := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+	raster := `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><image href="data:image/png;base64,` + png + `" width="20" height="10"/></svg>`
+	if _, err := visualizations.NewSVGAssetWithPolicy([]byte(raster), visualizations.SVGPolicyInlineRasterImages); err != nil {
+		t.Fatalf("test artifact must pass the inline-raster policy: %v", err)
+	}
+	if _, err := visualizations.NewSVGAsset([]byte(raster)); err == nil {
+		t.Fatal("test artifact must fail the strict policy")
+	}
+	source := withTestExcalidrawArtifact(t, testExcalidrawTextScene, makeTestExcalidrawArtifactWithSVG(t, cached.rendererVersion, raster))
+	renderer, err := newExcalidrawRenderer(models.NewExcalidrawConfig(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := renderer.RenderSVG(context.Background(), visualizations.Request{Source: source})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(got), "<image") || !strings.Contains(string(got), "Flow") {
+		t.Fatalf("auto mode used an image-bearing editor artifact instead of rendering natively: %s", got)
+	}
+}

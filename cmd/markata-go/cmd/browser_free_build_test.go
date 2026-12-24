@@ -47,7 +47,7 @@ func TestDefaultBuildNeverLaunchesBrowser(t *testing.T) {
 		"```mermaid\nflowchart LR\n  Start --> Done\n```\n\n"+
 		"```mermaid\nsequenceDiagram\n  Alice->>Bob: Hello\n```\n\n"+
 		"```mermaid\npie title Pets\n  \"Dogs\" : 3\n  \"Cats\" : 2\n```\n\n"+
-		"```mermaid\nsequenceDiagram\n  critical Database <b>main</b>\n    A->>B: connect\n  option Timeout\n    A->>B: retry\n  end\n```\n\n"+
+		"```mermaid\nclassDiagram-v2\n  class Database\n  note \"Database <b>main</b>\"\n```\n\n"+
 		"```mermaid\narchitecture-beta\n  service db(database)[Database]\n```\n")
 
 	uncached := `{"type":"excalidraw","version":2,"elements":[` +
@@ -90,7 +90,7 @@ func TestDefaultBuildNeverLaunchesBrowser(t *testing.T) {
 		t.Error("a diagram type no bundled renderer supports did not stay a code block")
 	}
 	warning := logs.String()
-	for _, want := range []string{"diagrams.md", `"sequenceDiagram" diagram`, `mode = "chromium"`, "client-side", `"architecture-beta" diagram`, "code block"} {
+	for _, want := range []string{"diagrams.md", `"classDiagram-v2" diagram`, `mode = "chromium"`, "client-side", `"architecture-beta" diagram`, "code block"} {
 		if !strings.Contains(warning, want) {
 			t.Errorf("fallback warning is missing %q:\n%s", want, warning)
 		}

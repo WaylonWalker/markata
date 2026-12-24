@@ -193,11 +193,20 @@ func warnMermaidUnrenderable(postPath, source string, err error) {
 		postPath, mermaidJSVersion, mermaidDiagramType(source), err)
 }
 
+// nativeMermaidFallsBackToClient reports whether a native render error is a
+// gap in go-mermaid (a diagram type or layout it does not implement yet)
+// rather than a problem with the diagram. Only gaps fall back to client-side
+// Mermaid. Parse errors, render errors, and sanitizer rejections stay build
+// errors, so a broken diagram is never published silently.
+func nativeMermaidFallsBackToClient(err error) bool {
+	return errors.Is(err, gomermaid.ErrUnsupported) || errors.Is(err, gomermaid.ErrLayout)
+}
+
 // warnNativeMermaidFallback reports a diagram that falls back to client-side
 // Mermaid, naming the post and diagram type and the opt-in build renderer.
 func warnNativeMermaidFallback(postPath, source string, err error) {
 	kind := mermaidDiagramType(source)
-	reason := "failed to render it"
+	reason := "cannot lay out this diagram yet"
 	if errors.Is(err, gomermaid.ErrUnsupported) {
 		reason = "does not support this diagram type yet"
 	}

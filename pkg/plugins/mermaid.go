@@ -543,11 +543,13 @@ func (p *MermaidPlugin) processPost(post *models.Post) error {
 
 			// For pre-rendering modes (cli/chromium): render to SVG
 			svgOutput, err := p.renderDiagram(post, diagramCode)
-			if err != nil && mode == mermaidModeGo {
-				// The default renderer never starts a browser. A diagram the
-				// native renderer cannot draw is handed to Mermaid in the
-				// reader's browser; Chromium stays an explicit opt-in. A type
-				// the bundled Mermaid.js cannot draw either stays a code block.
+			if err != nil && mode == mermaidModeGo && nativeMermaidFallsBackToClient(err) {
+				// The default renderer never starts a browser. A diagram type
+				// or layout go-mermaid does not implement yet is handed to
+				// Mermaid in the reader's browser; Chromium stays an explicit
+				// opt-in. A type the bundled Mermaid.js cannot draw either
+				// stays a code block. Syntax errors and rejected output are
+				// problems with the diagram and still fail the build below.
 				if !bundledMermaidJSSupports(diagramCode) {
 					warnMermaidUnrenderable(post.Path, diagramCode, err)
 					return match
@@ -571,9 +573,12 @@ func (p *MermaidPlugin) processPost(post *models.Post) error {
 		return renderErr
 	}
 
-	if usedClientFallback {
-		// Server-rendered SVG blocks on the same page must not be re-run by
-		// the client script, which would replace them with their label text.
+	if mode == mermaidModeGo {
+		// Server-rendered SVG must never be re-run by a client script, which
+		// would replace it with its label text. Mark it in every post, not
+		// only in posts that used the client fallback: feed and index pages
+		// inline several posts, and one post's fallback script scans the
+		// whole page.
 		result = strings.ReplaceAll(result, `<pre class="mermaid">`+"\n<svg", `<pre class="mermaid" `+mermaidStaticAttr+`>`+"\n<svg")
 	}
 

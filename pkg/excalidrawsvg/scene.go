@@ -19,6 +19,17 @@ const (
 	maxDimension         = 2e5
 	maxImageBytes        = 3 << 20
 	defaultExportPadding = 20
+	// Excalidraw's roughness picker offers 0, 1, and 2. Larger values only
+	// come from hand-edited scenes; the slack keeps those drawable while
+	// bounding how far rough strokes can wander.
+	maxRoughness = 4
+	// maxLineHeight is a multiple of the font size; Excalidraw uses ~1.25.
+	maxLineHeight = 100
+	// maxFontFamily bounds the font-family id; Excalidraw's ids are below 10.
+	maxFontFamily = 1 << 16
+	// maxFrameNameRunes bounds a frame label before truncation. A frame
+	// would need to be over 10,000 px wide to show that many characters.
+	maxFrameNameRunes = 4096
 )
 
 const (
@@ -132,7 +143,6 @@ type rawElement struct {
 	Points           [][]float64     `json:"points"`
 	Pressures        []float64       `json:"pressures"`
 	SimulatePressure bool            `json:"simulatePressure"`
-	LastCommitted    json.RawMessage `json:"lastCommittedPoint"`
 	StartArrowhead   json.RawMessage `json:"startArrowhead"`
 	EndArrowhead     json.RawMessage `json:"endArrowhead"`
 	Elbowed          bool            `json:"elbowed"`
@@ -170,7 +180,6 @@ type element struct {
 	points          []point
 	pressures       []float64
 	simulatePress   bool
-	lastCommitted   bool
 	startArrowhead  string
 	endArrowhead    string
 	elbowed         bool
@@ -326,7 +335,7 @@ func restoreElement(re rawElement) (*element, []string, error) {
 		strokeStyle:     strokeStyleSolid,
 		roughness:       floatOr(re.Roughness, 1),
 		opacity:         floatOr(re.Opacity, 100),
-		seed:            int64(floatOr(re.Seed, 1)),
+		seed:            seedFromJSON(floatOr(re.Seed, 1)),
 		roundness:       re.Roundness,
 	}
 	if re.StrokeStyle != nil {
@@ -369,6 +378,14 @@ func restoreElement(re rawElement) (*element, []string, error) {
 	if el.strokeWidth < 0 || el.strokeWidth > 1000 {
 		return nil, nil, errors.New("stroke width is out of range")
 	}
+	if el.roughness < 0 || el.roughness > maxRoughness {
+		return nil, nil, fmt.Errorf("roughness %g is outside the supported range 0 to %d", el.roughness, maxRoughness)
+	}
+	if el.roundness != nil && el.roundness.Value != nil {
+		if v := *el.roundness.Value; math.IsNaN(v) || v < 0 || v > maxDimension {
+			return nil, nil, fmt.Errorf("roundness value %g is outside the supported range 0 to %g", v, float64(maxDimension))
+		}
+	}
 	var notes []string
 	switch re.Type {
 	case elementTypeLine, elementTypeArrow:
@@ -379,10 +396,15 @@ func restoreElement(re rawElement) (*element, []string, error) {
 		if err := restorePoints(el, re.Points); err != nil {
 			return nil, nil, err
 		}
+		if err := validatePressures(re.Pressures); err != nil {
+			return nil, nil, err
+		}
 		el.pressures = re.Pressures
 		el.simulatePress = re.SimulatePressure
 	case elementTypeText:
-		restoreText(el, re)
+		if err := restoreText(el, re); err != nil {
+			return nil, nil, err
+		}
 		if el.text == "" {
 			return nil, nil, nil
 		}
@@ -405,6 +427,10 @@ func restoreElement(re rawElement) (*element, []string, error) {
 		if re.Name != nil {
 			el.name = *re.Name
 			el.hasName = true
+			if runes := []rune(el.name); len(runes) > maxFrameNameRunes {
+				el.name = string(runes[:maxFrameNameRunes])
+				notes = append(notes, fmt.Sprintf("element %s: frame name is longer than %d characters and was shortened", el.id, maxFrameNameRunes))
+			}
 		}
 	case elementTypeRectangle, elementTypeDiamond, elementTypeEllipse:
 	default:
@@ -414,6 +440,29 @@ func restoreElement(re rawElement) (*element, []string, error) {
 		notes = append(notes, fmt.Sprintf("element %s: fill style %q is drawn as hachure", el.id, el.fillStyle))
 	}
 	return el, notes, nil
+}
+
+// seedFromJSON reduces a seed the way JavaScript's ToInt32 does before
+// Math.imul: truncate, then wrap modulo 2^32. Converting a float64 of 2^63
+// or more straight to int64 is implementation-defined in Go.
+func seedFromJSON(v float64) int64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	return int64(math.Mod(math.Trunc(v), 1<<32))
+}
+
+// validatePressures accepts pointer-event pressures, which lie in [0, 1].
+func validatePressures(pressures []float64) error {
+	if len(pressures) > maxPointsPerElement {
+		return fmt.Errorf("element has %d pressures; at most %d are supported", len(pressures), maxPointsPerElement)
+	}
+	for _, p := range pressures {
+		if math.IsNaN(p) || p < 0 || p > 1 {
+			return fmt.Errorf("pressure %g is outside the supported range 0 to 1", p)
+		}
+	}
+	return nil
 }
 
 func restorePoints(el *element, raw [][]float64) error {
@@ -475,7 +524,7 @@ func restoreLinear(el *element, re rawElement) error {
 	return nil
 }
 
-func restoreText(el *element, re rawElement) {
+func restoreText(el *element, re rawElement) error {
 	if re.Text != nil {
 		el.text = strings.ReplaceAll(strings.ReplaceAll(*re.Text, "\r\n", "\n"), "\r", "\n")
 	}
@@ -484,7 +533,14 @@ func restoreText(el *element, re rawElement) {
 		el.originalText = *re.OriginalText
 	}
 	el.fontSize = floatOr(re.FontSize, defaultFontSize)
-	el.fontFamily = int(floatOr(re.FontFamily, defaultFontFamilyExcalifont))
+	if math.IsNaN(el.fontSize) || el.fontSize < 0 || el.fontSize > maxDimension {
+		return fmt.Errorf("font size %g is outside the supported range 0 to %g", el.fontSize, float64(maxDimension))
+	}
+	fontFamily := floatOr(re.FontFamily, defaultFontFamilyExcalifont)
+	if math.IsNaN(fontFamily) || fontFamily < 0 || fontFamily > maxFontFamily {
+		return fmt.Errorf("font family %g is out of range", fontFamily)
+	}
+	el.fontFamily = int(fontFamily)
 	el.textAlign = re.TextAlign
 	if el.textAlign == "" {
 		el.textAlign = "left"
@@ -497,4 +553,8 @@ func restoreText(el *element, re rawElement) {
 	default:
 		el.lineHeight = fontMetricsFor(el.fontFamily).lineHeight
 	}
+	if math.IsNaN(el.lineHeight) || el.lineHeight < 0 || el.lineHeight > maxLineHeight {
+		return fmt.Errorf("line height %g is outside the supported range 0 to %d", el.lineHeight, maxLineHeight)
+	}
+	return nil
 }

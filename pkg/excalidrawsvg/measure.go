@@ -18,26 +18,35 @@ var helveticaAdvance = [95]uint16{
 	684, 532, 684, 1196, // '{'-'~'
 }
 
+func helveticaUnits(r rune) int {
+	if r >= ' ' && r <= '~' {
+		return int(helveticaAdvance[r-' '])
+	}
+	return 1139
+}
+
 func measureHelvetica(s string, fontSize float64) float64 {
 	units := 0
 	for _, r := range s {
-		if r >= ' ' && r <= '~' {
-			units += int(helveticaAdvance[r-' '])
-		} else {
-			units += 1139
-		}
+		units += helveticaUnits(r)
 	}
 	return float64(units) * fontSize / 2048
 }
 
 // truncateHelvetica ports the frame-label truncation: drop characters until
-// the label plus an ellipsis fits the frame width.
+// the label plus an ellipsis fits the frame width. Prefix sums of the integer
+// advances make it linear in the name length and give the same widths as
+// measuring each candidate string.
 func truncateHelvetica(s string, fontSize, maxWidth float64) string {
 	runes := []rune(s)
+	prefix := make([]int, len(runes)+1)
+	for i, r := range runes {
+		prefix[i+1] = prefix[i] + helveticaUnits(r)
+	}
+	ellipsis := 3 * helveticaUnits('.')
 	for i := len(runes); i > 0; i-- {
-		candidate := string(runes[:i]) + "..."
-		if measureHelvetica(candidate, fontSize) <= maxWidth {
-			return candidate
+		if float64(prefix[i]+ellipsis)*fontSize/2048 <= maxWidth {
+			return string(runes[:i]) + "..."
 		}
 	}
 	return s

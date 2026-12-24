@@ -74,6 +74,7 @@ func Render(source []byte, opts Options) (Result, error) {
 		symbolSeen:  map[string]bool{},
 		maxBytes:    maxBytes,
 	}
+	r.budget = newWorkBudget(maxBytes)
 	r.background = safeColor(s.viewBackground, defaultViewBackground, "viewBackgroundColor", &r.diagnostics)
 	for _, el := range s.elements {
 		el.strokeColor = safeColor(el.strokeColor, defaultStrokeColor, "element "+el.id+" strokeColor", &r.diagnostics)
@@ -92,6 +93,9 @@ func Render(source []byte, opts Options) (Result, error) {
 	}
 
 	minX, minY, maxX, maxY := r.commonBounds(rootElements(renderElements))
+	if err := r.budget.err(); err != nil {
+		return Result{}, err
+	}
 	padding := float64(defaultExportPadding)
 	width := math.Abs(minX-maxX) + padding*2
 	height := math.Abs(minY-maxY) + padding*2
@@ -113,10 +117,19 @@ func Render(source []byte, opts Options) (Result, error) {
 		return Result{}, err
 	}
 
+	svg, err := r.document(width, height, fontFaces)
+	if err != nil {
+		return Result{}, err
+	}
+	return Result{SVG: svg, Diagnostics: r.diagnostics}, nil
+}
+
+// document wraps the rendered body in the root svg element and defs.
+func (r *renderer) document(width, height float64, fontFaces []string) ([]byte, error) {
 	var out bytes.Buffer
 	out.Grow(r.body.Len() + 4096)
 	fmt.Fprintf(&out, `<svg version="1.1" xmlns="%s" viewBox="0 0 %s %s" width="%s" height="%s"`, svgNamespace, jsNumber(width), jsNumber(height), jsNumber(width), jsNumber(height))
-	if opts.DarkMode {
+	if r.opts.DarkMode {
 		out.WriteString(` filter="` + themeFilter + `"`)
 	}
 	out.WriteString(`><defs>`)
@@ -129,9 +142,9 @@ func Render(source []byte, opts Options) (Result, error) {
 	out.Write(r.body.Bytes())
 	out.WriteString(`</svg>`)
 	if out.Len() > r.maxBytes {
-		return Result{}, fmt.Errorf("%w (%d bytes, limit %d)", ErrOutputTooLarge, out.Len(), r.maxBytes)
+		return nil, fmt.Errorf("%w (%d bytes, limit %d)", ErrOutputTooLarge, out.Len(), r.maxBytes)
 	}
-	return Result{SVG: out.Bytes(), Diagnostics: r.diagnostics}, nil
+	return out.Bytes(), nil
 }
 
 func rootElements(elements []*element) []*element {
@@ -229,6 +242,9 @@ func (r *renderer) renderScene(elements []*element, s *scene) error {
 				return err
 			}
 		}
+		if err := r.budget.err(); err != nil {
+			return err
+		}
 		if r.body.Len() > r.maxBytes {
 			return fmt.Errorf("%w (limit %d bytes)", ErrOutputTooLarge, r.maxBytes)
 		}
@@ -285,14 +301,14 @@ func (r *renderer) renderElementWithShape(el *element, s *scene, offX, offY floa
 	w := &r.body
 	switch el.kind {
 	case elementTypeRectangle, elementTypeDiamond, elementTypeEllipse:
-		shapes := elementShapes(el, r.background)
+		shapes := elementShapes(el, r.background, r.budget)
 		for _, d := range shapes {
 			w.WriteString(`<g` + opacityAttrs + ` stroke-linecap="round" transform="` + transform + `">`)
 			writeDrawableSets(w, d)
 			w.WriteString(`</g>`)
 		}
 	case elementTypeLine, elementTypeArrow:
-		shapes := elementShapes(el, r.background)
+		shapes := elementShapes(el, r.background, r.budget)
 		var shapeRef *drawable
 		if len(shapes) > 0 {
 			shapeRef = &shapes[0]
@@ -327,13 +343,12 @@ func (r *renderer) renderElementWithShape(el *element, s *scene, offX, offY floa
 		w.WriteString(mask)
 		return shapeRef, nil
 	case elementTypeFreedraw:
-		shapes := elementShapes(el, r.background)
+		shapes := elementShapes(el, r.background, r.budget)
 		w.WriteString(`<g` + opacityAttrs + ` transform="` + transform + `" stroke="none">`)
 		for _, d := range shapes {
 			writeDrawableSets(w, d)
 		}
-		last := el.lastCommitted
-		w.WriteString(`<path fill="` + attr(el.strokeColor) + `" d="` + attr(freedrawPath(el.points, el.pressures, el.simulatePress, el.strokeWidth, last)) + `"/>`)
+		w.WriteString(`<path fill="` + attr(el.strokeColor) + `" d="` + attr(freedrawPath(el.points, el.pressures, el.simulatePress, el.strokeWidth)) + `"/>`)
 		w.WriteString(`</g>`)
 	case elementTypeImage:
 		return nil, r.renderImage(el, offX, offY, cx, cy, degree, opacity)

@@ -21,9 +21,11 @@ freehand strokes, text, frames, and embedded PNG, JPEG, GIF, or WebP images;
 links and web embeds are rejected. SVG colors follow the site's configured
 light or dark fallback mode; dark is the default without site configuration.
 
-Mermaid renders natively to SVG by default. A diagram the native renderer
-cannot draw falls back to client-side Mermaid with a build warning naming the
-post; read build warnings after adding Mermaid. `architecture-beta` is not
+Mermaid renders natively to SVG by default. A diagram type the native
+renderer does not support falls back to client-side Mermaid with a build
+warning naming the post; read build warnings after adding Mermaid. A syntax
+error fails the build: fix the diagram, or set `mode = "client"` only when the
+syntax is valid Mermaid.js that go-mermaid cannot parse yet. `architecture-beta` is not
 supported by any bundled renderer and stays a code block, so draw
 architecture maps another way. Do not
 invent `d2` or `vega-lite` fences or an `offline-static` guarantee; they are

@@ -297,7 +297,7 @@ func svgPathFromStroke(points []vec) string {
 }
 
 // freedrawPath returns the SVG path data for a freedraw element.
-func freedrawPath(points []point, pressures []float64, simulatePressure bool, strokeWidth float64, last bool) string {
+func freedrawPath(points []point, pressures []float64, simulatePressure bool, strokeWidth float64) string {
 	var input []freehandInput
 	switch {
 	case simulatePressure:
@@ -322,7 +322,9 @@ func freedrawPath(points []point, pressures []float64, simulatePressure bool, st
 		smoothing:        0.5,
 		streamline:       0.5,
 		simulatePressure: simulatePressure,
-		last:             last,
+		// The reference passes !!element.lastCommittedPoint, and its restore
+		// step resets lastCommittedPoint to null before export.
+		last: false,
 	}
 	return svgPathFromStroke(getStrokeOutlinePoints(getStrokePoints(input, opts), opts))
 }

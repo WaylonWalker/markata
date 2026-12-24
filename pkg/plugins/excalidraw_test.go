@@ -92,9 +92,6 @@ func TestExcalidrawDefaultModeDoesNotSelectChromium(t *testing.T) {
 	if renderer.ID() != "excalidraw-auto" {
 		t.Fatalf("default renderer = %q, want the browser-free auto renderer", renderer.ID())
 	}
-	if _, isChromium := renderer.(*chromiumExcalidrawRenderer); isChromium {
-		t.Fatal("default mode selected the Chromium renderer")
-	}
 }
 
 func TestParseExcalidrawConfigMode(t *testing.T) {

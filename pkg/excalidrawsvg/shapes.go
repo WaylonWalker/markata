@@ -52,8 +52,9 @@ func adjustRoughness(el *element) float64 {
 func dashArrayDashed(strokeWidth float64) []float64 { return []float64{8, 8 + strokeWidth} }
 func dashArrayDotted(strokeWidth float64) []float64 { return []float64{1.5, 6 + strokeWidth} }
 
-func generateRoughOptions(el *element, continuousPath bool) *roughOptions {
+func generateRoughOptions(el *element, continuousPath bool, budget *workBudget) *roughOptions {
 	o := defaultRoughOptions()
+	o.budget = budget
 	o.seed = el.seed
 	switch el.strokeStyle {
 	case strokeStyleDashed:
@@ -122,7 +123,7 @@ func diamondPoints(el *element) [4]point {
 func seg(key byte, data ...float64) pathSegment { return pathSegment{key: key, data: data} }
 
 // elementShapes returns the rough drawables for an element in render order.
-func elementShapes(el *element, canvasBackground string) []drawable {
+func elementShapes(el *element, canvasBackground string, budget *workBudget) []drawable {
 	switch el.kind {
 	case elementTypeRectangle:
 		if el.roundness != nil {
@@ -133,9 +134,9 @@ func elementShapes(el *element, canvasBackground string) []drawable {
 				seg('Q', w, h, w-r, h), seg('L', r, h), seg('Q', 0, h, 0, h-r), seg('L', 0, r),
 				seg('Q', 0, 0, r, 0),
 			}
-			return []drawable{genPath(path, generateRoughOptions(el, true))}
+			return []drawable{genPath(path, generateRoughOptions(el, true, budget))}
 		}
-		return []drawable{genRectangle(0, 0, el.width, el.height, generateRoughOptions(el, false))}
+		return []drawable{genRectangle(0, 0, el.width, el.height, generateRoughOptions(el, false, budget))}
 	case elementTypeDiamond:
 		dp := diamondPoints(el)
 		topX, topY, rightX, rightY := dp[0][0], dp[0][1], dp[1][0], dp[1][1]
@@ -153,17 +154,17 @@ func elementShapes(el *element, canvasBackground string) []drawable {
 				seg('L', topX-vr, topY+hr),
 				seg('C', topX, topY, topX, topY, topX+vr, topY+hr),
 			}
-			return []drawable{genPath(path, generateRoughOptions(el, true))}
+			return []drawable{genPath(path, generateRoughOptions(el, true, budget))}
 		}
-		return []drawable{genPolygon([]point{{topX, topY}, {rightX, rightY}, {bottomX, bottomY}, {leftX, leftY}}, generateRoughOptions(el, false))}
+		return []drawable{genPolygon([]point{{topX, topY}, {rightX, rightY}, {bottomX, bottomY}, {leftX, leftY}}, generateRoughOptions(el, false, budget))}
 	case elementTypeEllipse:
-		return []drawable{genEllipse(el.width/2, el.height/2, el.width, el.height, generateRoughOptions(el, false))}
+		return []drawable{genEllipse(el.width/2, el.height/2, el.width, el.height, generateRoughOptions(el, false, budget))}
 	case elementTypeLine, elementTypeArrow:
-		return linearShapes(el, canvasBackground)
+		return linearShapes(el, canvasBackground, budget)
 	case elementTypeFreedraw:
 		if isPathALoop(el.points) {
-			simplified := simplify(el.points, 0.75)
-			o := generateRoughOptions(el, false)
+			simplified := simplify(el.points, 0.75, budget)
+			o := generateRoughOptions(el, false, budget)
 			o.stroke = paintNone
 			return []drawable{genCurve(simplified, o)}
 		}
@@ -171,8 +172,8 @@ func elementShapes(el *element, canvasBackground string) []drawable {
 	return nil
 }
 
-func linearShapes(el *element, canvasBackground string) []drawable {
-	options := generateRoughOptions(el, false)
+func linearShapes(el *element, canvasBackground string, budget *workBudget) []drawable {
+	options := generateRoughOptions(el, false, budget)
 	points := el.points
 	if len(points) == 0 {
 		points = []point{{0, 0}}
@@ -180,7 +181,7 @@ func linearShapes(el *element, canvasBackground string) []drawable {
 	var shapes []drawable
 	switch {
 	case el.elbowed:
-		shapes = []drawable{genPath(elbowArrowPath(points, 16), generateRoughOptions(el, true))}
+		shapes = []drawable{genPath(elbowArrowPath(points, 16), generateRoughOptions(el, true, budget))}
 	case el.roundness != nil:
 		shapes = []drawable{genCurve(points, options)}
 	case options.fill != "":

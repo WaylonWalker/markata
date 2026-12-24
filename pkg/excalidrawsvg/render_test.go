@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -520,4 +521,196 @@ func FuzzRender(f *testing.F) {
 			t.Fatalf("rendered SVG fails validation: %v\n%s", err, result.SVG)
 		}
 	})
+}
+
+// allocatedBytes reports the bytes fn allocates. Package tests do not run in
+// parallel, so the process-wide counter measures fn alone.
+func allocatedBytes(fn func()) uint64 {
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	fn()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+// closedZigzag is a closed line whose points alternate between y=0 and
+// y=height. With a hachure fill every edge is active on every scan line, so
+// the fill grows with points² while the JSON grows with points.
+func closedZigzag(points int, height float64) map[string]any {
+	pts := make([][]float64, 0, points+1)
+	for i := 0; i < points; i++ {
+		y := 0.0
+		if i%2 == 1 {
+			y = height
+		}
+		pts = append(pts, []float64{float64(i), y})
+	}
+	pts = append(pts, []float64{0, 0})
+	return map[string]any{"id": "zigzag", "type": "line", "points": pts, "backgroundColor": "#ff0000", "fillStyle": "hachure", "roughness": 0, "strokeWidth": 1}
+}
+
+func TestRender_FillWorkFailsEarlyWithBoundedAllocation(t *testing.T) {
+	// Before the shared work budget this ~10 KB scene allocated about 352 MB
+	// before the SVG size check rejected it.
+	source := sceneJSON(t, []map[string]any{closedZigzag(1000, 2000)}, nil)
+	var err error
+	allocated := allocatedBytes(func() { _, err = Render(source, Options{}) })
+	if !errors.Is(err, ErrOutputTooLarge) || !strings.Contains(err.Error(), "work budget") {
+		t.Fatalf("Render() error = %v, want the work-budget ErrOutputTooLarge", err)
+	}
+	if allocated > 96<<20 {
+		t.Fatalf("Render() allocated %d MB before failing; want an early failure", allocated>>20)
+	}
+
+	// A fill with more edges than the cap fails before scanning.
+	tooManyEdges := sceneJSON(t, []map[string]any{closedZigzag(maxFillEdges+2, 10)}, nil)
+	if _, err := Render(tooManyEdges, Options{}); !errors.Is(err, ErrOutputTooLarge) || !strings.Contains(err.Error(), "edges") {
+		t.Fatalf("Render() error = %v, want the fill-edge limit", err)
+	}
+}
+
+func TestRender_BudgetNeverRejectsOutputThatFits(t *testing.T) {
+	// The budget is derived from MaxBytes. Every reference scene must still
+	// render, byte for byte, with MaxBytes set to its own SVG size.
+	cases, err := filepath.Glob(filepath.Join("testdata", "cases", "*.excalidraw"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range cases {
+		source, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		full, err := Render(source, Options{})
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		tight, err := Render(source, Options{MaxBytes: len(full.SVG)})
+		if err != nil {
+			t.Fatalf("%s: Render() with MaxBytes = its own size: %v", path, err)
+		}
+		if !bytes.Equal(full.SVG, tight.SVG) {
+			t.Fatalf("%s: the budget changed the output", path)
+		}
+	}
+}
+
+func TestTruncateHelvetica_LinearAndMatchesNaiveMeasure(t *testing.T) {
+	naive := func(s string, fontSize, maxWidth float64) string {
+		runes := []rune(s)
+		for i := len(runes); i > 0; i-- {
+			if candidate := string(runes[:i]) + "..."; measureHelvetica(candidate, fontSize) <= maxWidth {
+				return candidate
+			}
+		}
+		return s
+	}
+	for _, name := range []string{"", "W", "Frame", "Iteration planning", "Привет мир", strings.Repeat("Wi", 200)} {
+		for _, width := range []float64{0, 5, 20, 47.3, 100, 1000} {
+			if got, want := truncateHelvetica(name, frameNameFontSize, width), naive(name, frameNameFontSize, width); got != want {
+				t.Errorf("truncateHelvetica(%q, %v) = %q, want %q", name, width, got, want)
+			}
+		}
+	}
+
+	// Before the prefix sums a 20,000-character name took 1.8 s and 402 MB.
+	long := strings.Repeat("W", 20_000)
+	source := sceneJSON(t, []map[string]any{{"id": "f", "type": "frame", "x": 0, "y": 0, "width": 100, "height": 100, "name": long}}, nil)
+	var result Result
+	var err error
+	allocated := allocatedBytes(func() { result, err = Render(source, Options{}) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if allocated > 8<<20 {
+		t.Fatalf("a long frame name allocated %d MB", allocated>>20)
+	}
+	if !strings.Contains(strings.Join(result.Diagnostics, "\n"), "frame name is longer than") {
+		t.Errorf("diagnostics = %v, want a note that the frame name was shortened", result.Diagnostics)
+	}
+}
+
+func TestRender_RejectsOutOfRangeStyleNumbers(t *testing.T) {
+	text := func(extra map[string]any) map[string]any {
+		el := map[string]any{"id": "t", "type": "text", "x": 0, "y": 0, "width": 50, "height": 25, "text": "hi", "fontFamily": 5, "fontSize": 20}
+		for k, v := range extra {
+			el[k] = v
+		}
+		return el
+	}
+	freedraw := func(pressures []float64) map[string]any {
+		return map[string]any{"id": "d", "type": "freedraw", "points": [][]float64{{0, 0}, {10, 10}}, "pressures": pressures}
+	}
+	rect := func(extra map[string]any) map[string]any {
+		el := roughRect(1)
+		for k, v := range extra {
+			el[k] = v
+		}
+		return el
+	}
+	tests := []struct {
+		name    string
+		element map[string]any
+		wantErr string
+	}{
+		// Before the range check, roughness 1e6 spent 2.7 s and 852 MB per element.
+		{"huge roughness", rect(map[string]any{"type": "ellipse", "roughness": 1e6}), "roughness"},
+		{"negative roughness", rect(map[string]any{"roughness": -1}), "roughness"},
+		{"roughness above the slack", rect(map[string]any{"roughness": maxRoughness + 0.5}), "roughness"},
+		{"negative roundness value", rect(map[string]any{"roundness": map[string]any{"type": 3, "value": -1e7}}), "roundness value"},
+		{"huge roundness value", rect(map[string]any{"roundness": map[string]any{"type": 3, "value": 1e300}}), "roundness value"},
+		{"huge font size", text(map[string]any{"fontSize": 1e308}), "font size"},
+		{"negative font size", text(map[string]any{"fontSize": -4}), "font size"},
+		{"huge line height", text(map[string]any{"lineHeight": 1e308}), "line height"},
+		{"negative line height", text(map[string]any{"lineHeight": -1.25}), "line height"},
+		{"huge font family", text(map[string]any{"fontFamily": 1e300}), "font family"},
+		{"pressure above one", freedraw([]float64{0.5, 2}), "pressure"},
+		{"negative pressure", freedraw([]float64{-0.1, 0.5}), "pressure"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := Render(sceneJSON(t, []map[string]any{tt.element}, nil), Options{}); err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("Render() error = %v, want %q", err, tt.wantErr)
+			}
+		})
+	}
+	for _, roughness := range []float64{0, 1, 2, maxRoughness} {
+		if _, err := Render(sceneJSON(t, []map[string]any{rect(map[string]any{"roughness": roughness})}, nil), Options{}); err != nil {
+			t.Errorf("roughness %v: %v", roughness, err)
+		}
+	}
+}
+
+func TestSeedFromJSON_MatchesToInt32(t *testing.T) {
+	tests := []struct {
+		in   float64
+		want int64
+	}{
+		{11, 11}, {11.9, 11}, {-1, -1}, {1 << 31, 1 << 31}, {1<<32 + 11, 11}, {-(1<<32 + 11), -11},
+		{math.Pow(2, 63) + 1<<12, 1 << 12}, {1e300, int64(math.Mod(1e300, 1<<32))},
+	}
+	for _, tt := range tests {
+		got := seedFromJSON(tt.in)
+		if got != tt.want {
+			t.Errorf("seedFromJSON(%v) = %d, want %d", tt.in, got, tt.want)
+		}
+		// rough.js sees the same 32-bit seed as JavaScript's ToInt32.
+		if a, b := newRoughRandom(got).next(), newRoughRandom(tt.want).next(); a != b {
+			t.Errorf("seed %v: random sequence differs", tt.in)
+		}
+	}
+	a, err := Render(sceneJSON(t, []map[string]any{roughRect(11)}, nil), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapped := roughRect(0)
+	wrapped["seed"] = float64(1<<32 + 11)
+	b, err := Render(sceneJSON(t, []map[string]any{wrapped}, nil), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(a.SVG, b.SVG) {
+		t.Fatal("seed 2^32+11 did not draw like seed 11")
+	}
 }

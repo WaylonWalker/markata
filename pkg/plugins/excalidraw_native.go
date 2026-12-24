@@ -15,6 +15,8 @@ const maxExcalidrawSceneBytes = excalidrawsvg.MaxSceneBytes
 
 // excalidrawDiagnosticReporter is implemented by renderers that can explain
 // what they approximated, so the plugin can log it with the post path.
+// Diagnostics hands over the notes of the latest render of source and
+// forgets them, so the renderer holds no notes between renders.
 type excalidrawDiagnosticReporter interface {
 	Diagnostics(source string) []string
 }
@@ -62,16 +64,21 @@ func (r *nativeExcalidrawRenderer) RenderSVG(_ context.Context, req visualizatio
 	if err != nil {
 		return nil, fmt.Errorf("native Excalidraw renderer: %w", err)
 	}
-	r.mu.Lock()
-	r.diagnostics[sha256.Sum256([]byte(req.Source))] = result.Diagnostics
-	r.mu.Unlock()
+	if len(result.Diagnostics) > 0 {
+		r.mu.Lock()
+		r.diagnostics[sha256.Sum256([]byte(req.Source))] = result.Diagnostics
+		r.mu.Unlock()
+	}
 	return result.SVG, nil
 }
 
 func (r *nativeExcalidrawRenderer) Diagnostics(source string) []string {
+	key := sha256.Sum256([]byte(source))
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return append([]string(nil), r.diagnostics[sha256.Sum256([]byte(source))]...)
+	notes := r.diagnostics[key]
+	delete(r.diagnostics, key)
+	return notes
 }
 
 // autoExcalidrawRenderer prefers a matching editor artifact and otherwise
@@ -107,16 +114,22 @@ func (r *autoExcalidrawRenderer) ID() string      { return "excalidraw-auto" }
 func (r *autoExcalidrawRenderer) Version() string { return r.version }
 func (r *autoExcalidrawRenderer) Close() error    { return nil }
 
+// SVGPolicy is the looser inline-raster policy because native renders of
+// scenes with images need it. RenderSVG only returns an editor artifact that
+// also passes the strict policy, so cached artifacts never rely on it.
 func (r *autoExcalidrawRenderer) SVGPolicy() visualizations.SVGPolicy {
 	return visualizations.SVGPolicyInlineRasterImages
 }
 
 func (r *autoExcalidrawRenderer) RenderSVG(ctx context.Context, req visualizations.Request) ([]byte, error) {
 	// A matching editor artifact wins. A missing, stale, or unreadable
-	// artifact is only a cache miss: render the scene natively instead.
+	// artifact is only a cache miss: render the scene natively instead. So
+	// is an artifact that fails the strict policy cached mode applies.
 	if !excalidrawSceneHasImages(req.Source) {
 		if svg, err := r.cached.RenderSVG(ctx, req); err == nil {
-			return svg, nil
+			if _, strictErr := visualizations.NewSVGAsset(svg); strictErr == nil {
+				return svg, nil
+			}
 		}
 	}
 	return r.native.RenderSVG(ctx, req)

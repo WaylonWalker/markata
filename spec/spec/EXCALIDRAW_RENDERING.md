@@ -44,7 +44,10 @@ external links, and every other active or external construct exactly as the
 strict policy does. The asset records its policy, and publication revalidates
 with the same policy. The global validator MUST remain strict for every other
 renderer. `cached` and `chromium` modes reject image elements before
-rendering. Every SVG size limit MUST remain explicit and tested.
+rendering. `auto` mode uses an editor artifact only for scenes without images
+and only when the artifact also passes the strict policy; any other artifact
+is a cache miss and the scene renders natively. Every SVG size limit MUST
+remain explicit and tested.
 
 Before shared validation, the explicit Chromium compatibility renderer MUST
 replace Excalidraw's pinned font URLs with `data:font/woff2` values read from
@@ -93,7 +96,10 @@ size, cold and warm render time, determinism, validator result, network
 references, and resource use where the platform exposes a reliable measure.
 The official Excalidraw exporter is the visual reference. A candidate that
 reports approximations or omissions MUST surface those diagnostics rather
-than silently dropping content.
+than silently dropping content. The plugin logs each render's diagnostics with
+the post path. The renderer hands the diagnostics of a render to the plugin
+once and then forgets them, so its memory does not grow across `serve`
+rebuilds.
 
 The default backend MUST be selected from measured fidelity, offline behavior,
 cross-platform support, maintenance, packaging, and runtime cost. No candidate
@@ -149,6 +155,29 @@ Safety requirements:
 - Scenes are bounded: 4 MiB of JSON, 20,000 elements, 50,000 points per
   element, finite coordinates within ±10^7, dimensions within 2×10^5, and the
   4 MiB SVG output limit.
+- Style numbers MUST stay in the range Excalidraw produces, with some slack.
+  A scene is rejected with an error that names the element and the field when
+  `roughness` is outside 0 to 4 (the editor offers 0, 1, and 2),
+  `roundness.value` is outside 0 to 2×10^5, `fontSize` is outside 0 to 2×10^5,
+  the restored `lineHeight` is outside 0 to 100, `fontFamily` is outside 0 to
+  65,536, a freedraw `pressures` value is outside 0 to 1, or a freedraw has
+  more than 50,000 pressures. Out-of-range values could otherwise make one
+  element generate unbounded geometry or reach the SVG as a non-finite number.
+- `seed` is reduced like JavaScript's ToInt32 before rough.js uses it:
+  truncated, then wrapped modulo 2^32. Seeds Excalidraw writes (below 2^31)
+  are unchanged.
+- A frame name longer than 4,096 characters is shortened to 4,096 characters
+  and reported as a diagnostic. Frame-label truncation to the frame width MUST
+  take time linear in the name length.
+- Geometry generation is bounded while it runs, not only by the final SVG
+  size. One work budget is shared by the bounds pass and the render pass of a
+  scene. It counts generated fill lines, fill ops, and curve sample points
+  (at most `MaxBytes / 8`), and hachure scan-line edge updates plus curve
+  simplification checks (at most 2^24). A pattern-filled polygon MAY have at
+  most 10,000 edges. When the budget runs out, generation stops and the render
+  fails with `ErrOutputTooLarge`. The budget is sized so that a drawn scene
+  whose SVG fits the size limit stays inside it; every reference scene MUST
+  render byte for byte with `MaxBytes` set to its own SVG size.
 
 Output MUST be deterministic for a fixed scene, theme, and renderer version on
 a platform. Platforms that fuse multiply-add instructions MAY differ in the
