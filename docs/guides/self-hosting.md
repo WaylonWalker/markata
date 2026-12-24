@@ -179,7 +179,7 @@ sudo chown -R markata:markata /var/www/mysite
 # Install markata-go
 sudo -u markata bash -c '
     export GOPATH=/var/www/mysite/.go
-    go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+    go install github.com/WaylonWalker/markata/cmd/markata-go@latest
 '
 
 # Install services
@@ -506,7 +506,7 @@ jobs:
 
       - name: Build site
         run: |
-          go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+          go install github.com/WaylonWalker/markata/cmd/markata-go@latest
           markata-go build --clean
         env:
           MARKATA_GO_URL: https://example.com

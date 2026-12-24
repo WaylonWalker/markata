@@ -282,9 +282,20 @@ repository includes the markata-go documentation.
 - invalid date formats (non-ISO 8601)
 - malformed image links (missing alt text)
 - protocol-less URLs (should use `https://`)
-- encryption policy issues (when encryption is configured)
+- encryption policy issues: missing or weak keys that a private post needs (a site without private posts is not checked)
 
 Use `--fix` to auto-fix fixable issues. Only error-severity issues cause a non-zero exit code; warnings alone pass.
+
+Problems that remove a page from the site are errors: broken frontmatter YAML
+(reported with the parser's message and the real source line), a `date` the
+build cannot parse, and a non-boolean `published` or `private`. `build` reports
+them in its `Content:` summary and its headline (`Build completed with N
+content errors`) but still exits `0`; run `markata-go lint` when CI must fail
+on content errors.
+
+`markata-go list posts` skips files it cannot parse, reports each one on stderr
+in path order, and shows a `STATUS` column (`published`, `future`, `draft`,
+`unpublished`, `skipped`).
 
 ## Global Flags Agents Should Know
 

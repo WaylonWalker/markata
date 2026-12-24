@@ -114,7 +114,7 @@ jobs:
           cache: true
 
       - name: Install markata-go
-        run: go install github.com/waylonwalker/markata-go/cmd/markata-go@latest
+        run: go install github.com/WaylonWalker/markata/cmd/markata-go@latest
 
       - name: Validate config
         run: markata-go config validate
@@ -170,7 +170,7 @@ jobs:
 
       - name: Install markata-go
         if: steps.markata-cache.outputs.cache-hit != 'true'
-        run: go install github.com/waylonwalker/markata-go/cmd/markata-go@latest
+        run: go install github.com/WaylonWalker/markata/cmd/markata-go@latest
 
       - name: Build
         run: ~/go/bin/markata-go build --clean
@@ -214,7 +214,7 @@ jobs:
 
       - name: Install and build
         run: |
-          go install github.com/waylonwalker/markata-go/cmd/markata-go@latest
+          go install github.com/WaylonWalker/markata/cmd/markata-go@latest
           markata-go build --clean
         env:
           MARKATA_GO_URL: https://example.com
@@ -542,7 +542,7 @@ jobs:
           cache: true
 
       - name: Install markata-go
-        run: go install github.com/waylonwalker/markata-go/cmd/markata-go@latest
+        run: go install github.com/WaylonWalker/markata/cmd/markata-go@latest
 
       - name: Build site
         run: markata-go build --clean
@@ -713,7 +713,7 @@ jobs:
 
       - name: Install tools
         run: |
-          go install github.com/waylonwalker/markata-go/cmd/markata-go@latest
+          go install github.com/WaylonWalker/markata/cmd/markata-go@latest
           npm install -g markdownlint-cli
 
       - name: Lint

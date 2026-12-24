@@ -4851,7 +4851,7 @@ for privacy, recovery limits, and measurement details.
 To use only specific plugins, configure them explicitly:
 
 ```go
-import "github.com/example/markata-go/pkg/plugins"
+import "github.com/WaylonWalker/markata/pkg/plugins"
 
 // Minimal set for basic builds
 minimalPlugins := plugins.MinimalPlugins()
