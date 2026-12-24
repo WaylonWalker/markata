@@ -134,6 +134,8 @@
 #site-changes #publish-review-open::after{display:none}
 .workspace-changes-intro{padding:11px 12px 12px;border-bottom:1px solid var(--editor-divider,#ddd)}
 #workspace-changes-summary{font-size:12px;font-weight:680;margin:0;line-height:1.4}
+#workspace-changes-panel .workspace-changes-origin{font-size:11px;line-height:1.45;margin:6px 0 0;padding:5px 8px;border-radius:4px;color:var(--color-text-muted,#666);border:1px solid var(--editor-divider,#ddd);overflow-wrap:anywhere}
+#workspace-changes-panel .workspace-changes-origin[data-state="blocked"],#workspace-changes-panel .workspace-changes-origin[data-state="error"]{color:var(--color-text,#222);border-color:var(--color-warning,#b7791f);border-left-width:3px}
 #workspace-changes-panel .workspace-changes-help{font-size:11px;line-height:1.45;color:var(--color-text-muted,#777);margin:4px 0 10px}
 .workspace-changes-git-details{margin:0 0 10px;border:1px solid var(--editor-divider,#ddd);border-radius:6px;padding:6px 8px}
 .workspace-changes-git-details summary{cursor:pointer;font-size:10px;font-weight:650;color:var(--color-text-muted,#777)}

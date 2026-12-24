@@ -1321,6 +1321,37 @@
       changesList.append(row);
     }
   }
+  // Hosted editors fast-forward their checkout from origin in the background.
+  // Say when that is paused, so a writer knows why origin edits are missing.
+  function originSyncText(status) {
+    if (!status || typeof status.state !== 'string') return null;
+    const time = value => {
+      const date = value ? new Date(value) : null;
+      return date && !Number.isNaN(date.getTime())
+        ? date.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) : '';
+    };
+    const paths = Array.isArray(status.paths) ? status.paths.filter(path => typeof path === 'string') : [];
+    const since = time(status.current_at) ? ' · last up to date ' + time(status.current_at) : '';
+    switch (status.state) {
+    case 'pending': return 'Checking origin for updates…';
+    case 'current': return 'Up to date with origin' + (time(status.checked_at) ? ' · checked ' + time(status.checked_at) : '');
+    case 'blocked': return 'Origin updates paused · ' + (status.message || 'drafts overlap origin changes') +
+      (paths.length ? ': ' + paths.join(', ') : '') + since;
+    case 'error': return 'Origin updates failed · ' + (status.message || 'unknown error') + since;
+    default: return null;
+    }
+  }
+  function renderOriginSync(status) {
+    const notice = changesPanel?.querySelector('#workspace-changes-origin');
+    if (!notice) return;
+    const text = originSyncText(status);
+    notice.hidden = !text;
+    notice.textContent = text || '';
+    notice.dataset.state = text ? status.state : '';
+  }
+  function originSyncAttention(status) {
+    return status?.state === 'blocked' || status?.state === 'error';
+  }
   function showWorkspaceChanges(data, force = false) {
     const changed = !changesSnapshot || changeInventorySignature(data) !== changeInventorySignature(changesSnapshot);
     changesSnapshot = data;
@@ -1337,6 +1368,8 @@
     changesPanel.querySelector('#workspace-changes-staged').textContent = data.staged;
     changesPanel.querySelector('#workspace-changes-unstaged').textContent = data.unstaged;
     changesPanel.querySelector('#workspace-changes-untracked').textContent = data.untracked;
+    renderOriginSync(data.origin_sync);
+    if (originSyncAttention(data.origin_sync) && !attention) setChangesCount('!', 'origin updates paused');
     renderInventoryRows();
     if (changesReviewDialog?.open) {
       renderChangesReviewQueue();
@@ -1658,6 +1691,8 @@
         const sent = Number.isInteger(data.sent) ? data.sent : 0;
         setChangesCount(attention ? String(attention) : '',
           attention + ' to review' + (sent ? ' · ' + sent + ' already sent' : ''));
+        if (originSyncAttention(data.origin_sync) && !attention) setChangesCount('!', 'origin updates paused');
+        renderOriginSync(data.origin_sync);
         if (changesReviewDialog?.open) {
           renderChangesReviewQueue();
           if (changesReviewPath && (changed || force)) selectWorkspaceChange(changesReviewPath);
@@ -1688,6 +1723,7 @@
       '<button type="button" id="workspace-changes-refresh" aria-label="Refresh changes" title="Refresh changes">↻</button>' +
       '<button type="button" id="workspace-changes-close" aria-label="Close changes panel" title="Close">×</button></div></header>' +
       '<div class="workspace-changes-intro"><p id="workspace-changes-summary" role="status">Checking saved changes…</p>' +
+      '<p id="workspace-changes-origin" class="workspace-changes-origin" role="status" hidden></p>' +
       '<p class="workspace-changes-help">Review files that still need attention. Sent posts are in the Sent tab.</p>' +
       '<details class="workspace-changes-git-details"><summary>Local Git details</summary><p id="workspace-changes-raw-summary"></p>' +
       '<div class="workspace-changes-stats" aria-label="Local Git status counts">' +
