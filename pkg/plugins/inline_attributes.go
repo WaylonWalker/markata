@@ -34,7 +34,23 @@ import (
 //	[link text](url){.external-link}
 //	*emphasis*{.highlight}
 //	`code`{.inline-code}
-type AttributeTransformer struct{}
+//
+// Without raw HTML (RawHTML false), attribute blocks cannot set URL
+// attributes (href, src, srcset, ping, formaction). A link or image already
+// has its URL, and a second one could load or send to any host.
+type AttributeTransformer struct {
+	// RawHTML is true when the renderer allows raw HTML (goldmark unsafe).
+	RawHTML bool
+}
+
+// urlAttributes are attributes an attribute block may not set without raw HTML.
+var urlAttributes = func() map[string]bool {
+	set := make(map[string]bool)
+	for _, name := range strings.Fields("href src srcset ping formaction") {
+		set[name] = true
+	}
+	return set
+}()
 
 // attributeOnlyPattern matches a line that only contains attribute syntax.
 var attributeOnlyPattern = regexp.MustCompile(`^\s*\{[^}]+\}\s*$`)
@@ -172,7 +188,7 @@ func (t *AttributeTransformer) applyInlineAttributesSuffix(container, element as
 		return
 	}
 
-	applyParsedAttributes(element, attrs)
+	t.applyParsedAttributes(element, attrs)
 	if remaining == "" {
 		for _, tn := range textNodes {
 			container.RemoveChild(container, tn)
@@ -194,7 +210,7 @@ func (t *AttributeTransformer) applyBlockTrailingAttributes(container ast.Node, 
 	if !ok {
 		return
 	}
-	applyParsedAttributes(container, attrs)
+	t.applyParsedAttributes(container, attrs)
 	if remaining == "" {
 		for _, tn := range textNodes {
 			container.RemoveChild(container, tn)
@@ -247,7 +263,7 @@ func (t *AttributeTransformer) applyAttributeOnlyParagraph(para *ast.Paragraph, 
 		return false
 	}
 
-	applyParsedAttributes(target, attrs)
+	t.applyParsedAttributes(target, attrs)
 	parent.RemoveChild(parent, para)
 
 	return true
@@ -279,7 +295,7 @@ func (t *AttributeTransformer) applyAttributeOnlyParagraphForListItem(item *ast.
 		lines = lines[:len(lines)-1]
 	}
 
-	applyParsedAttributes(item, attrs)
+	t.applyParsedAttributes(item, attrs)
 	remaining := strings.TrimRight(strings.Join(lines, "\n"), " \t\n\r")
 	if remaining == "" {
 		item.RemoveChild(item, container)
@@ -304,7 +320,7 @@ func (t *AttributeTransformer) applyInlineAttributesForListItem(item *ast.ListIt
 		if !ok {
 			return false
 		}
-		applyParsedAttributes(item, attrs)
+		t.applyParsedAttributes(item, attrs)
 		replaceTextNodes(container, remaining, textNodes, stringNodes)
 		return true
 	}
@@ -317,7 +333,7 @@ func (t *AttributeTransformer) applyInlineAttributesForListItem(item *ast.ListIt
 	if !ok {
 		return false
 	}
-	applyParsedAttributes(item, attrs)
+	t.applyParsedAttributes(item, attrs)
 	replaceTextNodes(container, remaining, textNodes, stringNodes)
 	return true
 }
@@ -359,7 +375,7 @@ func (t *AttributeTransformer) applyAttributeOnlyParagraphForTableCell(cell *ext
 		return false
 	}
 
-	applyParsedAttributes(cell, attrs)
+	t.applyParsedAttributes(cell, attrs)
 	cell.RemoveChild(cell, para)
 	return true
 }
@@ -374,7 +390,7 @@ func (t *AttributeTransformer) applyTrailingAttributesToContainer(container ast.
 			textValue, textNodes, stringNodes, ok := paragraphTextOnly(para, reader)
 			if ok {
 				if attrs, remaining, ok := parseTrailingAttributeSuffix(textValue); ok {
-					applyParsedAttributes(parent, attrs)
+					t.applyParsedAttributes(parent, attrs)
 					replaceTextNodes(container, remaining, textNodes, stringNodes)
 					return
 				}
@@ -382,25 +398,25 @@ func (t *AttributeTransformer) applyTrailingAttributesToContainer(container ast.
 		}
 		if parent, ok := para.Parent().(*ast.ListItem); ok {
 			if attrs, remaining, ok := parseTrailingAttributeBlock(textValue); ok {
-				applyParsedAttributes(parent, attrs)
+				t.applyParsedAttributes(parent, attrs)
 				replaceTextNodes(container, remaining, textNodes, stringNodes)
 				return
 			}
 
 			if attrs, remaining, ok := parseTrailingAttributes(textValue); ok {
-				applyParsedAttributes(parent, attrs)
+				t.applyParsedAttributes(parent, attrs)
 				replaceTextNodes(container, remaining, textNodes, stringNodes)
 				return
 			}
 
 			if attrs, remaining, ok := parseTrailingAttributeLine(textValue); ok {
-				applyParsedAttributes(parent, attrs)
+				t.applyParsedAttributes(parent, attrs)
 				replaceTextNodes(container, remaining, textNodes, stringNodes)
 				return
 			}
 
 			if attrs, ok := parseAttributeOnly(textValue); ok {
-				applyParsedAttributes(parent, attrs)
+				t.applyParsedAttributes(parent, attrs)
 				replaceTextNodes(container, "", textNodes, stringNodes)
 				return
 			}
@@ -412,7 +428,7 @@ func (t *AttributeTransformer) applyTrailingAttributesToContainer(container ast.
 		return
 	}
 
-	applyParsedAttributes(container, attrs)
+	t.applyParsedAttributes(container, attrs)
 	if remaining == "" {
 		for _, tn := range textNodes {
 			container.RemoveChild(container, tn)
@@ -515,9 +531,12 @@ func parseTrailingAttributes(textValue string) (attrs parser.Attributes, remaini
 	return attrs, remaining, true
 }
 
-func applyParsedAttributes(target ast.Node, attrs parser.Attributes) {
+func (t *AttributeTransformer) applyParsedAttributes(target ast.Node, attrs parser.Attributes) {
 	for _, attr := range attrs {
 		name := string(attr.Name)
+		if !t.RawHTML && urlAttributes[strings.ToLower(name)] {
+			continue
+		}
 		value := normalizeAttributeValue(attr.Value)
 		if name == htmlAttrClass {
 			if existing, ok := target.AttributeString(htmlAttrClass); ok {
