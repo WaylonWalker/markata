@@ -1922,7 +1922,7 @@ Rules:
 - The `data-alert` attribute marks alerts if you want to style them apart from
   `!!!` admonitions.
 - Alerts render the same way in `markata-go build`, `markata-go render`, and
-  the [Python renderer](python-renderer.md).
+  the [Python renderer](/docs/guides/python-renderer/).
 
 Use `!!!` admonitions when you need other types, collapsible blocks, or asides.
 
