@@ -58,6 +58,23 @@ are preserved.
 
 These creation defaults also apply to CLI plain prompts and the TUI.
 
+Every built-in starter in `markata-go new` also writes the title you give it,
+double-quoted so any title stays a valid YAML string:
+
+```yaml
+---
+date: "2026-12-24"
+published: true
+template: page
+title: "Ben's \"Big\": Day #1"
+---
+```
+
+The `docs` starter writes to `docs/`. New sites from `markata-go config init`
+include `docs/**/*.md` in `glob.patterns`. On an older site whose patterns do
+not match the new file, `markata-go new` prints a warning with the pattern to
+add, because the build would otherwise skip the file.
+
 The editor includes the built-in types from `markata-go new` and the Shot and
 Gratitude variants:
 
@@ -87,9 +104,12 @@ separate folders and share the same note card layout. Shot and Photo share a
 card layout; Gratitude and Inline share a
 card layout. Site-authored and configured starters can add or override starters.
 
-The Link starter includes a title, date, unpublished status, source URL, and
-image field. Enter an HTTP(S) source URL in the new-post form. The editor saves
-it as `url` in frontmatter and does not fetch remote metadata.
+The Link starter includes a title, date, unpublished status
+(`published: false`), source URL, and image field, in both the editor and
+`markata-go new --template link`. Review the post, then set `published: true`
+(or pass `--draft=false` to `markata-go new` to publish at once). Enter an
+HTTP(S) source URL in the new-post form. The editor saves it as `url` in
+frontmatter and does not fetch remote metadata.
 
 The new-post form lets you set a post date. Leave it blank to keep a date from
 the starter or use today's local date. Photo and Shot posts accept an image URL

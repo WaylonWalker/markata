@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"errors"
 	"log"
 	"net/url"
 	"os"
@@ -9,10 +10,13 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/BurntSushi/toml"
+	siteconfig "github.com/WaylonWalker/markata/pkg/config"
 	"github.com/WaylonWalker/markata/pkg/filter"
 	"github.com/WaylonWalker/markata/pkg/models"
 	"github.com/WaylonWalker/markata/pkg/plugins"
+
+	"github.com/BurntSushi/toml"
+	"github.com/bmatcuk/doublestar/v4"
 	"gopkg.in/yaml.v3"
 )
 
@@ -134,6 +138,10 @@ func (idx *Index) Build(rootPath string) error {
 	// Index blogroll mentions from config
 	idx.indexBlogrollMentions(rootPath)
 
+	// Index the same content files the build reads: the site's glob patterns,
+	// never hidden directories such as .git, .claude, or .github.
+	patterns := idx.workspaceGlobPatterns(rootPath)
+
 	// Walk the directory tree
 	err := filepath.Walk(rootPath, func(path string, info os.FileInfo, walkErr error) error {
 		if walkErr != nil {
@@ -142,15 +150,21 @@ func (idx *Index) Build(rootPath string) error {
 
 		// Skip directories and non-markdown files
 		if info.IsDir() {
-			// Skip common non-content directories
+			if path == rootPath {
+				return nil
+			}
+			// Skip hidden and common non-content directories
 			name := info.Name()
-			if name == ".git" || name == "node_modules" || name == "output" || name == ".markata" {
+			if strings.HasPrefix(name, ".") || name == "node_modules" || name == "output" {
 				return filepath.SkipDir
 			}
 			return nil
 		}
 
 		if !strings.HasSuffix(strings.ToLower(path), ".md") {
+			return nil
+		}
+		if patterns != nil && !matchesWorkspaceGlob(rootPath, path, patterns) {
 			return nil
 		}
 
@@ -170,6 +184,41 @@ func (idx *Index) Build(rootPath string) error {
 	idx.indexFromPostsMentions(rootPath)
 
 	return nil
+}
+
+// workspaceGlobPatterns returns the content glob patterns of the site at
+// rootPath. It uses the build's config discovery and parsing, so the index
+// matches the files the build reads, including the default patterns when the
+// config sets none. It returns nil when the workspace has no site config (or
+// the config cannot be loaded), which indexes every non-hidden Markdown file.
+func (idx *Index) workspaceGlobPatterns(rootPath string) []string {
+	cfg, path, err := siteconfig.LoadSiteConfig(rootPath)
+	if err != nil {
+		if !errors.Is(err, siteconfig.ErrConfigNotFound) {
+			idx.logger.Printf("Failed to load site config %s: %v", path, err)
+		}
+		return nil
+	}
+	patterns := cfg.GlobConfig.Patterns
+	if len(patterns) == 0 {
+		patterns = siteconfig.DefaultConfig().GlobConfig.Patterns
+	}
+	idx.logger.Printf("Indexing files matching %v from %s", patterns, filepath.Base(path))
+	return patterns
+}
+
+func matchesWorkspaceGlob(rootPath, path string, patterns []string) bool {
+	relativePath, err := filepath.Rel(rootPath, path)
+	if err != nil {
+		return false
+	}
+	relativePath = filepath.ToSlash(relativePath)
+	for _, pattern := range patterns {
+		if doublestar.MatchUnvalidated(filepath.ToSlash(pattern), relativePath) {
+			return true
+		}
+	}
+	return false
 }
 
 // indexFile indexes a single markdown file.

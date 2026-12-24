@@ -87,11 +87,8 @@ func Discover() (string, error) {
 		return "", fmt.Errorf("failed to get working directory: %w", err)
 	}
 
-	for _, name := range configFileNames {
-		path := filepath.Join(cwd, name)
-		if fileExists(path) {
-			return path, nil
-		}
+	if path, findErr := DiscoverIn(cwd); findErr == nil {
+		return path, nil
 	}
 
 	// Check user config directory
@@ -104,6 +101,36 @@ func Discover() (string, error) {
 	}
 
 	return "", ErrConfigNotFound
+}
+
+// DiscoverIn returns the site configuration file in dir, using the same file
+// names and order as Discover, or ErrConfigNotFound. Unlike Discover it does
+// not fall back to the user configuration directory.
+func DiscoverIn(dir string) (string, error) {
+	for _, name := range configFileNames {
+		path := filepath.Join(dir, name)
+		if fileExists(path) {
+			return path, nil
+		}
+	}
+	return "", ErrConfigNotFound
+}
+
+// LoadSiteConfig discovers and loads the site configuration in dir, merged
+// with the built-in defaults exactly as Load does. It does not read .env files
+// or apply environment overrides, so tools such as the LSP can inspect a
+// workspace without changing process state. It returns ErrConfigNotFound when
+// dir has no site configuration.
+func LoadSiteConfig(dir string) (cfg *models.Config, path string, err error) {
+	path, err = DiscoverIn(dir)
+	if err != nil {
+		return nil, "", err
+	}
+	cfg, err = loadResolvedConfig(path)
+	if err != nil {
+		return nil, path, err
+	}
+	return cfg, path, nil
 }
 
 // LoadWithDefaults returns a configuration with default values and

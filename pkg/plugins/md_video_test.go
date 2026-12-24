@@ -264,7 +264,8 @@ func TestDropperSTLPreviewURLs_RequiresTrustedAbsoluteFileURL(t *testing.T) {
 		"/models/part.stl",
 		"https://example.com/file/part.stl",
 		"https://dropper.waylonwalker.com/part.stl",
-		"https://dropper.waylonwalker.com/file/part.3mf",
+		"https://dropper.waylonwalker.com/file/part.gcode.3mf",
+		"https://dropper.waylonwalker.com/file/part.step",
 	} {
 		if poster, model, ok := dropperSTLPreviewURLs(raw); ok {
 			t.Errorf("dropperSTLPreviewURLs(%q) = (%q, %q, true), want unchanged", raw, poster, model)
@@ -820,7 +821,8 @@ func TestModelPreviewFormat(t *testing.T) {
 	}{
 		{"part.stl", "stl"},
 		{"part.STL", "stl"},
-		{"part.3mf", ""},
+		{"part.3mf", "3mf"},
+		{"part.gcode.3mf", ""},
 		{"part.step", ""},
 		{"part.stl.exe", ""},
 		{"part", ""},

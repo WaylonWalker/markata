@@ -722,6 +722,31 @@ short message. For example, a frontmatter opening of `----` reports
 Malformed author content is isolated to that source, but source stat, read, and
 other filesystem errors still fail the build.
 
+Broken frontmatter YAML reports the parser's own message at the line that
+caused it:
+
+```text
+Content error: posts/broken.md:2 frontmatter.parse_error: frontmatter YAML could not be parsed at line 2: found unexpected end of stream (check for a quote that is opened but not closed)
+```
+
+A problem that removes a page from the site is an **error**, not a warning: a
+`date` the loader cannot parse (`unable to parse date: 24/12/2026`), a
+non-boolean `published` such as `published: yes please` (the page is treated
+as unpublished), or a non-boolean `private`. Other type problems, such as a
+list `title`, are warnings because the page is still built.
+
+The first line of the summary states the outcome and agrees with the counts:
+
+| Headline | When |
+|----------|------|
+| `Build completed successfully!` | No warnings or errors |
+| `Build completed with N warnings` | Content or plugin warnings only |
+| `Build completed with N content errors` | One or more content errors |
+
+Content errors do not change the exit code: the build still completes and
+exits `0`, so existing deploy pipelines keep working. To fail CI on content
+errors, run `markata-go lint`, which exits `1` when it finds an error.
+
 Use `-v` to show the final disposition and reason codes for every excluded or
 shadow source:
 
@@ -854,7 +879,7 @@ markata-go builder-admin \
 
 | Code | Description |
 |------|-------------|
-| `0` | Build completed successfully |
+| `0` | Build completed, including builds that report content errors (see [Content diagnostics](#content-diagnostics)) |
 | `1` | Build failed (configuration error, plugin error, etc.) |
 | `2` | No content files found |
 
@@ -1271,6 +1296,24 @@ markata-go list feeds posts blog
 markata-go list feeds posts blog --format path
 ```
 
+#### Status column
+
+`list posts` shows a `STATUS` column (`status` in JSON, the last column in
+CSV): `published`, `future` (published with a date after now), `draft`,
+`unpublished`, or `skipped`.
+
+#### Files that cannot be listed
+
+A file with broken frontmatter or an unparseable date does not stop the
+listing. `list` prints the other posts and reports each skipped file on
+stderr, in path order:
+
+```text
+Skipped posts/a-bad-date.md: invalid date: unable to parse date: 24/12/2026
+Skipped posts/broken.md: invalid frontmatter: yaml: line 3: found unexpected end of stream
+2 files could not be listed; run 'markata-go lint' for details.
+```
+
 #### Cache
 
 `list` and `tui` use a persistent cache at `.markata/cache/list.json`. Delete this file to force a full refresh.
@@ -1582,6 +1625,22 @@ An explicit starter date remains unchanged.
 Publication defaults to `true`, but starter drafts and unpublished settings remain in effect.
 The `--draft` flag overrides those publication settings.
 
+Every built-in template writes the title as a double-quoted YAML string, for
+example `title: "Ben's \"Big\": Day #1"`. The `link` template creates an
+unpublished post (`published: false`) so you can review its details first;
+pass `--draft=false` to publish it immediately.
+
+If the new file is outside the site's `glob.patterns`, the build would skip it,
+so `new` prints a warning with the pattern to add:
+
+```text
+Warning: docs/getting-started.md is not matched by the configured glob patterns ["pages/**/*.md" "posts/**/*.md"], so builds will skip it.
+  Add "docs/**/*.md" to [markata-go.glob] patterns, or create the file with --dir inside a matched directory.
+```
+
+`config init` includes `docs/**/*.md` in its default patterns, so the `docs`
+template works on a new site.
+
 #### Built-in Templates
 
 | Template | Directory | Description |
@@ -1862,10 +1921,10 @@ The linter checks for these common problems:
 | Issue | Severity | Auto-fixable | Description |
 |-------|----------|--------------|-------------|
 | `duplicate-key` | Error | Yes | Duplicate YAML keys in frontmatter |
-| `invalid-date` | Warning | Yes | Non-ISO 8601 date formats |
+| `invalid-date` | Error for the date or modified-date field the build reads; warning for shadowed aliases and other date fields | Yes | Dates the build cannot parse. An unparseable `date` excludes the page, so `lint` exits 1. |
 | `missing-alt-text` | Warning | Yes | Image links without alt text `![]()` |
 | `protocol-less-url` | Warning | Yes | URLs starting with `//` instead of `https://` |
-| `encryption-key-policy` | Error | No | Missing or weak encryption keys based on `encryption.*` policy |
+| `encryption-key-policy` | Error | No | Missing or weak encryption keys that a private post needs. A site without private posts is not checked. |
 
 #### Examples
 
@@ -1894,7 +1953,7 @@ markata-go lint posts/*.md -v
 ```
 posts/example.md:
   error [line 5]: duplicate key 'title' (first occurrence at line 2)
-  warning [line 3]: invalid date format for 'date': 2020-1-15 (single-digit month/day)
+  error [line 3]: invalid date format for 'date': unable to parse date: 2020-1-15; the page is excluded from the build
   warning [line 12, col 1]: image link missing alt text
 
 ✗ 5 file(s) linted, 3 issue(s) in 1 file(s)
@@ -2128,6 +2187,12 @@ markata-go config init site.toml
 # Overwrite existing config
 markata-go config init --force
 ```
+
+The generated file puts every setting under the `[markata-go]` namespace
+(`markata-go:` in YAML and JSON) and sets `glob.patterns` to
+`["*.md", "pages/**/*.md", "posts/**/*.md", "docs/**/*.md"]`. Files written by older
+versions used top-level tables such as `[glob]`, which the loader ignores; move
+those settings under `[markata-go]` and `[markata-go.glob]`.
 
 ---
 

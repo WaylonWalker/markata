@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // SchemaVersion identifies the JSON diagnostic schema.
@@ -21,16 +21,6 @@ const SchemaVersion = 1
 const (
 	pageKindPost   = "post"
 	maxScanWorkers = 16
-)
-
-var (
-	scriptPattern = regexp.MustCompile(`(?is)<script\b([^>]*)>(.*?)</script\s*>`)
-	stylePattern  = regexp.MustCompile(`(?is)<style\b[^>]*>(.*?)</style\s*>`)
-	linkPattern   = regexp.MustCompile(`(?is)<link\b[^>]*>`)
-	imagePattern  = regexp.MustCompile(`(?i)<img\b`)
-	iframePattern = regexp.MustCompile(`(?i)<iframe\b`)
-	graphPattern  = regexp.MustCompile(`(?is)\bdata-graph="([^"]*)"`)
-	srcPattern    = regexp.MustCompile(`(?i)(?:^|\s)src\s*=`)
 )
 
 // Limits are uncompressed HTML-source budgets, in bytes.
@@ -110,12 +100,12 @@ func Analyze(path string, html []byte, limits Limits) Page {
 	} else if bytes.Contains(html, []byte(`feed h-feed`)) {
 		p.Kind = "feed"
 	}
-	for _, match := range scriptPattern.FindAllSubmatch(html, -1) {
-		attrs := strings.ToLower(string(match[1]))
-		size := len(match[2])
-		if srcPattern.MatchString(attrs) {
+	forEachRawTextElement(html, "script", func(rawAttrs, body []byte) {
+		attrs := strings.ToLower(string(rawAttrs))
+		size := len(body)
+		if hasSrcAttribute(attrs) {
 			p.ExternalScripts++
-			continue
+			return
 		}
 		if strings.Contains(attrs, "application/json") || strings.Contains(attrs, "ld+json") {
 			p.EmbeddedJSONBytes += size
@@ -128,20 +118,18 @@ func Analyze(path string, html []byte, limits Limits) Page {
 		} else {
 			p.InlineJSBytes += size
 		}
-	}
-	for _, match := range stylePattern.FindAllSubmatch(html, -1) {
-		p.InlineCSSBytes += len(match[1])
-	}
-	for _, match := range linkPattern.FindAll(html, -1) {
-		if bytes.Contains(bytes.ToLower(match), []byte("stylesheet")) {
+	})
+	forEachRawTextElement(html, "style", func(_, body []byte) {
+		p.InlineCSSBytes += len(body)
+	})
+	forEachOpenTag(html, "link", func(tag []byte) {
+		if bytes.Contains(bytes.ToLower(tag), []byte("stylesheet")) {
 			p.StylesheetLinks++
 		}
-	}
-	for _, match := range graphPattern.FindAllSubmatch(html, -1) {
-		p.GraphAttributeBytes += len(match[1])
-	}
-	p.ImageElements = len(imagePattern.FindAllIndex(html, -1))
-	p.IframeElements = len(iframePattern.FindAllIndex(html, -1))
+	})
+	p.GraphAttributeBytes = graphAttributeBytes(html)
+	p.ImageElements = countTagStarts(html, "img")
+	p.IframeElements = countTagStarts(html, "iframe")
 
 	addFindings(&p, limits)
 	return p
@@ -177,9 +165,18 @@ type scanFile struct {
 }
 
 func analyzeGeneratedPages(files []scanFile, limits Limits, workerCount int, readFile func(string) ([]byte, error)) ([]Page, error) {
+	pages, _, err := analyzeGeneratedPagesWithCache(files, limits, workerCount, readFile, nil)
+	return pages, err
+}
+
+// analyzeGeneratedPagesWithCache analyzes files with a bounded worker pool.
+// When cache is not nil, it reuses the metrics of unchanged pages and records
+// the current entry of every page in cache.next.
+func analyzeGeneratedPagesWithCache(files []scanFile, limits Limits, workerCount int, readFile func(string) ([]byte, error), cache *scanCache) ([]Page, ScanStats, error) {
 	pages := make([]Page, len(files))
+	stats := ScanStats{Pages: len(files)}
 	if len(files) == 0 {
-		return pages, nil
+		return pages, stats, nil
 	}
 	if workerCount < 1 {
 		workerCount = 1
@@ -188,6 +185,11 @@ func analyzeGeneratedPages(files []scanFile, limits Limits, workerCount int, rea
 		workerCount = len(files)
 	}
 	readErrors := make([]error, len(files))
+	outcomes := make([]pageOutcome, len(files))
+	var entries []pageCacheEntry
+	if cache != nil {
+		entries = make([]pageCacheEntry, len(files))
+	}
 	jobs := make(chan int)
 	var workers sync.WaitGroup
 	for i := 0; i < workerCount; i++ {
@@ -196,12 +198,22 @@ func analyzeGeneratedPages(files []scanFile, limits Limits, workerCount int, rea
 			defer workers.Done()
 			for index := range jobs {
 				file := files[index]
-				data, err := readFile(file.path)
-				if err != nil {
-					readErrors[index] = fmt.Errorf("read generated page %s: %w", file.path, err)
+				if cache == nil {
+					data, err := readFile(file.path)
+					if err != nil {
+						readErrors[index] = fmt.Errorf("read generated page %s: %w", file.path, err)
+						continue
+					}
+					pages[index] = Analyze(file.relative, data, limits)
+					outcomes[index] = pageAnalyzed
 					continue
 				}
-				pages[index] = Analyze(file.relative, data, limits)
+				page, entry, outcome, err := cache.page(file, limits, readFile)
+				if err != nil {
+					readErrors[index] = err
+					continue
+				}
+				pages[index], entries[index], outcomes[index] = page, entry, outcome
 			}
 		}()
 	}
@@ -215,15 +227,41 @@ func analyzeGeneratedPages(files []scanFile, limits Limits, workerCount int, rea
 	// which worker encounters it first.
 	for _, err := range readErrors {
 		if err != nil {
-			return nil, err
+			return nil, stats, err
 		}
 	}
-	return pages, nil
+	for i, outcome := range outcomes {
+		switch outcome {
+		case pageReusedByIdentity:
+			stats.ReusedByIdentity++
+		case pageReusedByHash:
+			stats.ReusedByHash++
+		default:
+			stats.Analyzed++
+		}
+		if cache != nil {
+			cache.record(files[i], entries[i], outcome)
+		}
+	}
+	return pages, stats, nil
 }
 
 // Scan checks generated HTML artifacts. It deliberately does not fetch assets or
 // estimate compressed network transfer. Stable ordering makes agent diffs useful.
 func Scan(outputDir string, limits Limits) (Report, error) {
+	report, _, err := ScanWithOptions(outputDir, limits, ScanOptions{})
+	return report, err
+}
+
+// ScanWithOptions is Scan with an optional per-page cache. The report is the
+// same with and without a cache.
+func ScanWithOptions(outputDir string, limits Limits, options ScanOptions) (Report, ScanStats, error) {
+	return scanAt(outputDir, limits, options, time.Now())
+}
+
+// scanAt scans with observed as the time the scan started. File identities
+// are reused only when they predate an earlier scan's observation.
+func scanAt(outputDir string, limits Limits, options ScanOptions, observed time.Time) (Report, ScanStats, error) {
 	report := Report{
 		SchemaVersion: SchemaVersion,
 		Measurement:   "uncompressed_generated_html_source",
@@ -252,12 +290,19 @@ func Scan(outputDir string, limits Limits) (Report, error) {
 		return nil
 	})
 	if err != nil {
-		return Report{}, fmt.Errorf("scan generated HTML in %s: %w", outputDir, err)
+		return Report{}, ScanStats{}, fmt.Errorf("scan generated HTML in %s: %w", outputDir, err)
 	}
 
-	pages, err := analyzeGeneratedPages(files, limits, pageWeightScanWorkerCount(), os.ReadFile)
+	var cache *scanCache
+	if options.CacheDir != "" {
+		cache = openScanCache(options.CacheDir, observed)
+	}
+	pages, stats, err := analyzeGeneratedPagesWithCache(files, limits, pageWeightScanWorkerCount(), os.ReadFile, cache)
 	if err != nil {
-		return Report{}, fmt.Errorf("scan generated HTML in %s: %w", outputDir, err)
+		return Report{}, ScanStats{}, fmt.Errorf("scan generated HTML in %s: %w", outputDir, err)
+	}
+	if cache != nil {
+		stats.CacheWritten, stats.CacheError = cache.save(len(files))
 	}
 
 	report.Pages = pages
@@ -279,7 +324,7 @@ func Scan(outputDir string, limits Limits) (Report, error) {
 		return report.Pages[i].Path < report.Pages[j].Path
 	})
 	report.Summary.Pages = len(report.Pages)
-	return report, nil
+	return report, stats, nil
 }
 
 // pageWeightScanWorkerCount bounds concurrent file reads and analysis work.

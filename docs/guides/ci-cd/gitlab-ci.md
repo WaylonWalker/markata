@@ -468,7 +468,7 @@ build:
   script:
     - |
       if [ ! -f ${GOPATH}/bin/markata-go ]; then
-        go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+        go install github.com/WaylonWalker/markata/cmd/markata-go@latest
       fi
     - ${GOPATH}/bin/markata-go build --clean
 ```
@@ -604,7 +604,7 @@ build:
   stage: build
   image: golang:1.22-alpine
   before_script:
-    - go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+    - go install github.com/WaylonWalker/markata/cmd/markata-go@latest
   script:
     - markata-go build --clean
 ```

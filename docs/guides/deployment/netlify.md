@@ -43,7 +43,7 @@ Enter these settings:
 | Setting | Value |
 |---------|-------|
 | Base directory | (leave empty) |
-| Build command | `go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest && markata-go build --clean` |
+| Build command | `go install github.com/WaylonWalker/markata/cmd/markata-go@latest && markata-go build --clean` |
 | Publish directory | `public` |
 
 ### Step 3: Set Environment Variables
@@ -65,7 +65,7 @@ For more control, create `netlify.toml` in your repository root:
 
 ```toml
 [build]
-  command = "go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest && markata-go build --clean"
+  command = "go install github.com/WaylonWalker/markata/cmd/markata-go@latest && markata-go build --clean"
   publish = "public"
 
 [build.environment]
@@ -78,11 +78,11 @@ For more control, create `netlify.toml` in your repository root:
 
 # Deploy previews (automatic for PRs)
 [context.deploy-preview]
-  command = "go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest && markata-go build"
+  command = "go install github.com/WaylonWalker/markata/cmd/markata-go@latest && markata-go build"
 
 # Branch deploys
 [context.branch-deploy]
-  command = "go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest && markata-go build"
+  command = "go install github.com/WaylonWalker/markata/cmd/markata-go@latest && markata-go build"
 
 # Security and caching headers
 [[headers]]
@@ -204,7 +204,7 @@ To customize preview behavior, add to `netlify.toml`:
 
 ```toml
 [context.deploy-preview]
-  command = "go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest && markata-go build"
+  command = "go install github.com/WaylonWalker/markata/cmd/markata-go@latest && markata-go build"
   
 [context.deploy-preview.environment]
   # Leave MARKATA_GO_URL empty to use Netlify's preview URL
@@ -261,7 +261,7 @@ Free tier has a 15-minute build limit. Optimize your build:
 [build]
   command = """
     if [ ! -f $HOME/go/bin/markata-go ]; then
-      go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+      go install github.com/WaylonWalker/markata/cmd/markata-go@latest
     fi
     markata-go build --clean
   """
