@@ -215,6 +215,14 @@ monospace kickers. `::: md-grid pending` gives cards dashed borders, transparent
 backgrounds and muted icons. These features MUST work without JavaScript and
 respect reduced-motion preferences.
 
+## Scrollytelling
+
+`::: md-scrolly` with `md-stage` and `md-step` children, and the sticky
+section modifier `::: md-section {.sticky}`, are specified in
+[SCROLLYTELLING.md](SCROLLYTELLING.md). `md-scrolly` MUST render as a
+`section`; its output contract, theme tokens and `md:step` event are defined
+there.
+
 ## Gauges
 
 `::: md-meter` and `::: md-progress` with finite `data-value` and `data-max`

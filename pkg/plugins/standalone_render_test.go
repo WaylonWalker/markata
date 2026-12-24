@@ -18,6 +18,8 @@ func TestRenderStandalone_ConditionalAssets(t *testing.T) {
 		{"checklist", "::: md-checklist\n\n- [ ] Todo\n\n:::", "checklists", "js/markdown-checklists.js"},
 		{"tabs", "::: md-tabs\n\n:::: md-tab {label=\"Shell\"}\nmarkata version\n::::\n:::", "tabs", "js/md-tabs.js"},
 		{"road", "::: road\nHello\n:::", "roads", "js/roads.js"},
+		{"scrolly", "::: md-scrolly\n:::: md-step\nA\n::::\n:::", "scrolly", "js/md-scrolly.js"},
+		{"scrolly_css", "::: md-scrolly\n:::: md-step\nA\n::::\n:::", "scrolly", "css/md-scrolly.css"},
 		{"stl_model", "![Part](https://dropper.waylonwalker.com/file/part.stl)", "stl_model", "js/md-3d-model.js"},
 		{"mermaid", "```mermaid\nflowchart TD\n A-->B\n```", "mermaid", "assets/vendor/mermaid/mermaid.min.js"},
 		{"chartjs", "```chartjs\n{\"type\":\"bar\",\"data\":{\"labels\":[\"A\"],\"datasets\":[{\"data\":[1]}]}}\n```", "chartjs", "assets/vendor/chartjs/chart.min.js"},
