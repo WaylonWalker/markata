@@ -143,7 +143,10 @@ are wrapped in `<figure class="mermaid">`, never `<pre>`. Client mode keeps
 
 Each native SVG has `role="img"`, a `<title>` referenced by
 `aria-labelledby`, and, when it has visible labels, a `<desc>` referenced by
-`aria-describedby`. The accessible name comes from the first available of:
+`aria-describedby`. The accessible name comes from the first available of
+the list below. go-mermaid writes accTitle, or else the frontmatter title, as
+`<title>`; when the diagram has no accTitle, a fence title replaces that
+text (HTML-escaped):
 
 1. `accTitle:` in the diagram (go-mermaid already emits it as `<title>`; the
    plugin only adds an id), with `accDescr:` as the existing `<desc>`

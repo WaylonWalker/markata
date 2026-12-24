@@ -207,7 +207,7 @@ func (p *StructuredDataPlugin) ogImageDimensions(post *models.Post, seoConfig *m
 	return p.images.dimensions(p.getPostImage(post, seoConfig))
 }
 
-// ogLocale converts a site language tag (en, en-GB, pt_BR) to the
+// ogLocale converts a site language tag (en, en-GB, pt_BR, zh-Hant-TW) to the
 // language_TERRITORY form OpenGraph expects. An empty language keeps en_US.
 func ogLocale(language string) string {
 	language = strings.TrimSpace(strings.ReplaceAll(language, "-", "_"))
@@ -216,8 +216,12 @@ func ogLocale(language string) string {
 	}
 	parts := strings.Split(language, "_")
 	lang := strings.ToLower(parts[0])
-	if len(parts) > 1 && len(parts[1]) == 2 {
-		return lang + "_" + strings.ToUpper(parts[1])
+	// The territory is the first two-letter subtag; a script subtag such as
+	// Hant (zh-Hant-TW) comes before it.
+	for _, subtag := range parts[1:] {
+		if len(subtag) == 2 {
+			return lang + "_" + strings.ToUpper(subtag)
+		}
 	}
 	if territory, ok := ogDefaultTerritories[lang]; ok {
 		return lang + "_" + territory

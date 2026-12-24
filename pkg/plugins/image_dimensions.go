@@ -105,10 +105,16 @@ func (r *imageDimensionResolver) localFile(local string) (file string, width int
 	return "", 0
 }
 
-// localPath maps a site-relative or same-origin URL to a clean relative path.
+// localPath maps a root-relative ("/img/a.png") or same-origin URL to a clean
+// site path. A document-relative URL ("photo.jpg") depends on the page that
+// uses it, so it is ambiguous here and is not resolved: reading it against the
+// site roots could measure an unrelated file.
 func (r *imageDimensionResolver) localPath(rawURL string) (string, bool) {
 	u, err := url.Parse(rawURL)
 	if err != nil || u.Opaque != "" {
+		return "", false
+	}
+	if u.Host == "" && (u.Scheme != "" || !strings.HasPrefix(u.Path, "/")) {
 		return "", false
 	}
 	if u.Host != "" {

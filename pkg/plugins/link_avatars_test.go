@@ -19,7 +19,7 @@ func TestLinkAvatarsRequiresBuildTimeRender(t *testing.T) {
 		extra map[string]interface{}
 		want  bool
 	}{
-		{name: "unset uses build-time local mode", want: true},
+		{name: "unset uses browser mode"},
 		{name: "browser mode", extra: map[string]interface{}{"link_avatars": map[string]any{"enabled": true, "mode": "js"}}},
 		{name: "disabled local mode", extra: map[string]interface{}{"link_avatars": map[string]any{"enabled": false, "mode": "local"}}},
 		{name: "local mode", extra: map[string]interface{}{"link_avatars": map[string]any{"enabled": true, "mode": "local"}}, want: true},
@@ -354,17 +354,17 @@ func TestLinkAvatars_Write_JSMode_WritesAssetsToCssAndJs(t *testing.T) {
 	}
 }
 
-func TestLinkAvatarsDefaultModeKeepsVisitorsOffFaviconService(t *testing.T) {
-	if got := defaultLinkAvatarsConfig().Mode; got != linkAvatarModeLocal {
-		t.Fatalf("default mode = %q, want %q", got, linkAvatarModeLocal)
+func TestLinkAvatarsDefaultModeIsDeferredBrowserMode(t *testing.T) {
+	if got := defaultLinkAvatarsConfig().Mode; got != linkAvatarModeJS {
+		t.Fatalf("default mode = %q, want %q", got, linkAvatarModeJS)
 	}
 	p := NewLinkAvatarsPlugin()
 	p.config = LinkAvatarsConfig{Enabled: true}
 	if err := p.validateConfig(); err != nil {
 		t.Fatal(err)
 	}
-	if p.config.Mode != linkAvatarModeLocal {
-		t.Fatalf("empty mode normalized to %q, want %q", p.config.Mode, linkAvatarModeLocal)
+	if p.config.Mode != linkAvatarModeJS {
+		t.Fatalf("empty mode normalized to %q, want %q", p.config.Mode, linkAvatarModeJS)
 	}
 }
 

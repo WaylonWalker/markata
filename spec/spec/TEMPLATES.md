@@ -1253,7 +1253,7 @@ OG cards, feed cards, and embed cards share the same media rules so that headles
    ```
    Use `original_media_url` for a deferred lightbox URL when the reader should open the original image instead of the selected thumbnail. It removes known size parameters while retaining tokens and unrelated query parameters.
 3. Detect video media with a query/fragment-safe `is_video` filter so that `video.mp4?token=…` is still treated as a video, and use the companion `video_mime` filter to infer the correct `video/…` MIME type without relying on brittle `endswith` checks.
-4. Give every image both `width` and `height` so the browser reserves its box before the file arrives. `media_height:<display width>` returns the matching height from build-time metadata only: `w`/`h` URL parameters, or the header of a site-local file. It never fetches a remote image, and returns an empty string when the size is unknown, so templates emit `height` only when it is real:
+4. Give every image both `width` and `height` so the browser reserves its box before the file arrives. `media_height:<display width>` returns the matching height from build-time metadata only: `w`/`h` URL parameters, or the header of a site-local file named by a root-relative or same-origin URL (a document-relative `photo.jpg` is not resolved). It never fetches a remote image, and returns an empty string when the size is unknown, so templates emit `height` only when it is real:
    ```jinja2
    <img src="{{ src|with_size:'600' }}" width="600"{% with src|media_height:600 as h %}{% if h %} height="{{ h }}"{% endif %}{% endwith %}>
    ```

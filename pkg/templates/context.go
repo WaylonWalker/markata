@@ -554,9 +554,10 @@ func configToMap(c *models.Config) map[string]interface{} {
 	}
 
 	// Templates read config.lang for <html lang>. It mirrors the configured
-	// site language; templates keep their 'en' default when it is unset.
+	// site language as a BCP 47 tag (pt_BR becomes pt-BR); templates keep
+	// their 'en' default when it is unset.
 	if c.Language != "" {
-		result["lang"] = c.Language
+		result["lang"] = strings.ReplaceAll(c.Language, "_", "-")
 	}
 
 	// Add Extra map for plugin configs (e.g., glightbox_enabled, glightbox_options)

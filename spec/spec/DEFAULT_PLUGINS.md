@@ -1581,11 +1581,15 @@ exclude = ["robots.txt", "favicon.ico"]
    site-local raster `seo.author_image` or `[authors]` avatar wider than
    96 px gets a 96 px-wide PNG at `/assets/markata/avatars/<path>-96.png`
    (the source palette is kept when it has at most 256 colors). A copy newer
-   than its source is reused. The `avatar_src` template filter maps the
+   than its source is reused. Copies are encoded in Configure, before
+   templates render. An avatar that cannot be decoded, or an animated GIF,
+   is logged and keeps its original URL; it never fails the build. The `avatar_src` template filter maps the
    configured URL to it. An avatar on another origin gets a
    `<link rel="preconnect">` in `head.link` instead.
 7. Install the build-time image metadata lookup (URL `w`/`h` parameters or
-   site-local file headers, never a network fetch) used by the
+   site-local file headers for root-relative and same-origin URLs, never a
+   network fetch; document-relative URLs such as `photo.jpg` are ambiguous
+   and stay unknown) used by the
    `media_height` filter and by `og:image` dimensions.
 
 **Hook behavior:**

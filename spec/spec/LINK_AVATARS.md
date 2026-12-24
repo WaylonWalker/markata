@@ -19,11 +19,11 @@ Configuration is namespaced under the top-level `markata-go` section.
 [markata-go.link_avatars]
 enabled = true
 
-# Mode: "local" (default), "js", or "hosted"
+# Mode: "js" (default), "local", or "hosted"
+# js: client-side enhancement (deferred script); each visitor's browser fetches favicons
 # local: build-time caching, HTML points to site-relative icons
-# js: client-side enhancement; each visitor's browser fetches favicons
 # hosted: build-time caching, HTML points to hosted_base_url
-mode = "local"
+mode = "js"
 
 # CSS selector for links to enhance (default: "a[href^='http']")
 selector = "a[href^='http']"
@@ -67,7 +67,7 @@ position = "before"
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `enabled` | bool | `true` | Enable/disable the plugin |
-| `mode` | string | `"local"` | Avatar mode: "local", "js", or "hosted" |
+| `mode` | string | `"js"` | Avatar mode: "js", "local", or "hosted" |
 | `selector` | string | `"a[href^='http']"` | CSS selector for links to enhance |
 | `service` | string | `"duckduckgo"` | Avatar service: "duckduckgo", "google", "custom" |
 | `template` | string | `""` | Custom URL template (when service="custom") |
@@ -137,13 +137,17 @@ HTML parsing. For local/hosted modes, only the CSS link is injected.
 
 ### Default mode and visitor privacy
 
-The default mode is `local`. In `js` mode every visitor's browser requests
-`icons.duckduckgo.com` (or the configured service) for each linked host,
-which tells that service which pages the visitor reads. Build-time modes
-fetch each icon once, at build time, and serve it from the site, so a page
-view makes no third-party request. Sites that prefer no build-time network
-work can set `mode = "js"` explicitly. Changing the default from `js` to
-`local` is called out in the release notes.
+The default mode is `js`, loaded with `defer` so it never blocks parsing. In
+`js` mode every visitor's browser requests `icons.duckduckgo.com` (or the
+configured service) for each linked host, which tells that service which
+pages the visitor reads. Build-time modes (`local`, `hosted`) fetch each icon
+once, at build time, and serve it from the site, so a page view makes no
+third-party request.
+
+Planned change: the default moves to `local` for this privacy reason once
+build-time fetches cache failures (network errors, timeouts and 5xx
+responses) and deduplicate concurrent requests per host. Until then an
+unreachable favicon host would delay every build, so `local` stays opt-in.
 
 ### JavaScript Behavior (js mode)
 

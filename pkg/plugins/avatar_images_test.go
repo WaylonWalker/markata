@@ -1,8 +1,10 @@
 package plugins
 
 import (
+	"bytes"
 	"image"
 	"image/color"
+	"image/gif"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -88,5 +90,55 @@ func TestAvatarFromAnotherOriginGetsOnePreconnect(t *testing.T) {
 	t.Cleanup(func() { markatatemplates.SetAvatarDerivatives(nil) })
 	if len(modelsConfig.Head.Link) != 1 || modelsConfig.Head.Link[0] != (models.LinkTag{Rel: "preconnect", Href: "https://images.example.net"}) {
 		t.Fatalf("head links = %+v", modelsConfig.Head.Link)
+	}
+}
+
+func TestAvatarDerivativesSkipUndecodableAndAnimatedAvatars(t *testing.T) {
+	dir := t.TempDir()
+	static := filepath.Join(dir, "static")
+	if err := os.MkdirAll(static, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A valid PNG header with a truncated body: DecodeConfig succeeds, Decode fails.
+	writeTestPNG(t, filepath.Join(static, "full.png"), 512)
+	data, err := os.ReadFile(filepath.Join(static, "full.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(static, "broken.png"), data[:200], 0o600); err != nil { //nolint:gosec // fixture inside t.TempDir
+		t.Fatal(err)
+	}
+	palette := color.Palette{color.Black, color.White}
+	animation := &gif.GIF{}
+	for i := 0; i < 2; i++ {
+		animation.Image = append(animation.Image, image.NewPaletted(image.Rect(0, 0, 200, 200), palette))
+		animation.Delay = append(animation.Delay, 10)
+	}
+	var buf bytes.Buffer
+	if err := gif.EncodeAll(&buf, animation); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(static, "wave.gif"), buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	broken, wave := "/broken.png", "/wave.gif"
+	modelsConfig := &models.Config{URL: "https://example.com"}
+	modelsConfig.Authors.Authors = map[string]models.Author{"a": {Avatar: &broken}, "b": {Avatar: &wave}}
+	config := &lifecycle.Config{ContentDir: dir, OutputDir: filepath.Join(dir, "output"), Extra: map[string]interface{}{
+		"url": "https://example.com", "models_config": modelsConfig,
+	}}
+	planned := planAvatarDerivatives(config)
+	t.Cleanup(func() { markatatemplates.SetAvatarDerivatives(nil) })
+	if len(planned) != 0 {
+		t.Fatalf("undecodable and animated avatars must not get copies: %+v", planned)
+	}
+	for _, source := range []string{broken, wave} {
+		if derived, ok := markatatemplates.AvatarDerivative(source); ok {
+			t.Fatalf("%s must keep its original URL, got %q", source, derived)
+		}
+	}
+	if err := writeAvatarDerivatives(config.OutputDir, planned); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -29,6 +29,7 @@ var (
 	mermaidFrontmatter    = regexp.MustCompile(`(?s)\A\s*---\s*\n(.*?)\n\s*---\s*\n`)
 	mermaidFrontTitle     = regexp.MustCompile(`(?m)^\s*title\s*:\s*(.+?)\s*$`)
 	mermaidCommentLine    = regexp.MustCompile(`^\s*%%`)
+	mermaidAccTitleLine   = regexp.MustCompile(`(?m)^\s*accTitle\s*:`)
 )
 
 // mermaidFenceTitle returns the decoded title="..." of a Mermaid fence.
@@ -141,8 +142,8 @@ func mermaidIDPrefix(source string, index int) string {
 
 // accessibleNativeMermaidSVG gives a native SVG a titled accessible name (and a
 // summary description when it has none) and makes its ids unique per diagram.
-// Precedence for the name: accTitle (already a <title>), fence title,
-// Mermaid frontmatter title, then the diagram kind (such as "Flowchart").
+// Precedence for the name: accTitle, fence title, Mermaid frontmatter title,
+// then the diagram kind (such as "Flowchart").
 func accessibleNativeMermaidSVG(svg, source, fenceTitle string, index int) string {
 	if !mermaidSVGRootTag.MatchString(svg) {
 		return svg
@@ -175,6 +176,17 @@ func accessibleNativeMermaidSVG(svg, source, fenceTitle string, index int) strin
 		svg = svg[:cursor+loc[0]] + replacement + rest[openEnd:]
 		cursor += loc[0] + len(replacement) + (loc[1] - openEnd)
 		*child.found = true
+	}
+
+	// go-mermaid writes accTitle, or else the frontmatter title, as <title>.
+	// The fence title outranks the frontmatter title, so it replaces it.
+	if hasTitle && fenceTitle != "" && !mermaidAccTitleLine.MatchString(source) {
+		open := `<title id="` + titleID + `">`
+		if start := strings.Index(svg, open); start >= 0 {
+			if end := strings.Index(svg[start:], "</title>"); end >= 0 {
+				svg = svg[:start+len(open)] + html.EscapeString(fenceTitle) + svg[start+end:]
+			}
+		}
 	}
 
 	var inserted strings.Builder

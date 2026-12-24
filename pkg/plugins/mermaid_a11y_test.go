@@ -112,3 +112,15 @@ func TestAccessibleNativeMermaidSVGIgnoresNodeTooltips(t *testing.T) {
 		t.Fatalf("a node tooltip is not the diagram name: %s", got)
 	}
 }
+
+func TestNativeMermaidFenceTitleOutranksFrontmatterTitle(t *testing.T) {
+	block := "<pre><code class=\"language-mermaid\" data-title=\"Fence &lt;name&gt;\">---\ntitle: Front\n---\ngraph TD\n    A --&gt; B</code></pre>"
+	got := renderNativeMermaidPost(t, block)
+	if !strings.Contains(got, ">Fence &lt;name&gt;</title>") || strings.Contains(got, ">Front</title>") {
+		t.Fatalf("fence title should replace the frontmatter title: %s", got)
+	}
+	acc := "<pre><code class=\"language-mermaid\" data-title=\"Fence\">graph TD\n    accTitle: Acc\n    A --&gt; B</code></pre>"
+	if got := renderNativeMermaidPost(t, acc); !strings.Contains(got, ">Acc</title>") {
+		t.Fatalf("accTitle should outrank the fence title: %s", got)
+	}
+}

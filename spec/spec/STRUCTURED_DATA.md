@@ -175,7 +175,7 @@ Generated meta tags:
 | `og:image` | post.Extra["image"] or seo.default_image |
 | `og:image:width` | Real width: 1200 with `og_image_service`; otherwise `w` URL parameter or the site-local file header. Omitted when unknown |
 | `og:image:height` | Real height, same sources (600 with `og_image_service`). Omitted when unknown |
-| `og:locale` | Site `language` as `ll_TT` (`en-GB` → `en_GB`, `de` → `de_DE`, `ja` → `ja_JP`); `en_US` when unset |
+| `og:locale` | Site `language` as `ll_TT`: the first two-letter subtag is the territory (`en-GB` → `en_GB`, `zh-Hant-TW` → `zh_TW`); a bare language uses its primary territory (`de` → `de_DE`, `ja` → `ja_JP`); `en_US` when unset |
 | `article:published_time` | post.Date (articles only) |
 | `article:modified_time` | post.Extra["modified"] (if set) |
 | `article:author` | Author URL |

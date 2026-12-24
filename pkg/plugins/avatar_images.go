@@ -2,11 +2,14 @@ package plugins
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
+	"image/gif"
 	"image/png"
+	"io"
 	"net/url"
 	"os"
 	"path"
@@ -16,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/WaylonWalker/markata/pkg/lifecycle"
+	"github.com/WaylonWalker/markata/pkg/logging"
 	"github.com/WaylonWalker/markata/pkg/models"
 	markatatemplates "github.com/WaylonWalker/markata/pkg/templates"
 
@@ -35,11 +39,17 @@ type avatarDerivative struct {
 	sourceFile string
 	outputRel  string
 	url        string
+	// data is the encoded copy; nil when an up-to-date copy already exists.
+	data []byte
 }
+
+var avatarImagesLog = logging.Component("static_assets").Phase("configure")
 
 // planAvatarDerivatives finds configured site-local raster avatars wider than
 // avatarDerivativeWidth (seo.author_image and [authors] avatars) and
-// registers the derivative URL each template should use instead.
+// registers the derivative URL each template should use instead. Copies are
+// encoded here, before templates render: an avatar that cannot be decoded,
+// or an animated GIF, is logged and keeps its original URL.
 func planAvatarDerivatives(config *lifecycle.Config) []avatarDerivative {
 	modelsConfig, ok := config.Extra["models_config"].(*models.Config)
 	if !ok || modelsConfig == nil {
@@ -56,6 +66,7 @@ func planAvatarDerivatives(config *lifecycle.Config) []avatarDerivative {
 	siteURL := strings.TrimSuffix(modelsConfig.URL, "/")
 	registry := map[string]string{}
 	byFile := map[string]avatarDerivative{}
+	skipped := map[string]bool{}
 	for _, source := range sources {
 		source = strings.TrimSpace(source)
 		if source == "" {
@@ -71,7 +82,7 @@ func planAvatarDerivatives(config *lifecycle.Config) []avatarDerivative {
 			continue
 		}
 		file, width := resolver.localFile(local)
-		if file == "" || width <= avatarDerivativeWidth {
+		if file == "" || width <= avatarDerivativeWidth || skipped[file] {
 			continue
 		}
 		derivative, seen := byFile[file]
@@ -79,6 +90,15 @@ func planAvatarDerivatives(config *lifecycle.Config) []avatarDerivative {
 			name := strings.TrimSuffix(strings.ReplaceAll(local, "/", "-"), path.Ext(local))
 			rel := avatarDerivativeDir + "/" + name + "-" + strconv.Itoa(avatarDerivativeWidth) + ".png"
 			derivative = avatarDerivative{sourceFile: file, outputRel: rel, url: "/" + rel}
+			if !avatarCopyCurrent(config.OutputDir, derivative) {
+				data, err := resizeAvatar(file, avatarDerivativeWidth)
+				if err != nil {
+					avatarImagesLog.Warnf("avatar %s: keeping the original image: %v", source, err)
+					skipped[file] = true
+					continue
+				}
+				derivative.data = data
+			}
 			byFile[file] = derivative
 		}
 		registry[source] = derivative.url
@@ -104,26 +124,31 @@ func isAvatarRaster(name string) bool {
 	}
 }
 
-// writeAvatarDerivatives publishes each planned derivative, reusing an
-// existing file that is newer than its source.
+// avatarCopyCurrent reports whether a published copy is newer than its source.
+func avatarCopyCurrent(outputDir string, derivative avatarDerivative) bool {
+	if outputDir == "" {
+		return false
+	}
+	sourceInfo, err := os.Stat(derivative.sourceFile)
+	if err != nil {
+		return false
+	}
+	targetInfo, err := os.Stat(filepath.Join(outputDir, filepath.FromSlash(derivative.outputRel)))
+	return err == nil && !targetInfo.ModTime().Before(sourceInfo.ModTime())
+}
+
+// writeAvatarDerivatives publishes the copies encoded during planning. A copy
+// that was already current needs no write.
 func writeAvatarDerivatives(outputDir string, planned []avatarDerivative) error {
 	for _, derivative := range planned {
-		target := filepath.Join(outputDir, filepath.FromSlash(derivative.outputRel))
-		sourceInfo, err := os.Stat(derivative.sourceFile)
-		if err != nil {
-			return fmt.Errorf("avatar source %s: %w", derivative.sourceFile, err)
-		}
-		if targetInfo, err := os.Stat(target); err == nil && !targetInfo.ModTime().Before(sourceInfo.ModTime()) {
+		if derivative.data == nil {
 			continue
 		}
-		data, err := resizeAvatar(derivative.sourceFile, avatarDerivativeWidth)
-		if err != nil {
-			return err
-		}
+		target := filepath.Join(outputDir, filepath.FromSlash(derivative.outputRel))
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(target, data, 0o644); err != nil { //nolint:gosec // published images must be world-readable
+		if err := os.WriteFile(target, derivative.data, 0o644); err != nil { //nolint:gosec // published images must be world-readable
 			return fmt.Errorf("write avatar %s: %w", derivative.outputRel, err)
 		}
 	}
@@ -136,9 +161,22 @@ func resizeAvatar(sourceFile string, width int) ([]byte, error) {
 		return nil, err
 	}
 	defer file.Close()
-	source, _, err := image.Decode(file)
+	source, format, err := image.Decode(file)
 	if err != nil {
 		return nil, fmt.Errorf("decode avatar %s: %w", sourceFile, err)
+	}
+	if format == "gif" {
+		// A still copy would freeze an animated avatar; keep the original.
+		if _, err := file.Seek(0, io.SeekStart); err != nil {
+			return nil, err
+		}
+		animation, err := gif.DecodeAll(file)
+		if err != nil {
+			return nil, fmt.Errorf("decode avatar %s: %w", sourceFile, err)
+		}
+		if len(animation.Image) > 1 {
+			return nil, errAnimatedAvatar
+		}
 	}
 	bounds := source.Bounds()
 	height := bounds.Dy() * width / bounds.Dx()
@@ -162,6 +200,9 @@ func resizeAvatar(sourceFile string, width int) ([]byte, error) {
 	}
 	return out.Bytes(), nil
 }
+
+// errAnimatedAvatar keeps an animated GIF avatar at its original URL.
+var errAnimatedAvatar = errors.New("animated GIF")
 
 // avatarPalette returns the source colors when there are at most 256 of them.
 func avatarPalette(source image.Image) color.Palette {
