@@ -128,12 +128,12 @@ func TestTriageCLISubprocess(_ *testing.T) {
 	if os.Getenv("MARKATA_TRIAGE_CLI_TEST") != "1" {
 		return
 	}
-	rootCmd.SetArgs([]string{
+	rootCmd.SetArgs(append([]string{
 		"--quiet", "--no-input", "--no-color",
 		"--site-dir", os.Getenv("MARKATA_TRIAGE_MISSING_SITE"),
 		"--config", filepath.Join(os.Getenv("MARKATA_TRIAGE_MISSING_SITE"), "broken.toml"),
 		"triage",
-	})
+	}, strings.Fields(os.Getenv("MARKATA_TRIAGE_SUBCOMMAND"))...))
 	rootCmd.SetOut(os.Stdout)
 	rootCmd.SetErr(os.Stderr)
 	if err := rootCmd.Execute(); err != nil {

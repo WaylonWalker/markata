@@ -128,6 +128,8 @@ archives:
       - README.md
       - LICENSE*
       - CHANGELOG*
+      # Third-party licenses and NOTICE files (Apache-2.0 section 4(d)).
+      - third_party/**/*
 
   - id: canonical
     ids:
@@ -150,6 +152,8 @@ archives:
       - README.md
       - LICENSE*
       - CHANGELOG*
+      # Third-party licenses and NOTICE files (Apache-2.0 section 4(d)).
+      - third_party/**/*
 
 checksum:
   name_template: "checksums.txt"

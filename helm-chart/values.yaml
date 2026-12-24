@@ -61,6 +61,8 @@ build:
     name: ghcr.io/waylonwalker/markata-go-builder
     tag: "latest"
     pullPolicy: IfNotPresent
+  # Change builderImage.name to markata-go-browser-builder only for explicit
+  # Mermaid or Excalidraw Chromium mode. Native Go SVG requires no browser.
   builderImage:
     name: ghcr.io/waylonwalker/markata-go-builder
     tag: "latest"
@@ -99,8 +101,9 @@ builderAdmin:
   fast: false
   # Scan generated HTML and publish the page-weight report with each queued build.
   pageWeight: true
-  # Experimental: route queued builds through the serial DAG executor. Keep false
-  # until Build Lab and production canaries have established output equivalence.
+  # Deprecated no-op: the DAG executor was retired in v0.17.0. true still passes
+  # --dag to builder-admin, which logs a deprecation warning and builds normally.
+  # Remove this value; it will be removed in a future release.
   dag: false
   mermaidMode: go
   releases:
