@@ -11,9 +11,23 @@ tags:
   - visualization
 ---
 
-# Analytics & Visualizations
 
-markata-go provides several plugins for visualizing data directly in your markdown content. This guide covers the contribution graph and chart visualization plugins.
+Visualize site data and publishing activity directly inside Markdown using markata-go's built-in **Contribution Graph** (Cal-Heatmap) and **Chart.js** plugins.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to enable and configure `[markata-go.contribution_graph]` and `[markata-go.chartjs]`, render calendar heatmaps and interactive charts from fenced code blocks, and apply ready-to-copy use cases for publishing activity, category breakdowns, and progress tracking.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Contribution Graph | Enabling `contribution_graph`, config options, fenced block syntax, themes | [Contribution Graph](#contribution-graph) |
+| Chart.js Charts | Enabling `chartjs`, bar/line/pie/doughnut/radar configs, options | [Chart.js Charts](#chartjs-charts) |
+| Examples | Real-world dashboards: publishing activity, content by category, dev progress | [Use Cases](#use-cases) · [Publishing Activity](#publishing-activity) · [Content by Category](#content-by-category) · [Development Progress](#development-progress) |
+
+:::
 
 ## Contribution Graph
 
@@ -29,6 +43,7 @@ hooks = ["default", "contribution_graph"]
 
 [markata-go.contribution_graph]
 enabled = true
+mode = "auto"                                            # native SVG when supported; browser fallback otherwise
 cdn_url = "/assets/vendor/cal-heatmap"                # Cal-Heatmap base URL (local by default)
 container_class = "contribution-graph-container"
 theme = "light"
@@ -40,6 +55,7 @@ scale_max_percentile = 0                               # Optional global outlier
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `enabled` | bool | `true` | Enable/disable the plugin |
+| `mode` | string | `auto` | Native SVG for supported year/day layouts; fall back to Cal-Heatmap for monthly or custom options. Use `go` for strict SVG or `client` for interactive output. |
 | `cdn_url` | string | `/assets/vendor/cal-heatmap` | Cal-Heatmap base URL (local by default) |
 | `container_class` | string | `contribution-graph-container` | CSS class for the container |
 | `theme` | string | `light` | Color theme (`light` or `dark`) |
@@ -216,7 +232,14 @@ hooks = ["default", "chartjs"]
 enabled = true
 cdn_url = "/assets/vendor/chartjs/chart.min.js"
 container_class = "chartjs-container"
+data_display = "open" # or "collapsed"; per-chart JSON can override
 ```
+
+For built-in figure cards, add top-level plain-text `title` and/or `caption`
+keys to the chart JSON. Use `data_display` to choose its initial data disclosure
+state. These keys are removed before Chart.js receives the configuration.
+See [chart figures and accessible fallbacks](markdown-chart-fallback.md) for
+complete examples and no-JavaScript behavior.
 
 ### Basic Usage
 

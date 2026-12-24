@@ -11,15 +11,22 @@ tags:
   - themes
 ---
 
-# Roads
 
-A road is a path that draws itself as the reader scrolls. Each milestone on the
-path is a link from your post. Use roads for roadmaps, release histories,
-onboarding paths, project timelines, or any sequence that readers walk through.
+Turn any Markdown list of links into a scroll-drawn **road**—ideal for roadmaps, release histories, onboarding paths, project timelines, and git histories with zero config or custom templates.
 
-Roads are built in to the default theme. You need no template, config, or
-plugin. Write a [Markdown container](/docs/guides/markdown-containers/) named
-`road`, and put a list of links inside it.
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to build a `road` container, set fixed progress, pick from built-in road styles, render multiple roads per page, configure all options, and verify accessibility and JS-free fallbacks.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Basics & Styles | Quick start, fixed progress, choosing a visual style, multiple roads | [Quick start](#quick-start) · [Set fixed progress](#set-fixed-progress) · [Choose a style](#choose-a-style) · [More than one road](#more-than-one-road) |
+| Reference & Ops | All options, HTML alternative, accessibility/fallbacks, asset loading, troubleshooting | [Options](#options) · [Using HTML instead of a container](#using-html-instead-of-a-container) · [Accessibility and fallbacks](#accessibility-and-fallbacks) · [Troubleshooting](#troubleshooting) |
+
+:::
 
 ## Quick start
 
@@ -51,6 +58,34 @@ Each list item is one milestone:
 
 Wikilinks work too. A milestone written as `[[my-post]]` uses that post's
 title, and its hover card shows the post's description.
+
+## Set fixed progress
+
+Use fixed progress for a roadmap whose completion does not depend on scrolling.
+The normal scroll-driven progress remains the default.
+
+```markdown
+::: road timeline {data-road-progress-mode="static" data-road-progress="65"}
+- [Design](/design/)
+- [Build](/build/)
+- [Release](/release/)
+:::
+
+::: road steps {data-road-progress-mode="milestones" data-road-current="2"}
+- [Design](/design/)
+- [Build](/build/)
+- [Test](/test/)
+- [Release](/release/)
+:::
+```
+
+`static` accepts a percentage from 0 to 100, with or without a `%` suffix.
+`milestones` accepts the number of completed entries. Values are clamped to the
+road's range. Invalid values fall back to scroll progress. Fixed progress stays
+the same after scroll, resize, and view transitions. The original links remain
+available if JavaScript does not run.
+At 0, no entries are active. At 100%, or when all milestones are complete, all
+entries are active.
 
 ## Choose a style
 
@@ -248,6 +283,48 @@ How editorial entries work:
   section.
 - A road whose first item is a heading uses the editorial style automatically,
   even when you write `::: road` or `::: road timeline`.
+
+### Editorial stories, icons, and reveal
+
+````markdown
+::: road editorial story reveal
+
+### :lucide-key-round: RSA migration and faster job views
+*2026 Q3*
+
+A lead paragraph explaining what changed and why it matters.
+
+- Faster job views
+- Simpler key rotation
+- Clearer audit trails
+- Fewer manual steps
+
+### A quieter milestone without an icon
+*2026 Q4*
+
+The ordinary rail dot still works.
+:::
+````
+
+A leading `:lucide-name:` icon becomes a badge on the rail, muted until the
+entry is active. An emphasis-only paragraph immediately after a heading becomes
+the eyebrow above its title. Both work on all editorial roads, without `story`.
+If the heading already has a beside-link label, it takes precedence and the
+emphasis paragraph stays in the body. Mixed-content paragraphs are not labels.
+
+Add **`story`** for larger balanced titles, a larger opening paragraph, generous
+spacing, and a prose measure of about 64 characters. Direct unordered lists
+without task checkboxes become diamond-bullet highlights with a top rule.
+Lists of four or more items use two columns at viewport widths of 1100px or
+more. Cards, stats, and figures can use the wider entry body. Without `story`,
+existing editorial typography stays unchanged.
+
+Add **`reveal`** independently for scroll-triggered entry fades and gentle
+upward motion. It works with or without `story`, respects reduced motion, and
+does not animate print, anchor targets, or keyboard-focused entries. Entries
+stay readable without JavaScript or IntersectionObserver, even if the
+enhancement fails: reveal animates arriving content rather than hiding it
+until a callback runs.
 
 ## More than one road
 

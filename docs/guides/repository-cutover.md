@@ -1,4 +1,28 @@
-# Markata GitHub repository cutover — owner runbook
+---
+title: "Markata GitHub repository cutover — owner runbook"
+description: "| GitHub repository | Before | After | Stable repository ID |"
+date: 2026-10-18
+published: true
+tags:
+  - documentation
+---
+
+
+Historical owner runbook recording the **October 18, 2026 GitHub repository cutover** that moved Go to `WaylonWalker/markata` and Python to `WaylonWalker/markata-py` while staying on `0.x`.
+
+!!! abstract "What you'll do & what you get"
+    Use this runbook as a historical reference for repository identity and sequencing, pre-move checks, the owner-level rename steps, and post-swap compatibility work.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Preparation & Rename | Identity and sequencing, pre-move checks, owner-level rename | [Identity and sequencing](#identity-and-sequencing) · [Before moving either repository](#before-moving-either-repository) · [Perform the owner-level rename](#perform-the-owner-level-rename) |
+| Follow-Up | Post-swap compatibility work on 0.x | [Post-swap compatibility work — while remaining on 0.x](#post-swap-compatibility-work-while-remaining-on-0x) |
+
+:::
 
 > **Historical runbook:** The GitHub repository swap was completed on
 > October 18, 2026. Do **not** rerun the rename command. Go is at

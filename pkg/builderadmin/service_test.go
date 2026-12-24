@@ -132,6 +132,60 @@ func TestBuilderAdminPullSource_ReportsChangedCommit(t *testing.T) {
 	}
 }
 
+func TestManualBuildFailsWhenSourceCannotFastForward(t *testing.T) {
+	remote := filepath.Join(t.TempDir(), "remote.git")
+	runGit(t, "init", "--bare", remote)
+	source := filepath.Join(t.TempDir(), "source")
+	runGit(t, "clone", remote, source)
+	runGitAt(t, source, "config", "user.email", "builder@example.com")
+	runGitAt(t, source, "config", "user.name", "Builder")
+	runGitAt(t, source, "checkout", "-b", "main")
+	if err := os.WriteFile(filepath.Join(source, "post.md"), []byte("initial"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGitAt(t, source, "add", "post.md")
+	runGitAt(t, source, "commit", "-m", "initial")
+	runGitAt(t, source, "push", "-u", "origin", "main")
+
+	updater := filepath.Join(t.TempDir(), "updater")
+	runGit(t, "clone", "--branch", "main", remote, updater)
+	runGitAt(t, updater, "config", "user.email", "updater@example.com")
+	runGitAt(t, updater, "config", "user.name", "Updater")
+	if err := os.WriteFile(filepath.Join(updater, "post.md"), []byte("remote"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGitAt(t, updater, "commit", "-am", "remote update")
+	runGitAt(t, updater, "push")
+	if err := os.WriteFile(filepath.Join(source, "local.md"), []byte("local"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGitAt(t, source, "add", "local.md")
+	runGitAt(t, source, "commit", "-m", "local update")
+
+	svc, err := New(Config{SourceDir: source, SiteDir: t.TempDir(), SyncSourceBeforeBuild: true,
+		Webhook: WebhookConfig{Branch: "main"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.leaderLock.Close() })
+	before, err := gitHead(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.process(context.Background(), queueRequest{QueuedOperation: QueuedOperation{
+		ID: "manual-stale", Kind: "build", TriggerType: "manual-ui", EnqueuedAt: time.Now().UTC(),
+	}})
+	state := svc.snapshotState()
+	if len(state.Builds) != 1 || state.Builds[0].Status != "failed" ||
+		!strings.Contains(state.Builds[0].Error, "git pull failed") {
+		t.Fatalf("stale manual build result = %+v", state.Builds)
+	}
+	after, err := gitHead(source)
+	if err != nil || after != before {
+		t.Fatalf("source HEAD changed from %q to %q: %v", before, after, err)
+	}
+}
+
 func runGit(t *testing.T, args ...string) {
 	t.Helper()
 	if output, err := exec.Command("git", args...).CombinedOutput(); err != nil {
@@ -383,6 +437,25 @@ func TestIndexHTMLPrioritizesOperationalBuildData(t *testing.T) {
 	}
 }
 
+func TestIndexHTMLKeepsNarrowScreenRecordsReadable(t *testing.T) {
+	t.Parallel()
+	checks := []string{
+		`.responsive-table tr.detail-row { display: none; }`,
+		`.responsive-table .work-row > td:first-child { padding-left: 0; }`,
+		`.responsive-table td code { white-space: normal; overflow-wrap: anywhere; }`,
+		`.responsive-table td { border: 0; padding: 5px 0; display: grid; grid-template-columns: minmax(7rem, 35%) minmax(0, 1fr);`,
+		`.active-work-grid { grid-template-columns: 1fr; }`,
+		`<div class="active-work-grid">`,
+		`<td data-label="Release"><div><span class="release-name">`,
+		`<td data-label="Source"><div>`,
+	}
+	for _, check := range checks {
+		if !strings.Contains(indexHTML, check) {
+			t.Fatalf("indexHTML missing %q", check)
+		}
+	}
+}
+
 func TestHandleIndex_RendersOperationalSummary(t *testing.T) {
 	t.Parallel()
 	svc, err := New(Config{SiteDir: t.TempDir()})
@@ -414,6 +487,8 @@ func TestHandleIndex_RendersOperationalSummary(t *testing.T) {
 		`data-capabilities=`, `sourceMutation&#34;:false`, `enqueueBuild&#34;:true`,
 		`const capabilities = JSON.parse(document.body.dataset.capabilities || '{}')`,
 		`data-capability="enqueueBuild"`,
+		`Build if changed`,
+		`Force full build`,
 		`id="active-work-detail"`,
 		`let buildsFingerprint = ''`,
 		`let refreshFingerprint = ''`,
@@ -659,11 +734,19 @@ Delete this post.
 	}
 
 	first := run("build-first")
+	firstPageWeightReport := filepath.Join(first.ReleasePath, pageWeightReportPath)
+	pageWeightReport, err := os.ReadFile(firstPageWeightReport)
+	if err != nil {
+		t.Fatalf("read page-weight report from first release: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(svc.cfg.WorkDir, pageWeightReportPath)); err != nil {
+		t.Fatalf("find page-weight report in retained workspace: %v", err)
+	}
 	readArtifact := func(releasePath string) diagnostics.Artifact {
 		t.Helper()
-		data, err := os.ReadFile(filepath.Join(releasePath, diagnostics.DefaultArtifactPath))
-		if err != nil {
-			t.Fatalf("read diagnostics artifact from release: %v", err)
+		data, ok := readDiagnosticsArtifactBounded(filepath.Join(releasePath, diagnostics.DefaultArtifactPath), 16<<20)
+		if !ok {
+			t.Fatal("read diagnostics artifact from release")
 		}
 		artifact, err := diagnostics.ParseArtifact(data)
 		if err != nil {
@@ -672,6 +755,12 @@ Delete this post.
 		return artifact
 	}
 	firstArtifact := readArtifact(first.ReleasePath)
+	if _, err := os.Stat(filepath.Join(first.ReleasePath, diagnostics.CompressedArtifactPath)); err != nil {
+		t.Fatalf("first release did not include compressed diagnostics: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(first.ReleasePath, diagnostics.DefaultArtifactPath)); !os.IsNotExist(err) {
+		t.Fatalf("first release retained plain diagnostics: %v", err)
+	}
 	if firstArtifact.Summary.Discovered != 2 {
 		t.Fatalf("first release diagnostics summary = %+v, want two discovered files", firstArtifact.Summary)
 	}
@@ -688,7 +777,21 @@ Delete this post.
 	if err := os.Remove(filepath.Join(contentDir, "deleted.md")); err != nil {
 		t.Fatal(err)
 	}
+	svc.cfg.SkipPageWeight = true
 	second := run("build-second")
+	if _, err := os.Stat(filepath.Join(second.ReleasePath, pageWeightReportPath)); !os.IsNotExist(err) {
+		t.Fatalf("second release retained a stale page-weight report: %v", err)
+	}
+	if got, err := os.ReadFile(firstPageWeightReport); err != nil || string(got) != string(pageWeightReport) {
+		t.Fatalf("historical page-weight report changed: %v", err)
+	}
+	buildLog, err := os.ReadFile(filepath.Join(svc.logDir, second.LogPath))
+	if err != nil {
+		t.Fatalf("read second build log: %v", err)
+	}
+	if !strings.Contains(string(buildLog), "page-weight scan disabled") || strings.Contains(string(buildLog), "Page weight:") {
+		t.Fatal("second build did not skip page-weight scanning")
+	}
 	secondArtifact := readArtifact(second.ReleasePath)
 	if secondArtifact.Summary.Discovered != 1 {
 		t.Fatalf("second release diagnostics summary = %+v, want one discovered file", secondArtifact.Summary)

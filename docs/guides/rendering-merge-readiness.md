@@ -9,7 +9,21 @@ tags:
   - migration
 ---
 
-# Rendering migration merge-readiness evidence
+
+Review the **merge-readiness validation record** for Markata-Go's versioned rendering contract migration, including executed commands, evidence boundaries, and repository hygiene checks.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to inspect the commands and outcomes that closed the rendering-contract acceptance checklist, understand what the record does and does not claim, and verify repository payload checks.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Validation Record | Commands and outcomes, evidence boundaries, repository hygiene and payload | [Commands and outcomes](#commands-and-outcomes) · [Evidence boundaries](#evidence-boundaries) · [Repository hygiene and payload](#repository-hygiene-and-payload) |
+
+:::
 
 This record closes the rendering-contract acceptance checklist. It does not
 claim full application WCAG compliance or exact cross-browser pixel parity.

@@ -1,4 +1,17 @@
-# Markdown example preview and source
+---
+title: "Markdown example preview and source"
+description: "A source disclosure can follow any rendered Markdown example. Markata renders"
+date: 2026-10-21
+published: true
+tags:
+  - documentation
+---
+
+
+Pair any rendered Markdown example with a collapsible **source disclosure** using native HTML `<details>`—supporting mouse, keyboard, and screen readers with zero JavaScript.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to attach an authored source disclosure after a live Markdown example and understand its output HTML and compatibility guarantees.
 
 A source disclosure can follow any rendered Markdown example. Markata renders
 this as native HTML `<details>`, so it supports mouse, keyboard, and

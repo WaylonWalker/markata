@@ -387,65 +387,6 @@ func GetFeedBySlug(slug string, feedConfigs []models.FeedConfig) *models.FeedCon
 	return nil
 }
 
-// FindPostSidebarFeed finds the sidebar feed for a post.
-// It checks if the post belongs to any feed configured for sidebar display.
-// Returns the feed config and a boolean indicating if a match was found.
-func FindPostSidebarFeed(post *models.Post, config *lifecycle.Config, feedConfigs []models.FeedConfig) *models.FeedConfig {
-	seriesCfg := parseSeriesConfig(config)
-
-	// Get components config
-	components, ok := config.Extra["components"].(models.ComponentsConfig)
-	if !ok {
-		return nil
-	}
-
-	// Check if feed sidebar is enabled
-	if components.FeedSidebar.Enabled == nil || !*components.FeedSidebar.Enabled {
-		return nil
-	}
-
-	// Get configured feed slugs
-	feedSlugs := components.FeedSidebar.Feeds
-	if len(feedSlugs) == 0 {
-		return nil
-	}
-
-	// Check if this post belongs to any of the configured feeds
-	for _, feedSlug := range feedSlugs {
-		// Handle tag-based feeds (tags/xxx)
-		if strings.HasPrefix(feedSlug, "tags/") {
-			tagName := strings.TrimPrefix(feedSlug, "tags/")
-			for _, postTag := range post.Tags {
-				if postTag == tagName {
-					// Found a matching tag feed
-					return GetFeedBySlug(feedSlug, feedConfigs)
-				}
-			}
-		}
-
-		// Handle explicit feed membership via frontmatter
-		if post.PrevNextFeed == feedSlug {
-			return GetFeedBySlug(feedSlug, feedConfigs)
-		}
-		if feed, ok := post.Extra["feed"].(string); ok && feed == feedSlug {
-			return GetFeedBySlug(feedSlug, feedConfigs)
-		}
-
-		// Handle series-based feeds
-		if series, ok := post.Extra["series"].(string); ok {
-			seriesSlug := getStringFromExtra(post.Extra, "series_slug")
-			if seriesSlug == "" {
-				seriesSlug = buildSeriesFeedSlug(seriesCfg.SlugPrefix, models.Slugify(series))
-			}
-			if feedSlug == seriesSlug {
-				return GetFeedBySlug(feedSlug, feedConfigs)
-			}
-		}
-	}
-
-	return nil
-}
-
 // Ensure SubscriptionFeedsPlugin implements the required interfaces.
 var (
 	_ lifecycle.Plugin         = (*SubscriptionFeedsPlugin)(nil)

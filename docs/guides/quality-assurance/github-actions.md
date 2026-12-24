@@ -11,7 +11,22 @@ tags:
   - ci-cd
 ---
 
-# GitHub Actions for Content Quality
+
+Enforce **build validation, link checking, and content quality gates** automatically on every pull request with ready-to-use GitHub Actions workflows and reusable templates.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to drop in a quick-start QA workflow, validate builds and links, add content quality gates, compose a complete pipeline or reusable workflow, and add status badges.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Core Workflows | Quick start, build validation, link checking, content quality gates | [Quick Start](#quick-start) · [Build Validation Workflow](#build-validation-workflow) · [Link Checking Workflow](#link-checking-workflow) · [Content Quality Gates](#content-quality-gates) |
+| Full Pipelines | Complete quality pipeline, reusable workflows, status badges | [Complete Quality Pipeline](#complete-quality-pipeline) · [Reusable Workflows](#reusable-workflows) · [Status Badges](#status-badges) · [See Also](#see-also) |
+
+:::
 
 GitHub Actions provides powerful CI/CD capabilities for validating your markata-go site content. This guide covers workflows for build validation, link checking, and content quality gates.
 

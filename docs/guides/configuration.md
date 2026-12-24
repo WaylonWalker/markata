@@ -9,9 +9,81 @@ tags:
   - reference
 ---
 
-# Configuration
+Configure your site in `markata-go.toml` (or YAML/JSON), split large configs with `include`, override values per environment with `--merge-config` or `MARKATA_GO_*`, and preview changes live while running `markata-go serve`.
 
-markata-go uses a flexible configuration system that supports multiple file formats, environment variable overrides, and intelligent merging from multiple sources.
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to configure every `[markata-go]` setting and plugin table, understand file discovery and merge precedence, validate and inspect resolved values from the CLI, or preview and **Bake** edits live from the `serve` settings sidebar.
+
+## Quick Start
+
+Start with a minimal `markata-go.toml` in your project root:
+
+```toml
+[markata-go]
+title = "My Site"
+description = "A site built with markata-go"
+url = "https://example.com"
+output_dir = "public"
+
+[markata-go.glob]
+patterns = ["pages/**/*.md", "posts/**/*.md"]
+use_gitignore = true
+
+[markata-go.theme]
+palette = "catppuccin-mocha"
+```
+
+::: md-grid {data-columns="3" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-sliders-horizontal: Edit live while serving
+
+Press `Alt+,` during `markata-go serve` to preview any setting and **Bake** diffs back to config.
+
+[Edit settings while serving](#edit-settings-while-serving)
+
+::::
+
+:::: md-card
+
+### :lucide-check-circle: Validate & inspect
+
+Run `markata-go config validate` for typo suggestions and `config show` for annotated sources.
+
+[Configuration CLI commands](#configuration-cli-commands)
+
+::::
+
+:::: md-card
+
+### :lucide-layers: Compose & override
+
+Split configs with `include = [...]`, layer `-m` files, or override in CI with `MARKATA_GO_*`.
+
+[Compose config files](#compose-config-files)
+
+::::
+
+:::
+
+## Jump to a Section
+
+Filter this table to jump straight to any configuration topic:
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Workflows | `include` files, live serve settings sidebar, `--site-dir`, validation & typo hints | [Compose Config Files](#compose-config-files) · [Edit Settings While Serving](#edit-settings-while-serving) · [CLI Commands](#configuration-cli-commands) |
+| Formats & Merging | File discovery order, TOML/YAML/JSON, `--merge-config`, `MARKATA_GO_*` env vars, precedence | [Supported Formats](#supported-formats) · [Environment Variable Overrides](#environment-variable-overrides) · [Configuration Merging](#configuration-merging) |
+| Core & Discovery | `[markata-go]`, `[markata-go.glob]`, `templates`, error pages, resource hints, diagnostics | [Core Settings](#core-settings-markata-go) · [Glob Settings](#glob-settings-markata-goglob) |
+| Theme, Layout & UI | `[markata-go.theme]`, aesthetics, `layout`, `sidebar`, `header`, `footer_layout`, `nav`, `components`, `tailwind`, CSS purge/bundle | [Theme Settings](#theme-settings-markata-gotheme) · [Layout System](#layout-system-markata-golayout) · [Sidebar Configuration](#sidebar-configuration-markata-gosidebar) |
+| Markdown, Media & Diagrams | `[markata-go.markdown]`, `toc`, `chartjs`, `mermaid`, `excalidraw`, `embeds`, `external_link_hover`, `images`, `image_optimization`, `md_video` | [Markdown Settings](#markdown-settings-markata-gomarkdown) · [Mermaid Settings](#mermaid-settings-markata-gomermaid) · [Image Library](#image-library) |
+| Feeds, Search & Metadata | `feeds`, `feed_defaults`, `series`, `search`, `seo`, `head`, `authors`, `blogroll`, `content_index`, `post_formats`, `llms_txt`, `well_known` | [Feed Defaults](#feed-defaults-markata-gofeed_defaults) · [Search Settings](#search-settings-search) · [Authors Configuration](#authors-configuration) |
+| Security, Assets & Patterns | `[encryption]`, `css_minify`, `js_minify`, IndieWeb, Python docs, starter patterns, complete example | [Encryption Settings](#encryption-settings) · [CSS and JS Minification](#css-and-js-minification) · [Common Configuration Patterns](#common-configuration-patterns) |
+
+:::
 
 ## Compose Config Files
 
@@ -217,6 +289,10 @@ discovery, relative config flags, templates, content files, and caches.
 | `.yaml`, `.yml` | YAML | Good for complex structures |
 | `.json` | JSON | Strict, good for programmatic generation |
 
+::: md-tabs {data-label="Config format" style="boxed"}
+
+:::: md-tab {label="TOML (Recommended)"}
+
 ### TOML Example (Recommended)
 
 ```toml
@@ -233,6 +309,10 @@ use_gitignore = true
 [markata-go.markdown]
 extensions = ["tables", "strikethrough", "tasklist"]
 ```
+
+::::
+
+:::: md-tab {label="YAML"}
 
 ### YAML Example
 
@@ -256,6 +336,10 @@ markata-go:
       - tasklist
 ```
 
+::::
+
+:::: md-tab {label="JSON"}
+
 ### JSON Example
 
 ```json
@@ -275,6 +359,10 @@ markata-go:
   }
 }
 ```
+
+::::
+
+:::
 
 ## Configuration Namespacing
 
@@ -332,6 +420,21 @@ hooks = ["default"]
 disabled_hooks = ["sitemap"]
 concurrency = 4
 ```
+
+### Diagnostics Artifact Compression
+
+Full builds write `.markata/diagnostics.json` by default. To reduce the size of
+large releases without dropping diagnostic entries, select gzip compression:
+
+```toml
+[markata-go.diagnostics_artifact]
+compression = "gzip"
+```
+
+The build writes the same complete version-1 JSON data to
+`.markata/diagnostics.json.gz` and removes the stale counterpart after
+publication succeeds. Supported values are `none` (the default) and `gzip`.
+Builder Admin enables gzip for its releases automatically.
 
 ### Python Docs (`[markata-go.python_docs]`)
 
@@ -510,7 +613,11 @@ url = "https://github.com/WaylonWalker/markata-go"
 external = true
 ```
 
-The default theme adds a small preview when a local header or footer navigation URL matches a generated feed or published post. For a feed such as `/blog/`, hovering the link or focusing it with a keyboard shows its description, public post count, total words, reading time, and publication rhythm when those values are available. For a post, the preview uses its description, tags, word count, and reading time. Enabled Reader and Blogroll links show the number of active followed sources; an enabled Random post link shows how many posts are in its draw. External and unmatched links stay as ordinary links. Previews remain open while the pointer moves from the link into the panel, close when it leaves, and appear above page content. They are hidden on narrow or touch screens, where the navigation is a scrollable strip.
+The default theme adds a small preview when a local header or footer navigation URL matches a generated feed or published post. For a feed such as `/blog/`, the preview shows its description, public post count, and publication rhythm when available. For a post, the preview uses its description and tags. Enabled Reader and Blogroll links show the number of active followed sources.
+
+The Random post link shows a fixed description. Markata updates the eligible post list at the Random route when the draw changes. The shared preview can stay in cache.
+
+Open a preview with the pointer or keyboard focus. A pointer preview stays open while the pointer is on the link or panel. External and unmatched URLs use ordinary links. On narrow or touch screens, the navigation uses a scrollable strip in place of previews.
 
 Links inside a post can use the same preview. Write a normal Markdown link such as `[Start here](/start/)` or a wikilink such as `[[start]]`. When its destination is a public post or feed, hover or keyboard focus shows the destination title and available metadata. An absolute URL for the configured site also works; `http://localhost:8000/start/` works during local development. Tags shown on a post get a collection preview when their `/tags/<tag>/` feed exists. Links to other sites and links without a matching public page keep their usual behavior.
 
@@ -588,13 +695,13 @@ When enabled, markata-go generates JSON-LD structured data for:
 | `show_text_size_control` | bool | `true` | Show the visitor-facing reading-size selector |
 | `custom_css` | string | `""` | Custom CSS file path (relative to static/) |
 | `variables` | map | `{}` | CSS variable overrides |
-| `fontpack` | string | `"brush"` | Font pack: Knewave headings, Space Grotesk body, DM Mono code by default |
+| `fontpack` | string | `"system"` | Font pack: zero-download system-ui headings/body with native monospace code (Brush is opt-in) |
 | `aesthetic` | string | `"minimal"` | Surface style: `minimal`, `balanced`, `elevated`, `precision`, or `brutal` |
 | `motif.kind` | string | `"off"` | Background motif (`off`, `block-w`, `letter`) |
 | `switcher.enabled` | bool | `true` | Show the live theme picker so visitors can choose any palette, style, and font; under `markata-go serve` its **Bake** button writes the current choices into your config (see [Themes Guide](/docs/guides/themes/)) |
 | `switcher.mode_toggle` | bool | `true` | Show the light/dark toggle next to the picker |
 
-The default font pack is `brush`. Built-in defaults do not cause migration warnings.
+The default font pack is `system` (no downloaded font files). `brush` and `brush-poster` remain available for explicit site or page overrides. Built-in defaults do not cause migration warnings.
 If your configuration supplies different values for `fontpack` and `theme.fontpack`, the nested value wins.
 The loader reports that conflict once. Remove the legacy top-level `fontpack` to resolve the warning.
 
@@ -646,20 +753,53 @@ for stylesheet boundaries and runtime behavior.
 [markata-go.css_purge]
 enabled = false
 verbose = false
-preserve = ["js-*", "htmx-*", "theme-*", "palette-*"]
+preserve = ["js-*", "htmx-*", "theme-*", "palette-*", "md-code-*", "bleve-search*"]
 preserve_attributes = ["data-theme", "data-palette", "data-text-size"]
 skip_files = ["vendor/*", "normalize.css"]
 warning_threshold = 0
 ```
 
 CSS purge removes unused rules by scanning generated HTML and keeping only selectors
-that are actually present. The purge logic always preserves key @-rules and keeps
+that are actually present.
+The built-in default safelist includes `md-code-*` for the article code-copy
+button, which is created by JavaScript after HTML generation. Without it, the
+button still works but loses its positioning and can cover code. When setting a
+custom `preserve` list, include `"md-code-*"` alongside your own patterns;
+custom lists replace, rather than extend, the defaults.
+The built-in default safelist also includes `bleve-search*` for the search
+dropdown, which `bleve-search.js` renders after page load. When setting a custom
+`preserve` list, include `"bleve-search*"` to keep the dropdown styled.
+ The purge logic always preserves key @-rules and keeps
 pseudo-only selectors like `:root` or `::selection` to avoid dropping base/theme styles.
-Full builds cache the discovered selector set and purged CSS under
-`.markata-cache/css-purge` in the content directory. The selector cache checks a content
-fingerprint of generated HTML paths and bytes. Purged CSS is reused only when stylesheet
-bytes, discovered selectors, and purge options match. Missing or invalid cache entries
-fall back to the normal scan or purge path.
+Full builds cache discovered selectors and purged CSS under
+`.markata-cache/css-purge` in the content directory. The selector cache checks exact content
+hashes for generated HTML paths and bytes. If one page changes, the cache reuses selector
+data for unchanged pages and scans only new or changed pages. Removed pages are removed from
+the selector set. Purged CSS is reused only when stylesheet bytes, discovered selectors, and
+purge options match. Missing or invalid cache entries fall back to the normal scan or purge
+path. If Markata cannot scan every HTML file, it stops CSS purging so it cannot remove rules
+used by an unread page. The output tree must stay unchanged while cleanup scans it; concurrent
+writers are not supported. If a changed page differs from its hashed snapshot, CSS purging
+aborts.
+
+On Linux filesystems with verified file identities, a warm build can reuse the complete
+selector set without reading unchanged HTML again. If one or more identities change, Markata
+can still reuse selectors for files whose identities match the prior exact scan. It hashes
+only files with changed, missing, or unstable identities, then parses only files whose exact
+content hash is new. Added files are hashed and scanned; removed files are omitted. If file
+identities cannot be established, including symlinked HTML, Markata checks exact content for
+the full path set. Other filesystems also keep the full content check on every build.
+
+The `reused` count means selector sets reused. In `mode=identity-partial`, matching identities
+avoid both hashing and parsing; `bytes_hashed` counts only files with changed or unverified
+identities. In other modes it reports the bytes read for the full fingerprint pass. Look for
+`mode=identity` with `bytes_hashed=0` for a complete identity hit, or `mode=identity-partial`
+for a partial build that avoided reading unchanged HTML.
+
+On Linux, Markata can reuse a previous check of final stylesheet links in
+unchanged HTML. A new stylesheet digest or a changed HTML file causes a new
+check. The build log lists how many HTML files Markata checks, reuses, and
+rewrites.
 
 ### Tailwind (`[markata-go.tailwind]`)
 
@@ -1175,6 +1315,11 @@ src = "/js/analytics.js"
 | `use_gitignore` | bool | `true` | Respect .gitignore when finding files |
 | `slug_mode` | string | `"flat"` | Slug derivation mode: `flat` or `path` |
 
+With `use_gitignore = true`, a rule without `/`, such as `output`, matches that
+name at any depth. A path-qualified rule, such as `.github/scripts/archive`,
+matches that path from the content root and its descendants. It does not ignore
+other directories just because they share the final name `archive`.
+
 ```toml
 [markata-go.glob]
 patterns = ["posts/**/*.md", "pages/*.md", "docs/**/*.md"]
@@ -1296,12 +1441,51 @@ the typed setting disabled.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `enabled` | bool | `true` | Whether mermaid diagram processing is active |
-| `mode` | string | `"client"` | Rendering mode: `client` (browser-side), `cli` (mmdc), or `chromium` (headless Chrome) |
+| `mode` | string | `"go"` | Rendering mode: `go` (native SVG), `client` (browser), `cli` (mmdc), or `chromium` (headless Chrome) |
 | `cdn_url` | string | `/assets/vendor/mermaid/mermaid.min.js` | Mermaid JS URL (local by default) |
 | `theme` | string | `"default"` | Mermaid theme: `default`, `dark`, `forest`, `neutral`. Ignored when `use_css_variables` is true. |
-| `use_css_variables` | bool | `true` | Derive diagram colors from site CSS custom properties. Reads `--color-background`, `--color-text`, `--color-primary`, `--color-code-bg`, and `--color-surface` with hardcoded fallbacks. |
+| `use_css_variables` | bool | `true` | Derive diagram colors from site CSS custom properties. Nodes and edge labels use the surface color, labels use the text color, borders and edges use the border color (falling back to the primary color), and clusters use the background color. |
 | `lightbox` | bool | `true` | Enable click-to-zoom lightbox overlay with interactive pan and zoom via svg-pan-zoom. |
 | `lightbox_selector` | string | `".glightbox-mermaid"` | CSS selector for lightbox links (backward compatibility; programmatic API does not use it). |
+
+In client mode, diagrams rerender when readers change the active theme or
+palette. Chromium mode uses the same palette colors in its static SVGs. CLI mode
+uses the Mermaid CLI theme and configuration.
+
+### Excalidraw Settings (`[markata-go.excalidraw]`)
+
+Excalidraw fences render to static SVG by default. The default `auto` mode
+reuses a fingerprinted SVG artifact generated when the Go workbench applies a
+scene. It never starts Chromium. A missing or stale artifact stops the build
+with an actionable error. Select `chromium` explicitly for compatibility
+rendering.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `mode` | string | `"auto"` | `"auto"` or `"cached"` uses only a matching editor artifact; `"chromium"` explicitly runs Chrome or Chromium. |
+| `enabled` | bool | `true` | Render Excalidraw fences as static SVG. Set to `false` to keep them as highlighted JSON code. |
+| `chromium.browser_path` | string | `""` | Path to Chrome or Chromium. Auto-detected when empty. |
+| `chromium.timeout` | int | `30` | Maximum seconds to wait for each SVG export. |
+| `chromium.no_sandbox` | bool | `false` | Disable the browser sandbox for containers that require it. |
+
+```toml
+[markata-go.excalidraw]
+enabled = true
+mode = "auto"
+
+[markata-go.excalidraw.chromium]
+browser_path = ""
+timeout = 30
+no_sandbox = false
+```
+
+Applying a scene in the Go workbench stores its editable JSON and optional
+compressed SVG together in the Markdown fence. Markata checks the scene,
+bundled renderer and fonts, theme, and export options before using that SVG.
+Editing any of these inputs invalidates the artifact. Published pages load
+only the resulting static SVG, not the Excalidraw editor runtime. Static output
+supports shapes, lines, arrows, freehand strokes, and text. Embedded images,
+links, and web embeds return an error until the static renderer supports them.
 
 #### CLI Mode Settings (`[markata-go.mermaid.cli]`)
 
@@ -1466,9 +1650,24 @@ name = "docs"  # Default layout for all pages
 "blog" = "blog"
 ```
 
+The longest matching prefix wins. A root mapping can select a landing layout
+for `/` while a more specific prefix keeps its own layout:
+
+```toml
+[markata-go.layout.paths]
+"/" = "landing"
+"/docs/" = "docs"
+```
+
+This keeps the homepage full width and preserves the documentation sidebar on
+pages such as `/docs/quickstart/`.
+
 #### Documentation Layout (`[markata-go.layout.docs]`)
 
-Three-panel layout with sidebar navigation, content, and table of contents.
+The default theme includes a documentation page template. Set `name = "docs"`
+to get a documentation sidebar, a centered reading column, and an optional
+table of contents. Add a project template at `layouts/docs.html` only when you
+need to replace the built-in markup.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -1488,12 +1687,19 @@ Three-panel layout with sidebar navigation, content, and table of contents.
 [markata-go.layout.docs]
 sidebar_position = "left"
 sidebar_width = "280px"
+sidebar_default_open = false # Keep the mobile navigation drawer closed on page load
 toc_position = "right"
 toc_width = "220px"
 content_max_width = "800px"
 header_style = "minimal"
 footer_style = "minimal"
 ```
+
+The default template uses Markata's shared base page, theme assets, sidebar
+navigation, and post typography. It reads sidebar entries from
+`[markata-go.sidebar]` and table-of-contents entries from the document
+headings. A project `templates/layouts/docs.html` takes precedence when you
+need custom markup.
 
 #### Blog Layout (`[markata-go.layout.blog]`)
 
@@ -1542,6 +1748,19 @@ content_max_width = "100%"
 header_style = "transparent"
 header_sticky = true
 hero_enabled = true
+```
+
+Landing pages can define an eyebrow and explicit title lines in frontmatter.
+The title remains the semantic heading and page title; `title_lines` only
+controls its visual line breaks.
+
+```yaml
+hero:
+  title: "Your words. On your web."
+  eyebrow: "Markdown to website"
+  title_lines:
+    - "Your words."
+    - "On your web."
 ```
 
 ### Sidebar Configuration (`[markata-go.sidebar]`)
@@ -1861,6 +2080,34 @@ OG card pages automatically include:
 
 See the [[post-formats|Post Output Formats Guide]] for detailed usage including social image generation and content negotiation.
 
+### LLM-Friendly Site Index (`[markata-go.llms_txt]`)
+
+Full-site builds generate a concise `/llms.txt` Markdown index by default.
+It lists the site overview, up to 30 public documentation/recent pages, and
+a sitemap link if available. Private, draft, unpublished, skipped, and
+`noindex` posts are excluded. Links prefer the generated `.md` version
+of pages when enabled and fall back to HTML URLs otherwise.
+
+```toml
+[markata-go.llms_txt]
+enabled = true
+max_pages = 30
+```
+
+- `enabled`: defaults to `true`; set `false` to disable the generator.
+- `max_pages`: defaults to `30`, clamped to `1-100` (invalid values
+  use the default).
+- A hand-authored `llms.md` (published with text format), project
+  `static/llms.txt`, or unmanaged `output/llms.txt` takes precedence.
+- A private `llms.md` does not suppress the public generated index. Authored
+  sources remain authoritative when automatic generation is disabled.
+- Absolute links use the configured site URL only when it has no credentials,
+  query, or fragment; otherwise the index uses relative links.
+- Single-page builds never generate this site-wide index.
+- `llms.txt` is a content guide, **not** a robots/training permission policy.
+
+See [Standard Web Txt Files](/docs/guides/standard-txt-files/).
+
 ### Well-Known Files (`[markata-go.well_known]`)
 
 | Field | Type | Default | Description |
@@ -1903,17 +2150,27 @@ Content templates configure the `markata-go new` command, controlling default fr
 |-------|------|---------|-------------|
 | `directory` | string | `"content-templates"` | Directory for user-defined template files |
 | `placement` | object | `{post:"pages/post",page:"pages",docs:"docs"}` | Map of template names to output directories |
+| `filename_mode` | object | Title slug, except Ping and Gratitude use numbered names | Map of template names to `"title"` or `"numbered"` filenames |
+| `image_upload` | string | `"auto"` | `"auto"`, `"local"`, or `"dropper"` for uploaded images |
+| `dropper_upload_url` | string | Dropper's JSON upload endpoint | Optional API endpoint override |
 | `templates` | array | `[]` | Custom template definitions |
 
 ```toml
 [content_templates]
 directory = "content-templates"
+image_upload = "dropper"
 
 # Override default directory placement
 [content_templates.placement]
 post = "blog"          # markata-go new -t post creates in blog/
 page = "pages"
 docs = "documentation"
+ping = "pages/ping"
+
+[content_templates.filename_mode]
+ping = "numbered"
+gratitude = "numbered"
+note = "title"
 
 # Define custom templates
 [[content_templates.templates]]
@@ -1937,6 +2194,21 @@ cook_time = ""
 servings = 4
 ```
 
+In `auto` mode, the workbench uploads pasted, dropped, or selected images to
+Dropper when it has a configured uploader or server-side `DROPPER_TOKEN`;
+otherwise it saves them under `static/images/`. Use `local` or `dropper` to
+select a provider explicitly. The token is never sent to the browser. For
+hosted deployments, configure the chart's `builderAdmin.editor.dropperUploader`
+sidecar so the editor process does not receive the token. Local workbenches can
+use the server environment or site `.env`. Set `dropper_upload_url` or
+`DROPPER_API_URL` when the upload API endpoint differs from the default.
+
+The workbench's new-post form lets you override the folder and filename mode
+for one post. Keep **Remember folder and file name style for this post type**
+selected to save changed defaults in this section of the site's config. The
+CLI uses those saved folder and filename defaults too. Numbered filenames use
+`<type>-N` and continue after the largest matching Markdown filename.
+
 **File-based Templates:**
 
 Create markdown files in the `content-templates/` directory (or your configured directory):
@@ -1944,8 +2216,16 @@ Create markdown files in the `content-templates/` directory (or your configured 
 ```markdown
 ---
 # content-templates/changelog.md
+starter:
+  name: changelog
+  description: Record notable changes for a release.
+  aliases:
+    - release-notes
 templateKey: changelog
 _directory: changelogs
+title: "{{title}}"
+date: "{{date}}"
+published: false
 version: ""
 ---
 
@@ -1958,6 +2238,13 @@ version: ""
 
 The `_directory` field in frontmatter specifies the output directory and is removed from generated content.
 
+Markdown starters are shared by `markata-go new`, its interactive TUI, and the
+web workbench. Optional `starter.name`, `starter.description`, and
+`starter.aliases` fields describe the starter without consuming page
+frontmatter keys. Supported variables are `{{title}}`, `{{slug}}`, `{{date}}`, and
+`{{datetime}}`. See [Shared Markdown content starters](content-starters.md)
+for the full format and examples.
+
 **Usage:**
 
 ```bash
@@ -1967,7 +2254,7 @@ markata-go new "Tutorial" -t tutorial     # Use custom template
 markata-go new "Recipe" -t recipe --dir custom  # Override directory
 ```
 
-Built-in content templates are listed with aliases in `markata-go new --list`, such as `note (aka: ping, thought, status, tweet)`. Built-in aliases are also accepted directly with `--template`.
+Built-in content templates are listed with aliases in `markata-go new --list`, such as `note (aka: thought, status, tweet)`. Ping is a separate type. Built-in aliases are also accepted directly with `--template`.
 
 Generated files include frontmatter plus the configured body template, but they do not include a starter `# H1` heading. markata-go already renders the page title from frontmatter, so starter content should begin with body text or `##` sections.
 
@@ -2022,7 +2309,10 @@ See the [[search|Search Guide]] for detailed usage and customization.
 ### Feed Defaults (`[markata-go.feed_defaults]`)
 
 Set `views = ["default", "simple", "calendar"]` to choose the available HTML
-presentations. All three are enabled by default. Per-feed `views` replaces this
+presentations. All three are enabled by default. Two opt-in views can be added:
+`shorts` (a full-screen photo/video player) and `daily` (one publishing day at
+a time under `/<feed>/daily/`, see [Daily activity feeds](./feed-daily-activity.md)).
+Per-feed `views` replaces this
 list; omitted values inherit it. Every explicit list must include `default`,
 and an empty list or unknown name is invalid. Disabling `simple` suppresses its
 HTML output even when `formats.simple_html` is true; disabling `calendar` removes
@@ -2108,6 +2398,17 @@ Each feed is defined as an array item. The default config ships with an archive 
 | `formats` | object | inherited | Output formats (inherits from defaults) |
 | `templates` | object | inherited | Templates (inherits from defaults) |
 | `archive_disabled` | bool | `false` | Disable `/{slug}/archive/*` syndication endpoints for this feed |
+
+Set an individual feed format to `false` to disable it while inheriting the
+other formats from `[markata-go.feed_defaults.formats]`. Omitted format keys
+keep their default values in TOML, YAML, and JSON configs. For example:
+
+```toml
+[[markata-go.feeds]]
+slug = "draft"
+[markata-go.feeds.formats]
+sitemap = false
+```
 
 ```toml
 # Main blog feed
@@ -2445,22 +2746,14 @@ markata-go config init --force
 
 ## Configuration Merging
 
-markata-go merges configuration from multiple sources in order of increasing precedence:
+markata-go merges configuration from multiple sources in order of increasing precedence (later sources override earlier sources; nested objects are deep merged; arrays replace rather than append):
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                    CONFIGURATION RESOLUTION                          │
-├─────────────────────────────────────────────────────────────────────┤
-│  1. Built-in defaults                                                │
-│  2. User config file (~/.config/markata-go/config.toml)             │
-│  3. Local config file (./markata-go.toml)                           │
-│  4. Environment variables (MARKATA_GO_*)                            │
-│  5. CLI arguments (--output-dir, --config, etc.)                    │
-│                                                                      │
-│  Later sources OVERRIDE earlier sources                              │
-│  Nested objects are DEEP MERGED                                     │
-│  Arrays REPLACE (not append)                                        │
-└─────────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+    A[1. Built-in defaults] --> B[2. User config<br/>~/.config/markata-go/config.toml]
+    B --> C[3. Local config<br/>./markata-go.toml]
+    C --> D[4. Environment variables<br/>MARKATA_GO_*]
+    D --> E[5. CLI arguments<br/>--output-dir, --config]
 ```
 
 ### Merge Behavior
@@ -2676,134 +2969,140 @@ MARKATA_GO_ENCRYPTION_MIN_PASSWORD_LENGTH=20
 
 ## Complete Configuration Example
 
-Here's a comprehensive example showing all available options:
+Expand below for a comprehensive example showing all available options:
 
-```toml
-[markata-go]
-# Site metadata
-title = "My Awesome Blog"
-description = "A blog about technology and life"
-url = "https://example.com"
-author = "Jane Doe"
-language = "en"
-author_url = "https://example.com/about/"
-managing_editor = "editor@example.com (Jane Doe)"
-webmaster = "webmaster@example.com (Jane Doe)"
-copyright = "Copyright 2026 Jane Doe"
+??? example "Complete `markata-go.toml` example"
 
-# Directory configuration
-output_dir = "public"
-templates_dir = "templates"
-assets_dir = "static"
+    ```toml
+    [markata-go]
+    # Site metadata
+    title = "My Awesome Blog"
+    description = "A blog about technology and life"
+    url = "https://example.com"
+    author = "Jane Doe"
+    language = "en"
+    author_url = "https://example.com/about/"
+    managing_editor = "editor@example.com (Jane Doe)"
+    webmaster = "webmaster@example.com (Jane Doe)"
+    copyright = "Copyright 2026 Jane Doe"
 
-# Plugin configuration
-hooks = ["default"]
-disabled_hooks = []
+    # Directory configuration
+    output_dir = "public"
+    templates_dir = "templates"
+    assets_dir = "static"
 
-# Performance
-concurrency = 0  # Auto-detect
+    # Plugin configuration
+    hooks = ["default"]
+    disabled_hooks = []
 
-# Content discovery
-[markata-go.glob]
-patterns = [
-    "posts/**/*.md",
-    "pages/*.md",
-    "docs/**/*.md"
-]
-use_gitignore = true
+    # Performance
+    concurrency = 0  # Auto-detect
 
-# Markdown processing
-[markata-go.markdown]
-extensions = ["tables", "strikethrough", "autolinks", "tasklist"]
+    # Content discovery
+    [markata-go.glob]
+    patterns = [
+        "posts/**/*.md",
+        "pages/*.md",
+        "docs/**/*.md"
+    ]
+    use_gitignore = true
 
-# Feed defaults (inherited by all feeds)
-[markata-go.feed_defaults]
-items_per_page = 10
-orphan_threshold = 3
+    # Markdown processing
+    [markata-go.markdown]
+    extensions = ["tables", "strikethrough", "autolinks", "tasklist"]
 
-[markata-go.feed_defaults.formats]
-html = true
-rss = true
-atom = false
-json = false
+    # Feed defaults (inherited by all feeds)
+    [markata-go.feed_defaults]
+    items_per_page = 10
+    orphan_threshold = 3
 
-[markata-go.feed_defaults.templates]
-html = "feed.html"
-rss = "rss.xml"
-atom = "atom.xml"
-json = "feed.json"
-card = "partials/card.html"
+    [markata-go.feed_defaults.formats]
+    html = true
+    rss = true
+    atom = false
+    json = false
 
-[markata-go.feed_defaults.syndication]
-max_items = 20
-include_content = true
+    [markata-go.feed_defaults.templates]
+    html = "feed.html"
+    rss = "rss.xml"
+    atom = "atom.xml"
+    json = "feed.json"
+    card = "partials/card.html"
 
-# Home page feed
-[[markata-go.feeds]]
-slug = ""
-title = "Latest Posts"
-filter = "published == True"
-sort = "date"
-reverse = true
-items_per_page = 5
+    [markata-go.feed_defaults.syndication]
+    max_items = 20
+    include_content = true
 
-[markata-go.feeds.formats]
-html = true
+    # Home page feed
+    [[markata-go.feeds]]
+    slug = ""
+    title = "Latest Posts"
+    filter = "published == True"
+    sort = "date"
+    reverse = true
+    items_per_page = 5
 
-# Blog archive
-[[markata-go.feeds]]
-slug = "blog"
-title = "Blog"
-description = "All blog posts"
-filter = "published == True"
-sort = "date"
-reverse = true
+    [markata-go.feeds.formats]
+    html = true
 
-[markata-go.feeds.formats]
-html = true
-rss = true
-atom = true
-json = true
+    # Blog archive
+    [[markata-go.feeds]]
+    slug = "blog"
+    title = "Blog"
+    description = "All blog posts"
+    filter = "published == True"
+    sort = "date"
+    reverse = true
 
-# Featured posts
-[[markata-go.feeds]]
-slug = "featured"
-title = "Featured Posts"
-description = "Hand-picked featured content"
-filter = "published == True and featured == True"
-sort = "date"
-reverse = true
-items_per_page = 6
+    [markata-go.feeds.formats]
+    html = true
+    rss = true
+    atom = true
+    json = true
 
-[markata-go.feeds.formats]
-html = true
-rss = true
+    # Featured posts
+    [[markata-go.feeds]]
+    slug = "featured"
+    title = "Featured Posts"
+    description = "Hand-picked featured content"
+    filter = "published == True and featured == True"
+    sort = "date"
+    reverse = true
+    items_per_page = 6
 
-# Authors
-[markata-go.authors]
-generate_pages = false
-feeds_enabled = false
+    [markata-go.feeds.formats]
+    html = true
+    rss = true
 
-[markata-go.authors.authors.jane]
-name = "Jane Doe"
-role = "author"
-url = "https://janedoe.com"
-active = true
-default = true
+    # Authors
+    [markata-go.authors]
+    generate_pages = false
+    feeds_enabled = false
 
-# CSS minification
-[markata-go.css_minify]
-enabled = true
-exclude = []
-preserve_comments = ["Copyright"]
+    [markata-go.authors.authors.jane]
+    name = "Jane Doe"
+    role = "author"
+    url = "https://janedoe.com"
+    active = true
+    default = true
 
-# JS minification
-[markata-go.js_minify]
-enabled = true
-exclude = []
-```
+    # CSS minification
+    [markata-go.css_minify]
+    enabled = true
+    exclude = []
+    preserve_comments = ["Copyright"]
+
+    # JS minification
+    [markata-go.js_minify]
+    enabled = true
+    exclude = []
+    ```
 
 ## Common Configuration Patterns
+
+::: md-tabs {data-label="Configuration pattern" style="boxed"}
+
+:::: md-tab {label="Minimal Blog"}
 
 ### Minimal Blog
 
@@ -2828,6 +3127,10 @@ html = true
 rss = true
 ```
 
+::::
+
+:::: md-tab {label="Documentation Site"}
+
 ### Documentation Site
 
 ```toml
@@ -2851,6 +3154,10 @@ sort = "title"
 [markata-go.feeds.formats]
 html = true
 ```
+
+::::
+
+:::: md-tab {label="Multi-Section Site"}
 
 ### Multi-Section Site
 
@@ -2898,6 +3205,10 @@ sort = "title"
 html = true
 ```
 
+::::
+
+:::: md-tab {label="CI/CD Deployment"}
+
 ### CI/CD Deployment
 
 ```toml
@@ -2915,6 +3226,10 @@ Then in CI:
 ```bash
 MARKATA_GO_URL=https://example.com markata-go build
 ```
+
+::::
+
+:::
 
 ## CSS and JS Minification
 
@@ -2989,18 +3304,14 @@ Run validation explicitly:
 markata-go config validate
 ```
 
-## See Also
+## Chart data disclosures
 
-- [Getting Started](/docs/getting-started/) - Quick start guide
-- [Themes Guide](/docs/guides/themes/) - Theme and palette customization
-- [Feeds Guide](/docs/guides/feeds/) - Detailed feed configuration
-- [Blogroll Guide](/docs/guides/blogroll/) - RSS reader and blogroll setup
-- [Templates Guide](/docs/guides/templates/) - Template configuration and usage
-- [Sidebars Guide](/docs/guides/sidebars/) - Sidebar navigation setup
-- [Frontmatter Guide](/docs/guides/frontmatter/) - Post metadata reference
-- [CLI Reference](/docs/reference/cli/) - Command-line interface reference
-- [Plugin Reference](/docs/reference/plugins/) - Plugin configuration and development
-
+`[markata-go.chartjs] data_display = "open"` keeps chart data expanded before
+JavaScript initializes (the default). Set it to `"collapsed"` for a compact
+initial view. Per-chart top-level JSON `data_display` overrides this default.
+The summary stays usable without JavaScript. See
+[chart figures and fallbacks](markdown-chart-fallback.md) for titles, captions,
+and examples.
 
 ## Video loading preferences
 
@@ -3018,3 +3329,36 @@ constrained Auto suppress expensive automatic playback. Raw HTML follows its
 own autoplay attribute rather than the Markdown setting. See
 [Adaptive loading](../adaptive-loading/) for user modes and no-JS behavior, and
 [md_video](../plugins/#md_video) for the full plugin configuration.
+
+### Local Kubernetes selector experiment
+
+Add `experimental_kubernetes_labs` to `markata-go.hooks` alongside `default`
+to render fixed selector lab fences. The default hook set leaves them as code.
+See the [local selector lab guide](/docs/guides/kubernetes-selector-lab/) and
+[readiness lab guide](/docs/guides/kubernetes-readiness-lab/).
+
+## See Also
+
+::: md-grid {data-columns="2" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-palette: Appearance & layout
+
+Customize palettes, aesthetics, Pongo2 templates, and sidebars.
+
+[Themes](/docs/guides/themes/) · [Templates](/docs/guides/templates/) · [Sidebars](/docs/guides/sidebars/)
+
+::::
+
+:::: md-card
+
+### :lucide-rss: Content, feeds & reference
+
+Explore frontmatter fields, feed collections, blogroll, CLI, and plugins.
+
+[Frontmatter](/docs/guides/frontmatter/) · [Feeds](/docs/guides/feeds/) · [Blogroll](/docs/guides/blogroll/) · [CLI](/docs/reference/cli/) · [Plugins](/docs/reference/plugins/)
+
+::::
+
+:::

@@ -5,7 +5,11 @@ published: true
 tags: [performance, css, posts]
 ---
 
-# Progressive article styles
+
+Skip loading feed-card CSS on ordinary `post.html` reading pages that contain no embedded feed or card markup—reducing page weight while preserving full styling on card-heavy articles and archives.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to understand when feed-card CSS is omitted, when to use a custom template instead, and how to verify `<head>` stylesheet output after a clean build.
 
 Markata-go avoids loading the feed-card stylesheet on an ordinary `post.html`
 reading page when its article has no embedded feed or card markup.

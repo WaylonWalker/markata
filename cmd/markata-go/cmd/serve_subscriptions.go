@@ -13,14 +13,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/BurntSushi/toml"
 	"github.com/PuerkitoBio/goquery"
+	"github.com/WaylonWalker/markata/pkg/blogroll"
 	"github.com/WaylonWalker/markata/pkg/models"
 	"github.com/WaylonWalker/markata/pkg/plugins"
 )
@@ -37,16 +36,12 @@ const (
 	subscriptionActionAdd    = "add"
 	subscriptionActionUpdate = "update"
 	subscriptionActionRemove = "remove"
-	subscriptionTOMLExt      = ".toml"
+	subscriptionActionActive = "set-active"
 	subscriptionHTTPS        = "https"
 	subscriptionHTTP         = "http"
 )
 
-type subscriptionView struct {
-	models.ExternalFeedConfig
-	Source   string `json:"source"`
-	Editable bool   `json:"editable"`
-}
+type subscriptionView = blogroll.SubscriptionView
 
 type subscriptionResponse struct {
 	Feeds   []subscriptionView `json:"feeds,omitempty"`
@@ -66,14 +61,17 @@ type subscriptionRequest struct {
 	Tags        string `json:"tags"`
 	Handle      string `json:"handle"`
 	Active      bool   `json:"active"`
+	// Selected fields are supplied by the CLI, not accepted from HTTP clients.
+	selectedFields []string
 }
 
 type discoveredSubscription struct {
-	URL         string `json:"url"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	SiteURL     string `json:"site_url"`
-	Error       string `json:"error,omitempty"`
+	URL         string   `json:"url"`
+	Title       string   `json:"title"`
+	Description string   `json:"description"`
+	SiteURL     string   `json:"site_url"`
+	Error       string   `json:"error,omitempty"`
+	Candidates  []string `json:"candidates,omitempty"`
 }
 
 func subscriptionJSON(w http.ResponseWriter, status int, payload any) {
@@ -113,83 +111,39 @@ func subscriptionReadRequest(w http.ResponseWriter, r *http.Request, dst any) bo
 	return true
 }
 
-// blogrollRawFeeds reads the *local* entries in each source, before composition.
+// subscriptionSources adapts resolved workspace layers to the shared service.
 // Editing an included file rather than the root is crucial to avoid misplaced changes.
-func blogrollRawFeeds(raw map[string]any) []map[string]any {
-	root := raw
-	if nested, ok := root["markata-go"].(map[string]any); ok {
-		root = nested
-	}
-	blogroll, ok := root["blogroll"].(map[string]any)
-	if !ok {
-		return nil
-	}
-	entries, ok := blogroll["feeds"].([]any)
-	if !ok {
-		return nil
-	}
-	result := make([]map[string]any, 0, len(entries))
-	for _, entry := range entries {
-		if feed, ok := entry.(map[string]any); ok {
-			result = append(result, feed)
+func subscriptionSources(state *settingsState) blogroll.SourceSet {
+	sources := make(blogroll.SourceSet, len(state.sources))
+	for i, path := range state.sources {
+		sources[i] = blogroll.SubscriptionSource{
+			Path:        path,
+			DisplayPath: displayConfigPath(path),
+			Kind:        state.kinds[path],
+			Raw:         state.raws[i],
 		}
 	}
-	return result
+	return sources
 }
 
 func feedOwner(state *settingsState, address string) (string, error) {
-	// Arrays replace across config layers. The last source defining feeds
-	// owns the effective array; never edit a shadowed earlier layer.
-	owner := ""
-	matches := 0
-	for i, raw := range state.raws {
-		entries := blogrollRawFeeds(raw)
-		if entries == nil {
-			continue
-		}
-		owner = state.sources[i]
-		matches = 0
-		for _, entry := range entries {
-			if value, ok := entry["url"].(string); ok && value == address {
-				matches++
-			}
-		}
-	}
-	if matches != 1 {
-		return "", fmt.Errorf("could not uniquely identify feed %q in the effective config file (found %d)", address, matches)
-	}
-	if state.kinds[owner] != "" {
-		return "", fmt.Errorf("feed belongs to a %s config (%s); edit that source manually", state.kinds[owner], displayConfigPath(owner))
-	}
-	if strings.ToLower(filepath.Ext(owner)) != subscriptionTOMLExt {
-		return "", fmt.Errorf("editing %s is not yet supported in the browser; use the config file directly", filepath.Ext(owner))
-	}
-	return owner, nil
+	owner, err := subscriptionSources(state).Owner(address)
+	return owner.Path, err
 }
 
 func newFeedTarget(state *settingsState) (string, error) {
-	// If a later included/override file defines feeds, the earlier lists are
-	// shadowed. Choose the effective definition, not the first blogroll table.
-	var owner string
-	for i, raw := range state.raws {
-		if blogrollRawFeeds(raw) != nil {
-			owner = state.sources[i]
-		}
-	}
-	if owner == "" {
+	owner, err := subscriptionSources(state).AddTarget(func() (blogroll.SubscriptionSource, error) {
 		target, err := state.target([]string{"blogroll", "feeds"})
 		if err != nil {
-			return "", err
+			return blogroll.SubscriptionSource{}, err
 		}
-		owner = target
-	}
-	if state.kinds[owner] != "" {
-		return "", fmt.Errorf("blogroll lives in a %s config (%s); choose an editable site config", state.kinds[owner], displayConfigPath(owner))
-	}
-	if strings.ToLower(filepath.Ext(owner)) != subscriptionTOMLExt {
-		return "", fmt.Errorf("browser subscriptions require an owning TOML file, found %s", displayConfigPath(owner))
-	}
-	return owner, nil
+		return blogroll.SubscriptionSource{
+			Path:        target,
+			DisplayPath: displayConfigPath(target),
+			Kind:        state.kinds[target],
+		}, nil
+	})
+	return owner.Path, err
 }
 
 func describeSubscriptions(state *settingsState) subscriptionResponse {
@@ -199,17 +153,7 @@ func describeSubscriptions(state *settingsState) subscriptionResponse {
 	} else {
 		resp.Error = err.Error()
 	}
-	for i := range state.cfg.Blogroll.Feeds {
-		item := &state.cfg.Blogroll.Feeds[i]
-		src, err := feedOwner(state, item.URL)
-		view := subscriptionView{ExternalFeedConfig: *item, Editable: err == nil}
-		if err == nil {
-			view.Source = displayConfigPath(src)
-		} else {
-			view.Source = "Read only: " + err.Error()
-		}
-		resp.Feeds = append(resp.Feeds, view)
-	}
+	resp.Feeds = subscriptionSources(state).Inventory(state.cfg.Blogroll.Feeds)
 	return resp
 }
 
@@ -252,60 +196,6 @@ func handleSubscriptionsAPI(w http.ResponseWriter, r *http.Request) {
 	subscriptionJSON(w, http.StatusOK, resp)
 }
 
-var feedHeader = regexp.MustCompile(`(?m)^[ \t]*\[\[(?:markata-go\.)?blogroll\.feeds\]\][ \t]*(?:\r?\n|$)`)
-var anyTableHeader = regexp.MustCompile(`(?m)^[ \t]*\[`)
-var feedURLLine = regexp.MustCompile(`(?m)^[ \t]*url[ \t]*=[ \t]*(?:"([^"]+)"|'([^']+)')[ \t]*(?:#.*)?$`)
-var blogrollTable = regexp.MustCompile(`(?m)^[ \t]*\[(?:markata-go\.)?blogroll\][ \t]*(?:\r?\n|$)`)
-
-type subscriptionBlock struct {
-	start, end int
-	url        string
-}
-
-func subscriptionBlocks(content string) []subscriptionBlock {
-	headers := feedHeader.FindAllStringIndex(content, -1)
-	result := make([]subscriptionBlock, 0, len(headers))
-	for _, header := range headers {
-		end := len(content)
-		if following := anyTableHeader.FindStringIndex(content[header[1]:]); following != nil {
-			end = header[1] + following[0]
-		}
-		url := ""
-		if match := feedURLLine.FindStringSubmatch(content[header[1]:end]); match != nil {
-			url = match[1]
-			if url == "" {
-				url = match[2]
-			}
-		}
-		result = append(result, subscriptionBlock{header[0], end, url})
-	}
-	return result
-}
-
-func uniqueBlock(content, address string) (subscriptionBlock, error) {
-	var selected subscriptionBlock
-	found := 0
-	for _, block := range subscriptionBlocks(content) {
-		if block.url == address {
-			selected = block
-			found++
-		}
-	}
-	if found != 1 {
-		return selected, fmt.Errorf("cannot safely identify subscription %q in its TOML file (%d matching blocks)", address, found)
-	}
-	return selected, nil
-}
-
-func subscriptionField(body, name, value string) string {
-	pattern := regexp.MustCompile(`(?m)^[ \t]*` + regexp.QuoteMeta(name) + `[ \t]*=[^\r\n]*`)
-	replacement := name + " = " + value
-	if pattern.MatchString(body) {
-		return pattern.ReplaceAllStringFunc(body, func(string) string { return replacement })
-	}
-	return strings.TrimRight(body, "\r\n") + "\n" + replacement + "\n"
-}
-
 func subscriptionFields(req subscriptionRequest) (map[string]string, error) {
 	if len(req.URL) > 2048 || len(req.Title) > 200 || len(req.Category) > 100 ||
 		len(req.Description) > 1000 || len(req.Handle) > 100 || len(req.Tags) > 600 {
@@ -315,31 +205,35 @@ func subscriptionFields(req subscriptionRequest) (map[string]string, error) {
 		return nil, errors.New("feed type must be written, video, or podcast")
 	}
 	return map[string]string{
-		"title":       strconv.Quote(strings.TrimSpace(req.Title)),
-		"description": strconv.Quote(strings.TrimSpace(req.Description)),
-		"category":    strconv.Quote(strings.TrimSpace(req.Category)),
-		"type":        strconv.Quote(req.Type),
-		"tags":        "[" + formatTOMLStringArray(parseTagsBlogroll(req.Tags)) + "]",
-		"handle":      strconv.Quote(strings.TrimSpace(req.Handle)),
-		"active":      strconv.FormatBool(req.Active),
+		listSortTitle:                strconv.Quote(strings.TrimSpace(req.Title)),
+		subscriptionFieldDescription: strconv.Quote(strings.TrimSpace(req.Description)),
+		subscriptionFieldCategory:    strconv.Quote(strings.TrimSpace(req.Category)),
+		subscriptionFieldType:        strconv.Quote(req.Type),
+		subscriptionFieldTags:        "[" + formatTOMLStringArray(parseTagsBlogroll(req.Tags)) + "]",
+		subscriptionFieldHandle:      strconv.Quote(strings.TrimSpace(req.Handle)),
+		blogrollStatusActive:         strconv.FormatBool(req.Active),
 	}, nil
 }
 
 func enableSubscriptions(content string) string {
-	if loc := blogrollTable.FindStringIndex(content); loc != nil {
-		end := len(content)
-		if next := anyTableHeader.FindStringIndex(content[loc[1]:]); next != nil {
-			end = loc[1] + next[0]
-		}
-		body := subscriptionField(content[loc[1]:end], "enabled", "true")
-		return content[:loc[1]] + body + content[end:]
-	}
-	return strings.TrimRight(content, "\r\n") + "\n\n[markata-go.blogroll]\nenabled = true\n"
+	return blogroll.EnableSubscriptions(content)
+}
+
+func emptySubscriptionList(content, prefix string) string {
+	return blogroll.EmptySubscriptionList(content, prefix)
+}
+
+func clearEmptySubscriptionList(content string) string {
+	return blogroll.ClearEmptySubscriptionList(content)
+}
+
+func changeSubscription(state *settingsState, req subscriptionRequest) error {
+	return changeSubscriptionWithOptions(state, req, false)
 }
 
 //nolint:gocyclo // A single atomic operation validates, edits, verifies, and rolls back the config.
-func changeSubscription(state *settingsState, req subscriptionRequest) error {
-	if req.Action != subscriptionActionAdd && req.Action != subscriptionActionUpdate && req.Action != subscriptionActionRemove {
+func changeSubscriptionWithOptions(state *settingsState, req subscriptionRequest, dryRun bool) error {
+	if req.Action != subscriptionActionAdd && req.Action != subscriptionActionUpdate && req.Action != subscriptionActionRemove && req.Action != subscriptionActionActive {
 		return errors.New("invalid subscription action")
 	}
 	u, err := url.Parse(req.URL)
@@ -364,15 +258,15 @@ func changeSubscription(state *settingsState, req subscriptionRequest) error {
 		return err
 	}
 	fields := map[string]string{}
-	if req.Action != subscriptionActionRemove {
+	if req.Action == subscriptionActionAdd || req.Action == subscriptionActionUpdate {
 		fields, err = subscriptionFields(req)
 		if err != nil {
 			return err
 		}
-		if req.Action == subscriptionActionAdd {
+		if req.Action == subscriptionActionAdd || req.Action == subscriptionActionUpdate {
 			for i := range state.cfg.Blogroll.Feeds {
 				f := &state.cfg.Blogroll.Feeds[i]
-				if req.Handle != "" && f.Handle == req.Handle {
+				if f.URL != req.URL && req.Handle != "" && strings.EqualFold(f.Handle, req.Handle) {
 					return fmt.Errorf("handle %q already belongs to %s", req.Handle, f.Title)
 				}
 			}
@@ -386,36 +280,20 @@ func changeSubscription(state *settingsState, req subscriptionRequest) error {
 	if err != nil {
 		return err
 	}
-	content := string(original)
-	switch req.Action {
-	case subscriptionActionAdd:
-		if !state.cfg.Blogroll.Enabled {
-			content = enableSubscriptions(content)
-		}
-		prefix := detectBlogrollTablePrefix(content)
-		var block strings.Builder
-		block.WriteString("\n\n[[" + prefix + ".feeds]]\n")
-		block.WriteString("url = " + strconv.Quote(req.URL) + "\n")
-		for _, name := range []string{"title", "description", "category", "type", "tags", "handle", "active"} {
-			block.WriteString(name + " = " + fields[name] + "\n")
-		}
-		content = strings.TrimRight(content, "\r\n") + block.String()
-	case subscriptionActionUpdate, subscriptionActionRemove:
-		selected, findErr := uniqueBlock(content, req.URL)
-		if findErr != nil {
-			return findErr
-		}
-		replacement := ""
-		if req.Action == subscriptionActionUpdate {
-			replacement = content[selected.start:selected.end]
-			for _, name := range []string{"title", "description", "category", "type", "tags", "handle", "active"} {
-				replacement = subscriptionField(replacement, name, fields[name])
-			}
-		}
-		content = content[:selected.start] + replacement + content[selected.end:]
+	content, err := blogroll.PlanTOMLMutation(string(original), blogroll.TOMLMutation{
+		Action:         blogroll.MutationAction(req.Action),
+		URL:            req.URL,
+		Fields:         fields,
+		SelectedFields: req.selectedFields,
+		Enabled:        state.cfg.Blogroll.Enabled,
+		Active:         req.Active,
+		RemoveLast:     len(state.cfg.Blogroll.Feeds) == 1,
+	})
+	if err != nil {
+		return err
 	}
-	if _, err := toml.Decode(content, &map[string]any{}); err != nil {
-		return fmt.Errorf("generated TOML was invalid: %w", err)
+	if dryRun {
+		return nil
 	}
 	// Retain the original on a verification failure. Rebuilds share
 	// serveConfigMu so they cannot observe a half-applied transaction.
@@ -434,10 +312,16 @@ func changeSubscription(state *settingsState, req subscriptionRequest) error {
 			f := &updated.cfg.Blogroll.Feeds[i]
 			if f.URL == req.URL {
 				present = true
-				if req.Action == subscriptionActionUpdate && (f.Title != req.Title || f.Category != req.Category || string(f.Type) != req.Type || f.IsActive() != req.Active) {
+				if req.Action == subscriptionActionActive && f.IsActive() != req.Active {
+					verifyErr = errors.New("saved subscription active state did not take effect")
+				}
+				if req.Action == subscriptionActionUpdate && !subscriptionUpdateMatches(f, req) {
 					verifyErr = errors.New("saved subscription did not take effect in composed configuration")
 				}
 			}
+		}
+		if req.Action == subscriptionActionRemove && len(updated.cfg.Blogroll.Feeds) != len(state.cfg.Blogroll.Feeds)-1 {
+			verifyErr = errors.New("removal changed the effective subscription count unexpectedly")
 		}
 		if (req.Action == subscriptionActionRemove && present) || (req.Action != subscriptionActionRemove && !present) {
 			verifyErr = errors.New("saved subscriptions were shadowed by another config file")
@@ -592,18 +476,22 @@ func fetchSubscriptionURL(ctx context.Context, client *http.Client, address stri
 	return body, res.Request.URL.String(), err
 }
 
-//nolint:gocyclo // Feed discovery intentionally handles redirects, HTML alternatives, and response validation together.
 func discoverSubscription(ctx context.Context, address string) (discoveredSubscription, error) {
 	client := safeSubscriptionClient()
+	defer client.CloseIdleConnections()
+	return discoverSubscriptionWithClient(ctx, client, address)
+}
+
+//nolint:gocyclo // Feed discovery intentionally handles redirects, HTML alternatives, and response validation together.
+func discoverSubscriptionWithClient(ctx context.Context, client *http.Client, address string) (discoveredSubscription, error) {
 	body, finalURL, err := fetchSubscriptionURL(ctx, client, address)
 	if err != nil {
 		return discoveredSubscription{}, err
 	}
 	out := discoveredSubscription{URL: finalURL, SiteURL: finalURL}
-	first := bytes.TrimSpace(body)
-	if bytes.HasPrefix(first, []byte("<?xml")) || bytes.HasPrefix(first, []byte("<rss")) ||
-		bytes.HasPrefix(first, []byte("<feed")) || bytes.HasPrefix(first, []byte("{")) {
-		return out, nil // Already a feed, not an HTML page.
+	if _, err := blogroll.ValidateFeedDocument(body); err == nil {
+		out.Candidates = []string{finalURL}
+		return out, nil // A validated feed document, not an HTML page.
 	}
 	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
 	if err != nil {
@@ -617,8 +505,14 @@ func discoverSubscription(ctx context.Context, address string) (discoveredSubscr
 			channelID = extractYouTubeChannelIDFromHTML(string(body))
 		}
 		if channelID != "" {
-			out.URL = youtubeFeedBaseURL + channelID
-			return out, nil
+			feedBody, resolved, err := fetchSubscriptionURL(ctx, client, youtubeFeedBaseURL+channelID)
+			if err == nil {
+				if _, err := blogroll.ValidateFeedDocument(feedBody); err == nil {
+					out.URL = resolved
+					out.Candidates = []string{resolved}
+					return out, nil
+				}
+			}
 		}
 	}
 	base, err := url.Parse(finalURL)
@@ -626,6 +520,7 @@ func discoverSubscription(ctx context.Context, address string) (discoveredSubscr
 		return out, fmt.Errorf("parse final site URL: %w", err)
 	}
 	var feeds []string
+	seen := make(map[string]bool)
 	doc.Find("link[rel~='alternate']").Each(func(_ int, s *goquery.Selection) {
 		typ, _ := s.Attr("type")
 		if !strings.Contains(typ, "rss+xml") && !strings.Contains(typ, "atom+xml") && !strings.Contains(typ, "feed+json") {
@@ -640,20 +535,35 @@ func discoverSubscription(ctx context.Context, address string) (discoveredSubscr
 			return
 		}
 		target := base.ResolveReference(parsed)
-		if validSubscriptionURL(target) == nil {
+		if validSubscriptionURL(target) == nil && !seen[target.String()] && len(feeds) < 8 {
+			seen[target.String()] = true
 			feeds = append(feeds, target.String())
 		}
 	})
 	if len(feeds) == 0 {
 		return out, errors.New("no RSS, Atom, or JSON Feed advertised by this website; paste its feed URL directly")
 	}
+	seen = make(map[string]bool)
 	for _, feed := range feeds {
-		if _, resolved, err := fetchSubscriptionURL(ctx, client, feed); err == nil {
-			out.URL = resolved
-			return out, nil
+		feedBody, resolved, err := fetchSubscriptionURL(ctx, client, feed)
+		if err == nil {
+			if _, err := blogroll.ValidateFeedDocument(feedBody); err == nil && !seen[resolved] {
+				seen[resolved] = true
+				out.Candidates = append(out.Candidates, resolved)
+			}
+		}
+		if ctx.Err() != nil {
+			break
 		}
 	}
-	return out, errors.New("the website advertises feeds, but none could be fetched")
+	if len(out.Candidates) > 0 {
+		out.URL = out.Candidates[0]
+		return out, nil
+	}
+	if ctx.Err() != nil {
+		return out, ctx.Err()
+	}
+	return out, errors.New("the website advertises feeds, but none could be fetched and validated")
 }
 
 func handleSubscriptionsDiscover(w http.ResponseWriter, r *http.Request) {

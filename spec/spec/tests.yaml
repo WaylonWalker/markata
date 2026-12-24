@@ -894,8 +894,8 @@ auto_feeds:
   - name: "auto tag feeds"
     input:
       config:
-        feeds:
-          auto_tags:
+        auto_feeds:
+          tags:
             enabled: true
             slug_prefix: "tags"
             formats: { html: true, rss: true }
@@ -921,11 +921,10 @@ auto_feeds:
   - name: "auto category feeds"
     input:
       config:
-        feeds:
-          auto_categories:
+        auto_feeds:
+          categories:
             enabled: true
             slug_prefix: "category"
-            source_field: "category"
       posts:
         - { title: "Tech Post", category: "tech", published: true }
         - { title: "Life Post", category: "life", published: true }
@@ -937,17 +936,19 @@ auto_feeds:
   - name: "auto date archives"
     input:
       config:
-        feeds:
-          auto_date:
+        auto_feeds:
+          archives:
             enabled: true
-            slug_template: "{{ year }}/{{ month }}"
+            slug_prefix: "archive"
+            yearly_feeds: false
+            monthly_feeds: true
       posts:
         - { title: "Jan Post", date: "2024-01-15", published: true }
         - { title: "Feb Post", date: "2024-02-20", published: true }
     output:
       feeds_created:
-        - slug: "2024/01"
-        - slug: "2024/02"
+        - slug: "archive/2024/01"
+        - slug: "archive/2024/02"
 
 # =============================================================================
 # FEED TEMPLATES
@@ -1027,7 +1028,7 @@ syndication_feeds:
         filter: "True"
         formats: { rss: true }
       config:
-        feeds:
+        feed_defaults:
           syndication:
             max_items: 5
       posts_count: 20
@@ -1090,7 +1091,7 @@ json_feed:
         slug: "blog"
         formats: { json: true }
       config:
-        feeds:
+        feed_defaults:
           syndication:
             include_content: true
       posts:
@@ -1106,13 +1107,12 @@ feed_config_inheritance:
   - name: "feed inherits global defaults"
     input:
       config:
-        feeds:
-          defaults:
-            items_per_page: 15
-            formats:
-              html: true
-              rss: true
-              atom: false
+        feed_defaults:
+          items_per_page: 15
+          formats:
+            html: true
+            rss: true
+            atom: false
       feed_config:
         slug: "blog"
         filter: "True"
@@ -1127,9 +1127,8 @@ feed_config_inheritance:
   - name: "feed overrides items_per_page"
     input:
       config:
-        feeds:
-          defaults:
-            items_per_page: 10
+        feed_defaults:
+          items_per_page: 10
       feed_config:
         slug: "blog"
         filter: "True"
@@ -1141,13 +1140,12 @@ feed_config_inheritance:
     description: "Override one format, inherit others"
     input:
       config:
-        feeds:
-          defaults:
-            formats:
-              html: true
-              rss: true
-              atom: false
-              json: false
+        feed_defaults:
+          formats:
+            html: true
+            rss: true
+            atom: false
+            json: false
       feed_config:
         slug: "blog"
         filter: "True"
@@ -1162,11 +1160,10 @@ feed_config_inheritance:
   - name: "feed disables inherited format"
     input:
       config:
-        feeds:
-          defaults:
-            formats:
-              html: true
-              rss: true
+        feed_defaults:
+          formats:
+            html: true
+            rss: true
       feed_config:
         slug: "api"
         filter: "True"
@@ -1180,11 +1177,10 @@ feed_config_inheritance:
   - name: "feed inherits template defaults"
     input:
       config:
-        feeds:
-          defaults:
-            templates:
-              html: "custom-feed.html"
-              card: "custom-card.html"
+        feed_defaults:
+          templates:
+            html: "custom-feed.html"
+            card: "custom-card.html"
       feed_config:
         slug: "blog"
         filter: "True"
@@ -1196,11 +1192,10 @@ feed_config_inheritance:
   - name: "feed overrides single template"
     input:
       config:
-        feeds:
-          defaults:
-            templates:
-              html: "feed.html"
-              card: "card.html"
+        feed_defaults:
+          templates:
+            html: "feed.html"
+            card: "card.html"
       feed_config:
         slug: "featured"
         filter: "True"
@@ -1211,7 +1206,7 @@ feed_config_inheritance:
         card: "card.html"
 
   - name: "built-in defaults when no config"
-    description: "Use built-in defaults when no [markata-go.feeds.defaults] specified"
+    description: "Use built-in defaults when no [markata-go.feed_defaults] specified"
     input:
       config: {}
       feed_config:
@@ -1231,14 +1226,14 @@ feed_config_inheritance:
   - name: "auto_tags inherits and overrides"
     input:
       config:
-        feeds:
-          defaults:
-            items_per_page: 10
-            formats:
-              html: true
-              rss: true
-              atom: true
-          auto_tags:
+        feed_defaults:
+          items_per_page: 10
+          formats:
+            html: true
+            rss: true
+            atom: true
+        auto_feeds:
+          tags:
             enabled: true
             slug_prefix: "tags"
             formats: { atom: false }
@@ -1255,7 +1250,7 @@ feed_config_inheritance:
   - name: "syndication settings apply to all feeds"
     input:
       config:
-        feeds:
+        feed_defaults:
           syndication:
             max_items: 5
             include_content: true
@@ -1270,7 +1265,7 @@ feed_config_inheritance:
   - name: "feed overrides syndication max_items"
     input:
       config:
-        feeds:
+        feed_defaults:
           syndication:
             max_items: 20
       feed_config:
@@ -1503,9 +1498,8 @@ config_env_vars:
       env:
         MY_SSG_FEEDS_DEFAULTS_ITEMS_PER_PAGE: "25"
     output:
-      feeds:
-        defaults:
-          items_per_page: 25
+      feed_defaults:
+        items_per_page: 25
 
   - name: "env var boolean true values"
     input:
@@ -1586,23 +1580,20 @@ config_merge:
   - name: "objects deep merge"
     input:
       global_config:
-        feeds:
-          defaults:
-            formats:
-              html: true
-              rss: true
-      local_config:
-        feeds:
-          defaults:
-            formats:
-              atom: true
-    output:
-      feeds:
-        defaults:
+        feed_defaults:
           formats:
             html: true
             rss: true
+      local_config:
+        feed_defaults:
+          formats:
             atom: true
+    output:
+      feed_defaults:
+        formats:
+          html: true
+          rss: true
+          atom: true
 
   - name: "lists replace not append"
     input:
@@ -1640,20 +1631,17 @@ config_merge:
   - name: "explicit false not removed"
     input:
       global_config:
-        feeds:
-          defaults:
-            formats:
-              rss: true
+        feed_defaults:
+          formats:
+            rss: true
       local_config:
-        feeds:
-          defaults:
-            formats:
-              rss: false
-    output:
-      feeds:
-        defaults:
+        feed_defaults:
           formats:
             rss: false
+    output:
+      feed_defaults:
+        formats:
+          rss: false
 
   - name: "plugin defaults lowest priority"
     description: "Plugin-declared defaults are overridden by any config file"
@@ -1739,12 +1727,11 @@ config_validation:
     description: "Validation should apply feed_defaults before checking for missing formats"
     input:
       config:
+        feed_defaults:
+          formats:
+            html: true
+            rss: true
         feeds:
-          defaults:
-            formats:
-              html: true
-              rss: true
-        items:
           - slug: "blog"
             filter: "published == True"
             # No formats specified - should inherit from defaults
@@ -1756,12 +1743,11 @@ config_validation:
     description: "Warn only when neither defaults nor feed specify formats"
     input:
       config:
+        feed_defaults: {}
         feeds:
-          defaults: {}
-          items:
-            - slug: "blog"
-              filter: "published == True"
-              # No formats anywhere
+          - slug: "blog"
+            filter: "published == True"
+            # No formats anywhere
     output:
       warnings:
         - "feeds[0].formats: no output formats enabled"
@@ -1798,10 +1784,9 @@ config_cli:
   - name: "config get retrieves value"
     input:
       config:
-        feeds:
-          defaults:
-            items_per_page: 15
-      command: "config get feeds.defaults.items_per_page"
+        feed_defaults:
+          items_per_page: 15
+      command: "config get feed_defaults.items_per_page"
     output: "15"
 
   - name: "config get missing key"

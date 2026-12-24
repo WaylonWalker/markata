@@ -11,24 +11,77 @@ tags:
   - content
 ---
 
-# Markdown Features
 
-markata-go supports standard Markdown (CommonMark), GitHub Flavored Markdown (GFM) extensions, and several powerful additions like admonitions, wikilinks, and automatic table of contents generation. This guide covers everything you need to know about writing content in markata-go.
+markata-go supports standard Markdown (CommonMark), GitHub Flavored Markdown (GFM) extensions, and rich authoring additions including admonitions, wikilinks, hover cards, attribute syntax, automatic table of contents, footnotes, and image zoom.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to write rich Markdown with CommonMark, GFM tables/task lists, syntax-highlighted code blocks, `{.class #id}` attributes, `!!!` / `???` admonitions, `[[wikilinks]]`, hover cards, automatic TOCs, footnotes, and GLightbox image zoom.
+
+## Quick Start
+
+Combine standard Markdown with markata-go extensions in any `.md` file:
+
+```markdown
+## Release Notes {#releases}
+
+Read the [[configuration|Configuration Guide]] before upgrading.
+
+!!! tip "Fast builds"
+    Run `markata-go build --fast` during local authoring.
+
+![Architecture overview {data-zoomable}](/images/arch.png)
+```
+
+::: md-grid {data-columns="3" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-sparkles: Lucide icons
+
+Inline SVG icons, centered icon cards, and feature rows.
+
+[Lucide icons guide](/docs/guides/icons/)
+
+::::
+
+:::: md-card
+
+### :lucide-layout-grid: Containers & tabs
+
+Native Markdown tabs, responsive grids, cards, stats, and diagrams.
+
+[Native tabs](/docs/guides/markdown-containers/#native-tabs-no-web-awesome-required) · [Rich layouts](/docs/guides/markdown-containers/)
+
+::::
+
+:::: md-card
+
+### :lucide-milestone: Roads & timelines
+
+Scroll-drawn timelines and roadmaps in plain Markdown.
+
+[Roads guide](/docs/guides/roads/)
+
+::::
+
+:::
 
 ## Table of Contents
 
-- [Basic Markdown](#basic-markdown)
-- [Extended Markdown (GFM)](#extended-markdown-gfm)
-- [Code Blocks](#code-blocks)
-- [Attribute Syntax](#attribute-syntax)
-- [Admonitions](#admonitions)
-- [Wikilinks](#wikilinks)
-- [Hover Cards](#hover-cards)
-- [Table of Contents](#table-of-contents)
-- [Heading Anchors](#heading-anchors)
-- [Footnotes](#footnotes)
-- [Roads](/docs/guides/roads/) - scroll-drawn timelines and roadmaps (separate guide)
+Filter this table to jump to any Markdown feature:
 
+::: md-table
+
+| Feature | What it covers | Jump to |
+|---|---|---|
+| Core & GFM | Headings, lists, links, images, tables, searchable tables, task lists, autolinks | [Basic Markdown](#basic-markdown) · [Extended Markdown (GFM)](#extended-markdown-gfm) |
+| Typography & Blocks | Smart quotes, definition lists, CJK line breaks, figures, blockquote attribution | [Smart Quotes](#smart-quotes-typographer) · [Definition Lists](#definition-lists) · [Figures](#figures) · [Blockquote Attribution](#blockquote-attribution) |
+| Code & Attributes | Syntax highlighting, copy controls, terminal transcripts, `{.class #id}` syntax | [Code Blocks](#code-blocks) · [Attribute Syntax](#attribute-syntax) |
+| Callouts & Links | `!!!`/`???` admonitions, marginal asides, `[[wikilinks]]`, hover cards | [Admonitions](#admonitions) · [Wikilinks](#wikilinks) · [Hover Cards](#hover-cards) |
+| Navigation & Notes | Automatic TOC, heading anchor IDs, footnotes & inline footnotes | [Table of Contents](#table-of-contents-1) · [Heading Anchors](#heading-anchors) · [Footnotes](#footnotes) |
+| Media | GLightbox zoom, per-image/post/site toggles, galleries, keyboard & touch | [Image Zoom / Lightbox](#image-zoom-lightbox) |
+
+:::
 
 ---
 
@@ -244,6 +297,46 @@ multiple lines in the source.</p>
 
 <p><a href="https://example.com"><img src="/images/photo.jpg" alt="Clickable image"></a></p>
 ```
+
+#### Dropper-hosted STL models
+
+Use Markdown image syntax for an STL file hosted by a trusted Dropper domain:
+
+```markdown
+![Bracket](https://dropper.waylonwalker.com/file/bracket.stl)
+```
+
+Markata renders a WebP poster from Dropper's 3D preview API. Select the poster
+to load an interactive browser viewer in the page. Drag to tumble freely
+without pole locking, or use the arrow keys to rotate. The view cube snaps to
+six faces and eight isometric corners. Dragging the cursor down tilts the
+camera upward; dragging up tilts it downward, following CAD conventions. Choose
+SolidWorks, Fusion, Blender, Tinkercad, or Web / Three.js navigation below the
+viewer, then expand **Help** to see its mouse chords and the active chord. Use
+**Home** to restore the isometric view. The stage overlay provides **Fit**,
+**Full screen**, and **Close**; press **F** to frame the model.
+Scroll or press **+**/**−** to zoom; press **0** for isometric, **1** for front,
+**2** for top, or **3** for right. Dropper must allow the page origin through CORS so
+the browser can fetch the model. The
+site build and editor preview use the same rendering for Dropper models.
+
+For ordinary site assets, use the published URL, for example
+`![Bracket](/assets/models/bracket.stl)` for a file in
+`static/assets/models/bracket.stl` (or the configured `assets_dir`). Relative
+URLs such as `./bracket.stl` resolve relative to the published page. Direct
+HTTP(S) model URLs also work when the remote server permits CORS. These
+sources load on click without a Dropper poster or cross-origin credentials.
+The file must be available at the published URL. In the Go workspace editor,
+root-relative model URLs read from the configured asset directory through an
+authenticated, sandbox-preserving bridge (64 MiB maximum per model).
+Page-relative model URLs use the active post's known published slug; use a
+root-relative URL for an unsaved draft with no known slug. Readers without
+JavaScript see a link to the original model file.
+
+STL (`.stl`) is the only enabled model format. Images of other model formats,
+such as `.3mf`, `.obj`, or `.step`, stay ordinary images until a bundled viewer
+adapter supports them. The viewer downloads its Three.js files from your own
+site only when a reader opens a model, so pages without models load no 3D code.
 
 ### Unordered Lists
 
@@ -471,6 +564,12 @@ numeric values sort numerically, and empty cells stay at the end. The sorting
 controls are keyboard accessible. The small sorting script is loaded only on
 pages that contain a header table.
 
+On pages without a sidebar, tables grow wider than the text column, up to
+1200px or the window width. On wide screens with a docs sidebar or table of
+contents, tables stay inside the text column so they never cover the
+navigation. There, headers wrap between words. A table that still does not
+fit scrolls sideways inside the column, not the whole page.
+
 **Input:**
 
 ```markdown
@@ -528,6 +627,30 @@ pages that contain a header table.
 | `\|:---\|` | Left (explicit) |
 | `\|:---:\|` | Center |
 | `\|---:\|` | Right |
+
+#### Searchable tables
+
+Wrap one regular Markdown table in `md-table` to add a search field,
+column selector, clear button, and visible row count. Search is case-insensitive
+substring matching within cells, optionally limited to a column. Existing sorting
+works on all rows and does not clear the search. With no JavaScript all rows remain
+visible, and printing includes all rows. Use one direct table per container;
+merged cells and multiple tables are not supported by the enhancement.
+Sites with custom CSS purge attribute allowlists should retain
+`data-markata-table-search` and `data-markata-search-hidden`.
+This is local reader-side state, not a change to the article or live data.
+
+````markdown
+::: md-table
+
+| Service | Latency | Status |
+| --- | ---: | --- |
+| API | 24 ms | Passing |
+| Database | 12 ms | Passing |
+| Worker | 250 ms | Failing |
+
+:::
+````
 
 ### Strikethrough
 
@@ -935,18 +1058,26 @@ anchor = false  # default: false (use heading_anchors plugin instead)
 ### Code copy controls (progressive enhancement)
 
 On pages containing code blocks, the default theme can add a compact **Copy**
-button, and a language label when the fence specifies a language. The controls
-reuse the existing palette-aware Chroma styling and don't require another
-highlighter. Markata only loads the small enhancement script on code-bearing
-pages; partial-page navigations initialize new blocks once, without duplicate
-buttons. Mermaid diagrams are excluded.
+button, a language label, and an optional filename. The controls reuse the
+palette-aware Chroma styling and don't require another highlighter. Mermaid,
+Chart.js, and CSV fences keep their plugin-specific rendering.
 
-The fenced source remains native `<pre><code>` HTML without JavaScript.
-Clipboard actions require the browser's permission or a secure context; if
-automatic copying isn't available, the control selects the code so readers can
-copy it manually. Controls are omitted from copied rich post content.
+Add a title after the language to show a filename or terminal label:
 
+````markdown
+```bash title="Terminal"
+markata build
+```
 
+```go title="main.go"
+package main
+```
+````
+
+The title is optional. Shell fences use **Terminal** by default. The code stays
+readable without JavaScript; the copy control appears when the enhancement
+script loads. If clipboard access is unavailable, the control selects the code
+so readers can copy it manually.
 
 Fenced code blocks support syntax highlighting for many languages.
 
@@ -968,6 +1099,33 @@ No syntax highlighting applied
 No syntax highlighting applied
 </code></pre>
 ```
+
+### Recorded terminal transcripts
+
+Wrap separate command and output fences in `md-terminal` for an authored
+execution report with a compact header. The optional `data-label` names the
+step; `data-exit-code` accepts decimal integers from 0 to 255 and
+`data-duration-ms` accepts decimal milliseconds from 0 to 4294967295.
+Missing or invalid values are omitted, not replaced with zero.
+The renderer does not execute, verify or replay the command. Include only
+actual recorded metadata; strip terminal control sequences and secrets from
+the pasted output before publishing. Normal code-copy controls remain separate
+for each fence; existing collapsible admonitions can group longer logs.
+
+~~~~markdown
+::: md-terminal {data-label="Unit tests" data-exit-code="1" data-duration-ms="1234"}
+
+```bash title="Command"
+go test ./...
+```
+
+```text title="Output"
+FAIL  example/pkg
+exit status 1
+```
+
+:::
+~~~~
 
 ### Syntax Highlighting
 
@@ -2344,16 +2502,6 @@ Here's an inline footnote.^[This is the footnote content inline.]
 
 ---
 
-## See Also
-
-- [[templates-guide|Templates]] - Using TOC and content in templates
-- [[advanced-usage|Advanced Usage]] - Advanced admonition customization
-- [[dynamic-content|Dynamic Content]] - Using Jinja in Markdown
-- [[frontmatter-guide|Frontmatter]] - Frontmatter fields and metadata
-- [[configuration-guide|Configuration]] - Markdown configuration options
-
----
-
 ## Image Zoom / Lightbox
 
 markata-go supports optional image zoom functionality using GLightbox. When enabled, users can click/tap images to view them in a full-screen lightbox with support for mobile gestures, keyboard navigation, and gallery mode.
@@ -2499,3 +2647,31 @@ img.glightbox {
 - JavaScript and CSS for GLightbox are only loaded on pages that have zoomable images
 - When using CDN (default), files are loaded from jsDelivr
 - The library is ~11KB gzipped, loaded asynchronously
+
+---
+
+## See Also
+
+::: md-grid {data-columns="2" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-file-code: Templates & dynamic content
+
+Use TOC and rendered content in templates, or evaluate Jinja in Markdown.
+
+[[templates-guide|Templates]] · [[dynamic-content|Dynamic Content]] · [[advanced-usage|Advanced Usage]]
+
+::::
+
+:::: md-card
+
+### :lucide-settings: Metadata & configuration
+
+Configure Markdown extensions, frontmatter metadata, and site-wide defaults.
+
+[[frontmatter-guide|Frontmatter]] · [[configuration-guide|Configuration]]
+
+::::
+
+:::

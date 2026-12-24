@@ -10,9 +10,23 @@ tags:
   - optimization
 ---
 
-# Resource Hints
 
-The Resource Hints plugin automatically generates and injects resource hints (`dns-prefetch`, `preconnect`, `preload`, `prefetch`) into your HTML pages to improve performance.
+Automatically generate and inject browser **resource hints** (`dns-prefetch`, `preconnect`, `preload`, `prefetch`) into your HTML pages to speed up external font, CDN, and asset loading.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to configure `[markata-go.resource_hints]` and `[[markata-go.resource_hints.domains]]`, understand page-specific auto-detection, exclude domains, measure performance impact, and troubleshoot missing hints.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Setup & Detection | Overview, page-specific auto-detection, `[markata-go.resource_hints]` config, hint types | [Overview](#overview) · [Page-Specific Hints](#page-specific-hints) · [Configuration](#configuration) · [Hint Types](#hint-types) |
+| Tuning & Output | Excluding domains, performance impact, best practices, example HTML output | [Excluding Domains](#excluding-domains) · [Performance Impact](#performance-impact) · [Best Practices](#best-practices) · [Example Output](#example-output) |
+| Advanced & Help | Troubleshooting, advanced usage, migrating from site-wide hints | [Troubleshooting](#troubleshooting) · [Advanced Usage](#advanced-usage) · [Migration from Site-Wide Hints](#migration-from-site-wide-hints) |
+
+:::
 
 ## Overview
 
@@ -51,7 +65,7 @@ As of the latest version, each page gets resource hints **only for external doma
 Add resource hints configuration to your `markata.toml`:
 
 ```toml
-[resource_hints]
+[markata-go.resource_hints]
 # Enable/disable resource hints generation (default: true)
 enabled = true
 
@@ -66,11 +80,11 @@ exclude_domains = [
 ]
 
 # Manually configure hints for specific domains
-[[resource_hints.domains]]
+[[markata-go.resource_hints.domains]]
 domain = "cdn.jsdelivr.net"
 hint_types = ["dns-prefetch"]
 
-[[resource_hints.domains]]
+[[markata-go.resource_hints.domains]]
 domain = "fonts.googleapis.com"
 hint_types = ["preconnect"]
 crossorigin = "anonymous"
@@ -83,7 +97,7 @@ crossorigin = "anonymous"
 Performs DNS lookup in advance with minimal overhead. Good for third-party resources.
 
 ```toml
-[[resource_hints.domains]]
+[[markata-go.resource_hints.domains]]
 domain = "cdn.jsdelivr.net"
 hint_types = ["dns-prefetch"]
 ```
@@ -99,7 +113,7 @@ hint_types = ["dns-prefetch"]
 Establishes full connection (DNS + TCP + TLS handshake). Higher overhead but faster when resource is actually needed.
 
 ```toml
-[[resource_hints.domains]]
+[[markata-go.resource_hints.domains]]
 domain = "fonts.googleapis.com"
 hint_types = ["preconnect"]
 crossorigin = "anonymous"
@@ -118,7 +132,7 @@ crossorigin = "anonymous"
 Fetches specific resources early. Requires the `as` attribute.
 
 ```toml
-[[resource_hints.domains]]
+[[markata-go.resource_hints.domains]]
 domain = "fonts.gstatic.com"
 hint_types = ["preload"]
 as = "font"
@@ -135,7 +149,7 @@ crossorigin = "anonymous"
 Low-priority fetch for future navigation.
 
 ```toml
-[[resource_hints.domains]]
+[[markata-go.resource_hints.domains]]
 domain = "next-page-cdn.com"
 hint_types = ["prefetch"]
 ```
@@ -149,7 +163,7 @@ hint_types = ["prefetch"]
 If you have pages with many external links (blogroll, reader page), exclude those domains from auto-detection:
 
 ```toml
-[resource_hints]
+[markata-go.resource_hints]
 exclude_domains = [
     "reader.waylonwalker.com",  # Don't generate hints for blogroll links
     "twitter.com",              # Social media often not critical
@@ -188,7 +202,7 @@ Pages like blogrolls or RSS readers may have hundreds of external links. These d
 Low overhead, good for any external resource:
 
 ```toml
-[[resource_hints.domains]]
+[[markata-go.resource_hints.domains]]
 domain = "cdn.jsdelivr.net"
 hint_types = ["dns-prefetch"]
 ```
@@ -198,11 +212,11 @@ hint_types = ["dns-prefetch"]
 Limit to 3-5 per page:
 
 ```toml
-[[resource_hints.domains]]
+[[markata-go.resource_hints.domains]]
 domain = "fonts.googleapis.com"
 hint_types = ["preconnect"]
 
-[[resource_hints.domains]]
+[[markata-go.resource_hints.domains]]
 domain = "cdn.critical-resource.com"
 hint_types = ["preconnect"]
 ```
@@ -210,7 +224,7 @@ hint_types = ["preconnect"]
 ### 3. Exclude Blogroll/Reader Links
 
 ```toml
-[resource_hints]
+[markata-go.resource_hints]
 exclude_domains = ["reader.waylonwalker.com"]
 ```
 
@@ -277,7 +291,7 @@ grep -c 'rel="dns-prefetch"' output/archive/index.html
 3. Consider disabling auto-detection for specific content types
 
 ```toml
-[resource_hints]
+[markata-go.resource_hints]
 exclude_domains = [
     "reader.waylonwalker.com",
     "blogroll.example.com",
@@ -302,7 +316,7 @@ exclude_domains = [
 2. Consider disabling auto-detection:
 
 ```toml
-[resource_hints]
+[markata-go.resource_hints]
 auto_detect = false
 ```
 
@@ -318,14 +332,14 @@ auto_detect = false
 
 ```toml
 # Option 1: Auto-detect only
-[resource_hints]
+[markata-go.resource_hints]
 auto_detect = true
 
 # Option 2: Manual only
-[resource_hints]
+[markata-go.resource_hints]
 auto_detect = false
 
-[[resource_hints.domains]]
+[[markata-go.resource_hints.domains]]
 domain = "cdn.example.com"
 hint_types = ["dns-prefetch"]
 ```
@@ -337,7 +351,7 @@ hint_types = ["dns-prefetch"]
 Some domains benefit from multiple hint types:
 
 ```toml
-[[resource_hints.domains]]
+[[markata-go.resource_hints.domains]]
 domain = "fonts.googleapis.com"
 hint_types = ["dns-prefetch", "preconnect"]
 ```
@@ -353,7 +367,7 @@ This generates both:
 For resources requiring CORS:
 
 ```toml
-[[resource_hints.domains]]
+[[markata-go.resource_hints.domains]]
 domain = "fonts.gstatic.com"
 hint_types = ["preconnect"]
 crossorigin = "anonymous"
@@ -369,7 +383,7 @@ Generates:
 For specific resource types:
 
 ```toml
-[[resource_hints.domains]]
+[[markata-go.resource_hints.domains]]
 domain = "cdn.example.com"
 hint_types = ["preload"]
 as = "font"

@@ -1,0 +1,347 @@
+---
+title: "Render Markdown in Python and FastAPI"
+description: "Use Markata's renderer with feature signals and bundled CSS and JavaScript"
+date: 2026-10-27
+published: true
+tags:
+  - documentation
+  - python
+  - markdown
+---
+
+Render Markata Markdown directly from **Python and FastAPI** using the bundled Go renderer—complete with feature signals, conditional CSS/JS assets, and appearance controls.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to install the `markata` wheel, render complete or fragment HTML with feature signals, serve bundled assets separately, reuse appearance controls, and understand the CLI protocol and offline icon size.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Python & FastAPI API | Fragments and signals, serving assets separately, scope and trusted content | [Fragments and signals](#fragments-and-signals) · [Serve assets separately](#serve-assets-separately) · [Scope and trusted content](#scope-and-trusted-content) |
+| Protocol & Assets | CLI protocol, appearance controls, installation size and offline icons | [CLI protocol](#cli-protocol) · [Reuse the site's appearance controls](#reuse-the-sites-appearance-controls) · [Installation size and offline icons](#installation-size-and-offline-icons) |
+
+:::
+
+Install the official Go-based `markata` wheel containing this API (available with
+the release that includes this feature):
+
+```bash
+uv add markata fastapi uvicorn
+```
+
+Render a complete response with conditional CSS and JavaScript inlined:
+
+```python
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
+from markata import render_async
+
+app = FastAPI()
+
+@app.get("/", response_class=HTMLResponse)
+async def index():
+    result = await render_async("# Hello\n\n!!! note\n    Rendered by Markata.", inline_assets=True)
+    return HTMLResponse(result.document(title="My app"))
+```
+
+`render()` offers the same options for synchronous applications. Both use the
+existing Go Markdown renderer shipped inside the Python wheel. Each call launches
+one process, so cache repeated content in your application. `render_async()` uses
+async subprocess I/O, terminates the process on timeout or cancellation, and does
+not block the ASGI event loop. `timeout` defaults to 30 seconds. Failures raise
+`markata.RenderError`.
+
+## Fragments and signals
+
+```python
+from markata import render
+
+result = render("```go\nfmt.Println(42)\n```", inline_assets=True)
+print(result.html)              # Article markup
+print(result.features)          # code, admonitions, roads, mermaid, chartjs, ...
+print(result.head_html)         # Ordered style tags
+print(result.feature_head_html) # Only styles specific to this fragment
+print(result.body_end_html)     # Ordered scripts
+```
+
+In an existing layout, insert `head_html` into the head, `html` inside an
+`<article class="post-content">`, and `body_end_html` after the article. These
+strings contain generated HTML; use the appropriate trusted-markup mechanism in
+your template engine. `document(title="...", lang="en")` creates that layout for
+you and escapes the title and language.
+
+`feature_head_html` returns only conditional styles, without the shared variables,
+main, and component styles. The renderer returns core theme CSS plus only the optional assets the content
+requires. Mermaid and Chart.js use Markata's vendored browser libraries; inline
+mode includes them too, without CDN requests. Inlining diagrams can make a
+response considerably larger. `external_urls` identifies any external browser
+dependencies; for the currently supported bundled features it is empty. Authored
+images and links still refer to their authored URLs.
+
+Core theme CSS includes global styles. For an application with its own design,
+select the assets you want from `result.assets` and supply compatible CSS variables
+and `.post-content` styling. This API does not configure a site's theme palette.
+
+## Serve assets separately
+
+The default `inline_assets=False` emits links under `/markata-assets`, or your
+`asset_base`. Each asset is a dictionary containing `id`, `kind`, `placement`,
+and `content` (or `url` for external assets). Asset IDs are suitable for caching
+and deduplication; scripts must keep their manifest order.
+
+A small app can precompute its content and serve the bundled assets directly:
+
+```python
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse, Response
+from markata import render
+
+app = FastAPI()
+page = render("# Example\n\n```python\nprint('hello')\n```", asset_base="/md-assets")
+assets = {asset["id"]: asset for asset in page.assets if "content" in asset}
+
+@app.get("/md-assets/{asset_id:path}")
+def asset(asset_id: str):
+    item = assets.get(asset_id)
+    if item is None:
+        raise HTTPException(status_code=404)
+    media_type = "text/css" if item["kind"] == "style" else "text/javascript"
+    return Response(item["content"], media_type=media_type)
+
+@app.get("/", response_class=HTMLResponse)
+def index():
+    return page.document(title="Example")
+```
+
+For multiple pages, combine their bundled assets by ID and retain each page's
+ordered generated initialization scripts. Generated chart IDs are local to one
+render result: render all Markdown for a document together. Do not deduplicate
+generated scripts across unrelated results. If browser content is replaced after
+page load, the application must execute its initialization scripts; simply
+assigning `innerHTML` does not execute them.
+
+## Scope and trusted content
+
+### Embed an experimental Kubernetes lab
+
+`render()`, `render_async()`, and `RendererPool.render()` accept
+`kubernetes_labs="off"|"static"|"interactive"`; omission means `off`, and
+invalid values raise `ValueError`. Static mode produces read-only, script-free
+lab output. Interactive mode requires explicit reader activation; it is a fixed
+simulation, not access to a real cluster. Neither enabled mode resolves authored
+`source` declarations. Invalid fences return safe diagnostics and
+`features["kubernetes_labs_error"]`, not a partially live lab.
+
+This complete embedding host renders a linked lab and serves the reusable
+appearance export under the same `asset_base`. Save it as `app.py` and run
+`uvicorn app:app`. No site build or CDN is needed:
+
+````python
+import base64
+import hashlib
+import mimetypes
+import re
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse, Response
+from markata import appearance, render
+
+app = FastAPI()
+asset_base = "/markata-assets"
+presentation = appearance(asset_base=asset_base)
+source = """```k8s-cluster
+name: demo
+fixture: selector-match
+```
+
+```k8s-view
+cluster: demo
+```
+"""
+page = render(source, kubernetes_labs="interactive", asset_base=asset_base)
+document = page.document(title="Fixed simulation", appearance=presentation)
+
+def hashes(tag):
+    contents = re.findall(r"<" + tag + r"\b[^>]*>(.*?)</" + tag + ">",
+                          document, flags=re.DOTALL)
+    return " ".join("'sha256-" + base64.b64encode(
+        hashlib.sha256(content.encode("utf-8")).digest()).decode("ascii") + "'"
+        for content in contents if content)
+
+csp = ("default-src 'none'; base-uri 'none'; connect-src 'none'; "
+       "script-src 'self' " + hashes("script") + "; "
+       "style-src 'self' " + hashes("style") + "; "
+       "font-src 'self'; img-src 'self'")
+
+@app.get(asset_base + "/{asset_id:path}")
+def asset(asset_id: str):
+    content = presentation.assets.get(asset_id)
+    if content is None:
+        raise HTTPException(status_code=404)
+    media_type = mimetypes.guess_type(asset_id)[0] or "application/octet-stream"
+    return Response(content, media_type=media_type)
+
+@app.get("/", response_class=HTMLResponse)
+def index():
+    return HTMLResponse(document, headers={"Content-Security-Policy": csp})
+````
+
+The result preserves `<div data-markata-k8s-scope>` around the lab; keep this
+explicit scope root when mounting `page.html`. `page.head_html` and
+`page.body_end_html` supply ordered styles and module scripts. The appearance
+export contains `assets/kubernetes-lab/article.css`, `article.mjs`, `engine.mjs`,
+and `LICENSES.txt`, but does not eagerly load them. Serve `.mjs` with a JavaScript
+MIME type and preserve notices. Manifest `kind: "resource"` entries are files
+to serve, **not** script tags.
+
+Before removing a scope or replacing its children, await disposal and surface
+cleanup errors; do not replace the content after a failed disposal:
+
+```javascript
+async function replaceMarkdown(container, nextHTML) {
+  for (const root of container.querySelectorAll('[data-markata-k8s-scope]')) {
+    if (globalThis.markataKubernetesLabs) {
+      await globalThis.markataKubernetesLabs.dispose(root);
+    }
+  }
+  container.innerHTML = nextHTML;
+}
+```
+
+Also load the new result's ordered asset tags; `innerHTML` alone does not
+execute scripts. Handle a rejected replacement promise with the host's visible
+error UI. `appearance_bridge=True` performs disposal before its own replacements.
+
+Keep scope roots flat: never wrap one renderer scope inside another or add a
+scope marker to an individual scene. `dispose(root)` retires only that exact
+root; it never recurses into descendants. Starting, running and draining labs
+share the two-live-engine limit in a root. Three question views can share that
+root, but the third Start reports capacity until Reset confirms cleanup of
+another engine; a completed Job alone does not release its slot.
+
+Sanitizers used with published interactive article fragments must preserve
+`markata-k8s-job` and `markata-k8s-cronjob` alongside the other lab components.
+Both need `data-cluster`, `data-fixture`, `data-operation`, renderer-owned
+control/evidence markers, classes, text and accessibility attributes. Job also
+uses `data-outcome`, `data-completions`, `data-parallelism`, `data-backoff-limit`.
+CronJob uses `data-schedule`, `data-suspend`, `data-deadline`, `data-missed`,
+`data-runs`, `data-success-history`, `data-failure-history`, `data-outcome`.
+Preserve `data-markata-k8s-scope` on the one outer root only. This allowlist
+does not enable a fence that an adapter does not support; its unsupported-fence
+diagnostic remains authoritative. Never allow authored event handlers or
+`data-engine-url`. See the [host contract](../../spec/spec/KUBERNETES_LABS.md)
+for the complete interactive and separate static sanitizer surfaces.
+
+The linked example uses `script-src 'self'` for module/engine loads and
+`connect-src 'none'` for the simulation. For `inline_assets=True`, hash each
+lab asset's **exact decoded `content` bytes**, or apply a nonce to every emitted
+style/module tag; keep the engine before the article module. Neither mode needs
+`'unsafe-inline'`, `'unsafe-eval'`, blob URLs, COOP/COEP, or lab WebAssembly.
+An iframe needs `sandbox="allow-scripts"`; opaque-origin linked modules need
+CORS, so inline modules may be simpler. The host's own Go/WASM worker needs its
+separate worker/WASM CSP policy. These are lab requirements, not a guarantee
+about unrelated authored links, images, or other rendering features.
+
+Supported: Markata's Markdown extensions, syntax highlighting, containers,
+admonitions, Mermaid, Chart.js, roads, sortable tables, and opt-in checklists. Rendering does not run a site build;
+site-dependent link resolution, embeds, image transforms, and other lifecycle
+plugins are outside this API.
+
+Raw authored HTML is disabled by default. In that mode, container attribute
+blocks also drop event handlers, `style`, and script URLs (see
+[Markdown containers](markdown-containers.md#classes-and-attributes)). Set
+`unsafe=True` only for trusted content. Rich Markdown output is **not an HTML
+sanitizer**; sanitize untrusted
+content using your application's policy. Inline styles and scripts also require
+a compatible Content Security Policy. Applications with strict CSP should serve
+assets themselves and apply their own nonce/hash policy to initialization scripts.
+
+## CLI protocol
+
+The Python API uses the same machine-readable interface available to other languages:
+
+```bash
+printf '# Hello\n' | markata render --json --inline-assets
+```
+
+Without `--json`, `markata render` emits just the HTML fragment. `--unsafe` enables
+raw HTML; `--asset-base /static/markdown` changes linked bundled asset URLs. This
+command reads stdin without discovering a site configuration or writing files.
+
+## Reuse the site's appearance controls
+
+Load the catalog once when the application starts:
+
+```python
+from markata import appearance, render_async
+
+presentation = appearance(asset_base="/markata-assets")
+result = await render_async("# Hello", inline_assets=True)
+html = result.document(appearance=presentation, palette="ayu-dark", mode="dark")
+```
+
+`presentation.picker_html` contains the site's appearance controls. Insert
+`presentation.controls_head_html` in the host page's head and `presentation.body_end_html`
+after its content. Serve `presentation.assets` through exact path lookup.
+`controls_head_html` omits site page-layout styles. Complete preview documents
+use `head_html` internally. Each asset value is bytes. Use CSS, JavaScript, or WOFF2 response types as appropriate.
+The asset base also applies to font URLs. No site build or filesystem writes occur.
+
+The controls reuse the site's palette, aesthetic, font, size, and loading catalogs.
+`document()` now uses site article wrappers. Set `mode`, `palette`, `aesthetic`,
+`fontpack`, and `text_size` to select appearance. Unknown catalog values raise
+`ValueError`. Lucide shortcodes render through Markata's existing icon implementation.
+
+For an isolated preview iframe, set `appearance_bridge=True`. The parent can send
+`{type: "appearance", attributes: {...}}` with `data-theme`, `data-palette`,
+`data-aesthetic`, `data-fontpack`, and `data-text-size` choices. The bridge accepts
+messages from its parent and validates values against the catalogs. Keep the
+iframe sandboxed with `allow-scripts` and without `allow-same-origin`.
+
+For live edits, the parent can also send `{"type": "markdown-render", "html":
+"...", "feature_head_html": "...", "body_end_html": "..."}`. The bridge replaces
+`.post-content`, updates render-specific styles, loads new feature scripts once,
+runs generated scripts, and dispatches `view-transition-complete`. It does not
+replay `DOMContentLoaded`. The host can therefore keep shared preview stylesheets
+loaded between renders.
+
+The [single-file editor example](https://github.com/WaylonWalker/markata/blob/main/examples/fastapi_editor.py)
+contains CodeMirror and application behavior. Markata supplies its preview document,
+icons, appearance picker, and assets. Applications must explicitly enable
+`unsafe=True` to render authored HTML and style blocks.
+
+## Installation size and offline icons
+
+The renderer retains the full pinned `lucide-static` 1.48.0 catalog for offline icon shortcodes.
+This provides consistent icon availability without downloads or a configurable subset.
+
+`render()`, `render_async()`, `RendererPool.render()` and `markata render` expand
+`:lucide-name:` shortcodes themselves, so applications do not need their own
+icon pass or icon data. `Launch :lucide-rocket: now` renders as inline SVG:
+
+```html
+<p>Launch <span class="icon" data-icon="lucide/rocket" aria-hidden="true" …><svg class="lucide lucide-rocket" …>…</svg></span> now</p>
+```
+
+Unknown icon names are left as written.
+The catalog contains 2,118 SVG files: 1,026,506 source bytes, or approximately 0.98 MiB.
+Compressing their concatenated bytes with gzip produces approximately 97 KiB.
+These asset measurements do not measure the catalog's exact contribution to a compiled binary or wheel.
+A stripped Linux amd64 CLI built with Go 1.26.3 measured approximately 66 MiB before wheel compression.
+The complete CLI also contains themes, fonts, browser libraries, and build features.
+Wheel sizes vary by operating system and architecture.
+
+Lucide's ISC and derived Feather MIT notices remain embedded in the binary.
+Wheels also provide readable notices in `markata-<version>.dist-info/licenses/lucide.txt`.
+
+An installed POSIX binary with its executable bit preserved can render from read-only site-packages.
+Rendering does not require permission changes in that installation.
+If another installer removes the executable bit, reinstall the official wheel with executable permissions.
+The permission-repair fallback needs permission to change the binary's mode.
+
+Each Python render call starts a subprocess. The measured benchmark post took approximately 137 ms through the Python API.
+For frequent live edits, use the persistent Go workbench instead of starting a subprocess for every request.
+See [integration benchmarks](/docs/guides/renderer-integration-benchmarks/) for timing boundaries and reproduction commands.

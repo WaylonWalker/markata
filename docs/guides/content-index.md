@@ -8,7 +8,11 @@ tags:
   - content-index
 ---
 
-# Content Index
+
+Emit a compact, stable **`content-index.json`** metadata index during builds—without article bodies—for fast external search, scripts, and tooling.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to enable `[markata-go.content_index]` and read the resolved metadata fields from `content-index.json`.
 
 Markata can write one compact JSON file with the metadata it resolved during a
 build. It does not include article bodies.

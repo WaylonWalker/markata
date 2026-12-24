@@ -42,46 +42,34 @@ func triageFuzzyPick(q triageQuestion, options []string) (string, error) {
 	return options[index], nil
 }
 
+// triageIntakeOptionLabels explains each fixed intake choice in the picker.
+var triageIntakeOptionLabels = map[string]map[string]string{
+	triageKeyCategory: {
+		triageCategoryPost:    "Debug or enhance an existing Markdown post",
+		triageCategoryLint:    "Find content errors in a post or the whole site",
+		triageCategoryGeneral: "Troubleshoot Markata or its configuration",
+	},
+	triageKeyScope: {
+		triageScopePost: "Lint a specific Markdown post",
+		triageScopeSite: "Lint the whole site",
+	},
+	triageKeyAction: {
+		triageActionDebug:   "Fix a broken post feature or renderer error",
+		triageActionEnhance: "Add a chart, road, diagram, or other feature",
+		triageActionReview:  "Evaluate existing Markdown and structure",
+	},
+	triageKeyFeature: {
+		triageFeatureChart:    "Chart data, syntax, axes, or rendering",
+		triageFeatureRoad:     "Timeline, milestones, or static progress",
+		triageFeatureMermaid:  "Diagram syntax or rendering",
+		triageFeatureMarkdown: "Formatting, tables, and other Markdown",
+		triageFeatureOther:    "Another post feature",
+	},
+}
+
 func triageIntakeOptionLabel(q triageQuestion, option string) string {
-	switch q.key {
-	case "category":
-		switch option {
-		case "post":
-			return "post — Debug or enhance an existing Markdown post"
-		case "lint":
-			return "lint — Find content errors in a post or the whole site"
-		case "general":
-			return "general — Troubleshoot Markata or its configuration"
-		}
-	case "scope":
-		switch option {
-		case "post":
-			return "post — Lint a specific Markdown post"
-		case "site":
-			return "site — Lint the whole site"
-		}
-	case "action":
-		switch option {
-		case "debug":
-			return "debug — Fix a broken post feature or renderer error"
-		case "enhance":
-			return "enhance — Add a chart, road, diagram, or other feature"
-		case "review":
-			return "review — Evaluate existing Markdown and structure"
-		}
-	case "feature":
-		switch option {
-		case "chart":
-			return "chart — Chart data, syntax, axes, or rendering"
-		case "road":
-			return "road — Timeline, milestones, or static progress"
-		case "mermaid":
-			return "mermaid — Diagram syntax or rendering"
-		case "markdown":
-			return "markdown — Formatting, tables, and other Markdown"
-		case "other":
-			return "other — Another post feature"
-		}
+	if description, ok := triageIntakeOptionLabels[q.key][option]; ok {
+		return option + " — " + description
 	}
 	// Post paths remain visually identical to the values included in the
 	// handoff, which makes substring/fuzzy matching predictable.
@@ -90,7 +78,7 @@ func triageIntakeOptionLabel(q triageQuestion, option string) string {
 
 func triageIsMarkdown(path string) bool {
 	ext := strings.ToLower(filepath.Ext(path))
-	return ext == ".md" || ext == ".markdown"
+	return ext == markdownShortExtension || ext == markdownExtension
 }
 
 // triageMarkdownCandidates returns *filenames only*. It neither parses site
@@ -106,80 +94,119 @@ func triageIsRepositoryMeta(name string) bool {
 	return false
 }
 
+// Content folders searched for post candidates, and directory names never
+// entered while walking them.
+var (
+	triageContentRoots   = strings.Fields("posts pages docs content src/posts src/pages src/content")
+	triageExcludedDirSet = triageStringSet(strings.Fields(".git .markata .markata-cache node_modules vendor dist build output static __pycache__"))
+)
+
+func triageStringSet(values []string) map[string]bool {
+	set := make(map[string]bool, len(values))
+	for _, value := range values {
+		set[value] = true
+	}
+	return set
+}
+
+// triagePostCandidates collects unique, site-relative, slash-separated
+// Markdown paths up to triageMaxPostCandidates.
+type triagePostCandidates struct {
+	siteRoot string
+	paths    []string
+	seen     map[string]bool
+}
+
+func (c *triagePostCandidates) full() bool { return len(c.paths) >= triageMaxPostCandidates }
+
+func (c *triagePostCandidates) add(path string) {
+	rel, err := filepath.Rel(c.siteRoot, path)
+	if err != nil || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || rel == ".." {
+		return
+	}
+	rel = filepath.ToSlash(rel)
+	if len(rel) <= triageMaxPostBytes && !c.seen[rel] {
+		c.seen[rel] = true
+		c.paths = append(c.paths, rel)
+	}
+}
+
 func triageMarkdownCandidates(siteRoot string) []string {
 	if siteRoot == "" {
 		return nil
 	}
-	roots := []string{"posts", "pages", "docs", "content", "src/posts", "src/pages", "src/content"}
-	excluded := map[string]bool{
-		".git": true, ".markata": true, ".markata-cache": true,
-		"node_modules": true, "vendor": true, "dist": true,
-		"build": true, "output": true, "static": true,
-		"__pycache__": true,
+	candidates := &triagePostCandidates{
+		siteRoot: siteRoot,
+		paths:    make([]string, 0, 256),
+		seen:     make(map[string]bool),
 	}
-	paths := make([]string, 0, 256)
-	seen := make(map[string]bool)
-	add := func(path string) {
-		rel, err := filepath.Rel(siteRoot, path)
-		if err != nil || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || rel == ".." {
-			return
-		}
-		rel = filepath.ToSlash(rel)
-		if len(rel) <= 512 && !seen[rel] {
-			seen[rel] = true
-			paths = append(paths, rel)
-		}
-	}
-
-	// Include root-level Markdown posts without recursively walking the
-	// entire repository.
-	if entries, err := os.ReadDir(siteRoot); err == nil {
-		for _, entry := range entries {
-			if len(paths) == triageMaxPostCandidates {
-				break
-			}
-			if entry.Type().IsRegular() && !strings.HasPrefix(entry.Name(), ".") &&
-				!triageIsRepositoryMeta(entry.Name()) && triageIsMarkdown(entry.Name()) {
-				add(filepath.Join(siteRoot, entry.Name()))
-			}
-		}
-	}
-	for _, folder := range roots {
-		if len(paths) == triageMaxPostCandidates {
+	candidates.addRootMarkdown()
+	for _, folder := range triageContentRoots {
+		if candidates.full() {
 			break
 		}
-		base := filepath.Join(siteRoot, filepath.FromSlash(folder))
-		info, err := os.Lstat(base)
-		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			continue
+		candidates.walkContentFolder(filepath.Join(siteRoot, filepath.FromSlash(folder)))
+	}
+	sort.Strings(candidates.paths)
+	return candidates.paths
+}
+
+// addRootMarkdown includes root-level Markdown posts without recursively
+// walking the entire repository.
+func (c *triagePostCandidates) addRootMarkdown() {
+	entries, err := os.ReadDir(c.siteRoot)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if c.full() {
+			return
 		}
-		if err := filepath.WalkDir(base, func(path string, entry fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return nil // Missing/unreadable content dirs should never block triage.
-			}
-			if len(paths) >= triageMaxPostCandidates {
-				return filepath.SkipAll
-			}
-			if path != base && entry.IsDir() {
-				rel, err := filepath.Rel(base, path)
-				if err != nil {
-					return filepath.SkipDir
-				}
-				if excluded[entry.Name()] || strings.HasPrefix(entry.Name(), ".") ||
-					strings.Count(filepath.ToSlash(rel), "/") >= triageMaxPostNestedLevels {
-					return filepath.SkipDir
-				}
-			}
-			if !entry.IsDir() && entry.Type()&os.ModeSymlink == 0 &&
-				!strings.HasPrefix(entry.Name(), ".") && triageIsMarkdown(entry.Name()) {
-				add(path)
-			}
-			return nil
-		}); err != nil && err != filepath.SkipAll {
-			// An unreadable content tree should not prevent triage.
-			continue
+		if entry.Type().IsRegular() && !strings.HasPrefix(entry.Name(), ".") &&
+			!triageIsRepositoryMeta(entry.Name()) && triageIsMarkdown(entry.Name()) {
+			c.add(filepath.Join(c.siteRoot, entry.Name()))
 		}
 	}
-	sort.Strings(paths)
-	return paths
+}
+
+// walkContentFolder adds Markdown files below one content folder. Symlinked
+// folders and files, hidden and generated directories, and deep nesting are
+// skipped. Missing or unreadable content folders never block triage.
+func (c *triagePostCandidates) walkContentFolder(base string) {
+	info, err := os.Lstat(base)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return
+	}
+	err = filepath.WalkDir(base, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return nil
+		}
+		if c.full() {
+			return filepath.SkipAll
+		}
+		if entry.IsDir() {
+			if path != base && triageSkipContentDir(base, path, entry.Name()) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if entry.Type()&os.ModeSymlink == 0 && !strings.HasPrefix(entry.Name(), ".") && triageIsMarkdown(entry.Name()) {
+			c.add(path)
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, filepath.SkipAll) {
+		return // An unreadable content tree should not prevent triage.
+	}
+}
+
+func triageSkipContentDir(base, path, name string) bool {
+	if triageExcludedDirSet[name] || strings.HasPrefix(name, ".") {
+		return true
+	}
+	rel, err := filepath.Rel(base, path)
+	if err != nil {
+		return true
+	}
+	return strings.Count(filepath.ToSlash(rel), "/") >= triageMaxPostNestedLevels
 }

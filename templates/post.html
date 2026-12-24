@@ -4,12 +4,19 @@
 {% block description %}{{ post.description | default:'' }}{% endblock %}
 
 {% block meta %}
+{% if post.Extra.has_kubernetes_lab and body and '<markata-k8s-' in body %}
+<link rel="stylesheet" href="/assets/kubernetes-lab/article.css">
+<script type="module" src="/assets/kubernetes-lab/article.mjs"></script>
+{% endif %}
 {% if body and '<table' in body and '<thead' in body %}
 <script src="{{ 'js/sortable-tables.js'|theme_asset_hashed }}" defer></script>
 {% endif %}
 {% if post.editorial_history_view %}
 <link rel="stylesheet" href="{{ 'css/editorial-history.css'|theme_asset_hashed }}">
 <script src="{{ 'js/editorial-history.js'|theme_asset_hashed }}" defer></script>
+{% endif %}
+{% if body and ('data-markata-model' in body or 'data-markata-stl-model' in body) %}
+<script src="{{ 'js/md-3d-model.js'|theme_asset_hashed }}" defer></script>
 {% endif %}
 {{ block.Super() }}
 {# Canonical URL for SEO #}
@@ -60,6 +67,18 @@
 <meta name="{{ meta.name }}" content="{{ meta.content }}">
 {% endfor %}
 {% endif %}
+{# Pagefind reads metadata in <head> even when the article uses data-pagefind-body. #}
+{% if not canonical_rendering_fixture %}
+{% if post.cover_image %}
+<meta name="pagefind:image" data-pagefind-meta="image[content]" content="{{ post.cover_image | media_url }}">
+{% elif post.Extra.image %}
+<meta name="pagefind:image" data-pagefind-meta="image[content]" content="{{ post.Extra.image | media_url }}">
+{% elif post.Extra.thumbnail %}
+<meta name="pagefind:image" data-pagefind-meta="image[content]" content="{{ post.Extra.thumbnail | media_url }}">
+{% elif config.seo.default_image %}
+<meta name="pagefind:image" data-pagefind-meta="image[content]" content="{{ config.seo.default_image | media_url }}">
+{% endif %}
+{% endif %}
 {% endblock %}
 
 {% block progress %}
@@ -73,7 +92,7 @@
 <div class="canonical-document-shell">
     <article class="canonical-document">
         <h1 class="canonical-document__title">{{ post.title_html | safe }}</h1>
-        <div class="post-content e-content">
+        <div class="post-content e-content"{% if post.Extra.has_kubernetes_lab %} data-markata-k8s-scope{% endif %}>
             {{ body | safe }}
         </div>
     </article>
@@ -81,13 +100,13 @@
 {% else %}
 <div class="content-wrapper{% if resolved_doc_sidebar.enabled and post.toc %} content-wrapper--with-sidebar content-wrapper--sidebar-{{ resolved_doc_sidebar.position | default:'right' }}{% endif %}">
     <div class="post-shell">
-    <article class="post h-entry" data-pagefind-body>
+    <article class="post h-entry{% if post.Extra.content_width == 'wide' %} post--wide{% endif %}" data-post-surface data-pagefind-body>
         {# Hidden canonical URL for microformats parsers #}
-        <a class="u-url" href="{{ config.url }}{{ post.href }}" hidden></a>
+        <a class="u-url" href="{{ config.url }}{{ post.href }}" hidden>Canonical URL for this post</a>
 
         <header class="post-header">
             <div class="post-header__title-row">
-                <h1 class="p-name" data-pagefind-meta="title" data-title-size="{{ post.title_size }}">{{ post.title_html | safe }}</h1>
+                <h1 class="p-name" data-pagefind-meta="title"{% if post.Extra.content_width != 'wide' %} data-title-size="{{ post.title_size }}"{% endif %}>{{ post.title_html | safe }}</h1>
 
                 {# Author byline and post metadata #}
             {% include "components/post_byline.html" %}
@@ -97,16 +116,7 @@
             <p class="post-description p-summary visually-hidden" data-pagefind-meta="excerpt">{{ post.description | striptags }}</p>
             {% endif %}
 
-            {# Pagefind image metadata for search thumbnails #}
-	            {% if post.cover_image %}
-	            <meta data-pagefind-meta="image[content]" content="{{ post.cover_image | media_url }}">
-	            {% elif post.Extra.image %}
-	            <meta data-pagefind-meta="image[content]" content="{{ post.Extra.image | media_url }}">
-	            {% elif post.Extra.thumbnail %}
-	            <meta data-pagefind-meta="image[content]" content="{{ post.Extra.thumbnail | media_url }}">
-	            {% elif config.seo.default_image %}
-	            <meta data-pagefind-meta="image[content]" content="{{ config.seo.default_image | media_url }}">
-	            {% endif %}
+            
             {% if post.tags %}
             <div class="tags">
                 {% for tag in post.tags %}
@@ -145,7 +155,8 @@
 
         {% include "components/editorial_history.html" %}
 
-        <div class="post-content e-content{% if post.css_class %} {{ post.css_class }}{% endif %}">
+        <div class="post-content e-content{% if post.css_class %} {{ post.css_class }}{% endif %}"{% if post.Extra.has_kubernetes_lab %} data-markata-k8s-scope{% endif %}>
+            {% include "partials/post-photo-media.html" %}
             {{ body | safe }}
         </div>
 

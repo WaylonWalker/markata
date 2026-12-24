@@ -10,19 +10,80 @@ tags:
   - content
 ---
 
-# Frontmatter
+Frontmatter is the **YAML metadata block** at the top of your Markdown files that tells markata-go how to process, display, filter, and organize your content.
 
-Frontmatter is the **metadata block** at the top of your Markdown files that tells markata-go how to process, display, and organize your content. This guide covers everything you need to know about using frontmatter effectively.
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to set built-in fields (`title`, `slug`, `date`, `published`, `draft`, `tags`, `description`, `template`, `authors`, `media`), add arbitrary custom fields under `extra`, and filter posts across feeds and templates.
+
+!!! tip "Workbench editor completion"
+    In the workbench editor, press **Ctrl+Space** to request metadata completion. Known field values are suggested while editing scalar values and YAML list items, including existing site tags.
+
+## Quick Start
+
+Put a YAML block between `---` delimiters on line 1 of any Markdown file:
+
+```markdown
+---
+title: "My First Post"
+date: 2024-01-15
+published: true
+tags:
+  - tutorial
+description: "A quick introduction to markata-go frontmatter."
+---
+
+Your Markdown content starts here.
+```
+
+::: md-grid {data-columns="3" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-file-text: Built-in fields
+
+Control URLs, publish state, dates, tags, authors, templates, and width.
+
+[Basic fields](#basic-frontmatter-fields) · [Complete reference](#complete-field-reference)
+
+::::
+
+:::: md-card
+
+### :lucide-sparkles: Custom fields (`extra`)
+
+Add any domain metadata—series, cover images, difficulty—and read it in templates.
+
+[Custom fields](#custom-fields-extra) · [Examples](#examples)
+
+::::
+
+:::: md-card
+
+### :lucide-filter: Filter in feeds
+
+Query built-in and custom fields with boolean, comparison, and date expressions.
+
+[Frontmatter in filtering](#frontmatter-in-filtering)
+
+::::
+
+:::
 
 ## Table of Contents
 
-- [What is Frontmatter?](#what-is-frontmatter)
-- [Basic Frontmatter Fields](#basic-frontmatter-fields)
-- [Complete Field Reference](#complete-field-reference)
-- [Custom Fields (Extra)](#custom-fields-extra)
-- [Examples](#examples)
-- [Common Patterns](#common-patterns)
-- [Frontmatter in Filtering](#frontmatter-in-filtering)
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Fundamentals | YAML delimiter rules, parsing lifecycle, valid vs invalid blocks | [What is Frontmatter?](#what-is-frontmatter) |
+| Core fields | `title`, `slug`, `date`, `published`, `draft`, `tags`, `description`, `template`, `content_width` | [Basic Frontmatter Fields](#basic-frontmatter-fields) |
+| Full reference | Every built-in field, date aliases, `skip`, `authors`, `author` | [Complete Field Reference](#complete-field-reference) |
+| Custom metadata | Arbitrary YAML fields in `post.extra`, wikilink `aliases`, template access | [Custom Fields (Extra)](#custom-fields-extra) |
+| Ready-to-copy templates | Minimal, full, blog post, docs page, landing page, tutorial series | [Examples](#examples) |
+| Media & workflows | `image`/`video` auto-detection, drafts, scheduled publishing, canonical URLs | [Media Fields](#media-fields) · [Common Patterns](#common-patterns) |
+| Feed queries | Filter syntax, built-in/custom fields, date filters, operators, string methods | [Frontmatter in Filtering](#frontmatter-in-filtering) |
+
+:::
 
 ---
 
@@ -65,6 +126,10 @@ When markata-go processes your Markdown files, it:
 - Content before the opening `---` or malformed delimiters will cause errors
 - Files without frontmatter are valid - they'll use default values
 
+::: md-tabs {data-label="Delimiter example" style="boxed"}
+
+:::: md-tab {label="Valid"}
+
 ### Valid Frontmatter
 
 ```markdown
@@ -73,6 +138,10 @@ title: My Post
 ---
 Content here
 ```
+
+::::
+
+:::: md-tab {label="Invalid"}
 
 ### Invalid Frontmatter (Missing Closing Delimiter)
 
@@ -83,6 +152,10 @@ title: My Post
 Content here (ERROR: unclosed frontmatter)
 ```
 
+::::
+
+:::: md-tab {label="No Frontmatter"}
+
 ### No Frontmatter (Also Valid)
 
 ```markdown
@@ -90,6 +163,10 @@ Content here (ERROR: unclosed frontmatter)
 
 Content starts immediately - defaults will be used.
 ```
+
+::::
+
+:::
 
 ---
 
@@ -362,6 +439,14 @@ Example built-in template choices include `post.html`, `landing.html`, `docs.htm
 
 `slides.html` is intended for presentation decks and pairs well with the shared assets system when you want to self-host Reveal.js.
 
+### content_width (string)
+
+Set `content_width: wide` to opt a default-theme `post.html` page into a wider
+story frame, a larger balanced title, and a lead opening paragraph. It pairs
+with `md-section` for sticky section heads and `md-grid rail` for overview
+cards. Unset or unknown values keep the normal layout. Custom templates must
+provide their own support. See [Markdown story pages](/docs/guides/markdown-containers/#markdown-story-pages).
+
 ---
 
 ## Complete Field Reference
@@ -377,6 +462,7 @@ Example built-in template choices include `post.html`, `landing.html`, `docs.htm
 | `tags` | []string | `[]` | No | List of categorization tags |
 | `description` | string | Auto-generated | No | Brief summary for SEO/meta tags |
 | `template` | string | `"post.html"` | No | Template file to use for rendering |
+| `content_width` | string | Normal theme width | No | `wide` opts a default-theme post into story layout |
 | `skip` | bool | `false` | No | Skip this file during processing entirely |
 | `authors` | []string | `[]` | No | List of author IDs (multi-author support) |
 | `author` | string | None | No | Legacy single-author name or ID |
@@ -682,6 +768,12 @@ before a wikilink can resolve.
 
 ## Examples
 
+Pick a starter template for your content type:
+
+::: md-tabs {data-label="Frontmatter example" style="boxed"}
+
+:::: md-tab {label="Minimal"}
+
 ### Minimal Frontmatter
 
 The absolute minimum for a publishable post:
@@ -694,6 +786,10 @@ published: true
 
 Your content here.
 ```
+
+::::
+
+:::: md-tab {label="Full"}
 
 ### Full Frontmatter Example
 
@@ -717,6 +813,10 @@ template: "tutorial.html"
 
 Content begins here...
 ```
+
+::::
+
+:::: md-tab {label="Blog Post"}
 
 ### Blog Post Example
 
@@ -747,6 +847,10 @@ reading_time: "6 min read"
 After 5 years of Python development, I made the switch to Go...
 ```
 
+::::
+
+:::: md-tab {label="Docs Page"}
+
 ### Documentation Page Example
 
 For technical documentation:
@@ -774,6 +878,10 @@ next_page: "/docs/plugins/"
 
 This page documents all available configuration options...
 ```
+
+::::
+
+:::: md-tab {label="Landing Page"}
 
 ### Landing Page Example
 
@@ -805,6 +913,10 @@ features:
 
 Additional content for the landing page...
 ```
+
+::::
+
+:::: md-tab {label="Tutorial Series"}
 
 ### Tutorial with Series
 
@@ -840,6 +952,10 @@ code_repo: "https://github.com/example/go-cli-tutorial"
 
 In the previous part, we set up our project structure...
 ```
+
+::::
+
+:::
 
 ---
 
@@ -1236,27 +1352,28 @@ reverse = true
 
 ---
 
----
-
 ## Next Steps
 
-Now that you understand frontmatter, here are recommended next steps based on what you want to do:
+::: md-grid {data-columns="2" data-gap="lg"}
 
-**Organize your content with feeds:**
-- [Feeds Guide](/docs/guides/feeds/) - Learn how to create filtered, sorted collections using your frontmatter fields
+:::: md-card
 
-**Customize how your content looks:**
-- [Templates Guide](/docs/guides/templates/) - Use frontmatter values in your templates
-- [Themes Guide](/docs/guides/themes/) - Style your site with color palettes and custom CSS
+### :lucide-rss: Organize with feeds
 
-**Learn about Markdown features:**
-- [Markdown Guide](/docs/guides/markdown/) - Advanced Markdown syntax and extensions
+Create filtered, sorted collections and syndication feeds using your frontmatter fields.
 
----
+[Feeds Guide](/docs/guides/feeds/) · [Configuration Guide](/docs/guides/configuration/)
 
-## See Also
+::::
 
-- [Feeds Guide](/docs/guides/feeds/) - Complete guide to feed filtering and configuration
-- [Templates Guide](/docs/guides/templates/) - Using frontmatter in templates
-- [Configuration Guide](/docs/guides/configuration/) - Site-wide defaults and settings
-- [Quick Reference](/docs/guides/quick-reference/) - Frontmatter snippets and cheat sheets
+:::: md-card
+
+### :lucide-layout-template: Customize presentation
+
+Render frontmatter values in Pongo2 templates, style with palettes, and explore Markdown extensions.
+
+[Templates Guide](/docs/guides/templates/) · [Themes Guide](/docs/guides/themes/) · [Markdown Guide](/docs/guides/markdown/) · [Quick Reference](/docs/guides/quick-reference/)
+
+::::
+
+:::

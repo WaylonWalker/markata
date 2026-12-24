@@ -27,6 +27,7 @@ var (
 	builderAdminWatch                 bool
 	builderAdminWatchDebounce         time.Duration
 	builderAdminFast                  bool
+	builderAdminPageWeight            bool
 	builderAdminMermaidMode           string
 	builderAdminReleasesKeep          int
 	builderAdminSuccessfulBuildsKeep  int
@@ -49,6 +50,7 @@ var (
 	builderAdminWebhookEnabled        bool
 	builderAdminWebhookBranch         string
 	builderAdminWebhookSecret         string
+	builderAdminSyncSourceBeforeBuild bool
 )
 
 var builderAdminAutoBuildOnUpgrade bool
@@ -76,6 +78,7 @@ func init() {
 	builderAdminCmd.Flags().BoolVar(&builderAdminAutoBuildOnUpgrade, "build-on-startup-revision-change", os.Getenv("MARKATA_GO_BUILDER_ADMIN_STARTUP_REBUILD") == "true", "build on leader startup when the builder revision differs from the last successful build")
 	builderAdminCmd.Flags().DurationVar(&builderAdminWatchDebounce, "watch-debounce", 2*time.Second, "debounce window for file-watch rebuilds")
 	builderAdminCmd.Flags().BoolVar(&builderAdminFast, "fast", false, "run queued builds with --fast")
+	builderAdminCmd.Flags().BoolVar(&builderAdminPageWeight, "page-weight", true, "scan generated HTML and publish a page-weight report for queued builds")
 	builderAdminCmd.Flags().StringVar(&builderAdminMermaidMode, "mermaid-mode", "", "override [markata-go.mermaid].mode for queued builds")
 	builderAdminCmd.Flags().IntVar(&builderAdminReleasesKeep, "releases-keep", 25, "number of rendered releases to keep")
 	builderAdminCmd.Flags().IntVar(&builderAdminSuccessfulBuildsKeep, "successful-builds-keep", 60, "number of successful build records to keep")
@@ -98,6 +101,7 @@ func init() {
 	builderAdminCmd.Flags().BoolVar(&builderAdminWebhookEnabled, "webhook-enabled", false, "enable signed GitHub and Forgejo push webhooks")
 	builderAdminCmd.Flags().StringVar(&builderAdminWebhookBranch, "webhook-branch", "main", "Git branch accepted by the webhook")
 	builderAdminCmd.Flags().StringVar(&builderAdminWebhookSecret, "webhook-secret", "", "HMAC-SHA256 secret for GitHub and Forgejo webhooks")
+	builderAdminCmd.Flags().BoolVar(&builderAdminSyncSourceBeforeBuild, "sync-source-before-build", false, "fast-forward the configured source branch before every build; fail rather than build stale source")
 }
 
 func runBuilderAdmin(cmd *cobra.Command, _ []string) error {
@@ -118,33 +122,35 @@ func runBuilderAdmin(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	svc, err := builderadmin.New(builderadmin.Config{
-		Host:                 builderAdminHost,
-		Port:                 builderAdminPort,
-		SourceDir:            builderAdminSourceDir,
-		BuilderVersion:       Version,
-		BuilderCommit:        Commit,
-		SiteDir:              builderAdminSiteDir,
-		WorkDir:              builderAdminWorkDir,
-		ConfigPath:           configPath,
-		CacheMount:           builderAdminCacheMount,
-		HistoryDir:           builderAdminHistoryDir,
-		WatchEnabled:         builderAdminWatch,
-		AutoBuildOnUpgrade:   builderAdminAutoBuildOnUpgrade,
-		WatchDebounce:        builderAdminWatchDebounce,
-		Fast:                 builderAdminFast,
-		MermaidMode:          builderAdminMermaidMode,
-		ReleasesKeep:         builderAdminReleasesKeep,
-		SuccessfulBuildsKeep: builderAdminSuccessfulBuildsKeep,
-		FailedBuildsKeep:     builderAdminFailedBuildsKeep,
-		RefreshRunsKeep:      builderAdminRefreshRunsKeep,
-		RefreshTasks:         refreshTasks,
-		BuildTimeout:         builderAdminBuildTimeout,
-		TrustedProxyCIDRs:    builderAdminTrustedProxyCIDRs,
-		AuthHeaders:          authHeaders,
-		PublicAuthOrigin:     builderAdminPublicAuthOrigin,
-		PublicOrigin:         builderAdminPublicOrigin,
-		PreviewOrigin:        builderAdminPreviewOrigin,
-		Webhook:              webhook,
+		Host:                  builderAdminHost,
+		Port:                  builderAdminPort,
+		SourceDir:             builderAdminSourceDir,
+		SyncSourceBeforeBuild: builderAdminSyncSourceBeforeBuild,
+		BuilderVersion:        Version,
+		BuilderCommit:         Commit,
+		SiteDir:               builderAdminSiteDir,
+		WorkDir:               builderAdminWorkDir,
+		ConfigPath:            configPath,
+		CacheMount:            builderAdminCacheMount,
+		HistoryDir:            builderAdminHistoryDir,
+		WatchEnabled:          builderAdminWatch,
+		AutoBuildOnUpgrade:    builderAdminAutoBuildOnUpgrade,
+		WatchDebounce:         builderAdminWatchDebounce,
+		Fast:                  builderAdminFast,
+		SkipPageWeight:        !builderAdminPageWeight,
+		MermaidMode:           builderAdminMermaidMode,
+		ReleasesKeep:          builderAdminReleasesKeep,
+		SuccessfulBuildsKeep:  builderAdminSuccessfulBuildsKeep,
+		FailedBuildsKeep:      builderAdminFailedBuildsKeep,
+		RefreshRunsKeep:       builderAdminRefreshRunsKeep,
+		RefreshTasks:          refreshTasks,
+		BuildTimeout:          builderAdminBuildTimeout,
+		TrustedProxyCIDRs:     builderAdminTrustedProxyCIDRs,
+		AuthHeaders:           authHeaders,
+		PublicAuthOrigin:      builderAdminPublicAuthOrigin,
+		PublicOrigin:          builderAdminPublicOrigin,
+		PreviewOrigin:         builderAdminPreviewOrigin,
+		Webhook:               webhook,
 	})
 	if err != nil {
 		return err

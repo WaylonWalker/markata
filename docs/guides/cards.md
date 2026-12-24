@@ -9,9 +9,22 @@ tags:
   - cards
 ---
 
-# Card Types
 
-Cards are how posts appear in feed listings. Different types of content benefit from different visual treatments - a photo post should emphasize the image, while a blog post should show the title and excerpt.
+Tailor how posts render in feed listings—articles, photos, notes, videos, links, and more—by selecting a card layout via the `template` frontmatter field.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to pick card types via `template`, compare field names, inspect card anatomy and linked-post previews, configure excerpts, override card templates and CSS, and access card variables in custom templates.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Card Selection | Selecting cards via `template`, field name comparison, all card types, linked-post previews | [How Cards Are Selected](#how-cards-are-selected) · [Field Name Comparison](#field-name-comparison) · [Card Types](#card-types) · [Linked posts and source previews](#linked-posts-and-source-previews) |
+| Anatomy & Customization | Card anatomy, examples, excerpts config, custom templates, card CSS, template access | [Card Anatomy](#card-anatomy) · [Examples](#examples) · [Configuring Excerpts](#configuring-excerpts) · [Customizing Cards](#customizing-cards) |
+
+:::
 
 ## How Cards Are Selected
 
@@ -111,6 +124,14 @@ Each card type has different visual elements:
 - Domain indicator
 - Title and description
 - External link styling
+- Small supporting thumbnail when `image` is set, even in editorial archives
+
+An editor-authored link with an `image` field uses a compact, cropped thumbnail
+beside its title in editorial feeds, including on phones. The original image
+is unchanged on the full post page. Photo and article posts retain their
+larger media layouts. If your site overrides `partials/cards/link-card.html`,
+use thumbnail-sized `srcset` candidates and `sizes` instead of lead-story
+image sizes.
 
 ### Contact Card
 - Avatar (from `avatar`, `image`, or `icon` frontmatter fields)

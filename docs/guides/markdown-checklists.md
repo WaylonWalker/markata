@@ -1,4 +1,17 @@
-# Interactive Markdown checklists
+---
+title: "Interactive Markdown checklists"
+description: "Ordinary GFM task lists in Markata remain static, disabled, readable checkboxes."
+date: 2026-10-21
+published: true
+tags:
+  - documentation
+---
+
+
+Turn static GFM task lists into **interactive, reader-checkable checklists** using the `md-checklist` container, with automatic local persistence and clean no-JS fallbacks.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to wrap GFM task lists in `md-checklist` with a `data-id` and verify how checklists degrade gracefully without JavaScript.
 
 Ordinary GFM task lists in Markata remain static, disabled, readable checkboxes.
 To let a reader check off tasks, wrap one or more task lists with the

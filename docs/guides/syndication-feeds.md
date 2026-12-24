@@ -10,11 +10,59 @@ tags:
   - atom
 ---
 
-# Syndication Feeds
 
-This guide covers generating syndication feeds for your markata-go site: **Sitemap**, **RSS**, **Atom**, and **JSON Feed**. Each format serves different consumers - search engines, feed readers, and JavaScript applications.
+Generate **Sitemap**, **RSS 2.0**, **Atom**, and **JSON Feed** outputs from your markata-go feeds so search engines, feed readers, and JavaScript clients can all consume your site.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to configure `sitemap.xml`, `rss.xml`, `atom.xml`, and `feed.json` outputs, combine multiple formats on one feed, add automatic and manual `<link rel="alternate">` discovery tags, and troubleshoot missing feed items.
+
+::: md-grid {data-columns="4" data-gap="md"}
+
+:::: md-card
+
+### :lucide-map: Sitemap
+
+Search engine XML index (`sitemap.xml`).
+
+[Generate a sitemap](#1-generate-a-sitemap)
+
+::::
+
+:::: md-card
+
+### :lucide-rss: RSS 2.0
+
+Classic feed reader XML (`rss.xml`).
+
+[Generate RSS feeds](#2-generate-rss-feeds)
+
+::::
+
+:::: md-card
+
+### :lucide-radio: Atom
+
+Modern XML feed (`atom.xml`).
+
+[Generate Atom feeds](#3-generate-atom-feeds)
+
+::::
+
+:::: md-card
+
+### :lucide-braces: JSON Feed
+
+App & API friendly JSON (`feed.json`).
+
+[Generate JSON feeds](#4-generate-json-feeds)
+
+::::
+
+:::
 
 ## Quick Reference
+
+::: md-table
 
 | Format | File | MIME Type | Use Case |
 |--------|------|-----------|----------|
@@ -22,6 +70,8 @@ This guide covers generating syndication feeds for your markata-go site: **Sitem
 | RSS 2.0 | `rss.xml` | `application/rss+xml` | Traditional feed readers |
 | Atom | `atom.xml` | `application/atom+xml` | Modern feed readers |
 | JSON Feed | `feed.json` | `application/feed+json` | JavaScript apps, APIs |
+
+:::
 
 ## Prerequisites
 
@@ -709,6 +759,26 @@ rss = true     # Must be explicitly true
 
 ## See Also
 
-- [[feeds-guide|Feeds Guide]] - Complete feed system documentation
-- [[configuration-guide|Configuration Guide]] - Full configuration reference
-- [[templates-guide|Templates Guide]] - Template system and filters
+::: md-grid {data-columns="2" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-rss: Feeds & configuration
+
+Configure feed filters, pagination, `[markata-go.feed_defaults]`, and auto-generated feeds.
+
+[[feeds-guide|Feeds Guide]] · [[configuration-guide|Configuration Guide]]
+
+::::
+
+:::: md-card
+
+### :lucide-layout-template: Templates
+
+Customize feed discovery `<link>` tags and feed XML/JSON templates.
+
+[[templates-guide|Templates Guide]]
+
+::::
+
+:::

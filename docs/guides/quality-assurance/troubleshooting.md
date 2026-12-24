@@ -10,7 +10,22 @@ tags:
   - troubleshooting
 ---
 
-# Troubleshooting Quality Checks
+
+Diagnose and fix common **pre-commit hook, Markdown linting, YAML frontmatter, link-checking, CI/CD, and performance issues** in your Markata-Go quality checks.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to jump straight to the symptom you're hitting—from hook failures and lint false positives to slow CI runs and migrating from other linters.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Local Checks | Pre-commit hooks, Markdown linting, YAML/frontmatter, link checking | [Pre-commit Hook Issues](#pre-commit-hook-issues) · [Markdown Linting Issues](#markdown-linting-issues) · [YAML/Frontmatter Issues](#yamlfrontmatter-issues) · [Link Checking Issues](#link-checking-issues) |
+| CI, Speed & Migration | CI/CD pipeline issues, performance issues, migrating from other tools, getting help | [CI/CD Pipeline Issues](#cicd-pipeline-issues) · [Performance Issues](#performance-issues) · [Migration from Other Tools](#migration-from-other-tools) · [Getting Help](#getting-help) · [See Also](#see-also) |
+
+:::
 
 This guide covers common issues you may encounter when setting up and running content quality checks for your markata-go site, along with their solutions.
 

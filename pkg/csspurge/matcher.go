@@ -303,6 +303,9 @@ func DefaultPreservePatterns() []string {
 		// Pagefind search UI classes
 		"pagefind-*",
 
+		// Bleve search dropdown (rendered by bleve-search.js after page load)
+		"bleve-search*",
+
 		// GLightbox image viewer
 		"glightbox*",
 		"gslide*",
@@ -317,7 +320,13 @@ func DefaultPreservePatterns() []string {
 		"mermaid-pz*",
 		"svg-pan-zoom*",
 
-		// Roads (classes added by roads.js)
+		// Article code-copy controls are inserted after HTML generation by
+		// code-chrome.js.  They do not exist in the build-time HTML scan;
+		// without this safeguard CSS purge strips their positioning and focus
+		// styles, causing the Copy button to overlap code in production.
+		"md-code-*",
+
+		// Roads (including road-entry-icon and road-entry-revealed added by roads.js)
 		"road-*",
 
 		// Common state classes (often added by JS)
@@ -384,5 +393,10 @@ func DefaultPreserveAttributes() []string {
 
 		// Road styles are selected by roads.js at runtime
 		"data-road",
+		"data-road-ready",
+
+		// Search controls and hidden rows are added after Markdown rendering.
+		"data-markata-table-search",
+		"data-markata-search-hidden",
 	}
 }

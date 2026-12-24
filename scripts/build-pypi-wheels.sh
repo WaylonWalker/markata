@@ -30,6 +30,10 @@ fi
 trap 'rm -f -- "$entrypoint"' EXIT
 cp cmd/markata/main.go "${entrypoint}"
 sha="$(git rev-parse --short=12 HEAD)"
+# Build wheels like GoReleaser release binaries: compressed embedded assets
+# (markata_packedassets) and -trimpath. GOFLAGS reaches go-to-wheel's go build.
+go run ./internal/assetpack/cmd/assetpack
+export GOFLAGS="${GOFLAGS:+${GOFLAGS} }-trimpath -tags=markata_packedassets"
 go-to-wheel . \
   --name markata \
   --entry-point markata \
@@ -45,3 +49,5 @@ go-to-wheel . \
 
 # Build failures on individual targets are warnings in go-to-wheel 0.2;
 # scripts/check-pypi-wheels.py must validate the complete target matrix.
+
+python scripts/add-python-renderer-to-wheels.py "${output}"

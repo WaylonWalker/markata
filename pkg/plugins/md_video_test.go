@@ -1,9 +1,13 @@
 package plugins
 
 import (
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/WaylonWalker/markata/pkg/lifecycle"
 	"github.com/WaylonWalker/markata/pkg/models"
 )
 
@@ -21,8 +25,8 @@ func TestMDVideoPlugin_DefaultConfig(t *testing.T) {
 	if !cfg.Enabled {
 		t.Error("Expected Enabled to be true by default")
 	}
-	if cfg.Autoplay {
-		t.Error("Expected Autoplay to be false by default")
+	if !cfg.Autoplay {
+		t.Error("Expected Markdown autoplay intent to be true by default")
 	}
 	if !cfg.Loop {
 		t.Error("Expected Loop to be true by default")
@@ -66,8 +70,11 @@ func TestMDVideoPlugin_ProcessPost_BasicVideo(t *testing.T) {
 	if !contains(post.ArticleHTML, `type="video/mp4"`) {
 		t.Error("Expected video/mp4 MIME type")
 	}
-	if contains(post.ArticleHTML, "autoplay") {
-		t.Error("Expected video to wait for reader playback")
+	if !contains(post.ArticleHTML, `data-authored-autoplay="true"`) {
+		t.Error("Expected default Markdown autoplay intent")
+	}
+	if videoAutoplayAttrRegex.MatchString(videoTagRegex.FindString(post.ArticleHTML)) {
+		t.Error("Native autoplay must not download offscreen media")
 	}
 	if !contains(post.ArticleHTML, "loop") {
 		t.Error("Expected loop attribute")
@@ -93,6 +100,23 @@ func TestMDVideoPlugin_ProcessPost_BasicVideo(t *testing.T) {
 	}
 }
 
+func TestMDVideoPlugin_MarkdownAutoplayCanBeDisabled(t *testing.T) {
+	p := NewMDVideoPlugin()
+	cfg := p.Config()
+	cfg.Autoplay = false
+	p.SetConfig(cfg)
+	post := &models.Post{ArticleHTML: `<p><img src="clip.mp4" alt="clip"></p>`}
+	if err := p.processPost(post); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(post.ArticleHTML, "data-authored-autoplay") {
+		t.Fatalf("site opt-out must keep the video manual: %s", post.ArticleHTML)
+	}
+	if !strings.Contains(post.ArticleHTML, `preload="none"`) {
+		t.Fatalf("manual video should retain lazy load: %s", post.ArticleHTML)
+	}
+}
+
 func TestMDVideoPlugin_ProcessPost_WithQueryParams(t *testing.T) {
 	p := NewMDVideoPlugin()
 
@@ -115,6 +139,176 @@ func TestMDVideoPlugin_ProcessPost_WithQueryParams(t *testing.T) {
 	}
 	if !contains(post.ArticleHTML, "kickflip") {
 		t.Error("Expected alt text preserved as fallback")
+	}
+}
+
+func TestMDVideoPlugin_ProcessPost_DropperSTLImage(t *testing.T) {
+	p := NewMDVideoPlugin()
+	post := &models.Post{ArticleHTML: `<p><img src="https://dropper.waylonwalker.com/file/part.STL?token=secret&amp;width=400&amp;rx=30&amp;projection=orthographic" alt="Bracket &amp; clip"></p>`}
+	if err := p.processPost(post); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`class="md-3d-model"`,
+		`data-markata-model`,
+		`data-model-format="stl"`,
+		`data-model-url="https://dropper.waylonwalker.com/file/part.STL?projection=orthographic&amp;rx=30&amp;token=secret"`,
+		`src="https://dropper.waylonwalker.com/fmt/file/part.STL.webp?height=576&amp;projection=orthographic&amp;rx=30&amp;token=secret&amp;width=768"`,
+		`alt="Bracket &amp; clip" width="768" height="576" loading="lazy" decoding="async"`,
+		`Load interactive 3D view`,
+		`class="md-3d-model-canvas" role="group" tabindex="0"`,
+		`Use arrow keys to rotate`,
+		`0 through 3 to snap views`,
+		`data-markata-camera-view="top"`,
+		`data-markata-camera-view="iso-front-left-top"`,
+		`data-markata-nav-layout`,
+		`<option value="solidworks">SolidWorks</option>`,
+		`<div class="md-3d-model-toolbar">`,
+		`<div class="md-3d-model-actions" role="group" aria-label="Viewport actions">`,
+		`<button class="md-3d-model-home" type="button" data-markata-camera-view="iso" aria-label="Home view" title="Home view">`,
+		`<span>Home</span>`,
+		`<button class="md-3d-model-fit" type="button" aria-label="Fit view" title="Fit view" disabled>`,
+		`<button class="md-3d-model-fullscreen"`,
+		`<button class="md-3d-model-close"`,
+		`<details class="md-3d-model-help"><summary aria-label="Navigation help">Help</summary>`,
+		`<div class="md-3d-model-bindings" data-markata-nav-bindings role="list" aria-label="Mouse navigation shortcuts">`,
+	} {
+		if !strings.Contains(post.ArticleHTML, want) {
+			t.Errorf("STL preview is missing %q: %s", want, post.ArticleHTML)
+		}
+	}
+	stageStart := strings.Index(post.ArticleHTML, `<div class="md-3d-model-stage">`)
+	actionsStart := strings.Index(post.ArticleHTML, `<div class="md-3d-model-actions"`)
+	toolbarStart := strings.Index(post.ArticleHTML, `<div class="md-3d-model-toolbar">`)
+	stageEnd := strings.Index(post.ArticleHTML, `</div></div><div class="md-3d-model-toolbar">`)
+	if stageStart < 0 ||
+		actionsStart < stageStart ||
+		toolbarStart < actionsStart ||
+		stageEnd < actionsStart ||
+		stageEnd > toolbarStart {
+		t.Errorf("viewport actions should be inside the stage and before the toolbar: %s", post.ArticleHTML)
+	}
+	if strings.Contains(post.ArticleHTML, "width=400") || strings.Contains(post.ArticleHTML, "model.STL?token=secret") {
+		t.Fatalf("source sizing should be replaced with poster dimensions: %s", post.ArticleHTML)
+	}
+}
+
+func TestMDVideoPlugin_DropperSTLLoadsThemeViewerScript(t *testing.T) {
+	title := "Part"
+	post := &models.Post{
+		Path:        "part.md",
+		Slug:        "part",
+		Title:       &title,
+		Template:    "post.html",
+		ArticleHTML: `<p><img src="https://dropper.waylonwalker.com/file/part.stl" alt="Bracket"></p>`,
+	}
+	if err := NewMDVideoPlugin().processPost(post); err != nil {
+		t.Fatal(err)
+	}
+
+	m := lifecycle.NewManager()
+	m.Config().Extra["templates_dir"] = "/nonexistent"
+	m.SetPosts([]*models.Post{post})
+	templatesPlugin := NewTemplatesPlugin()
+	if err := templatesPlugin.Configure(m); err != nil {
+		t.Fatal(err)
+	}
+	if err := templatesPlugin.Render(m); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []string{`data-markata-stl-model`, `/js/md-3d-model.`} {
+		if !strings.Contains(post.HTML, want) {
+			t.Errorf("rendered post is missing %q: %s", want, post.HTML)
+		}
+	}
+
+	viewerScript, err := os.ReadFile(filepath.Join("..", "themes", "default", "static", "js", "md-3d-model.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"source.searchParams.set('markata_stl', '1')", "fetch(source.href"} {
+		if !strings.Contains(string(viewerScript), want) {
+			t.Errorf("viewer script is missing %q", want)
+		}
+	}
+}
+
+func TestReplaceDropperSTLImages_PreservesLinkedImageDestination(t *testing.T) {
+	got := replaceDropperSTLImages(`<p><a href="https://example.com/article"><img src="https://dropper.waylonwalker.com/file/part.stl" alt="Part"></a></p>`)
+	if strings.Count(got, "<a ") != 1 {
+		t.Fatalf("expected the authored destination to remain the only link: %s", got)
+	}
+	for _, want := range []string{
+		`href="https://example.com/article"><img src="https://dropper.waylonwalker.com/fmt/file/part.stl.webp?height=576&amp;width=768"`,
+		`data-model-url="https://dropper.waylonwalker.com/file/part.stl"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("linked STL output is missing %q: %s", want, got)
+		}
+	}
+}
+
+func TestReplaceDropperSTLImages_TurnsGeneratedLightboxIntoInlineViewer(t *testing.T) {
+	got := replaceDropperSTLImages(`<p><a href="https://dropper.waylonwalker.com/file/part.stl" class="glightbox-link"><img src="https://dropper.waylonwalker.com/file/part.stl" alt="Part"></a></p>`)
+	if strings.Contains(got, `class="glightbox-link"`) || strings.Contains(got, `/view/part.stl`) {
+		t.Fatalf("generated lightbox link should load the inline viewer: %s", got)
+	}
+	if !strings.Contains(got, `data-model-url="https://dropper.waylonwalker.com/file/part.stl"`) {
+		t.Fatalf("inline viewer source is missing: %s", got)
+	}
+}
+
+func TestDropperSTLPreviewURLs_RequiresTrustedAbsoluteFileURL(t *testing.T) {
+	for _, raw := range []string{
+		"/models/part.stl",
+		"https://example.com/file/part.stl",
+		"https://dropper.waylonwalker.com/part.stl",
+		"https://dropper.waylonwalker.com/file/part.3mf",
+	} {
+		if poster, model, ok := dropperSTLPreviewURLs(raw); ok {
+			t.Errorf("dropperSTLPreviewURLs(%q) = (%q, %q, true), want unchanged", raw, poster, model)
+		}
+	}
+}
+
+func TestDropperSTLPreviewURLs_PreservesModelOptionsAndAccessQuery(t *testing.T) {
+	raw := "https://dropper.waylonwalker.com/site/file/part.stl?token=abc&width=300&height=200&" +
+		"crop_x=1&crop_y=2&crop_w=3&crop_h=4&x=1&y=2&cw=3&ch=4&" +
+		"so=1&eo=2&du=3&start=4&end=5&duration=6&t=7&" +
+		"rx=90&ry=2&rz=3&projection=orthographic"
+	poster, model, ok := dropperSTLPreviewURLs(raw)
+	if !ok {
+		t.Fatal("expected trusted STL URL to produce preview URLs")
+	}
+	posterURL, err := url.Parse(poster)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modelURL, err := url.Parse(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if posterURL.Path != "/site/fmt/file/part.stl.webp" || modelURL.Path != "/site/file/part.stl" {
+		t.Fatalf("unexpected preview paths: poster=%q model=%q", posterURL.Path, modelURL.Path)
+	}
+	for _, query := range []url.Values{posterURL.Query(), modelURL.Query()} {
+		for key, want := range map[string]string{"token": "abc", "rx": "90", "ry": "2", "rz": "3", "projection": "orthographic"} {
+			if got := query.Get(key); got != want {
+				t.Errorf("query %q = %q, want %q", key, got, want)
+			}
+			for _, key := range strings.Fields("crop_x crop_y crop_w crop_h x y cw ch so eo du start end duration t") {
+				if query.Has(key) {
+					t.Errorf("3D preview URL retained unsupported transform parameter %q: %s", key, query.Encode())
+				}
+			}
+		}
+	}
+	if posterURL.Query().Get("width") != "768" || posterURL.Query().Get("height") != "576" {
+		t.Errorf("poster dimensions = %s, want 768x576", posterURL.RawQuery)
+	}
+	if modelURL.Query().Has("width") || modelURL.Query().Has("height") {
+		t.Errorf("model URL retained poster sizing: %s", modelURL.RawQuery)
 	}
 }
 
@@ -616,5 +810,69 @@ func TestMDVideoPlugin_PosterReservesGeometry(t *testing.T) {
 				t.Fatalf("author geometry overridden: %s", post.ArticleHTML)
 			}
 		})
+	}
+}
+
+func TestModelPreviewFormat(t *testing.T) {
+	for _, tc := range []struct {
+		filename string
+		want     string
+	}{
+		{"part.stl", "stl"},
+		{"part.STL", "stl"},
+		{"part.3mf", ""},
+		{"part.step", ""},
+		{"part.stl.exe", ""},
+		{"part", ""},
+	} {
+		if got := modelPreviewFormat(tc.filename); got != tc.want {
+			t.Errorf("modelPreviewFormat(%q) = %q, want %q", tc.filename, got, tc.want)
+		}
+	}
+}
+
+func TestDirectModelURLs(t *testing.T) {
+	for _, raw := range []string{
+		"/assets/models/part.STL?rx=90",
+		"./part.stl",
+		"../assets/part.stl",
+		"https://cdn.example.test/part.stl?download=1",
+	} {
+		t.Run(raw, func(t *testing.T) {
+			got := replaceDropperSTLImages(`<img src="` + raw + `" alt="Part">`)
+			for _, want := range []string{
+				`data-model-source="direct"`,
+				`data-model-format="stl"`,
+				`data-model-url="` + raw + `"`,
+				`Open original 3D model`,
+			} {
+				if !strings.Contains(got, want) {
+					t.Errorf("missing %q in %s", want, got)
+				}
+			}
+			if strings.Contains(got, "/fmt/") || strings.Contains(got, "<img") {
+				t.Errorf("direct model must not request a derived poster: %s", got)
+			}
+		})
+	}
+	for _, raw := range []string{
+		"file:///tmp/part.stl",
+		"javascript:part.stl",
+		"data:part.stl",
+		"//example.test/part.stl",
+		"https://user:password@example.test/part.stl",
+		"/assets/part.step",
+		"/assets/part.stl.exe",
+	} {
+		if _, ok := directModelURL(raw); ok {
+			t.Errorf("accepted unsupported URL %q", raw)
+		}
+	}
+}
+
+func TestDirectModelPreservesAuthoredLink(t *testing.T) {
+	got := replaceDropperSTLImages(`<a href="/article/"><img src="/assets/part.stl" alt="My part"></a>`)
+	if !strings.Contains(got, `href="/article/">My part</a>`) || !strings.Contains(got, `data-model-url="/assets/part.stl"`) {
+		t.Fatalf("authored destination or model missing: %s", got)
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"runtime/pprof"
 	"strings"
 
-	"github.com/WaylonWalker/markata/pkg/logging"
 	"github.com/WaylonWalker/markata/pkg/suggest"
 	"github.com/spf13/cobra"
 )
@@ -97,6 +96,11 @@ Profiling:
 	RunE: runRootCommand,
 	PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
 		currentCmd = cmd
+		// The agent handoff is a fast, read-only introspection command. Do not
+		// load a workspace, execute config/plugin setup or require a valid site.
+		if cmd.Parent() == nil && rootSkillRequested {
+			return nil
+		}
 		if cmd.Flags().Lookup("dag") != nil {
 			if err := validateDAGEnvironment(cmd); err != nil {
 				return err
@@ -107,7 +111,8 @@ Profiling:
 		// process's fixture resolution or child command setup.
 		// Triage must still work when a requested site directory is broken.
 		// It reports the inaccessible path rather than failing before diagnostics.
-		if !isBuildLabCommand(cmd) && !isTriageCommand(cmd) {
+		// Standalone rendering never depends on the selected site directory.
+		if !isBuildLabCommand(cmd) && !isTriageCommand(cmd) && cmd.Name() != renderCommandName {
 			if err := activateSiteDir(); err != nil {
 				return err
 			}
@@ -115,8 +120,9 @@ Profiling:
 		if noColor && forceColor {
 			return fmt.Errorf("cannot use --color and --no-color together")
 		}
+		configureTUIColor()
 
-		if err := configureCommandLogger(logging.DefaultTheme()); err != nil {
+		if err := configureCLIThemeFromConfig(); err != nil {
 			return err
 		}
 
@@ -160,6 +166,12 @@ Profiling:
 }
 
 func runRootCommand(cmd *cobra.Command, args []string) error {
+	if rootSkillRequested {
+		if len(args) != 0 {
+			return fmt.Errorf("--skill does not accept file arguments")
+		}
+		return printFirstRunSkill(cmd.OutOrStdout())
+	}
 	if len(args) == 0 {
 		return cmd.Help()
 	}

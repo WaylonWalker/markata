@@ -9,7 +9,22 @@ tags:
   - rendering
 ---
 
-# Rendering presentation contract
+
+Configure portable **palettes, typography, textures, and motifs** through Markata-Go's Rendering Contract v1 (`spec/rendering-contract/contract-v1.json`), backed by automated validation and a WCAG AA color gate.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to write canonical `[markata-go.theme]` contract configuration, migrate from flat settings, add or update contract data, and run validation and WCAG AA contrast gates.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Configuration | Canonical `[markata-go.theme]` tables, contract values, migration from flat settings | [Canonical configuration](#canonical-configuration) · [Contract values](#contract-values) · [Migration from flat settings](#migration-from-flat-settings) |
+| Authoring & Gates | Changing contract data, validation, WCAG AA color gate | [Add or change contract data](#add-or-change-contract-data) · [Validation](#validation) · [WCAG AA color gate](#wcag-aa-color-gate) |
+
+:::
 
 Markata-Go uses rendering contract version 1 for portable presentation settings.
 The authoring source is `spec/rendering-contract/contract-v1.json`.

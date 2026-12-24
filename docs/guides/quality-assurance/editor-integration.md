@@ -12,7 +12,22 @@ tags:
   - vscode
 ---
 
-# Editor Integration
+
+Get live **wikilink completions, broken-link diagnostics, hover details, and lint quickfixes** directly inside Vim/Neovim, VS Code, Emacs, or Sublime Text using Markata-Go's LSP and `markata-go lint`.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to run a site health check, configure the Markata-Go LSP server, wire `markata-go lint` into your editor's quickfix or Problems panel, and apply workflow tips.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Health Check & LSP | Initial health check, Language Server setup, lint integration overview | [Start With A Health Check](#start-with-a-health-check) · [Language Server Setup](#language-server-setup) · [Lint Integration](#lint-integration) |
+| Editor Setups | Vim/Neovim, VS Code, Emacs, Sublime Text, tips & best practices | [Vim / Neovim Quickfix](#vim-neovim-quickfix) · [VS Code Integration](#vs-code-integration) · [Emacs Integration](#emacs-integration) · [Sublime Text Integration](#sublime-text-integration) · [Tips and Best Practices](#tips-and-best-practices) |
+
+:::
 
 Use the Language Server Protocol (LSP) for live wikilink completions, broken-link diagnostics, hover details, and go-to-definition. Use `markata-go lint` when you also need content-quality checks in an editor's quickfix or Problems panel.
 

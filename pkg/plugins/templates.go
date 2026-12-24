@@ -16,6 +16,7 @@ import (
 	"github.com/WaylonWalker/markata/pkg/lifecycle"
 	"github.com/WaylonWalker/markata/pkg/logging"
 	"github.com/WaylonWalker/markata/pkg/models"
+	"github.com/WaylonWalker/markata/pkg/sidebar"
 	"github.com/WaylonWalker/markata/pkg/templates"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
@@ -51,6 +52,7 @@ type TemplatesPlugin struct {
 	config        *lifecycle.Config
 	localPreviews map[string]string
 	siteURL       string
+	sidebar       *sidebar.Builder
 	sidebarPostMu sync.RWMutex
 	sidebarPosts  map[sidebarPostKey]sidebarPostJSON
 }
@@ -127,6 +129,33 @@ func (p *TemplatesPlugin) Configure(m *lifecycle.Manager) error {
 	p.config = config
 
 	return nil
+}
+
+// ResolveDraftTemplate applies the production frontmatter and HTML template
+// selection rules without loading source from disk, running a build, or
+// decrypting source. The editor owns the unsaved metadata.
+func ResolveDraftTemplate(metadata map[string]interface{}, sourcePath string, cfg *models.Config) (*models.Post, string, error) {
+	post := models.NewPost(sourcePath)
+	if err := NewLoadPlugin().applyMetadata(post, metadata); err != nil {
+		return nil, "", err
+	}
+	p := NewTemplatesPlugin()
+	slugMode := ""
+	var slugRules []models.SlugRule
+	if cfg != nil {
+		p.config = &lifecycle.Config{Extra: map[string]interface{}{
+			"template_presets":  cfg.TemplatePresets,
+			"default_templates": cfg.DefaultTemplates,
+		}}
+		p.layoutConfig = &cfg.Layout
+		slugMode = cfg.GlobConfig.SlugMode
+		slugRules = cfg.GlobConfig.SlugRules
+	}
+	if !post.Has("_slug_explicit") {
+		post.GenerateSlugWithMode(models.SlugModeForPath(sourcePath, slugMode, slugRules))
+	}
+	post.GenerateHref()
+	return post, p.resolveTemplate(post), nil
 }
 
 // resolveTemplate determines the template to use for a post (HTML format).
@@ -356,7 +385,13 @@ func (p *TemplatesPlugin) Render(m *lifecycle.Manager) error {
 		}
 	}
 	navFeeds = previewFeeds(config, m.Posts(), navFeeds)
-	navPreviews := buildNavPreviews(ToModelsConfig(config), m.Posts(), navFeeds, getBlogrollConfig(config), parseRandomPostConfig(config))
+	modelsConfig := ToModelsConfig(config)
+	navPreviews := buildNavPreviews(modelsConfig, m.Posts(), navFeeds, getBlogrollConfig(config), parseRandomPostConfig(config))
+	feedMap := make(map[string]*models.FeedConfig, len(navFeeds))
+	for i := range navFeeds {
+		feedMap[navFeeds[i].Slug] = &navFeeds[i]
+	}
+	p.sidebar = sidebar.NewBuilder(modelsConfig, feedMap, m.Posts())
 	m.Cache().Set("nav_previews", navPreviews)
 	p.localPreviews = encodeLocalPreviews(buildLocalPreviews(m.Posts(), navFeeds))
 	p.siteURL = ToModelsConfig(config).URL
@@ -706,6 +741,10 @@ func (p *TemplatesPlugin) renderPost(post *models.Post, config *lifecycle.Config
 	modelsConfig := applyPostFormatsToConfig(ToModelsConfig(config), resolvePostFormats(post, config))
 	articleHTML := annotateLocalPreviewLinks(post.ArticleHTML, post.Href, p.siteURL, p.localPreviews)
 	ctx := templates.NewContext(post, articleHTML, modelsConfig)
+	if p.sidebar != nil {
+		items, title := p.sidebar.ResolveForPost(post)
+		ctx = ctx.WithSidebar(items, title)
+	}
 	tagPreviews := make(map[string]string, len(post.Tags))
 	for _, tag := range post.Tags {
 		if preview := localPreviewForTag(tag, p.localPreviews); preview != "" {
@@ -1969,6 +2008,11 @@ func toModelsConfigUncached(config *lifecycle.Config) *models.Config {
 
 	// Copy feeds page config if available
 	modelsConfig.FeedsPage = feedsPageConfigFromExtra(config.Extra["feeds_page"])
+
+	// Copy configured feeds so default templates can surface primary/sidebar feed surfing
+	if feeds, ok := config.Extra["feeds"].([]models.FeedConfig); ok {
+		modelsConfig.Feeds = feeds
+	}
 
 	// Copy SEO config if available
 	switch seoVal := config.Extra["seo"].(type) {

@@ -10,7 +10,23 @@ tags:
   - cli
 ---
 
-# Troubleshooting with `markata triage`
+Collect safe, redacted site diagnostics with `markata triage` and start a guided troubleshooting session—either interactively, copied to your clipboard, or piped directly into a coding agent.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to run `markata triage`, see where prompts go, pipe diagnostics to an agent, review what data is collected, and understand what the agent should do next.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Running & Piping | Starting `markata triage`, where the prompt goes, piping to an agent | [Troubleshooting with `markata triage`](#troubleshooting-with-markata-triage) · [Where the prompt goes](#where-the-prompt-goes) · [Piping to an agent](#piping-to-an-agent) |
+| Safety & Workflow | What diagnostics are collected and what the agent should do | [What is collected](#what-is-collected) · [What the agent should do](#what-the-agent-should-do) |
+
+:::
+
+## Troubleshooting with `markata triage`
 
 When your Markata site behaves unexpectedly, start with:
 

@@ -1,9 +1,7 @@
 package config
 
 import (
-	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/WaylonWalker/markata/pkg/models"
 )
@@ -21,7 +19,7 @@ func validateFeedViews(field string, views []string) []error {
 		if !models.IsKnownFeedView(view) {
 			errs = append(errs, ValidationError{
 				Field:   fmt.Sprintf("%s[%d]", field, i),
-				Message: fmt.Sprintf("unknown feed view %q; supported views are %q, %q, %q, %q", view, models.FeedViewDefault, models.FeedViewSimple, models.FeedViewCalendar, models.FeedViewShorts),
+				Message: fmt.Sprintf("unknown feed view %q; supported views are %q, %q, %q, %q, %q", view, models.FeedViewDefault, models.FeedViewSimple, models.FeedViewCalendar, models.FeedViewShorts, models.FeedViewDaily),
 			})
 		}
 	}
@@ -32,24 +30,4 @@ func validateFeedViews(field string, views []string) []error {
 		})
 	}
 	return errs
-}
-
-func validateFeedViewsWithPositions(field string, views []string, tracker *PositionTracker, configErrors *ConfigErrors) {
-	if views == nil {
-		return
-	}
-	for _, err := range validateFeedViews(field, views) {
-		var validationErr ValidationError
-		if !errors.As(err, &validationErr) {
-			continue
-		}
-		configErrors.Add(NewConfigErrorWithFix(
-			tracker,
-			validationErr.Field,
-			strings.Join(views, ", "),
-			validationErr.Message,
-			fmt.Sprintf("Use a subset of [%s, %s, %s, %s] and always keep %s.", models.FeedViewDefault, models.FeedViewSimple, models.FeedViewCalendar, models.FeedViewShorts, models.FeedViewDefault),
-			false,
-		))
-	}
 }

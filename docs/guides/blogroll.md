@@ -11,14 +11,10 @@ tags:
   - feeds
 ---
 
-# Blogroll & Reader
+The blogroll plugin lets you curate a list of blogs you follow and automatically fetch their RSS/Atom feeds to generate a categorized `/blogroll/` directory and a river-of-news `/reader/` page built right into your site.
 
-The blogroll plugin lets you curate a list of blogs you follow and automatically fetch their RSS/Atom feeds to create:
-
-- **`/blogroll/`** - A directory of blogs you follow, organized by category
-- **`/reader/`** - A river-of-news style page showing latest posts from all feeds
-
-This is perfect for sharing your reading list, building community connections, or creating a personal feed reader built into your site.
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to enable `[markata-go.blogroll]`, manage subscriptions from the terminal (`list`, `discover`, `check`, `add`, `pause`, `resume`, `edit`, OPML import/export) or browser, customize `/blogroll/` and `/reader/` templates, tune caching, and skip fetches during fast local builds.
 
 ## Quick Start
 
@@ -37,6 +33,126 @@ category = "Technology"
 Run `markata-go build` and you'll have:
 - `/blogroll/` - Lists Simon Willison's blog
 - `/reader/` - Shows his latest posts
+
+::: md-grid {data-columns="3" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-book-marked: `/blogroll/` directory
+
+A categorized directory of every blog and community feed you follow.
+
+[Generated pages](#generated-pages)
+
+::::
+
+:::: md-card
+
+### :lucide-newspaper: `/reader/` river of news
+
+Latest entries from all subscriptions grouped by day with pagination.
+
+[Reader page](#reader-page-reader)
+
+::::
+
+:::: md-card
+
+### :lucide-terminal: CLI & browser workflows
+
+Discover, check, add, pause, resume, edit, and import/export OPML feeds.
+
+[List subscriptions](#list-subscriptions-from-the-terminal) · [Manage in browser](#manage-subscriptions-in-your-browser)
+
+::::
+
+:::
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Terminal & Browser | `list`, `discover`, `check`, `pause`/`resume`, `edit`, browser subscription manager | [List Subscriptions](#list-subscriptions-from-the-terminal) · [Discover & Check](#discover-and-check-public-feeds) · [Manage in Browser](#manage-subscriptions-in-your-browser) |
+| Configuration & OPML | Basic/pagination settings, adding feeds, OPML import/export, per-feed limits, reference | [Configuration](#configuration) · [Import Subscriptions](#import-subscriptions) · [Feed Configuration Reference](#feed-configuration-reference) |
+| Examples & Feeds | Complete reading list, Simon Willison example, finding feed URLs, Lobsters/Lemmy/Reddit | [Building a Reading List](#example-building-a-reading-list) · [Finding Feed URLs](#finding-feed-urls) · [Generated Pages](#generated-pages) |
+| Templates & Variables | Custom `/blogroll/` and `/reader/` templates, `ReaderPage`, `ExternalFeed`, `ExternalEntry` | [Custom Templates](#custom-templates-1) · [Template Variables](#template-variables) |
+| Caching & Performance | Cache duration, fast builds (`MARKATA_GO_BLOGROLL_ENABLED=false`), build time impact | [Caching](#caching) · [When to Use Fast Builds](#when-to-use-fast-builds) |
+
+:::
+
+## List subscriptions from the terminal
+
+Inspect configured external subscriptions without fetching feeds or changing configuration:
+
+```bash
+markata blogroll list
+markata blogroll list --filter engineering
+markata blogroll list --json
+```
+
+The filter matches titles, URLs, handles, categories and tags without regard to case.
+The inventory shows active or paused state, reader type and configuration source.
+JSON output includes the effective blogroll enabled state, source editability and
+the target configuration file when available.
+
+## Discover and check public feeds
+
+Find a valid advertised RSS or Atom feed from a website, or validate a known
+feed directly before subscribing:
+
+```bash
+markata blogroll discover https://example.com --json
+markata blogroll check https://example.com/feed.xml
+markata blogroll check engineering --json
+```
+
+Discovery and checking use bounded requests to public HTTP(S) addresses on
+ports 80 and 443, including redirect validation. They do not change your
+configuration. Discovery returns the first validated advertised feed rather
+than accepting HTML or arbitrary XML/JSON as a feed. JSON Feed documents are
+recognized for discovery; the reader's RSS/Atom parsing support is unchanged.
+For trusted private feed URLs, the direct add workflow is unchanged.
+
+## Pause and resume subscriptions from the terminal
+
+Use the exact configured handle or feed URL:
+
+```bash
+markata blogroll disable engineering --dry-run
+markata blogroll disable engineering
+markata blogroll enable engineering
+```
+
+Disabling a subscription excludes it from fetching without deleting its metadata.
+These commands change only the selected feed's active field in its effective
+owning TOML config file. Ambiguous handles and read-only sources are rejected.
+The global blogroll enabled setting is not changed.
+
+To permanently remove a subscription, preview and confirm the change:
+
+```bash
+markata blogroll remove engineering --dry-run
+markata blogroll remove engineering --yes
+```
+
+Omit `--yes` in an interactive terminal to review and confirm the removal.
+
+## Edit a subscription from the terminal
+
+Use the exact handle or feed URL and specify only the fields to change:
+
+```bash
+markata blogroll edit engineering --title "Engineering Notes" --dry-run
+markata blogroll edit engineering --category Technology --tags go,rss
+markata blogroll edit engineering --description ""
+```
+
+Omitted fields are unchanged; an explicit empty value clears a text field or tags.
+The edit uses the effective owning TOML file, preserves unrelated values and
+refuses layouts it cannot safely rewrite. For those layouts, edit the owning
+TOML file directly.
 
 ## Manage subscriptions in your browser
 
@@ -114,6 +230,60 @@ image_url = "https://example.com/logo.png" # Optional: logo/icon
 active = true                            # Optional: set false to disable without removing
 max_entries = 50                         # Optional: override global max_entries_per_feed
 ```
+
+### Import subscriptions
+
+Import an OPML file from another RSS reader. Preview the number of new and
+duplicate subscriptions before writing:
+
+```bash
+markata blogroll import subscriptions.opml --dry-run
+markata blogroll import subscriptions.opml
+```
+
+Exact duplicate feed URLs are skipped, including duplicates within the file.
+Existing subscriptions remain unchanged. The import writes the effective
+owning TOML file in one transaction, and rolls back if the composed
+configuration does not match the expected result. Imported feeds are
+unverified and no network requests are made. Category folders are preserved;
+new subscriptions are active and use the written reader type.
+
+### Export your subscriptions
+
+Export the effective subscription list to an OPML 2.0 file that other feed
+readers can import. This works offline and includes paused subscriptions.
+
+```bash
+markata blogroll export subscriptions.opml
+markata blogroll export > subscriptions.opml
+```
+
+The explicit filename form refuses to overwrite an existing file. Standard
+OPML retains feed and website URLs, titles, descriptions, and category folders.
+Markata-specific fields (such as handles, reader types and pause state) are
+not retained by this portable format. Exports may include private feed URLs;
+keep them private if they contain access tokens.
+
+### Add a feed from the terminal
+
+Run `markata blogroll add` in an interactive terminal to enter a website or feed URL and review its metadata, or supply the URL directly:
+
+```bash
+markata blogroll add https://example.com
+markata blogroll add https://example.com/feed.xml
+markata blogroll add https://example.com/feed.xml --dry-run
+markata blogroll add https://example.com/feed.xml --no-input
+```
+
+Direct CLI feed URLs can be private or use nonstandard ports. If the URL is not a valid RSS or Atom feed, Markata tries public website discovery using the protected browser discovery client. Multiple validated candidates require explicit selection in a terminal, or an exact feed URL with `--no-input`. Discovery checks up to eight advertised URLs. Metadata enrichment is best-effort after validation.
+
+If a feed cannot be verified or discovered, the command reports the failure and offers an interactive manual-add confirmation. For scripts or offline use, explicitly bypass fetching and verification with:
+
+```bash
+markata blogroll add https://example.com/feed.xml --manual --title "My Blog" --no-input
+```
+
+Use the actual RSS or Atom URL for manual additions. The feed is not verified in this mode; it may fail when the reader refreshes. Use `--dry-run` to preview changes without saving, and `markata blogroll add --help` for all fields.
 
 `markata-go blogroll add <feed-url>` now uses site metadata for the suggested title, description, and tags shown in the prompt. This works better for sources like YouTube, where the feed itself often lacks useful channel-level description and tag metadata.
 
@@ -686,7 +856,7 @@ Many RSS feed entries don't include featured images. The `fallback_image_service
 Set a URL template with `{url}` as a placeholder for the entry URL:
 
 ```toml
-[blogroll]
+[markata-go.blogroll]
 enabled = true
 fallback_image_service = "https://shots.so/s/{url}"
 ```
@@ -770,7 +940,7 @@ Result:    https://shots.so/s/https%3A%2F%2Fexample.com%2Fblog%2Fpost%3Fid%3D123
 4. **Local Caching** - Consider the blogroll plugin's `cache_duration` setting to reduce build frequency and screenshot service requests:
 
 ```toml
-[blogroll]
+[markata-go.blogroll]
 cache_duration = "6h"    # Reduces rebuild frequency
 fallback_image_service = "https://shots.so/s/{url}"
 ```
@@ -784,13 +954,13 @@ fallback_image_service = "https://shots.so/s/{url}"
 ### Example Configuration
 
 ```toml
-[blogroll]
+[markata-go.blogroll]
 enabled = true
 cache_duration = "6h"              # Cache for 6 hours to reduce rebuilds
 max_entries_per_feed = 20          # Limit entries to reduce screenshot requests
 fallback_image_service = "https://shots.so/s/{url}?width=1200&height=630"
 
-[[blogroll.feeds]]
+[[markata-go.blogroll.feeds]]
 url = "https://simonwillison.net/atom/everything/"
 title = "Simon Willison"
 category = "Technology"
@@ -855,7 +1025,7 @@ pagination_type = "manual"    # "manual", "htmx", or "js"
 fallback_image_service = ""   # Used only after article and source images are exhausted
 
 # Custom templates
-[blogroll.templates]
+[markata-go.blogroll.templates]
 blogroll = "blogroll.html"
 reader = "reader.html"
 
@@ -975,13 +1145,26 @@ For a blogroll with 20 feeds, expect:
 
 ## Next Steps
 
-- [Feeds Guide](/docs/guides/feeds/) - Create feeds from your own content
-- [Templates Guide](/docs/guides/templates/) - Customize blogroll appearance
-- [Syndication Guide](/docs/guides/syndication-feeds/) - Share your own content via RSS
+::: md-grid {data-columns="2" data-gap="lg"}
 
----
+:::: md-card
 
-## See Also
+### :lucide-rss: Feeds & syndication
 
-- [Configuration Guide](/docs/guides/configuration/) - Full configuration reference
-- [Themes Guide](/docs/guides/themes/) - Style your blogroll with themes
+Create feeds from your own content and publish RSS, Atom, and JSON feeds.
+
+[Feeds Guide](/docs/guides/feeds/) · [Syndication Guide](/docs/guides/syndication-feeds/)
+
+::::
+
+:::: md-card
+
+### :lucide-palette: Templates & configuration
+
+Customize `/blogroll/` and `/reader/` templates, palettes, and site-wide configuration.
+
+[Templates Guide](/docs/guides/templates/) · [Themes Guide](/docs/guides/themes/) · [Configuration Guide](/docs/guides/configuration/)
+
+::::
+
+:::

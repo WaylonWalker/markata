@@ -99,6 +99,7 @@ func TestTriagePostPickerFallsBackToManualWhenNoFilesFound(t *testing.T) {
 
 func TestTriageFuzzyPickerCancellationDoesNotContinue(t *testing.T) {
 	resetTriageIntakeFlags(t)
+	useTriageSiteWithPost(t)
 	var prompt strings.Builder
 	cmd := &cobra.Command{Use: "post"}
 	cmd.SetErr(&prompt)
@@ -114,6 +115,7 @@ func TestTriageFuzzyPickerCancellationDoesNotContinue(t *testing.T) {
 
 func TestTriageFuzzyPickerRejectsUnknownChoice(t *testing.T) {
 	resetTriageIntakeFlags(t)
+	useTriageSiteWithPost(t)
 	cmd := &cobra.Command{Use: "post"}
 	_, _, err := resolveTriageIntakeWithPicker(cmd, true, func(_ triageQuestion, _ []string) (string, error) {
 		return "invented", nil
@@ -134,5 +136,22 @@ func TestTriagePostFlagSkipsFileDiscoveryAndPicker(t *testing.T) {
 	})
 	if err != nil || req.Post != "custom/article.md" {
 		t.Fatalf("flag-supplied path should be used as-is: %#v %v", req, err)
+	}
+}
+
+// useTriageSiteWithPost selects a temporary site with one discoverable post,
+// so the first intake question (the post path) is a picker choice no matter
+// which directory the test binary runs in.
+func useTriageSiteWithPost(t *testing.T) {
+	t.Helper()
+	beforeSiteDir := siteDir
+	t.Cleanup(func() { siteDir = beforeSiteDir })
+	siteDir = t.TempDir()
+	post := filepath.Join(siteDir, "posts", "known.md")
+	if err := os.MkdirAll(filepath.Dir(post), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(post, []byte("# Known"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

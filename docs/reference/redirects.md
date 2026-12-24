@@ -3,7 +3,21 @@ title: Redirects Reference
 description: Configuration and generated outputs for the built-in redirects plugin.
 ---
 
-# Redirects Reference
+
+Configure Markata-Go's built-in **`redirects`** plugin to turn a `_redirects` file into nginx-native redirect rules and optional HTML fallback pages.
+
+!!! abstract "What you'll do & what you get"
+    Use this reference to configure `[markata-go.redirects]`, write `_redirects` rules, inspect generated outputs, and see how redirects behave under `--fast` builds.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Reference | Plugin configuration, `_redirects` source format, generated outputs, fast builds | [Configuration](#configuration) · [Source format](#source-format) · [Generated outputs](#generated-outputs) · [Fast builds](#fast-builds) |
+
+:::
 
 The built-in `redirects` plugin reads a `_redirects` source file and generates nginx-native redirects plus optional HTML fallback pages.
 

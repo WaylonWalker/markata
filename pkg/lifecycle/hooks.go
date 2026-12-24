@@ -285,18 +285,6 @@ func runRenderHooks(m *Manager) *HookErrors {
 	)
 }
 
-// RunRenderHooksSubset runs render hooks only for the provided posts.
-// This temporarily filters the manager's posts slice and restores it afterward.
-func RunRenderHooksSubset(m *Manager, posts []*models.Post) error {
-	if m == nil {
-		return nil
-	}
-	original := m.Posts()
-	m.SetPosts(posts)
-	defer m.SetPosts(original)
-	return runRenderHooks(m).ErrorOrNil()
-}
-
 // runCollectHooks executes all CollectPlugin hooks.
 func runCollectHooks(m *Manager) *HookErrors {
 	return executeHooks(m, StageCollect, m.plugins,

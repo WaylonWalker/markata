@@ -9,9 +9,23 @@ tags:
   - content
 ---
 
-# Embeds
 
-The embeds plugin lets you embed rich preview cards for both internal posts and external URLs in your markdown content.
+Embed rich preview cards for both **internal posts** (`![[slug]]`) and **external URLs** (`![embed](url)`, `[!embed](url)`, or `![[https://...]]`) with automatic oEmbed and Open Graph resolution.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to embed internal posts and external URLs, choose embed display modes (`card`, `hover`, `rich`), configure oEmbed providers, caching, and Lite YouTube, style embed cards, and troubleshoot slow builds or fallbacks.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Syntax & Modes | Internal `![[slug]]` embeds, external `![embed](url)` syntax, metadata resolution, modes, Gists | [Quick Start](#quick-start) · [Internal Embeds](#internal-embeds) · [External Embeds](#external-embeds) |
+| Configuration | `[markata-go.embeds]`, offline mode, oEmbed auto-discovery, provider overrides, Lite YouTube | [Configuration](#configuration) |
+| Styling & Examples | Custom CSS, code-block protection, blog/docs examples, wikilinks comparison, troubleshooting | [Styling](#styling) · [Examples](#examples) · [Comparison with Wikilinks](#comparison-with-wikilinks) · [Troubleshooting](#troubleshooting) |
+
+:::
 
 ## Quick Start
 
@@ -48,6 +62,11 @@ Here's a great resource:
 ```
 
 This resolves metadata via oEmbed (when available), then falls back to Open Graph, and displays a card with the title, description, and image.
+
+The Go workbench's **Link** starter uses the same configured providers to fill
+empty post fields for title, description, image, site name, media type,
+provider, and author. Review or edit these values before creating the post.
+See the [Go workbench guide](./go-workbench/) for the full flow.
 
 If the URL is a Hacker News discussion link, markata-go resolves the outbound article URL first so the card can use the real article metadata while still showing a "Found on HN" link to the original discussion.
 
@@ -151,7 +170,7 @@ If metadata can't be fetched:
 Add to your `markata-go.toml`:
 
 ```toml
-[embeds]
+[markata-go.embeds]
 enabled = true
 
 # CSS classes for styling
@@ -173,7 +192,7 @@ timeout = 10                 # HTTP timeout in seconds
 fallback_title = "External Link"  # Title when metadata is unavailable
 show_image = true                 # Show images
 
-[embeds.providers]
+[markata-go.embeds.providers]
 giphy = { enabled = true, mode = "image_only" }
 youtube = { enabled = true, mode = "rich" } # default
 vimeo = { enabled = true }
@@ -204,7 +223,7 @@ giphy = { enabled = true }
 For faster builds or offline development:
 
 ```toml
-[embeds]
+[markata-go.embeds]
 fetch_external = false
 ```
 
@@ -213,7 +232,7 @@ External embeds will use the fallback title and show no image.
 ### Disabling oEmbed
 
 ```toml
-[embeds]
+[markata-go.embeds]
 oembed_enabled = false
 resolution_strategy = "og_first"
 ```
@@ -223,7 +242,7 @@ This skips oEmbed providers and falls back to Open Graph metadata only.
 ### Enabling oEmbed Auto-Discovery
 
 ```toml
-[embeds]
+[markata-go.embeds]
 oembed_auto_discover = true
 ```
 
@@ -234,13 +253,13 @@ When enabled, markata-go looks for oEmbed link tags in HTML pages and uses the d
 You can set a default mode for all embeds and override it per provider:
 
 ```toml
-[embeds]
+[markata-go.embeds]
 default_mode = "card"
 
-[embeds.providers.youtube]
+[markata-go.embeds.providers.youtube]
 mode = "rich"
 
-[embeds.providers.giphy]
+[markata-go.embeds.providers.giphy]
 mode = "image_only"
 ```
 

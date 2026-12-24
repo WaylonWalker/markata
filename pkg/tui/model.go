@@ -212,11 +212,6 @@ type configItem struct {
 	level int    // Indentation level (0 = top-level)
 }
 
-// NewModel creates a new TUI model with default theme.
-func NewModel(app *services.App) Model {
-	return NewModelWithTheme(app, nil)
-}
-
 // NewModelWithTheme creates a new TUI model with the specified theme.
 // If theme is nil, the default theme is used.
 func NewModelWithTheme(app *services.App, theme *Theme) Model {
@@ -1704,8 +1699,8 @@ func (m Model) highlightSearchMatch(line, query string) string {
 		matchText := line[actualIndex : actualIndex+len(query)]
 		highlightStyle := lipgloss.NewStyle().
 			Bold(true).
-			Foreground(lipgloss.Color("0")).
-			Background(lipgloss.Color("11"))
+			Foreground(m.theme.Colors.SelectedText).
+			Background(m.theme.Colors.SelectedBg)
 		result.WriteString(highlightStyle.Render(matchText))
 
 		lastIndex = actualIndex + len(query)
@@ -2011,6 +2006,9 @@ func (m Model) renderLayout(content string) string {
 	// Show active filter in header if present
 	if m.activeFilter != nil && m.view == ViewPosts {
 		filterLabel := fmt.Sprintf(" → %s: %s", m.activeFilter.Type, m.activeFilter.Name)
+		activeFilterStyle := lipgloss.NewStyle().Bold(true).
+			Foreground(m.theme.Colors.SelectedText).
+			Background(m.theme.Colors.SelectedBg)
 		header += " " + activeFilterStyle.Render(filterLabel)
 	}
 
@@ -2909,14 +2907,5 @@ func getIntFromExtra(extra map[string]interface{}, name string) int {
 	}
 	return 0
 }
-
-// Styles
-var (
-	// Active filter style - shows current tag/feed filter
-	activeFilterStyle = lipgloss.NewStyle().
-		Bold(true).
-		Foreground(lipgloss.Color("229")).
-		Background(lipgloss.Color("57"))
-)
 
 // CI trigger

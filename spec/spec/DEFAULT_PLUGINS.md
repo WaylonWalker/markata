@@ -28,7 +28,7 @@ This document specifies all built-in plugins that ship with the static site gene
 │                                                                      │
 │  POST-RENDER                                                         │
 │    ├─ heading_anchors    Add anchor links to headings               │
-│    ├─ md_video           Convert video images to video tags         │
+│    ├─ md_video           Convert videos and 3D model images         │
 │    ├─ toc                Generate table of contents                  │
 │    ├─ link_collector     Track inlinks/outlinks between posts       │
 │    └─ feeds              Generate feed collections                   │
@@ -43,6 +43,7 @@ This document specifies all built-in plugins that ship with the static site gene
 │    ├─ publish_html       Write individual post HTML files           │
 │    ├─ random_post        Write /random/ redirect page               │
 │    ├─ well_known         Generate .well-known endpoints             │
+│    ├─ llms_txt           Generate public /llms.txt discovery index   │
 │    ├─ copy_assets        Copy static files                           │
 │    ├─ redirects          Generate HTML redirect pages                │
 │    ├─ css_minify         Minify CSS files (PriorityLast)             │
@@ -73,11 +74,11 @@ glob_patterns = ["**/*.md"]
 use_gitignore = true
 exclude_patterns = ["node_modules/**", ".git/**", "output/**"]
 
-[markata-go.feeds]
-default_items_per_page = 10
-default_orphan_threshold = 3
+[markata-go.feed_defaults]
+items_per_page = 10
+orphan_threshold = 3
 
-[markata-go.feeds.default_formats]
+[markata-go.feed_defaults.formats]
 html = true
 rss = true
 atom = false
@@ -111,6 +112,11 @@ exclude_patterns = ["**/draft-*", "**/wip-*"]
 3. Apply `exclude_patterns` to filter results
 4. Deduplicate (same file from multiple patterns)
 5. Store in `core.files`
+
+When the root `.gitignore` is enabled, a rule without `/` matches that name at
+any depth. A rule with `/` matches relative to the content root and excludes
+that path and its descendants. The basename of a path-qualified rule MUST NOT
+be applied to unrelated paths at other depths.
 
 **Hook behavior:**
 
@@ -551,13 +557,17 @@ for post in manager.posts():
 [markata-go.prevnext]
 enabled = true
 strategy = "first_feed"
+```
 
+```toml
 # Strategy 2: Always use specific feed
 [markata-go.prevnext]
 enabled = true
 strategy = "explicit_feed"
 default_feed = "all-posts"
+```
 
+```toml
 # Strategy 3: Series-based navigation (uses series frontmatter to find feed)
 [markata-go.prevnext]
 enabled = true
@@ -595,13 +605,7 @@ prevnext_feed: announcements
 [markata-go.markdown]
 backend = "auto"               # "markdown-it", "commonmark", etc.
 
-[markata-go.markdown.extensions]
-tables = true
-admonitions = true
-footnotes = true
-strikethrough = true
-task_lists = true
-heading_ids = true
+extensions = ["tables", "strikethrough", "tasklist"]
 
 [markata-go.markdown.highlight]
 enabled = true
@@ -735,7 +739,7 @@ for post in core.filter("not skip"):
 
 **Stage:** `render` (with late priority, after `render_markdown`)
 
-**Purpose:** Convert markdown image syntax for video files into native video elements that load when the reader requests playback.
+**Purpose:** Convert Markdown video images to native video elements. Convert Markdown images of enabled 3D model formats (trusted Dropper URLs, published site assets, and direct HTTP(S) URLs) to widgets that load an interactive browser viewer on demand.
 
 **Configuration:**
 ```toml
@@ -744,7 +748,7 @@ enabled = true
 video_extensions = [".mp4", ".webm", ".ogg", ".ogv", ".mov", ".m4v", ".avi", ".mkv"]
 video_class = "md-video"
 controls = true
-autoplay = false                   # Opt in to automatic playback
+autoplay = true                    # Muted autoplay when in viewport (opt out with false)
 loop = true                        # GIF-like behavior
 muted = true                       # Required for autoplay
 playsinline = true                 # Inline on mobile
@@ -759,7 +763,7 @@ preload = "none"
 | `video_extensions` | []string | `[".mp4", ".webm", ...]` | Extensions to treat as video |
 | `video_class` | string | `"md-video"` | CSS class for video elements |
 | `controls` | bool | `true` | Show video controls |
-| `autoplay` | bool | `false` | Auto-start playback; off by default to avoid surprise media downloads |
+| `autoplay` | bool | `true` | Authored viewport autoplay for Markdown article videos; feed previews stay manual |
 | `loop` | bool | `true` | Loop continuously |
 | `muted` | bool | `true` | Mute audio |
 | `playsinline` | bool | `true` | Play inline on iOS |
@@ -772,6 +776,133 @@ preload = "none"
 4. Preserve alt text as fallback content
 5. Auto-detect MIME type from extension
 6. Resolve a poster image for trusted video URLs across every supported video format
+7. Convert trusted Dropper STL images to a 768 by 576 WebP poster button
+8. Load the STL and interactive viewer only after the reader selects the button
+9. Support free CAD-style tumble without pole locking for mouse drag
+10. Offer SolidWorks, Fusion, Blender, Tinkercad, and Web / Three.js mouse layouts
+11. Show the mouse layout selector and a collapsed Help panel below the viewer;
+    the panel lists the selected layout's chords and highlights active input
+12. Support arrow-key rotation, scroll or plus/minus zoom, `F` to fit, and `0`–`3` view shortcuts
+13. Reverse vertical mouse drag delta to match CAD navigation conventions
+14. Show a clickable view cube with six orthographic faces and eight isometric corners
+15. Provide browser fullscreen and a viewport fallback
+16. Convert published local model assets (root-relative or page-relative URLs)
+    and direct `http`/`https` model URLs of an enabled format to the same
+    widget, without a poster and with a `<noscript>` link to the original file
+17. Leave images of formats with no enabled adapter, and URLs with other
+    schemes, protocol-relative URLs, user info, or control characters, unchanged
+
+The poster uses `/fmt/file/{filename}.stl.webp`. The browser viewer fetches the
+source from `/file/{filename}.stl` after selection. The transform preserves
+query values such as access tokens and 3D camera options. Dropper must allow the
+page origin through CORS. The same viewer works in the site build and editor
+preview. The viewer provides a **Home** control to restore the isometric view
+and an in-stage action overlay with **Fit**, **Full screen**, and **Close**
+controls. It also provides the `F` shortcut to fit the model. Its view
+cube maps top and bottom views to the matching faces, and its corners snap to
+the corresponding isometric view. Mouse drag uses free tumble and reverses the
+vertical pointer delta to match CAD navigation conventions. The navigation
+toolbar selects a mouse layout; its collapsed **Help** panel shows the chords
+and highlights active input when expanded. Fullscreen uses the browser API with
+a fixed viewport fallback.
+
+**STL Markdown syntax:**
+```markdown
+![Part name](https://dropper.waylonwalker.com/file/part.stl)
+```
+
+**STL example output:**
+```html
+<div class="md-3d-model" data-markata-stl-model data-markata-model data-model-format="stl" data-model-source="dropper" data-model-url="https://dropper.waylonwalker.com/file/part.stl">
+  <button class="md-3d-model-trigger" type="button" aria-expanded="false" aria-label="Load interactive 3D view of Part name">
+    <img src="https://dropper.waylonwalker.com/fmt/file/part.stl.webp?height=576&amp;width=768" alt="Part name" width="768" height="576" loading="lazy" decoding="async">
+    <span>Load interactive 3D view</span>
+  </button>
+  <div class="md-3d-model-viewer" hidden>
+    <div class="md-3d-model-stage">
+      <div class="md-3d-model-canvas" role="group" tabindex="0">…</div>
+      <div class="md-3d-model-view-cube">…clickable faces and corners…</div>
+      <div class="md-3d-model-actions" role="group" aria-label="Viewport actions">
+        <button class="md-3d-model-home" type="button" data-markata-camera-view="iso" aria-label="Home view" title="Home view">Home</button>
+        <button class="md-3d-model-fit" type="button" aria-label="Fit view" title="Fit view" disabled>Fit</button>
+        <button class="md-3d-model-fullscreen" type="button" aria-label="Full screen" title="Full screen" aria-pressed="false">Full screen</button>
+        <button class="md-3d-model-close" type="button" aria-label="Close 3D view" title="Close 3D view">Close</button>
+      </div>
+    </div>
+    <div class="md-3d-model-toolbar">
+      <div class="md-3d-model-navigation" role="group" aria-label="Mouse navigation layout">
+        …navigation selector…
+      </div>
+      <details class="md-3d-model-help">
+        <summary aria-label="Navigation help">Help</summary>
+        <div class="md-3d-model-bindings" data-markata-nav-bindings role="list" aria-label="Mouse navigation shortcuts"></div>
+        <p>Hold the selected mouse chord and drag to orbit, pan, or zoom. Use the view cube or keys 0–3 for standard views, arrow keys to rotate, F to fit, and +/− to zoom.</p>
+      </details>
+    </div>
+    <p class="md-3d-model-status" role="status" aria-live="polite"></p>
+  </div>
+</div>
+```
+
+**Local and direct model syntax:**
+```markdown
+![Bracket](/assets/models/bracket.stl)
+![Bracket](./bracket.stl)
+![Bracket](https://models.example.com/bracket.stl)
+```
+
+A local or direct model renders the same widget with
+`data-model-source="direct"`, a text trigger (the alt text, or `3D model`), and
+`<noscript><a href="…">Open original 3D model</a></noscript>` after the trigger.
+The build does not read, fetch, or validate the file. The file must exist at
+the published URL. Relative URLs keep browser URL semantics, so `./part.stl`
+resolves against the published page URL and site subpaths still work.
+
+**3D model widget contract:**
+
+| Attribute | Values | Meaning |
+|-----------|--------|---------|
+| `data-markata-model` | present | Generic model widget marker used by the viewer and standalone asset selection |
+| `data-markata-stl-model` | present | Legacy STL marker, kept for older templates and standalone consumers |
+| `data-model-format` | `stl` | Registered adapter name; only enabled formats are emitted |
+| `data-model-source` | `dropper`, `direct` | Fetch policy: `dropper` adds the `markata_stl=1` cache key and sends credentials; `direct` uses `same-origin` credentials and no URL changes |
+| `data-model-url` | URL | Source model URL, HTML-escaped |
+
+A widget with `data-markata-stl-model` and no `data-model-source` is treated as
+a Dropper widget.
+
+**3D model format adapters:**
+
+The Go classifier (`modelPreviewFormat`) and the browser registry in
+`md-3d-model.js` MUST list the same enabled formats. STL is the only enabled
+format. A format is enabled only when it has a bundled, offline loader and
+browser tests. Each browser adapter is a fixed registry entry with:
+
+| Field | Contract |
+|-------|----------|
+| `loader` | Bundled script name under `assets/vendor/three-r128/`; never taken from markup |
+| `ready(THREE)` | Returns true when the loader global is available |
+| `createModel(THREE, buffer)` | Parses an `ArrayBuffer` and returns an owned `THREE.Object3D` (mesh, group, or assembly), disposing partial resources on error |
+| `prepareURL(url)` | Applies source-specific URL changes for Dropper sources only |
+
+The viewer loads shared Three.js dependencies once, then the adapter loader
+once per format. An unknown `data-model-format` shows an error status and loads
+no script. The viewer centers the returned object through a wrapper group and
+applies `rx`/`ry`/`rz` query rotations to that wrapper, so adapters keep their
+own transforms and hierarchies. Closing the viewer disposes every geometry,
+material, and texture under the returned object. The standalone renderer adds
+the shared Three.js scripts plus only the loaders for formats present in the
+HTML.
+
+**Editor workspace preview:** in the Go workspace editor, the sandboxed preview
+frame asks the authenticated parent editor for `direct` model bytes through a
+one-shot `MessageChannel`. The parent serves a request only if the model URL
+appears in the current rendered preview HTML, is same-origin, and has an
+enabled extension. It allows at most two concurrent reads. It reads from
+`GET /workspace/model?path=…`, which serves regular files of an enabled format
+inside the configured `assets_dir`, up to 64 MiB, with
+`Cache-Control: private, no-store` and no CORS headers. Root-relative URLs work
+without a saved page; page-relative URLs need the active post's known slug.
 
 **Markdown syntax:**
 ```markdown
@@ -782,7 +913,7 @@ preload = "none"
 
 **Example output:**
 ```html
-<video loop muted playsinline controls preload="none" class="md-video">
+<video data-authored-autoplay="true" loop muted playsinline controls preload="none" class="md-video">
   <source src="https://example.com/video.mp4" type="video/mp4">
   kickflip down the 3 stair
 </video>
@@ -1260,13 +1391,17 @@ if config.well_known.enabled:
 
 **Purpose:** Copy static assets to output directory.
 
-**Configuration:**
+**Configuration (design sketch, not implemented):** the implemented
+`[markata-go.assets]` table configures vendored CDN assets (`mode`,
+`cache_dir`, `output_dir`, `verify_integrity`); static files are copied from
+`assets_dir`.
+
+<!-- config-check: skip (design sketch; keys differ from the implemented assets table) -->
 ```toml
 [markata-go.assets]
 dir = "static"
 output_subdir = ""             # "" = root, "assets" = /assets/
 exclude = ["*.psd", "*.ai"]
-fingerprint = false
 
 [markata-go.assets.fingerprint]
 enabled = false
@@ -1408,14 +1543,17 @@ for redirect in parse_redirects(content):
 **Example configuration:**
 
 ```toml
-# Basic usage (default settings)
+# Basic usage (default settings): uses static/_redirects
 [markata-go.redirects]
-# Uses static/_redirects by default
+```
 
+```toml
 # Custom redirects file location
 [markata-go.redirects]
 redirects_file = "_redirects"
+```
 
+```toml
 # With custom template
 [markata-go.redirects]
 redirects_file = "config/_redirects"
@@ -1751,3 +1889,25 @@ hooks = [
 - [CONFIG.md](./CONFIG.md) - Plugin configuration
 - [SPEC.md](./SPEC.md) - Core specification
 - [LIFECYCLE.md](./LIFECYCLE.md) - Lifecycle stages
+
+
+## Automatically Generated `llms.txt`
+
+The default full-site build runs `llms_txt` in the Write stage at last
+priority, after static assets, published posts, and sitemap output. The
+plugin creates an H1, a site-description blockquote, and Markdown link-list
+sections for the homepage, documentation, and recent published content.
+It favors `.md` URLs when that format is enabled and falls back to HTML
+links. Only public, published, non-skipped and indexable posts are eligible.
+An authored `llms.md` takes precedence only when it is public, published,
+non-draft, non-skipped, and text output is enabled. Private posts never
+suppress the generated public index. A configured site URL is used for
+absolute links only when it is HTTP(S), has no user information, query, or
+fragment; otherwise links are relative.
+
+Site config `[markata-go.llms_txt]` accepts `enabled` (default true) and
+`max_pages` (default 30; cap 100). An explicitly authored `llms.md`, a
+project static `llms.txt`, or a hand-managed output file takes precedence.
+Authored content also takes precedence when generation is disabled. Only
+auto-generated output without an authored source is removed when disabled.
+This plugin is not part of single-page builds.

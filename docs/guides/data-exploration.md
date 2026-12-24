@@ -9,7 +9,22 @@ tags:
   - cli
 ---
 
-# Data Exploration
+
+Query posts, tags, and feeds directly from the CLI using `markata-go list` for scriptable tables/paths and `markata-go tui` for interactive exploration.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to list posts, tags, and feeds, emit path-only output for shell pipelines, launch the interactive TUI, and understand list caching.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Listing & Pipes | Listing posts, tags, and feeds, plus path-only output for shell scripts | [List Posts](#list-posts) · [List Tags](#list-tags) · [List Feeds](#list-feeds) · [Path-Only Output](#path-only-output) |
+| Interactive & Cache | Launching the TUI and how `.markata/cache/list.json` speeds up queries | [Interactive Browsing](#interactive-browsing) · [Cache](#cache) |
+
+:::
 
 Use `list` for scriptable output and `tui` for interactive browsing.
 

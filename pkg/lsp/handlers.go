@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 )
 
@@ -19,6 +20,7 @@ func (s *Server) handleInitialize(_ context.Context, msg *Message) error {
 	} else if params.RootPath != nil {
 		s.rootURI = pathToURI(*params.RootPath)
 	}
+	s.images = loadManagedImages(uriToPath(s.rootURI))
 
 	s.logger.Printf("Initializing with root: %s", s.rootURI)
 
@@ -33,11 +35,12 @@ func (s *Server) handleInitialize(_ context.Context, msg *Message) error {
 				},
 			},
 			CompletionProvider: &CompletionOptions{
-				TriggerCharacters: []string{"[", "@", "!", "?", " "},
+				TriggerCharacters: []string{"[", "@", "!", "?", " ", "(", "/"},
 				ResolveProvider:   false,
 			},
 			HoverProvider:      true,
 			DefinitionProvider: true,
+			CodeActionProvider: os.Getenv("MARKATA_PROSE_ENABLED") == "1",
 		},
 		ServerInfo: &ServerInfo{
 			Name:    "markata-go-lsp",
@@ -45,6 +48,13 @@ func (s *Server) handleInitialize(_ context.Context, msg *Message) error {
 		},
 	}
 
+	if os.Getenv("MARKATA_PROSE_ENABLED") == "1" && s.browser == nil {
+		result.Capabilities.ExecuteCommandProvider = &ExecuteCommandOptions{
+			Commands: []string{proseIgnoreOnceCommand, proseIgnorePhraseCommand, proseIgnoreRuleCommand},
+		}
+	}
+
+	s.initialized = true
 	return s.sendResponse(msg.ID, result)
 }
 
@@ -54,7 +64,7 @@ func (s *Server) handleInitialized(_ context.Context, _ *Message) error {
 	s.logger.Println("Server initialized")
 
 	// Build the index
-	if s.rootURI != "" {
+	if s.rootURI != "" && s.sharedIndex == nil {
 		rootPath := uriToPath(s.rootURI)
 		s.logger.Printf("Building index from: %s", rootPath)
 		if err := s.index.Build(rootPath); err != nil {
@@ -153,9 +163,13 @@ func (s *Server) handleDidClose(_ context.Context, msg *Message) error {
 
 	s.docMu.Lock()
 	delete(s.documents, params.TextDocument.URI)
+	delete(s.proseIgnored, params.TextDocument.URI)
 	s.docMu.Unlock()
 
 	// Clear diagnostics
+	if s.sharedIndex != nil {
+		s.sharedLoaded = false
+	}
 	return s.clearDiagnostics(params.TextDocument.URI)
 }
 

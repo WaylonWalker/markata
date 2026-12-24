@@ -9,39 +9,104 @@ tags:
   - feeds
 ---
 
-# Feeds
-
-For a photo-first shots archive, set `html = "feed-photo-grid.html"` under the feed's `[markata-go.feeds.templates]` table. See the [photo galleries guide](/docs/guides/galleries/).
-
-Editorial feed cards keep thumbnails lazy loaded, including featured weekly
-leads. Use eager loading and high fetch priority only when a page's actual
-above-the-fold image is likely to be its Largest Contentful Paint element.
-
 Feeds are the core differentiator of markata-go. A feed is a **filtered, sorted, paginated collection of posts** that can output to **multiple formats** simultaneously from a single definition.
 
-Feeds only include posts that produced renderable page output. If a page is skipped, remains a draft, or has no rendered HTML because its content is empty, markata-go omits it from feed pages and syndication outputs instead of publishing a broken entry.
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to define `[[markata-go.feeds]]` collections, filter and sort posts by frontmatter, configure pagination (manual, HTMX, JS), emit HTML, Simple HTML, RSS, Atom, JSON, Markdown, Text, and Sitemap outputs, enable `[markata-go.auto_feeds]` for tags/categories/archives, and embed or customize feeds in templates.
 
-> **Prerequisites:** Before diving into feeds, you should understand:
-> - [Frontmatter Guide](/docs/guides/frontmatter/) - How post metadata works (feeds filter based on frontmatter)
-> - [Configuration Guide](/docs/guides/configuration/) - Basic config file structure
+!!! info "Prerequisites"
+    Before diving into feeds, you should understand:
+    - [Frontmatter Guide](/docs/guides/frontmatter/) - How post metadata works (feeds filter based on frontmatter)
+    - [Configuration Guide](/docs/guides/configuration/) - Basic config file structure
+
+## Quick Start
+
+Define a blog feed in `markata-go.toml` that outputs both paginated HTML pages and RSS:
+
+```toml
+[[markata-go.feeds]]
+slug = "blog"
+title = "Blog"
+filter = "published == True"
+sort = "date"
+reverse = true
+items_per_page = 10
+
+[markata-go.feeds.formats]
+html = true
+rss = true
+```
+
+::: md-grid {data-columns="3" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-filter: Filter & sort
+
+Query any built-in or custom frontmatter field, sort ascending or descending, and slice with `limit`/`offset`.
+
+[Filtering posts](#filtering-posts) · [Sorting posts](#sorting-posts)
+
+::::
+
+:::: md-card
+
+### :lucide-rss: Multi-format output
+
+Generate HTML, Simple HTML, RSS 2.0, Atom, JSON Feed, Markdown, Plain Text, and Sitemap from one definition.
+
+[Output formats](#output-formats) · [Feed discovery](#feed-discovery)
+
+::::
+
+:::: md-card
+
+### :lucide-sparkles: Auto-generated feeds
+
+Automatically generate tag, category, and date archive feeds under `[markata-go.auto_feeds]`.
+
+[Auto-generated feeds](#auto-generated-tag-feeds) · [Common patterns](#common-patterns)
+
+::::
+
+:::
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Concepts & Embedding | Why feeds matter, `render_feed` & `feed_posts` helpers, splitting feeds across config files | [Why Feeds Matter](#why-feeds-matter) · [Embedding Feeds](#embedding-feeds-in-content) · [Basic Configuration](#basic-feed-configuration) |
+| Querying & Pagination | Filter operators, sort fields, manual/HTMX/JS pagination, `limit`/`offset`, orphan threshold | [Filtering Posts](#filtering-posts) · [Sorting Posts](#sorting-posts) · [Pagination](#pagination) |
+| Formats & Auto Feeds | HTML, Simple HTML, RSS, Atom, JSON, Markdown, Text, Sitemap, `[markata-go.auto_feeds]`, defaults & inheritance | [Output Formats](#output-formats) · [Auto-Generated Tag Feeds](#auto-generated-tag-feeds) · [Feed Defaults](#feed-defaults-and-inheritance) |
+| Patterns & Templates | Home, archive, private, JSON API, search index, template variables, filters, built-in templates | [Common Patterns](#common-patterns) · [Template Variables](#template-variables) · [Built-In Feed Templates](#built-in-feed-templates) |
+| Discovery, Views & Reference | Feed discovery, subscription feeds, WebSub, Calendar view, Rhythm charts, full config reference, complete example | [Feed Discovery](#feed-discovery) · [Configuration Reference](#configuration-reference) · [Complete Example](#complete-example) |
+
+:::
+
+!!! tip "Photo grids & editorial thumbnails"
+    For a photo-first shots archive, set `html = "feed-photo-grid.html"` under the feed's `[markata-go.feeds.templates]` table. See the [photo galleries guide](/docs/guides/galleries/).
+
+    Editorial feed cards keep thumbnails lazy loaded, including featured weekly leads. Use eager loading and high fetch priority only when a page's actual above-the-fold image is likely to be its Largest Contentful Paint element.
+
+Feeds only include posts that produced renderable page output. If a page is skipped, remains a draft, or has no rendered HTML because its content is empty, markata-go omits it from feed pages and syndication outputs instead of publishing a broken entry.
 
 ## Why Feeds Matter
 
 Feeds solve a common problem in static site generation: you need the same collection of posts in different formats for different consumers.
 
-```
-                         FEED DEFINITION
-  filter: "published == True and 'python' in tags"
-  sort: "date"
-  reverse: true
-  items_per_page: 10
-                              |
-                              v
-                        OUTPUT FORMATS
-  +-------+--------+-------+-------+-------+----------+------+---------+
-  | HTML  | Simple |  RSS  | Atom  | JSON  | Markdown | Text | Sitemap |
-  | index |  list  | feed  | feed  |  API  |   list   | list |   XML   |
-  +-------+--------+-------+-------+-------+----------+------+---------+
+```mermaid
+flowchart TB
+    DEF[Feed definition<br/>filter: published == True and 'python' in tags<br/>sort: date · reverse: true · items_per_page: 10]
+    DEF --> HTML[HTML index]
+    DEF --> SIMPLE[Simple list]
+    DEF --> RSS[RSS feed]
+    DEF --> ATOM[Atom feed]
+    DEF --> JSON[JSON API]
+    DEF --> MD[Markdown list]
+    DEF --> TXT[Text list]
+    DEF --> XML[Sitemap XML]
 ```
 
 **Benefits:**
@@ -223,6 +288,8 @@ lists them.
 ## Filtering Posts
 
 The `filter` field uses a Python-like expression syntax to select which posts appear in a feed.
+
+In the workbench Feed view, `path` filters use paths relative to the workspace root, with `/` separators. For example, `path.startswith('pages/blog/')` matches posts under `pages/blog/`.
 
 For template-based filters, `template` and `templateKey` are interchangeable. Equality checks also respect built-in template aliases, so `templateKey == "shots"` matches posts using `shot`, `shots`, or `photo`.
 
@@ -736,11 +803,11 @@ pagination/preparation without logging post paths or feed names.
 ### Enable Auto Tags
 
 ```toml
-[markata-go.feeds.auto_tags]
+[markata-go.auto_feeds.tags]
 enabled = true
 slug_prefix = "tags"               # /tags/python/, /tags/go/
 
-[markata-go.feeds.auto_tags.formats]
+[markata-go.auto_feeds.tags.formats]
 html = true
 rss = true
 ```
@@ -767,11 +834,11 @@ If your posts have tags `python`, `go`, and `tutorial`:
 Similar to tags, but for the `category` frontmatter field:
 
 ```toml
-[markata-go.feeds.auto_categories]
+[markata-go.auto_feeds.categories]
 enabled = true
 slug_prefix = "categories"
 
-[markata-go.feeds.auto_categories.formats]
+[markata-go.auto_feeds.categories.formats]
 html = true
 rss = true
 ```
@@ -781,13 +848,13 @@ rss = true
 Automatic date-based archive feeds:
 
 ```toml
-[markata-go.feeds.auto_archives]
+[markata-go.auto_feeds.archives]
 enabled = true
 slug_prefix = "archive"
 yearly_feeds = true               # /archive/2024/
 monthly_feeds = true              # /archive/2024/01/
 
-[markata-go.feeds.auto_archives.formats]
+[markata-go.auto_feeds.archives.formats]
 html = true
 ```
 
@@ -799,11 +866,11 @@ Configure defaults that apply to all feeds, then override as needed.
 
 ```toml
 # Default values for ALL feeds
-[markata-go.feeds.defaults]
+[markata-go.feed_defaults]
 items_per_page = 10
 orphan_threshold = 3
 
-[markata-go.feeds.defaults.formats]
+[markata-go.feed_defaults.formats]
 html = true
 rss = true
 atom = false
@@ -811,7 +878,7 @@ json = false
 markdown = false
 text = false
 
-[markata-go.feeds.defaults.templates]
+[markata-go.feed_defaults.templates]
 html = "feed.html"
 card = "partials/card.html"
 rss = "rss.xml"
@@ -819,7 +886,7 @@ atom = "atom.xml"
 json = "feed.json"
 
 # Syndication settings (RSS/Atom/JSON limits)
-[markata-go.feeds.syndication]
+[markata-go.feed_defaults.syndication]
 max_items = 20                     # Max items in RSS/Atom feeds
 include_content = false            # Include full content or just summary
 ```
@@ -828,10 +895,10 @@ include_content = false            # Include full content or just summary
 
 ```toml
 # Global defaults
-[markata-go.feeds.defaults]
+[markata-go.feed_defaults]
 items_per_page = 10
 
-[markata-go.feeds.defaults.formats]
+[markata-go.feed_defaults.formats]
 html = true
 rss = true
 atom = false
@@ -1432,146 +1499,135 @@ RSS/Atom feeds include `rel="hub"` and `rel="self"` links when WebSub is enabled
 
 ## Complete Example
 
-```toml
-[markata-go]
-title = "My Blog"
-url = "https://myblog.com"
-author = "Jane Doe"
+Expand below for a full multi-feed `markata-go.toml` configuration and its generated output tree:
 
-# =============================================================================
-# FEED DEFAULTS
-# =============================================================================
-[markata-go.feeds.defaults]
-items_per_page = 10
-orphan_threshold = 3
+??? example "Complete multi-feed `markata-go.toml` and output tree"
 
-[markata-go.feeds.defaults.formats]
-html = true
-rss = true
-atom = true
-json = false
+    ```toml
+    [markata-go]
+    title = "My Blog"
+    url = "https://myblog.com"
+    author = "Jane Doe"
 
-[markata-go.feeds.defaults.templates]
-html = "feed.html"
-card = "partials/card.html"
+    # =============================================================================
+    # FEED DEFAULTS
+    # =============================================================================
+    [markata-go.feed_defaults]
+    items_per_page = 10
+    orphan_threshold = 3
 
-[markata-go.feeds.syndication]
-max_items = 20
-include_content = false
+    [markata-go.feed_defaults.formats]
+    html = true
+    rss = true
+    atom = true
+    json = false
 
-# =============================================================================
-# INDIVIDUAL FEEDS
-# =============================================================================
+    [markata-go.feed_defaults.templates]
+    html = "feed.html"
+    card = "partials/card.html"
 
-# Home page
-[[markata-go.feeds]]
-slug = ""
-title = "Recent Posts"
-filter = "published == True"
-sort = "date"
-reverse = true
-items_per_page = 5
-formats = { rss = false, atom = false }
+    [markata-go.feed_defaults.syndication]
+    max_items = 20
+    include_content = false
 
-# Main blog feed
-[[markata-go.feeds]]
-slug = "blog"
-title = "Blog"
-description = "All blog posts"
-filter = "published == True"
-sort = "date"
-reverse = true
+    # =============================================================================
+    # INDIVIDUAL FEEDS
+    # =============================================================================
 
-# Tutorials
-[[markata-go.feeds]]
-slug = "tutorials"
-title = "Tutorials"
-filter = "published == True and 'tutorial' in tags"
-sort = "date"
-reverse = true
+    # Home page
+    [[markata-go.feeds]]
+    slug = ""
+    title = "Recent Posts"
+    filter = "published == True"
+    sort = "date"
+    reverse = true
+    items_per_page = 5
+    formats = { rss = false, atom = false }
 
-# Archive (no pagination)
-[[markata-go.feeds]]
-slug = "archive"
-title = "Archive"
-filter = "published == True"
-sort = "date"
-reverse = true
-items_per_page = 0
-formats = { rss = false, atom = false }
+    # Main blog feed
+    [[markata-go.feeds]]
+    slug = "blog"
+    title = "Blog"
+    description = "All blog posts"
+    filter = "published == True"
+    sort = "date"
+    reverse = true
 
-# JSON API
-[[markata-go.feeds]]
-slug = "api/posts"
-title = "Posts API"
-filter = "published == True"
-sort = "date"
-reverse = true
-items_per_page = 0
-formats = { html = false, rss = false, atom = false, json = true }
+    # Tutorials
+    [[markata-go.feeds]]
+    slug = "tutorials"
+    title = "Tutorials"
+    filter = "published == True and 'tutorial' in tags"
+    sort = "date"
+    reverse = true
 
-# =============================================================================
-# AUTO-GENERATED FEEDS
-# =============================================================================
+    # Archive (no pagination)
+    [[markata-go.feeds]]
+    slug = "archive"
+    title = "Archive"
+    filter = "published == True"
+    sort = "date"
+    reverse = true
+    items_per_page = 0
+    formats = { rss = false, atom = false }
 
-[markata-go.feeds.auto_tags]
-enabled = true
-slug_prefix = "tags"
+    # JSON API
+    [[markata-go.feeds]]
+    slug = "api/posts"
+    title = "Posts API"
+    filter = "published == True"
+    sort = "date"
+    reverse = true
+    items_per_page = 0
+    formats = { html = false, rss = false, atom = false, json = true }
 
-[markata-go.feeds.auto_tags.formats]
-html = true
-rss = true
-```
+    # =============================================================================
+    # AUTO-GENERATED FEEDS
+    # =============================================================================
 
-**Generated output:**
+    [markata-go.auto_feeds.tags]
+    enabled = true
+    slug_prefix = "tags"
 
-```
-public/
-  index.html                     # Home (5 posts)
-  blog/
-    index.html                   # Blog page 1
-    page/2/index.html            # Blog page 2
-    simple/
-      index.html                 # Simple list page 1
-      page/2/index.html          # Simple list page 2
-    rss.xml
-    atom.xml
-  tutorials/
-    index.html
-    simple/
-      index.html
-    rss.xml
-    atom.xml
-  archive/
-    index.html                   # All posts, no pagination
-    simple/
-      index.html
-  api/
-    posts/
-      feed.json                  # JSON API
-  tags/
-    python/
-      index.html
-      rss.xml
-    go/
-      index.html
-      rss.xml
-```
+    [markata-go.auto_feeds.tags.formats]
+    html = true
+    rss = true
+    ```
 
----
+    **Generated output:**
 
-## Next Steps
-
-Now that you understand feeds, here are recommended next steps:
-
-**Customize feed appearance:**
-- [Templates Guide](/docs/guides/templates/) - Customize how feeds and cards are rendered
-
-**Add syndication and discovery:**
-- [Syndication Guide](/docs/guides/syndication/) - Share your feeds on Mastodon, Twitter, and other platforms
-
-**Deploy your site:**
-- [Deployment Guide](/docs/guides/deployment/) - Deploy to production with CI/CD
+    ```
+    public/
+      index.html                     # Home (5 posts)
+      blog/
+        index.html                   # Blog page 1
+        page/2/index.html            # Blog page 2
+        simple/
+          index.html                 # Simple list page 1
+          page/2/index.html          # Simple list page 2
+        rss.xml
+        atom.xml
+      tutorials/
+        index.html
+        simple/
+          index.html
+        rss.xml
+        atom.xml
+      archive/
+        index.html                   # All posts, no pagination
+        simple/
+          index.html
+      api/
+        posts/
+          feed.json                  # JSON API
+      tags/
+        python/
+          index.html
+          rss.xml
+        go/
+          index.html
+          rss.xml
+    ```
 
 ---
 
@@ -1611,13 +1667,6 @@ focus a chart and use the left and right arrow keys to move between months; Home
 End jump to the first and latest month. The chart's line and overall appearance stay
 the same while its month details are available on demand.
 
-## See Also
-
-- [Configuration Guide](/docs/guides/configuration/) - Full configuration reference
-- [Templates Guide](/docs/guides/templates/) - Template system documentation
-- [Frontmatter Guide](/docs/guides/frontmatter/) - Post metadata for filtering
-- [Quick Reference](/docs/guides/quick-reference/) - Filter expression cheat sheet
-
 ### Editorial loading
 
 Editorial archives render the visible cards immediately and let the browser
@@ -1636,3 +1685,31 @@ so opening an archive does not move the content as those styles finish loading.
 Editorial weeks below the first viewport reserve space according to the number
 of items they contain. This keeps unrendered weeks from crowding following
 sections. The browser remembers their actual height after revealing them.
+
+---
+
+## Next Steps
+
+::: md-grid {data-columns="2" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-layout-template: Templates & syndication
+
+Customize feed and card templates, share syndication feeds, or deploy your site.
+
+[Templates Guide](/docs/guides/templates/) · [Syndication Guide](/docs/guides/syndication-feeds/) · [Deployment Guide](/docs/guides/deployment/)
+
+::::
+
+:::: md-card
+
+### :lucide-book-open: Related references
+
+Explore full configuration options, frontmatter fields, and filter expression cheat sheets.
+
+[Configuration Guide](/docs/guides/configuration/) · [Frontmatter Guide](/docs/guides/frontmatter/) · [Quick Reference](/docs/guides/quick-reference/)
+
+::::
+
+:::

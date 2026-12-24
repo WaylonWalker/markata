@@ -633,70 +633,7 @@ func TestFilter_MatchAll(t *testing.T) {
 	}
 }
 
-func TestFilter_Combinators(t *testing.T) {
-	post := makePost(withPublished(true), withDraft(false))
-
-	t.Run("And", func(t *testing.T) {
-		f1 := MustParse("published == True")
-		f2 := MustParse("draft == False")
-		combined := And(f1, f2)
-
-		result, err := combined.Match(post)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if !result {
-			t.Error("expected match")
-		}
-	})
-
-	t.Run("Or", func(t *testing.T) {
-		f1 := MustParse("published == False")
-		f2 := MustParse("draft == False")
-		combined := Or(f1, f2)
-
-		result, err := combined.Match(post)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if !result {
-			t.Error("expected match")
-		}
-	})
-
-	t.Run("Not", func(t *testing.T) {
-		f := MustParse("draft == True")
-		negated := Not(f)
-
-		result, err := negated.Match(post)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if !result {
-			t.Error("expected match")
-		}
-	})
-}
-
 func TestFilter_ConvenienceFunctions(t *testing.T) {
-	post := makePost(withPublished(true))
-
-	t.Run("Always", func(t *testing.T) {
-		f := Always()
-		result, _ := f.Match(post) //nolint:errcheck // Always() never errors
-		if !result {
-			t.Error("Always() should match")
-		}
-	})
-
-	t.Run("Never", func(t *testing.T) {
-		f := Never()
-		result, _ := f.Match(post) //nolint:errcheck // Never() never errors
-		if result {
-			t.Error("Never() should not match")
-		}
-	})
-
 	t.Run("Posts", func(t *testing.T) {
 		posts := []*models.Post{
 			makePost(withPublished(true)),
@@ -708,16 +645,6 @@ func TestFilter_ConvenienceFunctions(t *testing.T) {
 		}
 		if len(result) != 1 {
 			t.Errorf("expected 1 post, got %d", len(result))
-		}
-	})
-
-	t.Run("MatchPost", func(t *testing.T) {
-		result, err := MatchPost("published == True", post)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if !result {
-			t.Error("expected match")
 		}
 	})
 }

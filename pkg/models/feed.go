@@ -42,6 +42,8 @@ const (
 	FeedViewCalendar = "calendar"
 	// FeedViewShorts is the immersive full-screen media presentation.
 	FeedViewShorts = "shorts"
+	// FeedViewDaily is the optional compact publishing-day view.
+	FeedViewDaily = "daily"
 )
 
 // DefaultFeedViews returns the presentation views enabled for feeds by default.
@@ -52,7 +54,7 @@ func DefaultFeedViews() []string {
 // IsKnownFeedView reports whether view names a built-in feed presentation.
 func IsKnownFeedView(view string) bool {
 	switch view {
-	case FeedViewDefault, FeedViewSimple, FeedViewCalendar, FeedViewShorts:
+	case FeedViewDefault, FeedViewSimple, FeedViewCalendar, FeedViewShorts, FeedViewDaily:
 		return true
 	default:
 		return false
@@ -109,6 +111,11 @@ type FeedConfig struct {
 
 	// Formats specifies which output formats to generate
 	Formats FeedFormats `json:"formats" yaml:"formats" toml:"formats"`
+
+	// FormatOverrides preserves presence as well as values from parsed config.
+	// An explicit false must not be mistaken for an omitted format.
+	// Runtime-only: serializers still expose the original formats object.
+	formatOverrides map[string]bool
 
 	// Templates specifies custom templates for each format
 	Templates FeedTemplates `json:"templates" yaml:"templates" toml:"templates"`
@@ -404,10 +411,7 @@ func (f *FeedConfig) ApplyDefaults(defaults FeedDefaults) {
 		f.Views = append([]string(nil), views...)
 	}
 
-	// Apply format defaults if no formats are explicitly enabled
-	if !f.Formats.HasAnyEnabled() {
-		f.Formats = defaults.Formats
-	}
+	f.applyFormatDefaults(defaults.Formats)
 
 	// Apply template defaults for any empty template paths
 	if f.Templates.HTML == "" {
@@ -431,6 +435,43 @@ func (f *FeedConfig) ApplyDefaults(defaults FeedDefaults) {
 	if f.Templates.Sitemap == "" {
 		f.Templates.Sitemap = defaults.Templates.Sitemap
 	}
+}
+
+// SetFormatOverrides retains explicit parsed values without exposing parser
+// bookkeeping as a configuration field or changing config documentation.
+func (f *FeedConfig) SetFormatOverrides(values map[string]bool) {
+	f.formatOverrides = values
+}
+
+func (f *FeedConfig) applyFormatDefaults(defaults FeedFormats) {
+	if len(f.formatOverrides) == 0 {
+		if !f.Formats.HasAnyEnabled() {
+			f.Formats = defaults
+		}
+		return
+	}
+	formats := defaults
+	for name, enabled := range f.formatOverrides {
+		switch name {
+		case "html":
+			formats.HTML = enabled
+		case "simple_html":
+			formats.SimpleHTML = enabled
+		case "rss":
+			formats.RSS = enabled
+		case "atom":
+			formats.Atom = enabled
+		case "json":
+			formats.JSON = enabled
+		case "markdown":
+			formats.Markdown = enabled
+		case "text":
+			formats.Text = enabled
+		case "sitemap":
+			formats.Sitemap = enabled
+		}
+	}
+	f.Formats = formats
 }
 
 // Paginate divides the Posts slice into pages based on ItemsPerPage and OrphanThreshold.

@@ -7,7 +7,11 @@ tags:
   - build
 ---
 
-# Find heavy posts during builds
+
+Spot unusually heavy HTML pages and inline scripts automatically during builds via **page-weight warnings** and the sorted `.markata/page-weight.json` report.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to run a clean build, read `.markata/page-weight.json` warning codes and byte breakdowns, and work through a page-weight warning systematically.
 
 Run a normal build:
 

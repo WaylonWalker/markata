@@ -8,7 +8,21 @@ tags:
   - migration
 ---
 
-# Markata naming migration
+
+Understand the transition from **`markata-go`** to **Markata** on the `0.x` line—what works today, why existing `markata-go.toml` configs keep working, and how package and production migrations roll out.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to see which binaries and config files remain supported, check the completed GitHub repository cutover, and plan package and production updates.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Transition Status | Current CLI support, configuration compatibility, repository cutover, package & production migration | [What works now](#what-works-now) · [Configuration stays as-is for now](#configuration-stays-as-is-for-now) · [GitHub repository cutover completed](#github-repository-cutover-completed) · [Package and production migration](#package-and-production-migration) |
+
+:::
 
 The Go static site generator formerly known as **markata-go** is now **Markata**.
 The repository rename is complete, but Markata remains on the **0.x** release

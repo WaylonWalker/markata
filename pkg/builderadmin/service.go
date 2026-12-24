@@ -25,53 +25,62 @@ import (
 	"time"
 
 	"github.com/WaylonWalker/markata/pkg/diagnostics"
+	"github.com/WaylonWalker/markata/pkg/runtimeenv"
 	"github.com/WaylonWalker/markata/pkg/servecontrol"
 	"github.com/WaylonWalker/markata/pkg/sourcegit"
 	"github.com/fsnotify/fsnotify"
 )
 
 const (
-	defaultLogDirName   = "logs"
-	defaultStateName    = "state.json"
-	defaultOverrideName = "overrides"
-	defaultLeaderName   = "leader.json"
-	defaultLockName     = "leader.lock"
-	defaultListenHost   = "127.0.0.1"
-	defaultListenPort   = 8080
-	defaultReleaseKeep  = 25
-	maxWebhookBodyBytes = 1 << 20
+	defaultLogDirName            = "logs"
+	defaultStateName             = "state.json"
+	defaultOverrideName          = "overrides"
+	defaultLeaderName            = "leader.json"
+	defaultLockName              = "leader.lock"
+	defaultListenHost            = "127.0.0.1"
+	defaultListenPort            = 8080
+	defaultReleaseKeep           = 25
+	maxWebhookBodyBytes          = 1 << 20
+	defaultSourceCatchUpInterval = 2 * time.Minute
 )
+
+const pageWeightReportPath = ".markata/page-weight.json"
 
 var ErrBuildQueueFull = errors.New("build queue is full")
 
 type Config struct {
-	Host                 string
-	Port                 int
-	SourceDir            string
-	BuilderVersion       string
-	BuilderCommit        string
-	SiteDir              string
-	WorkDir              string
-	ConfigPath           string
-	CacheMount           string
-	HistoryDir           string
-	WatchEnabled         bool
-	AutoBuildOnUpgrade   bool
-	WatchDebounce        time.Duration
-	Fast                 bool
-	MermaidMode          string
-	ReleasesKeep         int
-	SuccessfulBuildsKeep int
-	FailedBuildsKeep     int
-	RefreshRunsKeep      int
-	RefreshTasks         []RefreshTaskConfig
-	BuildTimeout         time.Duration
-	TrustedProxyCIDRs    []string
-	AuthHeaders          AuthHeaders
-	PublicAuthOrigin     string
-	PublicOrigin         string
-	PreviewOrigin        string
-	Webhook              WebhookConfig
+	Host                  string
+	Port                  int
+	SourceDir             string
+	BuilderVersion        string
+	BuilderCommit         string
+	SiteDir               string
+	WorkDir               string
+	ConfigPath            string
+	CacheMount            string
+	HistoryDir            string
+	WatchEnabled          bool
+	AutoBuildOnUpgrade    bool
+	WatchDebounce         time.Duration
+	Fast                  bool
+	SkipPageWeight        bool
+	MermaidMode           string
+	ReleasesKeep          int
+	SuccessfulBuildsKeep  int
+	FailedBuildsKeep      int
+	RefreshRunsKeep       int
+	RefreshTasks          []RefreshTaskConfig
+	BuildTimeout          time.Duration
+	TrustedProxyCIDRs     []string
+	AuthHeaders           AuthHeaders
+	PublicAuthOrigin      string
+	PublicOrigin          string
+	PreviewOrigin         string
+	Webhook               WebhookConfig
+	SyncSourceBeforeBuild bool
+	// SourceCatchUpInterval periodically fast-forwards the webhook branch and
+	// publishes when the live release is behind. Zero disables the poller.
+	SourceCatchUpInterval time.Duration
 }
 
 // WebhookConfig configures a signed GitHub or Forgejo push webhook.
@@ -110,6 +119,7 @@ type QueuedOperation struct {
 	ReleaseID   string    `json:"release_id,omitempty"`
 	TaskName    string    `json:"task_name,omitempty"`
 	SyncSource  bool      `json:"sync_source,omitempty"`
+	Force       bool      `json:"force,omitempty"`
 }
 
 type RunningOperation struct {
@@ -126,34 +136,44 @@ type RunningOperation struct {
 }
 
 type BuildRecord struct {
-	ID              string                    `json:"id"`
-	Kind            string                    `json:"kind"`
-	ActorID         string                    `json:"actor_id,omitempty"`
-	Status          string                    `json:"status"`
-	TriggerType     string                    `json:"trigger_type"`
-	TriggerDetail   string                    `json:"trigger_detail,omitempty"`
-	ChangedPaths    []string                  `json:"changed_paths,omitempty"`
-	Impact          string                    `json:"impact,omitempty"`
-	EnqueuedAt      time.Time                 `json:"enqueued_at"`
-	StartedAt       time.Time                 `json:"started_at"`
-	FinishedAt      time.Time                 `json:"finished_at"`
-	QueueWaitMS     int64                     `json:"queue_wait_ms"`
-	PrepareMS       int64                     `json:"prepare_ms"`
-	BuildMS         int64                     `json:"build_ms"`
-	PromoteMS       int64                     `json:"promote_ms"`
-	PruneMS         int64                     `json:"prune_ms"`
-	TotalMS         int64                     `json:"total_ms"`
-	ReleaseID       string                    `json:"release_id,omitempty"`
-	ReleasePath     string                    `json:"release_path,omitempty"`
-	BecameLive      bool                      `json:"became_live"`
-	LogPath         string                    `json:"log_path,omitempty"`
-	LogDiagnostics  []servecontrol.Diagnostic `json:"log_diagnostics,omitempty"`
-	PerfSummary     []string                  `json:"perf_summary,omitempty"`
-	Error           string                    `json:"error,omitempty"`
-	RollbackRelease string                    `json:"rollback_release,omitempty"`
-	BuilderVersion  string                    `json:"builder_version,omitempty"`
-	BuilderCommit   string                    `json:"builder_commit,omitempty"`
-	SourceCommit    string                    `json:"source_commit,omitempty"`
+	ID                 string                    `json:"id"`
+	Kind               string                    `json:"kind"`
+	ActorID            string                    `json:"actor_id,omitempty"`
+	Status             string                    `json:"status"`
+	Result             string                    `json:"result,omitempty"`
+	TriggerType        string                    `json:"trigger_type"`
+	TriggerDetail      string                    `json:"trigger_detail,omitempty"`
+	ChangedPaths       []string                  `json:"changed_paths,omitempty"`
+	Impact             string                    `json:"impact,omitempty"`
+	EnqueuedAt         time.Time                 `json:"enqueued_at"`
+	StartedAt          time.Time                 `json:"started_at"`
+	FinishedAt         time.Time                 `json:"finished_at"`
+	QueueWaitMS        int64                     `json:"queue_wait_ms"`
+	PrepareMS          int64                     `json:"prepare_ms"`
+	BuildMS            int64                     `json:"build_ms"`
+	PromoteMS          int64                     `json:"promote_ms"`
+	PruneMS            int64                     `json:"prune_ms"`
+	TotalMS            int64                     `json:"total_ms"`
+	NoOpMS             int64                     `json:"no_op_ms,omitempty"`
+	NoOpSourceMS       int64                     `json:"no_op_source_ms,omitempty"`
+	NoOpInputsMS       int64                     `json:"no_op_inputs_ms,omitempty"`
+	NoOpInputEntries   int64                     `json:"no_op_input_entries,omitempty"`
+	NoOpReleaseMS      int64                     `json:"no_op_release_ms,omitempty"`
+	NoOpReleaseEntries int64                     `json:"no_op_release_entries,omitempty"`
+	ReleaseID          string                    `json:"release_id,omitempty"`
+	ReleasePath        string                    `json:"release_path,omitempty"`
+	BecameLive         bool                      `json:"became_live"`
+	LogPath            string                    `json:"log_path,omitempty"`
+	LogDiagnostics     []servecontrol.Diagnostic `json:"log_diagnostics,omitempty"`
+	PerfSummary        []string                  `json:"perf_summary,omitempty"`
+	Error              string                    `json:"error,omitempty"`
+	RollbackRelease    string                    `json:"rollback_release,omitempty"`
+	BuilderVersion     string                    `json:"builder_version,omitempty"`
+	BuilderCommit      string                    `json:"builder_commit,omitempty"`
+	SourceCommit       string                    `json:"source_commit,omitempty"`
+	// CheckoutCommit is the source checkout HEAD when a rollback ran. It is not
+	// the rolled-back release's source, which SourceCommit would imply.
+	CheckoutCommit string `json:"checkout_commit,omitempty"`
 }
 
 type RefreshRecord struct {
@@ -216,6 +236,11 @@ type Service struct {
 	stateMu              sync.Mutex
 	state                State
 	controlRuntime       *servecontrol.Runtime
+	noOpBuilderMu        sync.Mutex
+	noOpBuilderDigest    string
+	noOpBuilderIdentity  string
+	noOpBuildCacheMu     sync.Mutex
+	noOpBuildCache       *noOpBuildCacheState
 	releaseMu            sync.Mutex
 	pruneScheduleMu      sync.Mutex
 	pruneRunning         bool
@@ -311,6 +336,12 @@ func New(cfg Config) (*Service, error) {
 	}
 	if cfg.Webhook.Branch == "" {
 		cfg.Webhook.Branch = "main"
+	}
+	if cfg.SourceCatchUpInterval == 0 && cfg.Webhook.Enabled && cfg.SyncSourceBeforeBuild {
+		cfg.SourceCatchUpInterval = defaultSourceCatchUpInterval
+	}
+	if cfg.SourceCatchUpInterval < 0 {
+		cfg.SourceCatchUpInterval = 0
 	}
 	for i := range cfg.RefreshTasks {
 		if cfg.RefreshTasks[i].Name == "" {
@@ -449,6 +480,9 @@ func (s *Service) tryBecomeLeader(ctx context.Context) {
 	if s.cfg.WatchEnabled {
 		go s.watchSource(leaderCtx)
 	}
+	if s.cfg.SourceCatchUpInterval > 0 && s.cfg.Webhook.Enabled && s.cfg.SyncSourceBeforeBuild {
+		go s.runSourceCatchUp(leaderCtx)
+	}
 }
 
 func (s *Service) releaseLeadership() {
@@ -522,6 +556,7 @@ func (s *Service) resumeLeaderSession() {
 		}
 	}
 	s.enqueueStartupRevisionBuild()
+	s.enqueueStartupSourceCatchUp()
 }
 
 // Called only after taking leadership. An already-queued ordinary build uses
@@ -544,7 +579,7 @@ func (s *Service) enqueueStartupRevisionBuild() {
 	if !needed {
 		return
 	}
-	if err := s.enqueueBuild("startup-revision", reason, nil); err != nil {
+	if _, err := s.enqueueBuildAsForce("startup-revision", reason, nil, "", true); err != nil {
 		fmt.Fprintf(os.Stderr, "builder-admin: enqueue startup revision build: %v\n", err)
 		return
 	}
@@ -583,6 +618,7 @@ func (s *Service) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/health", s.handleHealth)
 	mux.HandleFunc("/webhook", s.handleWebhook)
 	api := http.NewServeMux()
+	api.HandleFunc("/llms.txt", s.handleLLMsTXT)
 	api.HandleFunc("/state", s.handleAPIState)
 	api.HandleFunc("/builds", s.handleAPIBuilds)
 	api.HandleFunc("/builds/", s.handleAPIBuildDetail)
@@ -598,6 +634,7 @@ func (s *Service) registerRoutes(mux *http.ServeMux) {
 	})))
 	mux.Handle("/api/v1/", s.requireBearerOperator(http.StripPrefix("/api/v1", api)))
 	protected := http.NewServeMux()
+	protected.HandleFunc("/llms.txt", s.handleLLMsTXT)
 	protected.HandleFunc("/builds/", s.handleBuildDetail)
 	protected.HandleFunc("/", s.handleIndex)
 	protected.HandleFunc("/api/state", s.handleState)
@@ -791,8 +828,9 @@ func (s *Service) handleBuilds(w http.ResponseWriter, r *http.Request) {
 		if !s.validateCSRF(w, r) {
 			return
 		}
+		force := strings.EqualFold(r.FormValue("force"), "true")
 		profile, _ := operatorProfileFromHeaders(r.Header, s.cfg.AuthHeaders)
-		if _, err := s.enqueueBuildAs("manual-ui", "Manual build from admin UI", nil, profile.UserID); err != nil {
+		if _, err := s.enqueueBuildAsForce("manual-ui", "Manual build from admin UI", nil, profile.UserID, force); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -1000,8 +1038,16 @@ func completedJobs(state State) []completedJobView {
 		release := ""
 		if build.BecameLive {
 			release = "Live"
+		} else if build.Result == "unchanged" {
+			release = "Current"
 		}
-		jobs = append(jobs, completedJobView{ID: build.ID, Kind: kind, Status: build.Status, Trigger: build.TriggerType, FinishedAt: build.FinishedAt, QueueWaitMS: build.QueueWaitMS, RunMS: build.BuildMS, Release: release, LogPath: build.LogPath, Build: build})
+		runMS := build.BuildMS
+		status := build.Status
+		if build.Result == "unchanged" {
+			runMS = build.NoOpMS
+			status = "unchanged"
+		}
+		jobs = append(jobs, completedJobView{ID: build.ID, Kind: kind, Status: status, Trigger: build.TriggerType, FinishedAt: build.FinishedAt, QueueWaitMS: build.QueueWaitMS, RunMS: runMS, Release: release, LogPath: build.LogPath, Build: build})
 	}
 	for i := range state.Refresh {
 		refresh := &state.Refresh[i]
@@ -1033,7 +1079,7 @@ func (s *Service) process(ctx context.Context, req queueRequest) {
 	s.removeQueued(req.ID)
 	switch req.Kind {
 	case "build":
-		if req.SyncSource {
+		if req.SyncSource || s.cfg.SyncSourceBeforeBuild {
 			s.updateRunningPhase("sync source")
 			syncCtx, cancel := context.WithTimeout(ctx, s.cfg.BuildTimeout)
 			changed, err := s.pullSource(syncCtx)
@@ -1042,7 +1088,7 @@ func (s *Service) process(ctx context.Context, req queueRequest) {
 				s.finishWebhookSyncFailure(req, err)
 				return
 			}
-			if !changed {
+			if req.SyncSource && !changed && s.skipUnchangedSyncBuild(req) {
 				return
 			}
 		}
@@ -1060,6 +1106,10 @@ func (s *Service) enqueueBuild(triggerType, detail string, changed []string) err
 }
 
 func (s *Service) enqueueBuildAs(triggerType, detail string, changed []string, actorID string) (QueuedOperation, error) {
+	return s.enqueueBuildAsForce(triggerType, detail, changed, actorID, false)
+}
+
+func (s *Service) enqueueBuildAsForce(triggerType, detail string, changed []string, actorID string, force bool) (QueuedOperation, error) {
 	queued := QueuedOperation{
 		ID:          nextID("build"),
 		Kind:        "build",
@@ -1069,6 +1119,7 @@ func (s *Service) enqueueBuildAs(triggerType, detail string, changed []string, a
 		Detail:      detail,
 		Changed:     append([]string(nil), changed...),
 		EnqueuedAt:  time.Now().UTC(),
+		Force:       force,
 	}
 	s.pushQueued(queued)
 	request := queueRequest{QueuedOperation: queued}
@@ -1082,11 +1133,15 @@ func (s *Service) enqueueBuildAs(triggerType, detail string, changed []string, a
 }
 
 func (s *Service) enqueueWebhookBuild(detail string) error {
+	return s.enqueueSyncBuild("webhook", detail)
+}
+
+func (s *Service) enqueueSyncBuild(triggerType, detail string) error {
 	queued := QueuedOperation{
 		ID:          nextID("build"),
 		Kind:        "build",
 		Label:       "Build",
-		TriggerType: "webhook",
+		TriggerType: triggerType,
 		Detail:      detail,
 		EnqueuedAt:  time.Now().UTC(),
 		SyncSource:  true,
@@ -1189,6 +1244,11 @@ func (s *Service) runBuild(ctx context.Context, req queueRequest) {
 		StartedAt:      started,
 		QueueWaitMS:    started.Sub(req.EnqueuedAt).Milliseconds(),
 	}
+	// Stamp the revision before any step can fail so catch-up can recognize
+	// an early failure at an unchanged HEAD.
+	if sourceCommit, gitErr := sourcegit.Head(ctx, s.cfg.SourceDir); gitErr == nil {
+		record.SourceCommit = reliableBuilderRevision(sourceCommit)
+	}
 	logPath, logFile, err := s.createLogFile(req.ID)
 	if err != nil {
 		record.Status = "failed"
@@ -1203,6 +1263,10 @@ func (s *Service) runBuild(ctx context.Context, req queueRequest) {
 	leaderCtx := ctx
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.BuildTimeout)
 	defer cancel()
+	s.updateRunningPhase("verify inputs")
+	if unchanged, _ := s.verifiedNoOp(ctx, req, &record, logFile); unchanged {
+		return
+	}
 
 	phaseStart := time.Now()
 	s.updateRunningPhase("prepare")
@@ -1217,14 +1281,15 @@ func (s *Service) runBuild(ctx context.Context, req queueRequest) {
 		return
 	}
 	record.PrepareMS = time.Since(phaseStart).Milliseconds()
-	if sourceCommit, gitErr := sourcegit.Head(ctx, s.cfg.SourceDir); gitErr == nil {
-		record.SourceCommit = reliableBuilderRevision(sourceCommit)
-	}
+	phaseStart = time.Now()
+	inputBefore, inputBeforeErr := s.noOpInputSnapshot(ctx)
+	_, _ = fmt.Fprintf(logFile, "no_op_baseline phase=before_snapshot duration_ms=%d source_ms=%d inputs_ms=%d input_entries=%d\n",
+		time.Since(phaseStart).Milliseconds(), inputBefore.SourceMS, inputBefore.InputsMS, inputBefore.InputEntries)
 
 	buildWork := s.cfg.WorkDir
 	phaseStart = time.Now()
 	s.updateRunningPhase("build")
-	cmdArgs, cleanup, err := s.buildCommandArgs(req.ID, buildWork)
+	cmdArgs, cleanup, err := s.buildCommandArgs(req.ID, buildWork, req.Force)
 	if err != nil {
 		record.Status = "failed"
 		record.Error = err.Error()
@@ -1236,7 +1301,7 @@ func (s *Service) runBuild(ctx context.Context, req queueRequest) {
 		return
 	}
 	defer cleanup()
-	if err := s.runLoggedCommand(ctx, logFile, s.cfg.SourceDir, nil, cmdArgs...); err != nil {
+	if err := s.runLoggedCommand(ctx, logFile, s.cfg.SourceDir, s.buildCommandEnv(req.Force), cmdArgs...); err != nil {
 		record.Status = "failed"
 		record.Error = err.Error()
 		record.BuildMS = time.Since(phaseStart).Milliseconds()
@@ -1267,14 +1332,56 @@ func (s *Service) runBuild(ctx context.Context, req queueRequest) {
 	record.BecameLive = true
 	if err := markReusableWorkspace(buildWork, releaseID); err != nil {
 		_, _ = fmt.Fprintln(logFile, "workspace reuse unavailable:", err)
+	} else if err := s.recordNoOpBaseline(ctx, logFile, inputBefore, inputBeforeErr, releaseID); err != nil {
+		_, _ = fmt.Fprintln(logFile, "verified no-op baseline unavailable:", err)
 	}
 
 	record.Status = "success"
+	record.Result = "published"
 	record.FinishedAt = time.Now().UTC()
 	record.TotalMS = record.FinishedAt.Sub(started).Milliseconds()
 	record.PerfSummary = extractPerfSummaryFromFile(filepath.Join(s.logDir, logPath))
 	s.finishBuild(record)
 	s.schedulePrune(leaderCtx, record.ID)
+}
+
+func (s *Service) recordNoOpBaseline(ctx context.Context, logFile *os.File, before noOpSnapshot, beforeErr error, releaseID string) error {
+	if beforeErr != nil {
+		return fmt.Errorf("inputs could not be fingerprinted before build: %w", beforeErr)
+	}
+	if err := logFile.Sync(); err != nil {
+		return errors.New("build log could not be synced")
+	}
+	cacheSaveFailed, err := buildCacheSaveFailed(logFile.Name())
+	if err != nil {
+		return errors.New("build cache save status could not be verified")
+	}
+	if cacheSaveFailed {
+		return errors.New("build cache save failed")
+	}
+
+	start := time.Now()
+	after, err := s.noOpInputSnapshot(ctx)
+	_, _ = fmt.Fprintf(logFile, "no_op_baseline phase=after_snapshot duration_ms=%d source_ms=%d inputs_ms=%d input_entries=%d\n",
+		time.Since(start).Milliseconds(), after.SourceMS, after.InputsMS, after.InputEntries)
+	if err != nil {
+		return fmt.Errorf("inputs could not be fingerprinted after build: %w", err)
+	}
+	if before.Fingerprint != after.Fingerprint {
+		return fmt.Errorf("inputs changed during build changes=%s", noOpSnapshotChanges(before, after))
+	}
+
+	start = time.Now()
+	externalExpiresAt, err := s.validateNoOpSemantics(ctx)
+	_, _ = fmt.Fprintf(logFile, "no_op_baseline phase=semantic_validation duration_ms=%d\n", time.Since(start).Milliseconds())
+	if err != nil {
+		return err
+	}
+	after.ExternalExpiresAt = externalExpiresAt
+	start = time.Now()
+	err = s.saveNoOpBaseline(ctx, after, releaseID, start)
+	_, _ = fmt.Fprintf(logFile, "no_op_baseline phase=release_baseline_save duration_ms=%d saved=%t\n", time.Since(start).Milliseconds(), err == nil)
+	return err
 }
 
 func (s *Service) runRefresh(ctx context.Context, req queueRequest) {
@@ -1355,6 +1462,9 @@ func (s *Service) runRollback(req queueRequest) {
 		StartedAt:       started,
 		QueueWaitMS:     started.Sub(req.EnqueuedAt).Milliseconds(),
 		RollbackRelease: req.ReleaseID,
+	}
+	if head, err := gitHead(s.cfg.SourceDir); err == nil {
+		record.CheckoutCommit = reliableBuilderRevision(head)
 	}
 	logPath, logFile, err := s.createLogFile(req.ID)
 	if err != nil {
@@ -1440,26 +1550,48 @@ func (s *Service) prepareBuild(log io.Writer) error {
 	return nil
 }
 
-func (s *Service) buildCommandArgs(id, buildWork string) ([]string, func(), error) {
+func (s *Service) buildCommandArgs(id, buildWork string, force bool) ([]string, func(), error) {
 	args := make([]string, 0, 10)
 	if s.cfg.ConfigPath != "" {
 		args = append(args, "--config", s.cfg.ConfigPath)
 	}
 	cleanup := func() {}
+	overridePath := filepath.Join(s.overrideDir, "builder-admin.toml")
+	var contents strings.Builder
 	if s.cfg.MermaidMode != "" {
-		overridePath := filepath.Join(s.overrideDir, "builder-admin.toml")
-		contents := fmt.Sprintf("[markata-go.mermaid]\nmode = %q\n", s.cfg.MermaidMode)
-		if err := os.WriteFile(overridePath, []byte(contents), 0o644); err != nil {
-			return nil, cleanup, err
-		}
-		args = append(args, "-m", overridePath)
+		fmt.Fprintf(&contents, "[markata-go.mermaid]\nmode = %q\n\n", s.cfg.MermaidMode)
 	}
+	contents.WriteString("[markata-go.diagnostics_artifact]\ncompression = \"gzip\"\n")
+	if err := os.WriteFile(overridePath, []byte(contents.String()), 0o644); err != nil {
+		return nil, cleanup, err
+	}
+	args = append(args, "-m", overridePath)
 	args = append(args, "build")
+	if force {
+		args = append(args, "--clean")
+	}
 	if s.cfg.Fast {
 		args = append(args, "--fast")
 	}
+	if s.cfg.SkipPageWeight {
+		args = append(args, "--page-weight=false")
+	}
 	args = append(args, "--output", buildWork)
 	return args, cleanup, nil
+}
+
+func (s *Service) buildCommandEnv(force bool) []string {
+	if !force {
+		return nil
+	}
+	return []string{runtimeenv.EnvBuilderCleanCacheDir + "=" + s.buildCacheDir()}
+}
+
+func (s *Service) buildCacheDir() string {
+	if s.cfg.CacheMount != "" {
+		return filepath.Join(s.cfg.CacheMount, "build")
+	}
+	return filepath.Join(s.cfg.SourceDir, ".markata")
 }
 
 func (s *Service) promoteBuild(buildWork string) (string, string, error) {
@@ -1469,6 +1601,12 @@ func (s *Service) promoteBuild(buildWork string) (string, string, error) {
 func (s *Service) promoteBuildLogged(buildWork string, log io.Writer) (string, string, error) {
 	s.releaseMu.Lock()
 	defer s.releaseMu.Unlock()
+	if s.cfg.SkipPageWeight {
+		if err := removePageWeightReport(buildWork); err != nil {
+			return "", "", err
+		}
+		_, _ = fmt.Fprintln(log, "page-weight scan disabled")
+	}
 	releaseID := time.Now().UTC().Format("20060102T150405Z") + "-" + hostSuffix()
 	releasesDir := filepath.Join(s.cfg.SiteDir, "releases")
 	releasePath, stats, err := stageIncrementalWorkspace(buildWork, releasesDir, releaseID, s.currentReleaseID())
@@ -1480,6 +1618,18 @@ func (s *Service) promoteBuildLogged(buildWork string, log io.Writer) (string, s
 		return "", "", err
 	}
 	return releaseID, releasePath, nil
+}
+
+func removePageWeightReport(workspace string) error {
+	root, err := os.OpenRoot(workspace)
+	if err != nil {
+		return fmt.Errorf("open build workspace for page-weight report cleanup: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	if err := root.Remove(pageWeightReportPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove stale page-weight report: %w", err)
+	}
+	return nil
 }
 
 func (s *Service) switchCurrentRelease(releaseID string) error {
@@ -1862,18 +2012,26 @@ func (s *Service) pruneBuildHistoryLocked() {
 	kept := make([]BuildRecord, 0, len(s.state.Builds))
 	successCount := 0
 	failureCount := 0
+	unchangedCount := 0
 	for _, record := range s.state.Builds {
 		keep := false
-		switch record.Status {
-		case "success":
-			if successCount < s.cfg.SuccessfulBuildsKeep {
+		if record.Result == "unchanged" {
+			if unchangedCount < s.cfg.SuccessfulBuildsKeep {
 				keep = true
-				successCount++
+				unchangedCount++
 			}
-		default:
-			if failureCount < s.cfg.FailedBuildsKeep {
-				keep = true
-				failureCount++
+		} else {
+			switch record.Status {
+			case "success":
+				if successCount < s.cfg.SuccessfulBuildsKeep {
+					keep = true
+					successCount++
+				}
+			default:
+				if failureCount < s.cfg.FailedBuildsKeep {
+					keep = true
+					failureCount++
+				}
 			}
 		}
 		if keep {
@@ -2206,12 +2364,8 @@ func (s *Service) addCurrentReleaseDiagnostics(snapshot *servecontrol.Snapshot, 
 		return
 	}
 	path := filepath.Join(s.cfg.SiteDir, "current", diagnostics.DefaultArtifactPath)
-	info, err := os.Stat(path)
-	if err != nil || info.Size() > 16<<20 {
-		return
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
+	data, ok := readDiagnosticsArtifactBounded(path, 16<<20)
+	if !ok {
 		return
 	}
 	artifact, err := diagnostics.ParseArtifact(data)
@@ -2220,7 +2374,7 @@ func (s *Service) addCurrentReleaseDiagnostics(snapshot *servecontrol.Snapshot, 
 	}
 	jobID := ""
 	for _, build := range state.Builds {
-		if build.ReleaseID == releaseID && build.Kind == "build" && build.Status == "success" {
+		if build.Result != "unchanged" && build.ReleaseID == releaseID && build.Kind == "build" && build.Status == "success" {
 			jobID = build.ID
 			break
 		}
@@ -2274,7 +2428,7 @@ func (s *Service) discoverReleases() []ReleaseView {
 	}
 	buildByRelease := make(map[string]releaseBuildMeta)
 	for _, record := range s.viewState().Builds {
-		if record.ReleaseID != "" && buildByRelease[record.ReleaseID].id == "" {
+		if record.Result != "unchanged" && record.ReleaseID != "" && buildByRelease[record.ReleaseID].id == "" {
 			buildByRelease[record.ReleaseID] = releaseBuildMeta{
 				id:            record.ID,
 				status:        record.Status,
@@ -2606,6 +2760,7 @@ const indexHTML = `<!doctype html>
     .support-panel {
       min-width: 0;
     }
+    .active-work-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
     .hero strong, .support-panel strong, .muted-label {
       display: block;
       font-size: 0.72rem;
@@ -2783,7 +2938,9 @@ const indexHTML = `<!doctype html>
       main { padding: 18px 14px 36px; }
       .topbar, .hero, .section-grid { grid-template-columns: 1fr; display: grid; }
       .revision-comparison { grid-template-columns: 1fr; }
+      .active-work-grid { grid-template-columns: 1fr; }
       .topbar { gap: 14px; }
+      button, .record-link, .tabs a, .build-details summary { min-height: 2.75rem; }
       .operator-identity { justify-content: flex-start; text-align: left; }
       .operator-profile { text-align: left; }
       .actions { justify-content: flex-start; }
@@ -2791,7 +2948,11 @@ const indexHTML = `<!doctype html>
       .responsive-table thead { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
       .responsive-table, .responsive-table tbody, .responsive-table tr, .responsive-table td { display: block; width: 100%; }
       .responsive-table tr { padding: 12px 0; border-top: 1px solid var(--line-soft); }
-      .responsive-table td { border: 0; padding: 5px 0; display: grid; grid-template-columns: minmax(7rem, 35%) 1fr; gap: 12px; }
+      .responsive-table tr.detail-row { display: none; }
+      .responsive-table .work-row > td:first-child { padding-left: 0; }
+      .responsive-table td { border: 0; padding: 5px 0; display: grid; grid-template-columns: minmax(7rem, 35%) minmax(0, 1fr); gap: 12px; }
+      .responsive-table td code { white-space: normal; overflow-wrap: anywhere; }
+      .build-details { min-width: 0; }
       .responsive-table td::before { content: attr(data-label); color: var(--muted); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; }
       .responsive-table td:empty { display: none; }
       .responsive-table td:empty::before { content: none; }
@@ -2799,7 +2960,7 @@ const indexHTML = `<!doctype html>
       .work-row.is-expanded + .detail-row { display: block; padding: 0; }
       .detail-row td { display: block; padding: 0 0 14px; }
       .detail-row td::before { content: none; }
-      .row-detail { grid-template-columns: 1fr; }
+      .row-detail { grid-template-columns: minmax(0, 1fr); }
     }
   </style>
 </head>
@@ -2833,7 +2994,7 @@ const indexHTML = `<!doctype html>
   <div class="hero" aria-labelledby="live-work-heading">
     <section>
       <div class="panel-head"><h2 id="live-work-heading">Active work</h2><span>one operation runs at a time</span></div>
-      <div style="display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px;">
+      <div class="active-work-grid">
         <div>
           <strong>Queued</strong>
           <div class="value" id="queue-overview">{{ len .State.Queue }}</div>
@@ -2846,7 +3007,7 @@ const indexHTML = `<!doctype html>
       </div>
     </section>
     <section class="actions" aria-label="Build actions">
-      <form method="post" action="/api/builds" data-capability="enqueueBuild"><input type="hidden" name="csrf_token" value="{{ .CSRFToken }}"><button type="submit">Enqueue Build</button></form>
+      <form method="post" action="/api/builds" data-capability="enqueueBuild"><input type="hidden" name="csrf_token" value="{{ .CSRFToken }}"><button type="submit">Build if changed</button><button class="secondary" type="submit" name="force" value="true">Force full build</button></form>
       {{ range .RefreshTasks }}
       <form method="post" action="/api/refresh/{{ .Name }}" data-capability="enqueueRefresh"><input type="hidden" name="csrf_token" value="{{ $.CSRFToken }}"><button class="secondary" type="submit">Run {{ .Name }}</button></form>
       {{ end }}
@@ -2904,7 +3065,7 @@ const indexHTML = `<!doctype html>
         <tbody id="releases-body">
         {{ range .Releases }}
         <tr class="work-row" data-expandable tabindex="0" aria-expanded="false">
-          <td data-label="Release"><span class="release-name">{{ releaseLabel .CreatedAt }}</span><span class="release-ref">release record</span></td>
+          <td data-label="Release"><div><span class="release-name">{{ releaseLabel .CreatedAt }}</span><span class="release-ref">release record</span></div></td>
           <td data-label="Current">{{ if .Current }}<span class="pill {{ statusClass "live" }}">live</span>{{ end }}</td>
           <td data-label="Created" class="time-stamp">{{ since .CreatedAt }}</td>
           <td data-label="Build">{{ if .BuildID }}<a class="record-link" href="/builds/{{ .BuildID }}">View build record →</a>{{ end }}</td>
@@ -2983,6 +3144,7 @@ const indexHTML = `<!doctype html>
       case 'idle':
 		return 'status-neutral';
       case 'success':
+      case 'unchanged':
       case 'live':
       case 'ready':
         return 'status-success';
@@ -2991,6 +3153,7 @@ const indexHTML = `<!doctype html>
       case 'refresh':
       case 'promote':
       case 'prepare':
+      case 'verify inputs':
       case 'prune':
         return 'status-running';
       case 'queued':
@@ -3018,7 +3181,7 @@ const indexHTML = `<!doctype html>
 
   function buildTimeBaseline(builds) {
     const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
-    const values = (builds || []).filter((build) => build.status === 'success' && Number(build.build_ms) > 0 && new Date(build.finished_at).getTime() >= cutoff).slice(0, 60).map((build) => Number(build.build_ms));
+    const values = (builds || []).filter((build) => build.status === 'success' && build.result !== 'unchanged' && Number(build.build_ms) > 0 && new Date(build.finished_at).getTime() >= cutoff).slice(0, 60).map((build) => Number(build.build_ms));
     if (values.length < 8) return null;
     const center = median(values);
     const mad = median(values.map((value) => Math.abs(value - center)));
@@ -3197,18 +3360,19 @@ const indexHTML = `<!doctype html>
       const changed = (item.changed_paths || []).map((path) => '<code>' + escapeHtml(path) + '</code>').join(' ');
       const summary = summaryPreview(item.perf_summary || []).map(escapeHtml).join('\n');
       const details = '<details class="build-details"><summary>More</summary><div class="detail-list"><div><strong>Build ID:</strong> <code>' + escapeHtml(item.id) + '</code></div>' + (item.builder_commit ? '<div><strong>Builder revision:</strong> <code title="' + escapeHtml(item.builder_commit) + '">' + escapeHtml(revisionAbbrev(item.builder_commit)) + '</code></div>' : '') + (item.source_commit ? '<div><strong>Source revision:</strong> <code title="' + escapeHtml(item.source_commit) + '">' + escapeHtml(revisionAbbrev(item.source_commit)) + '</code></div>' : '') + timings +
+		(item.result === 'unchanged' ? '<div><strong>Result:</strong> Inputs matched the live release.</div><div><strong>Check time:</strong> ' + escapeHtml(fmtSeconds(item.no_op_ms)) + '</div><div><strong>Source scan:</strong> ' + escapeHtml(fmtSeconds(item.no_op_source_ms)) + '</div><div><strong>Input scan:</strong> ' + escapeHtml(fmtSeconds(item.no_op_inputs_ms)) + ' (' + escapeHtml(String(item.no_op_input_entries || 0)) + ' entries)</div><div><strong>Release scan:</strong> ' + escapeHtml(fmtSeconds(item.no_op_release_ms)) + ' (' + escapeHtml(String(item.no_op_release_entries || 0)) + ' entries)</div>' : '') +
         (item.trigger_detail ? '<div><strong>Reason:</strong> ' + escapeHtml(item.trigger_detail) + '</div>' : '') +
         (changed ? '<div><strong>Changed:</strong> ' + changed + '</div>' : '') +
         (item.log_path ? '<div><a href="/logs/' + encodeURIComponent(item.log_path) + '">Open raw log</a></div>' : '') +
         (summary ? '<pre>' + summary + '</pre>' : '') + '</div></details>';
       return '<tr class="work-row" data-expandable tabindex="0" aria-expanded="false" data-finished="' + escapeHtml(item.finished_at) + '">' +
-        '<td data-label="Status">' + statusPill(item.status) + '</td>' +
+        '<td data-label="Status">' + statusPill(item.result === 'unchanged' ? 'unchanged' : item.status) + '</td>' +
         '<td data-label="Job"><a class="record-link" href="/builds/' + encodeURIComponent(item.id) + '">' + (item.rollback_release ? 'View promotion record →' : 'View build record →') + '</a></td>' +
-        '<td data-label="Source">' + escapeHtml(item.trigger_type) + (item.builder_commit ? '<br><code title="Builder ' + escapeHtml(item.builder_commit) + '">' + escapeHtml(revisionAbbrev(item.builder_commit)) + '</code>' : '') + '</td>' +
+        '<td data-label="Source"><div>' + escapeHtml(item.trigger_type) + (item.builder_commit ? '<br><code title="Builder ' + escapeHtml(item.builder_commit) + '">' + escapeHtml(revisionAbbrev(item.builder_commit)) + '</code>' : '') + '</div></td>' +
         '<td data-label="When" class="time-stamp">' + escapeHtml(fmtTime(item.finished_at)) + '</td>' +
         '<td data-label="Wait">' + escapeHtml(fmtSeconds(item.queue_wait_ms)) + '</td>' +
-        '<td data-label="Run">' + (item.status === 'success' ? buildTimeCell(item.build_ms, baseline) : escapeHtml(fmtSeconds(item.build_ms))) + '</td>' +
-        '<td data-label="Release">' + (item.became_live ? 'Live' : '') + '</td>' +
+        '<td data-label="Run">' + (item.result === 'unchanged' ? escapeHtml(fmtSeconds(item.no_op_ms)) : item.status === 'success' ? buildTimeCell(item.build_ms, baseline) : escapeHtml(fmtSeconds(item.build_ms))) + '</td>' +
+        '<td data-label="Release">' + (item.became_live ? 'Live' : item.result === 'unchanged' ? 'Current' : '') + '</td>' +
         '<td data-label="Details">' + details + '</td>' +
       '</tr>';
     }).join('');
@@ -3280,7 +3444,7 @@ const indexHTML = `<!doctype html>
       const label = Number.isNaN(created.getTime()) ? 'Release' : created.toLocaleString(undefined, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
       const detail = '<tr class="detail-row"><td colspan="6"><div class="row-detail"><div class="row-detail-meta"><span>Created ' + escapeHtml(fmtTime(item.created_at)) + '</span><code>' + escapeHtml(item.id) + '</code>' + (item.build_id ? '<code>' + escapeHtml(item.build_id) + '</code>' : '') + (item.builder_commit ? '<code title="Builder revision ' + escapeHtml(item.builder_commit) + '">' + escapeHtml(revisionAbbrev(item.builder_commit)) + '</code>' : '') + (item.source_commit ? '<code title="Source revision ' + escapeHtml(item.source_commit) + '">' + escapeHtml(revisionAbbrev(item.source_commit)) + '</code>' : '') + '</div>' + (item.build_id ? '<a class="record-link" href="/builds/' + encodeURIComponent(item.build_id) + '">Open full build details →</a>' : '') + '</div></td></tr>';
       return '<tr class="work-row" data-expandable tabindex="0" aria-expanded="false">' +
-        '<td data-label="Release"><span class="release-name">' + escapeHtml(label) + '</span><span class="release-ref">release record</span></td>' +
+        '<td data-label="Release"><div><span class="release-name">' + escapeHtml(label) + '</span><span class="release-ref">release record</span></div></td>' +
         '<td data-label="Current">' + (item.current ? statusPill('live') : '') + '</td>' +
         '<td data-label="Created" class="time-stamp">' + escapeHtml(fmtTime(item.created_at)) + '</td>' +
         '<td data-label="Build">' + (item.build_id ? '<a class="record-link" href="/builds/' + encodeURIComponent(item.build_id) + '">View build record →</a>' : '') + '</td>' +

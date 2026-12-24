@@ -1,4 +1,27 @@
-# Go module import path cutover
+---
+title: "Go module import path cutover"
+description: "The canonical Go source module for Markata (still on the 0.x line) is"
+date: 2026-10-27
+published: true
+tags:
+  - documentation
+---
+
+
+Reference for Markata's canonical Go module path **`github.com/WaylonWalker/markata`** after the October 18, 2026 repository swap—including compatibility for existing users and source-install commands.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to see what changes (and what stays compatible) for existing CLI/Go users, install from the canonical module path, and review change control.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Module Cutover | Existing users, canonical source install, change control | [Existing users](#existing-users) · [Canonical source install](#canonical-source-install) · [Change control](#change-control) |
+
+:::
 
 The canonical Go source module for **Markata** (still on the 0.x line) is
 `github.com/WaylonWalker/markata`, following the October 18, 2026
@@ -20,8 +43,8 @@ which now lives at [WaylonWalker/markata-py](https://github.com/WaylonWalker/mar
   Avoid depending on both the historical and new module paths in the
   same dependency graph; they describe the same source with different
   module identities and may result in duplicate packages.
-- **Python users:** the Python package import `markata` and the
-  existing `markata` distribution on PyPI are unchanged. A
+- **Python users:** historical pinned Python releases remain available on PyPI, but
+  current PyPI releases install the Go CLI after a version break. A
   Go CLI install must not silently overwrite an existing Python
   `markata` executable.
 

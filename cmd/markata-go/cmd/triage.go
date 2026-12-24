@@ -68,8 +68,8 @@ func init() {
 	flags.StringVar(&triageFeature, "feature", "", "post feature: chart, road, mermaid, markdown, or other")
 	flags.StringVar(&triageGoal, "goal", "", "desired post enhancement (up to 4000 bytes)")
 	triageCmd.AddCommand(
-		&cobra.Command{Use: "lint", Short: "Prepare a site or post linting handoff", Args: cobra.NoArgs, RunE: runTriageCommand},
-		&cobra.Command{Use: "post", Short: "Debug, review, or enhance a Markdown post", Args: cobra.NoArgs, RunE: runTriageCommand},
+		&cobra.Command{Use: triageCategoryLint, Short: "Prepare a site or post linting handoff", Args: cobra.NoArgs, RunE: runTriageCommand},
+		&cobra.Command{Use: triageCategoryPost, Short: "Debug, review, or enhance a Markdown post", Args: cobra.NoArgs, RunE: runTriageCommand},
 	)
 }
 

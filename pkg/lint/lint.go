@@ -83,17 +83,6 @@ func (r *Result) HasErrors() bool {
 	return false
 }
 
-// FixableCount returns the number of fixable issues.
-func (r *Result) FixableCount() int {
-	count := 0
-	for _, issue := range r.Issues {
-		if issue.Fixable {
-			count++
-		}
-	}
-	return count
-}
-
 // convertSeverity converts diagnostics.Severity to lint.Severity.
 func convertSeverity(s diagnostics.Severity) Severity {
 	switch s {

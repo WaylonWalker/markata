@@ -11,7 +11,23 @@ tags:
   - ci-cd
 ---
 
-# Quality Assurance for Your markata-go Site
+Keep your Markata-Go site clean and reliable with **frontmatter validation, Markdown linting, link checking, and accessibility gates**—from local editor checks to CI pipelines.
+
+!!! abstract "What you'll do & what you get"
+    Use this hub to understand the QA workflow, copy the quick setup, navigate specialized QA guides, and choose a recommended tool stack.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Overview & Setup | Why QA, quick setup, guide sections | [Why Quality Assurance?](#why-quality-assurance) · [Quick Setup](#quick-setup) · [Guide Sections](#guide-sections) |
+| Tools & Next Steps | Recommended tool stack and next steps | [Recommended Tool Stack](#recommended-tool-stack) · [Next Steps](#next-steps) |
+
+:::
+
+## Quality Assurance for Your markata-go Site
 
 Maintaining high-quality content is essential for any professional site. This guide covers tools and practices for validating frontmatter, linting Markdown, checking links, and ensuring accessibility in your markata-go site.
 

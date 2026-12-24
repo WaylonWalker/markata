@@ -2,6 +2,14 @@
 
 Use this topic for everyday site work and safe project inspection.
 
+## Terminal Colors
+
+CLI output, logs, forms, and TUIs share semantic colors from the configured site palette.
+The theme's `fallback_mode` selects the light or dark palette variant.
+Without a usable site palette, these surfaces share one fallback theme.
+Palette picker swatches still show each previewed palette.
+Use `--no-color` or `--log-format plain` to suppress terminal colors.
+
 ## High-Value Commands
 
 ### Build And Serve
@@ -69,13 +77,14 @@ Bare `markata-go config` behaves like `markata-go config show`.
 ### Search
 
 - `markata-go search <query>` (BM25-ranked full-text search with synonym expansion)
-- `markata-go search <query> --format json` (machine-readable output)
-- `markata-go search <query> --filter "published == True"` (combine with filter)
-- `markata-go search <query> --fields title,tags` (restrict fields)
-- `markata-go search <query> --fuzzy` (typo-tolerant matching)
-- `markata-go search <query> --limit 10` (cap results)
-- `markata-go search <query> --format path` (file paths only, for piping)
-- `markata-go search <query> --sort date` (sort by date instead of relevance)
+- Search flags need the explicit `query` subcommand: `markata-go search query <query> --format path`. The short form `markata-go search <query>` accepts no flags.
+- `markata-go search query <query> --format json` (machine-readable output)
+- `markata-go search query <query> --filter "published == True"` (combine with filter)
+- `markata-go search query <query> --fields title,tags` (restrict fields)
+- `markata-go search query <query> --fuzzy` (typo-tolerant matching)
+- `markata-go search query <query> --limit 10` (cap results)
+- `markata-go search query <query> --format path` (file paths only, for piping)
+- `markata-go search query <query> --sort date` (sort by date instead of relevance)
 - `markata-go search-server` (standalone search API server)
 - `markata-go search-server --port 8081` (custom port)
 - During `markata-go serve`, the search API is auto-mounted at `/api/search`
@@ -88,6 +97,64 @@ Bare `markata-go config` behaves like `markata-go config show`.
 - `markata-go init` (initialize a new project with TUI wizard)
 - `markata-go init --plain` (plain text prompts for non-TTY environments)
 
+Every `new` file includes a date and an explicit publication value, for all templates and interaction modes.
+An absent, null, or blank date becomes the current local date.
+Publication defaults to `true`.
+Preserve explicit starter dates and publication settings, including drafts.
+Use `--draft` for an explicit unpublished override.
+
+#### URL-first Link Posts
+
+Use an HTTP(S) destination URL with `link` or its aliases (`bookmark`, `til`, `stars`):
+
+```bash
+markata-go new --template link 'https://example.com/my-article'
+markata-go new --template link 'https://example.com/my-article' --title 'My article' --draft --no-input
+```
+
+The command fetches a title, description, and preview image.
+A usable `og:title` supplies a trusted automatic title.
+Empty, URL-only, and hostname-only titles are not trusted.
+Other suggestions require user confirmation, in this order: Twitter metadata, HTML title, main heading, decoded URL slug, then hostname.
+For unattended creation without a trusted title, pass a user-approved `--title` with `--no-input`.
+An explicit `--title` always wins.
+When a Link filename comes from its title and the starter has no explicit slug,
+Markata sets `slug: link/<filename-slug>`, producing a URL under `/link/` while the
+file keeps the unprefixed filename slug. When the URL contains a recognized stable post ID,
+Markata appends it to the generated filename and slug, for example
+`link/<title-slug>-<post-id>`. Preserve an explicit starter slug and any
+filename entered by the author.
+
+For YouTube video links, use the same URL-first command.
+Markata fetches the title and thumbnail from YouTube's official oEmbed endpoint before HTML metadata.
+A usable oEmbed title is also trusted.
+Watch, `youtu.be`, mobile, and Shorts URLs support this lookup.
+Keep the description optional because YouTube oEmbed does not supply one.
+If oEmbed fails, Markata reports the error and tries HTML metadata.
+If both lookups fail, confirm or replace the suggestion that includes the video ID.
+
+Without a terminal, or with `--no-input`, low-confidence creation returns an error and writes no file.
+The error supplies a copy-pastable command with `--title` that preserves the destination URL and explicit flags.
+Use that command after the user confirms the title.
+If metadata lookup fails, interactive creation warns and supports manual fields.
+A description and image are optional.
+Preserve starter defaults rather than invent missing metadata.
+
+The post preserves the entered destination across redirects.
+Relative images resolve against the fetched page URL.
+
+The wizard selects the template first and asks for a link URL before the title.
+After lookup and any required title confirmation, **Create** is the default action.
+**Edit details** exposes title, description, image, directory, tags, privacy, and authors.
+Explicit flags take priority, and starter defaults remain unless metadata or explicit input replaces them.
+Plain prompts use the same title-confidence rules.
+Existing non-URL title arguments and other templates keep their behavior.
+
+In the Go browser workbench, choose the **Link** starter and enter the URL.
+Wait briefly for embed metadata to fill the title, description, image, site,
+provider, media type, and author fields. Review or edit each value before you
+create the post. Enter a title manually if metadata has no usable title.
+
 ### Content Workflow For Agents
 
 Use `markata-go explain content` for the complete inspect, find, edit, create,
@@ -95,7 +162,7 @@ and validate workflow. From another directory, select the site explicitly:
 
 ```bash
 markata-go --site-dir ~/sites/blog list posts --format json
-markata-go --site-dir ~/sites/blog search "release process" --format path
+markata-go --site-dir ~/sites/blog search query "release process" --format path
 markata-go --site-dir ~/sites/blog new "Release notes" --no-input
 markata-go --site-dir ~/sites/blog lint
 markata-go --site-dir ~/sites/blog build --fast
@@ -110,6 +177,14 @@ Set `MARKATA_GO_SITE_DIR` in an alias or wrapper when repeatedly using one site.
 - `markata-go lint` (lint markdown files for common issues)
 - `markata-go lint --fix` (auto-fix fixable issues)
 - `markata-go lint --dry-run` (show files without linting)
+- `markata-go editor --workspace <site> --port 8766` (start the Go browser editor on loopback)
+- The Go and FastAPI browser editor examples use the existing LSP through a same-origin `/lsp` WebSocket.
+  Go uses `markata-go editor --workspace`; FastAPI uses `MARKATA_LSP_WORKSPACE`.
+  FastAPI uses `markata-go lsp --browser-workspace` behind its stdio bridge.
+  The Go and Python editors open files discovered by Markata glob rules. The Go editor keeps browser recovery and autosaves eligible site files; the FastAPI demo keeps edits in browser drafts.
+  The editors complete command-catalog containers and attributes, plus Mermaid
+  diagram types and directions. Press Ctrl+Space to show completions.
+  See <https://markata.dev/docs/guides/go-workbench/> and <https://markata.dev/docs/guides/fastapi-editor/>.
 - `markata-go lsp doctor` (check local LSP command and project configuration)
 - `markata-go lsp doctor --no-verify-editor` (detect installed editors without loading their configuration)
 - `markata-go lsp setup` (print setup guidance for each installed supported editor; use `--editor <editor>` for `generic`, `neovim`, `helix`, `emacs`, `zed`, or `vscode`)
@@ -199,6 +274,7 @@ repository includes the markata-go documentation.
 - `markata-go agent list-agents` (list supported agent ids and their install paths)
 - `markata-go agent install` (install bundled agent skill into the detected project agent or the universal layout)
 - `markata-go agent install --agent <name> [-g]` (choose a specific agent and optional global install scope)
+- `markata-go agent install -g` (open an fzf-style picker with a bottom prompt and colored matches; scripts must pass `--agent`, such as `github-copilot`; `--no-color` disables colors)
 - `markata-go agent doctor` (check for drift after binary upgrades)
 - `markata-go version`
 
@@ -228,7 +304,7 @@ Examples:
 
 ```bash
 markata-go build -c markata-go.toml
-markata-go --site-dir ~/sites/blog search golang --format path
+markata-go --site-dir ~/sites/blog search query golang --format path
 markata-go serve -m fast.toml
 markata-go build -o dist
 markata-go new "My Post" --no-input
@@ -305,3 +381,35 @@ When blogroll is enabled, `markata-go lint` reports
 `unknown-mention` warnings for unresolved handles. Add a verified
 entry or alias to the blogroll before linking: CLI lint/build never
 searches social networks or guesses a person's identity.
+
+Use `markata-go workspace --workspace <site>` to inspect discovered document metadata as JSON.
+Add `--file <relative-path>` to read a discovered source. Python exposes the same API as `markata.workspace_files`.
+
+The editor applies the selected site configuration to appearance defaults and Markdown highlighting. Python renderer APIs accept `workspace=`; CLI rendering accepts `render --workspace <site>`. Browser preferences can override appearance defaults.
+Standalone embedding opts out of Kubernetes labs by default. Use
+`render --kubernetes-labs static` for read-only lab evidence, or explicitly
+choose experimental `interactive`; Python render/async/pool APIs and worker
+options use `kubernetes_labs` with the same modes. Never resolve authored lab
+sources through standalone rendering. Export `render --appearance` and serve
+its exact `assets/kubernetes-lab/` paths under the chosen `asset_base`,
+including the engine and notices. Preserve emitted `data-markata-k8s-scope`
+roots and await `markataKubernetesLabs.dispose(root)` before replacement.
+Linked modules need a script-src-compatible asset origin; inline lab modules
+need exact decoded-content hashes or nonces, engine before article.
+The fixed simulation works with `connect-src 'none'`, without eval or blobs.
+Go/WASM preview lab selectors remain explicit opt-ins; the host rendering
+worker has a separate CSP policy from the lab.
+For quick content discovery, use `markata-go workspace --paths --workspace <site>`.
+The editor loads path discovery first and document metadata in the background.
+The workspace editor provides a fuzzy file picker with Ctrl/Cmd+P and the
+command palette's Open file action. Search filenames, paths, or loaded titles;
+Enter opens a result and Escape cancels. The Go editor’s Settings window controls
+local pick history. Use the footer’s Diagnostics drawer to inspect startup or
+preview latency, and the Compare copies action to export an unsynced draft.
+
+The Go editor retains workspace discovery, document metadata, renderer state, and
+shared LSP data for one running server. Filesystem changes invalidate that state.
+Reload the page to refresh the Files and Tags trees. Reopening a clean file loads
+its latest disk source. Edited browser drafts stay intact when the source changes.
+Go autosave writes the selected site file using a checked disk revision.
+Ctrl/Cmd+S publishes the current post. Use Review changes to inspect it first.

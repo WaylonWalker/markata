@@ -9,7 +9,22 @@ tags:
   - cli
 ---
 
-# Serve Control Center
+
+Inspect live builds, warnings, errors, pages, and logs from either the **terminal dashboard** or the **local web control center** while running `markata-go serve`.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to launch `markata-go serve`, open the local web dashboard, review and apply suggested fixes, use terminal keyboard controls, and interpret build diagnostics.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Dashboards & Fixes | Local web dashboard, reviewing and applying fixes | [Local web dashboard](#local-web-dashboard) · [Review and apply fixes](#review-and-apply-fixes) |
+| Terminal & Diagnostics | Terminal keyboard controls, reading diagnostics | [Terminal controls](#terminal-controls) · [Reading diagnostics](#reading-diagnostics) |
+
+:::
 
 Start a local development session:
 

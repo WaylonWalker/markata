@@ -9,13 +9,28 @@ tags:
   - reference
 ---
 
-# View Transitions Configuration
+
+Complete configuration reference for Markata-Go's **View Transitions API** (`[markata-go.view_transitions]`)—covering every option, common use cases, per-link opt-out, CSS animations, and troubleshooting.
+
+!!! abstract "What you'll do & what you get"
+    Use this reference to copy quick `[markata-go.view_transitions]` presets, look up every option and default, customize CSS animations, opt out specific links, and troubleshoot browser behavior.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Options & Presets | Overview, options table, quick examples, full option reference, common use cases | [Overview](#overview) · [Configuration Options](#configuration-options) · [Quick Examples](#quick-examples) · [Option Reference](#option-reference) · [Common Use Cases](#common-use-cases) |
+| Runtime & Customization | Runtime config, per-link opt-out, disabling, defaults, troubleshooting, CSS animations, full examples | [Runtime Configuration](#runtime-configuration) · [Per-Link Opt-Out](#per-link-opt-out) · [Disabling Temporarily](#disabling-temporarily) · [Default Behavior](#default-behavior) · [Minimal Configuration](#minimal-configuration) · [Troubleshooting](#troubleshooting) · [CSS Animation Customization](#css-animation-customization) · [Example Configurations](#example-configurations) |
+
+:::
 
 Complete reference for configuring the View Transitions API behavior in markata-go.
 
 ## Overview
 
-View Transitions can be configured via your `markata.toml` or YAML config file. All settings are optional - sensible defaults are provided.
+View Transitions can be configured via your `markata-go.toml` or YAML config file under `[markata-go.view_transitions]`. All settings are optional - sensible defaults are provided.
 
 ## Configuration Options
 
@@ -149,7 +164,7 @@ duration = 220  # Slower transitions
 Update meta tags (description, Open Graph, Twitter cards, canonical links) when navigating.
 
 ```toml
-[view_transitions]
+[markata-go.view_transitions]
 update_meta = false  # Skip meta tag updates
 ```
 
@@ -175,7 +190,7 @@ update_meta = false  # Skip meta tag updates
 Automatically scroll to top of page after navigation (unless URL has a hash).
 
 ```toml
-[view_transitions]
+[markata-go.view_transitions]
 scroll_to_top = false  # Keep scroll position
 ```
 
@@ -196,7 +211,7 @@ scroll_to_top = false  # Keep scroll position
 Additional CSS classes to skip (won't trigger view transitions).
 
 ```toml
-[view_transitions]
+[markata-go.view_transitions]
 skip_classes = ["no-transition", "instant-nav", "legacy-link"]
 ```
 
@@ -220,7 +235,7 @@ skip_classes = ["no-transition", "instant-nav", "legacy-link"]
 Additional CSS selectors to skip using `element.matches()`.
 
 ```toml
-[view_transitions]
+[markata-go.view_transitions]
 skip_selectors = [
   "[data-no-transition]",
   ".modal a",
@@ -262,7 +277,7 @@ skip_selectors = [
 Enable detailed logging during development:
 
 ```toml
-[view_transitions]
+[markata-go.view_transitions]
 enabled = true
 debug = true
 ```
@@ -272,7 +287,7 @@ debug = true
 Prevent transitions for links inside modals:
 
 ```toml
-[view_transitions]
+[markata-go.view_transitions]
 skip_selectors = [
   ".modal a",
   ".overlay a",
@@ -285,7 +300,7 @@ skip_selectors = [
 Skip meta tag updates for slightly faster transitions:
 
 ```toml
-[view_transitions]
+[markata-go.view_transitions]
 update_meta = false
 ```
 
@@ -294,14 +309,14 @@ update_meta = false
 Maintain scroll position when navigating docs:
 
 ```toml
-[view_transitions]
+[markata-go.view_transitions]
 scroll_to_top = false
 ```
 
 ### Skip Transitions for External-Looking Links
 
 ```toml
-[view_transitions]
+[markata-go.view_transitions]
 skip_classes = ["external", "outbound"]
 skip_selectors = ["[rel~='external']", "[target='_blank']"]
 ```
@@ -373,7 +388,7 @@ skip_selectors = []         # No custom skip selectors
 The simplest valid config (uses all defaults):
 
 ```toml
-[view_transitions]
+[markata-go.view_transitions]
 enabled = true
 ```
 
@@ -456,7 +471,7 @@ See [[view-transitions|View Transitions Guide]] for CSS customization examples.
 ### Development
 
 ```toml
-[view_transitions]
+[markata-go.view_transitions]
 enabled = true
 debug = true
 ```
@@ -464,7 +479,7 @@ debug = true
 ### Production (Performance Optimized)
 
 ```toml
-[view_transitions]
+[markata-go.view_transitions]
 enabled = true
 debug = false
 update_meta = false
@@ -474,7 +489,7 @@ duration = 250
 ### Documentation Site
 
 ```toml
-[view_transitions]
+[markata-go.view_transitions]
 enabled = true
 scroll_to_top = false
 skip_selectors = [".toc a", ".sidebar a"]
@@ -483,7 +498,7 @@ skip_selectors = [".toc a", ".sidebar a"]
 ### With Skip Rules
 
 ```toml
-[view_transitions]
+[markata-go.view_transitions]
 enabled = true
 skip_classes = ["instant", "no-anim"]
 skip_selectors = [
@@ -496,6 +511,6 @@ skip_selectors = [
 ### Disabled
 
 ```toml
-[view_transitions]
+[markata-go.view_transitions]
 enabled = false
 ```

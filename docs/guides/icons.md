@@ -9,7 +9,22 @@ tags:
   - icons
 ---
 
-# Icon Shortcodes
+
+Render crisp **Lucide** and local SVG icon shortcodes (like `:lucide-smile:` or `:lucide/smile:`) directly inside Markdown prose, cards, diagrams, and feature lists.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to embed inline and block icons, add local SVG icon packs and overrides, configure `[markata-go.icons]`, support offline builds, follow naming rules, and understand SVG accessibility and code-block protection.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Usage & Overrides | Inline `:lucide-...:` syntax, cards/diagrams/lists, local SVG packs and overrides | [Icons in cards, diagrams, and feature lists](#icons-in-cards-diagrams-and-feature-lists) · [Local icons and overrides](#local-icons-and-overrides) |
+| Config & Rules | `[markata-go.icons]` options, offline builds, naming rules, literal code examples, SVG behavior | [Configuration](#configuration) · [Offline builds](#offline-builds) · [Naming](#naming) · [SVG behavior](#svg-behavior) |
+
+:::
 
 markata-go renders Zensical-style icon shortcodes directly in Markdown.
 
@@ -28,6 +43,106 @@ A friendly icon :lucide/smile: inline with text.
 No icon directory or configuration is required. The first unresolved Lucide shortcode vendors a pinned `lucide-static` pack through markata-go's existing icon-vendor cache, indexes the resulting local SVGs, and renders the requested icon. Builds that never use a Lucide shortcode do not download the pack.
 
 The default Lucide version is pinned by markata-go rather than following an upstream `latest` tag. Once vendored, later builds reuse the local materialization/cache and do not need to fetch it again.
+
+## Icons in cards, diagrams, and feature lists
+
+These are the same thin line icons shown in modern ChatGPT-style feature
+cards. **No new icon plugin or browser JavaScript is needed.** The `icons`
+plugin already emits inline SVG, and the default article theme supplies
+opt-in containers to size and position it.
+
+### Centered icons in side-by-side cards
+
+````markdown
+::: md-columns
+
+:::: md-card {data-align="center"}
+
+::::: md-icon {data-size="lg"}
+:lucide-server:
+
+:::::
+
+### Falcon2
+K3s node
+
+::::
+
+:::: md-card {data-align="center"}
+
+::::: md-icon {data-size="lg"}
+:lucide-database:
+
+:::::
+
+### Falcon3
+NAS + ZFS
+
+::::
+
+:::
+````
+
+`md-icon` also supports `data-size="sm"` (1rem) and the default 1.25rem
+size. The `data-size` values affect only presentation; the source SVG
+remains a 1em icon that inherits the current text color.
+
+### Icon-first feature rows
+
+````markdown
+::: md-feature
+
+:::: md-feature-icon
+:lucide-rocket:
+
+::::
+
+:::: md-feature-body
+### 1. Verify production
+
+Confirm the new image and the live page revision. Test without JavaScript.
+
+::::
+
+:::
+
+::: md-feature
+
+:::: md-feature-icon
+:lucide-gauge:
+
+::::
+
+:::: md-feature-body
+### 2. Protect performance
+
+Test slow 3G and keep page-weight budgets.
+
+::::
+
+:::
+````
+
+The icon tile and text reflow within the article width, including on narrow
+mobile screens. The icon itself is *decorative* and is hidden from assistive
+technology; the visible heading conveys the meaning. Avoid icon-only buttons
+without a readable text label.
+
+### Which syntax should an agent choose?
+
+- In ordinary prose, use `:lucide-rocket:` (or `:lucide/rocket:`).
+- In a card, wrap the shortcode with `::: md-icon` for centered/sized display.
+- In a list like a feature roadmap, use a `md-feature` row with nested
+  `md-feature-icon` and `md-feature-body` containers.
+- For arbitrary connected graphs, prefer Mermaid; use `md-feature` for
+  icon-plus-text rows rather than inventing new HTML/CSS.
+- In a custom post template, reuse existing icons and styles where appropriate;
+  do not hardcode a second SVG library, icon font, or CDN.
+
+The diagram and layout syntax is also documented under
+[Markdown Containers](/docs/guides/markdown-containers/). See the bundled
+agent skill's `topics/rich-markdown.md` for authoring examples that agents
+can use outside the Markata source repository.
 
 ## Local icons and overrides
 
@@ -48,7 +163,7 @@ Unknown names are left unchanged, so normal emoji shortcodes such as `:smile:` c
 Icon rendering and the default Lucide fallback are enabled by default:
 
 ```toml
-[icons]
+[markata-go.icons]
 enabled = true
 auto_vendor = true
 paths = [".icons", "static/.icons"]
@@ -57,14 +172,14 @@ paths = [".icons", "static/.icons"]
 To disable the automatic Lucide fallback while continuing to use local icons:
 
 ```toml
-[icons]
+[markata-go.icons]
 auto_vendor = false
 ```
 
 To use only selected packs:
 
 ```toml
-[icons]
+[markata-go.icons]
 packs = ["lucide", "simple-icons"]
 ```
 
@@ -73,14 +188,14 @@ If `packs` is set and does not include `lucide`, the automatic Lucide fallback i
 To use one custom icon root:
 
 ```toml
-[icons]
+[markata-go.icons]
 path = "assets/icons"
 ```
 
 To disable icon shortcodes entirely:
 
 ```toml
-[icons]
+[markata-go.icons]
 enabled = false
 ```
 

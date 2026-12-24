@@ -10,7 +10,22 @@ tags:
   - deployment
 ---
 
-# CI/CD Deployment Guide
+
+Automate building and deploying your Markata-Go site with **CI/CD pipelines**—covering GitHub Actions, GitLab CI, multi-environment setups, preview builds, and troubleshooting.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to pick a CI/CD platform, copy a quick-start pipeline, map deployment targets, set up staging/preview environments, and resolve common CI failures.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Getting Started | Why CI/CD, platform guides, quick start, deployment targets | [Why CI/CD?](#why-cicd) · [Platform Guides](#platform-guides) · [Quick Start](#quick-start) · [Deployment Targets](#deployment-targets) |
+| Workflows & Operations | Key concepts, multi-environment deployments, preview deployments, troubleshooting, next steps | [Key Concepts](#key-concepts) · [Multi-Environment Deployments](#multi-environment-deployments) · [Preview Deployments](#preview-deployments) · [Troubleshooting](#troubleshooting) · [Next Steps](#next-steps) |
+
+:::
 
 Automate your markata-go site builds and deployments using continuous integration (CI) and continuous deployment (CD) pipelines. This guide covers the most popular platforms and deployment patterns.
 

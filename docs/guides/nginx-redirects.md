@@ -1,4 +1,28 @@
-# Nginx-native redirects
+---
+title: "Nginx-native redirects"
+description: "The built-in redirects plugin generates nginx-native redirect rules from the same static/redirects file used for static HTML fallbacks."
+date: 2026-09-27
+published: true
+tags:
+  - documentation
+---
+
+
+Generate **Nginx-native redirect rules** (`redirects.conf`) automatically from the same `static/_redirects` file used for static HTML fallbacks—getting fast HTTP 301/302 responses without duplicating rules.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to see default `redirects.conf` output, configure `[markata-go.redirects]`, include the generated file in Nginx, check supported rule syntax, and confirm fast-build behavior.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Setup & Config | Default behavior, `[markata-go.redirects]` config, keeping `redirects.conf` current | [Default behavior](#default-behavior) · [Configuration](#configuration) · [Keeping `redirects.conf` current](#keeping-redirectsconf-current) |
+| Nginx & Rules | Including from Nginx, supported redirect rules, fast builds | [Include from nginx](#include-from-nginx) · [Supported rules](#supported-rules) · [Fast builds](#fast-builds) |
+
+:::
 
 The built-in redirects plugin generates nginx-native redirect rules from the same `static/_redirects` file used for static HTML fallbacks.
 

@@ -11,9 +11,57 @@ tags:
   - systemd
 ---
 
-# Self-Hosting Guide
 
-This guide covers deploying markata-go sites on your own infrastructure. Whether you prefer Docker containers, systemd services, or manual setups, you'll find everything you need to self-host your static site.
+Deploy markata-go sites on your own infrastructure using **Docker Compose**, **systemd**, or **manual web server** setups—complete with live update patterns, health checks, security hardening, and monitoring.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to launch a site with Docker or systemd, configure Nginx/Caddy/Apache, automate rebuilds via git hooks or webhooks, verify health checks, harden security, and size server resources.
+
+::: md-grid {data-columns="3" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-container: Docker & systemd
+
+Quick-start containers, production Docker Compose stacks, and native Linux systemd services.
+
+[Quick Start with Docker](#quick-start-with-docker) · [systemd Services](#systemd-services)
+
+::::
+
+:::: md-card
+
+### :lucide-refresh-cw: Web servers & updates
+
+Reverse proxies, static serving, and automated rebuilds on push or schedule.
+
+[Web Server Configuration](#web-server-configuration) · [Live Update Patterns](#live-update-patterns)
+
+::::
+
+:::: md-card
+
+### :lucide-shield: Production ops
+
+Health checks, security checklist, monitoring, troubleshooting, and resource sizing.
+
+[Health Checks](#health-checks) · [Security Checklist](#security-checklist) · [Monitoring](#monitoring)
+
+::::
+
+:::
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Deployment Methods | Overview, Docker quick start, Docker Compose stacks, systemd services | [Overview](#overview) · [Quick Start with Docker](#quick-start-with-docker) · [Docker Compose Configurations](#docker-compose-configurations) · [systemd Services](#systemd-services) |
+| Serving & Updates | Web server configs (Nginx/Caddy/Apache), live update patterns | [Web Server Configuration](#web-server-configuration) · [Live Update Patterns](#live-update-patterns) |
+| Operations | Health checks, security checklist, monitoring, troubleshooting, resource requirements | [Health Checks](#health-checks) · [Security Checklist](#security-checklist) · [Monitoring](#monitoring) · [Troubleshooting](#troubleshooting) |
+
+:::
 
 ## Overview
 

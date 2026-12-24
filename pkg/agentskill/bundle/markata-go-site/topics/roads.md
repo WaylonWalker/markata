@@ -28,6 +28,12 @@ Rules:
   description.
 - A post can have many roads, in any mix of styles.
 
+For authored completion, use `data-road-progress-mode="static"` with
+`data-road-progress="65"`, or `data-road-progress-mode="milestones"` with
+`data-road-current="2"`. Fixed values persist across scroll and resize. Keep
+the source list readable without JavaScript. At 0, no milestone is active; at
+100% or when every milestone is complete, all milestones are active.
+
 ## Choosing a style
 
 | Request | Style |
@@ -40,6 +46,8 @@ Rules:
 | Loosely related ideas | `constellation` |
 | Branches and merges | `git` |
 | Entries that need paragraphs, lists, or images | `editorial` |
+
+For evidence-backed, multi-period history narratives, see `examples/evidence-led-history.md` for chapter framing, supported milestones, and a separate unresolved record.
 
 ## Editorial
 
@@ -63,6 +71,19 @@ We interviewed twelve readers.
 ```
 
 A road whose first child is a heading always uses the editorial style.
+
+For visual storytelling, use `::: road editorial story` (optionally add
+`reveal` for motion-safe scroll entrances). `story` opts into larger titles,
+lead paragraphs, generous spacing, and diamond-bullet highlight lists; lists
+with at least four items use two columns at viewport widths of 1100px or more.
+Both modifiers are independent and leave plain editorial typography unchanged.
+
+Start an entry heading with `:lucide-key-round:` (or another Lucide shortcode)
+for a decorative rail badge. Put an emphasis-only paragraph such as `*2026 Q3*`
+immediately after the heading for an eyebrow label. These work without
+`story`; a beside-link label takes precedence. Do not add page-local label or
+reveal JavaScript. Without JavaScript the original headings and content remain
+readable.
 
 ## Git
 

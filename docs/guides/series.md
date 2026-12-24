@@ -10,11 +10,22 @@ tags:
   - feeds
 ---
 
-# Series
+Create ordered, multi-part post collections—for tutorials, courses, and sequential reading—with automatic index pages, RSS/Atom feeds, sidebar navigation, prev/next links, and keyboard shortcuts from a single `series` frontmatter field.
 
-Series are **ordered collections of posts meant to be read sequentially**. They are perfect for multi-part tutorials, article series, and course chapters.
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to add `series` frontmatter, control ordering (`series_order`, dates, titles), customize sidebar and prev/next navigation, configure `[markata-go.series]` defaults and per-series overrides, and use series template variables.
 
-A series automatically generates a feed with an index page, RSS/Atom feeds, sidebar navigation, prev/next links, and keyboard shortcuts -- all from a single frontmatter field.
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Getting Started | Quick start, how series work, frontmatter fields, ordering rules | [Quick Start](#quick-start) · [How It Works](#how-it-works) · [Frontmatter Fields](#frontmatter-fields) · [Ordering](#ordering) |
+| Navigation & Output | Sidebar/prev-next navigation, generated output files, `[markata-go.series]` config | [Navigation](#navigation) · [Output](#output) · [Configuration](#configuration) |
+| Templates & Edge Cases | Template variables, edge cases, related guides | [Template Variables](#template-variables) · [Edge Cases](#edge-cases) |
+
+:::
 
 ## Quick Start
 

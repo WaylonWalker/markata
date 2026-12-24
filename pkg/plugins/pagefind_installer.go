@@ -99,25 +99,6 @@ type PagefindInstallerConfig struct {
 	CacheDir string `json:"cache_dir,omitempty" yaml:"cache_dir,omitempty" toml:"cache_dir,omitempty"`
 }
 
-// IsAutoInstallEnabled returns whether auto-install is enabled.
-// Defaults to true if not explicitly set.
-func (c *PagefindInstallerConfig) IsAutoInstallEnabled() bool {
-	if c.AutoInstall == nil {
-		return true
-	}
-	return *c.AutoInstall
-}
-
-// NewPagefindInstallerConfig creates a new PagefindInstallerConfig with default values.
-func NewPagefindInstallerConfig() PagefindInstallerConfig {
-	autoInstall := true
-	return PagefindInstallerConfig{
-		AutoInstall: &autoInstall,
-		Version:     Latest,
-		CacheDir:    "",
-	}
-}
-
 // platformMapping maps Go's GOOS/GOARCH to Pagefind's asset naming convention.
 var platformMapping = map[string]map[string]string{
 	"darwin": {

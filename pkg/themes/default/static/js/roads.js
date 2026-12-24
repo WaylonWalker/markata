@@ -27,6 +27,20 @@
   let clipCounter = 0;
 
   const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+  const progressMode = (root, count) => {
+    const mode = (root.dataset.roadProgressMode || "scroll").toLowerCase();
+    if (mode === "static") {
+      const raw = (root.dataset.roadProgress || "").trim();
+      if (!/^(?:\d+(?:\.\d+)?|\.\d+)%?$/.test(raw)) return null;
+      return clamp(parseFloat(raw) / 100, 0, 1);
+    }
+    if (mode === "milestones") {
+      const current = (root.dataset.roadCurrent || "").trim();
+      if (!/^(?:0|[1-9]\d*)$/.test(current)) return null;
+      return clamp(Number(current) / Math.max(count, 1), 0, 1);
+    }
+    return null;
+  };
   const rand = (i) => { const s = Math.sin(i * 12.9898 + 78.233) * 43758.5453; return s - Math.floor(s); };
 
   const collect = (list, depth, out) => {
@@ -202,6 +216,14 @@
         const body = document.createElement("div");
         body.className = "road-entry-body";
         node.classList.add("road-entry-heading");
+        // Only a leading Lucide icon becomes a decorative badge on the rail.
+        const leading = [...node.childNodes].find((c) =>
+          !(c.nodeType === 3 && !c.textContent.trim()) &&
+          !(c.classList && c.classList.contains("heading-anchor")));
+        if (leading && leading.nodeType === 1 && leading.matches('span.icon[data-icon^="lucide/"]')) {
+          dot.classList.add("road-entry-icon");
+          dot.appendChild(leading);
+        }
         // Text beside the title link becomes an eyebrow label above it.
         const link = [...node.children].find((c) => c.tagName === "A" && !c.classList.contains("heading-anchor"));
         if (link) {
@@ -216,16 +238,29 @@
           }
           link.classList.add("road-entry-title");
         }
+        // A standalone emphasis line is an alternative to a beside-link label.
+        const paragraph = node.nextElementSibling;
+        const emphasis = paragraph && paragraph.firstElementChild;
+        if (!node.querySelector(".road-entry-label") && paragraph && paragraph.tagName === "P" &&
+            paragraph.children.length === 1 && emphasis.tagName === "EM" &&
+            emphasis.textContent.trim() && [...paragraph.childNodes].every((c) =>
+              c === emphasis || (c.nodeType === 3 && !c.textContent.trim()))) {
+          const label = document.createElement("span");
+          label.className = "road-entry-label";
+          label.textContent = emphasis.textContent.trim();
+          node.prepend(label, " ");
+          paragraph.remove();
+        }
         root.replaceChild(entry, node);
         entry.append(dot, node, body);
         entries.push({ el: entry, dot, body });
-      } else if (entry) {
+      } else if (entry && node.parentNode === root) {
         entry.querySelector(".road-entry-body").appendChild(node);
       }
     }
     entries.forEach((e) => { if (!e.body.textContent.trim() && !e.body.querySelector("img, video, iframe")) e.body.remove(); });
     root.prepend(rail);
-    return { root, style: "editorial", editorial: true, fill, marker, entries, length: 1 };
+    return { root, style: "editorial", editorial: true, fill, marker, entries, length: 1, fixed: progressMode(root, entries.length) };
   };
 
   const build = (root) => {
@@ -305,6 +340,7 @@
       return { el: link };
     });
 
+    r.fixed = progressMode(root, r.points.length);
     list.remove();
     root.appendChild(inner);
     root.setAttribute("role", "list");
@@ -381,21 +417,21 @@
   const update = (r) => {
     if (!r.length) return;
     const rect = (r.inner || r.root).getBoundingClientRect(), vh = window.innerHeight;
-    if (rect.bottom < -vh || rect.top > vh * 2) return;
+    if (r.fixed === null && (rect.bottom < -vh || rect.top > vh * 2)) return;
     if (r.editorial) {
       // The fill tracks the reading line, so entries light up as you reach them.
       const rail = r.fill.parentElement.getBoundingClientRect();
-      const reach = reduceMotion ? rail.height : clamp(vh * 0.55 - rail.top, 0, rail.height);
+      const reach = r.fixed !== null ? rail.height * r.fixed : reduceMotion ? rail.height : clamp(vh * 0.55 - rail.top, 0, rail.height);
       r.fill.style.height = `${reach}px`;
       r.marker.style.transform = `translate(-50%, ${reach}px) translateY(-50%)`;
       r.marker.style.opacity = reach > 0 && reach < rail.height ? 1 : 0;
       r.entries.forEach((e) => {
         const d = e.dot.getBoundingClientRect();
-        e.el.classList.toggle("active", d.top + d.height / 2 - rail.top <= reach + 1);
+        e.el.classList.toggle("active", reach > 0 && d.top + d.height / 2 - rail.top <= reach + 1);
       });
       return;
     }
-    const t = reduceMotion ? 1 : clamp((vh * 0.8 - rect.top) / (rect.height + vh * 0.3), 0, 1);
+    const t = r.fixed !== null ? r.fixed : reduceMotion ? 1 : clamp((vh * 0.8 - rect.top) / (rect.height + vh * 0.3), 0, 1);
     if (r.git) {
       const reveal = r.h * t;
       r.clipRect.setAttribute("height", `${reveal + 50}`);
@@ -414,9 +450,30 @@
     for (const r of roads) if (entries.some((e) => e.target === r.root)) layout(r);
   });
 
+  const revealEditorial = (r) => {
+    if (!r.editorial || !r.root.classList.contains("reveal") || reduceMotion ||
+        !("IntersectionObserver" in window)) return;
+    // Animate on arrival, not by hiding unseen content. A failed observer or
+    // interrupted script can never leave an entry permanently invisible.
+    r.revealObserver = new IntersectionObserver((records) => {
+      for (const record of records) {
+        if (!record.isIntersecting && record.boundingClientRect.top >= 0) continue;
+        if (record.isIntersecting && record.boundingClientRect.top >= 0) {
+          record.target.classList.add("road-entry-revealed");
+        }
+        r.revealObserver.unobserve(record.target);
+      }
+    }, { rootMargin: "0px 0px -8% 0px" });
+    r.entries.forEach((e) => r.revealObserver.observe(e.el));
+  };
+
   const init = () => {
     for (const r of roads) {
-      if (!r.root.isConnected) { resizer.unobserve(r.root); roads.delete(r); }
+      if (!r.root.isConnected) {
+        resizer.unobserve(r.root);
+        if (r.revealObserver) r.revealObserver.disconnect();
+        roads.delete(r);
+      }
     }
     document.querySelectorAll(".road:not([data-road-ready]), [data-road]:not([data-road-ready])").forEach((root) => {
       root.setAttribute("data-road-ready", "");
@@ -425,6 +482,7 @@
       roads.add(r);
       resizer.observe(root);
       layout(r);
+      revealEditorial(r);
     });
     // Font loading can change wrapping without resizing the road container.
     if (document.fonts) document.fonts.ready.then(() => {

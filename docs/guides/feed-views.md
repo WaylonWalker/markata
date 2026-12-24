@@ -1,6 +1,6 @@
 ---
 title: "Feed Views"
-description: "Choose default, simple, and calendar presentations globally or per feed"
+description: "Choose default, simple, calendar, shorts, and daily presentations globally or per feed"
 date: 2026-10-02
 published: true
 tags:
@@ -8,9 +8,24 @@ tags:
   - feeds
 ---
 
-# Feed views
 
-Built-in feeds expose three presentation views by default: `default`, `simple`, and `calendar`. An opt-in fourth view, `shorts`, adds a full-screen photo/video player.
+Choose how each feed presents its posts—built-in **`default`**, **`simple`**, and **`calendar`** views plus opt-in **`shorts`** and **`daily`** views—globally via `[markata-go.feed_defaults]` or per feed.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to enable or disable alternate feed views globally or per feed, configure full-screen `shorts` players, and pick adaptive HTML layouts for feeds.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Global & Per-Feed Views | Configuring `views` in `[markata-go.feed_defaults]` and `[[markata-go.feeds]]` | [Shorts view](#shorts-view) |
+| Adaptive Layouts | Responsive card/grid layout options for HTML feeds | [Adaptive HTML layouts](#adaptive-html-layouts) |
+
+:::
+
+Built-in feeds expose three presentation views by default: `default`, `simple`, and `calendar`. Two views are opt-in: `shorts` adds a full-screen photo/video player, and `daily` publishes one page per publishing day under `/<feed>/daily/` (see [Daily activity feeds](./feed-daily-activity.md)).
 `default` is the feed's normal card/grid page and is always required. `simple` is the compact
 `/simple/` page, and `calendar` is the interactive `?view=calendar` peer view.
 
@@ -98,6 +113,55 @@ posts and three content types represented by two posts each use editorial
 grouping. Smaller or unclassified feeds retain the classic view.
 Custom HTML templates, such as `feed-photo-grid.html`, take precedence
 over automatic layout detection.
+
+### Opt-in CSS grid, masonry, and subgrid
+
+The default theme also ships **CSS layout classes** for custom feed templates.
+These are not `presentation` values: setting `presentation = "masonry"` or
+`presentation = "grid"` is not supported. Use a feed template override when you
+want these layouts instead of the built-in classic/editorial/etc. presentation.
+
+In a customized `feed.html`, apply the same class to the outer `.feed.h-feed`
+element **and** its inner `.posts.posts-list` element (keep the existing
+pagination, calendar attributes, and card loop):
+
+```html
+<div class="feed h-feed feed-layout-grid">
+  <!-- Keep the existing feed header and controls here. -->
+  <div class="posts posts-list feed-layout-grid" id="posts-list">
+    <!-- Render the existing card-router output here. -->
+  </div>
+</div>
+```
+
+Use `feed-layout-masonry` in both places to opt into native masonry instead.
+The outer class disables the default single-column `.feed.h-feed` selector in
+`feeds.css`; the inner class activates the layout rules in `cards.css`.
+Applying the class to only one element does **not** reliably enable the layout.
+
+Both classes also set the layout display on the element itself. Keep the outer
+feed in normal block flow so its header, controls, posts list and pagination do
+not become competing grid or masonry items. Add this rule to your custom theme
+stylesheet, leaving the inner posts list to own the grid or masonry layout:
+
+```css
+.feed.h-feed.feed-layout-grid,
+.feed.h-feed.feed-layout-masonry {
+  display: block;
+}
+```
+
+| Class | When supported | Progressive fallback |
+| --- | --- | --- |
+| `feed-layout-grid` | Responsive CSS grid columns | Grid still works without subgrid; cards use their normal internal layout |
+| `feed-layout-masonry` | Native CSS masonry via `@supports (grid-template-rows: masonry)` | Cards remain in normal document flow when native masonry is unavailable |
+
+On grid feeds, browsers supporting CSS subgrid align card headers, body/excerpts,
+and metadata/footer into three shared row tracks. Subgrid is deliberately **not**
+applied to masonry, because masonry packs items by height instead of aligning
+rows. Both modes are CSS-only: no JavaScript masonry library or external asset
+is required. Keep the original card markup and test the template at mobile and
+desktop widths, including a browser without native masonry.
 
 Editorial grouping uses Monday-start publishing weeks. Weekly headings show relative
 calendar time (This week, Last week, 2 weeks ago, 2 months ago, 2 years ago)

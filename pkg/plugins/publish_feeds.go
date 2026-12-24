@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/WaylonWalker/markata/pkg/buildcache"
 	"github.com/WaylonWalker/markata/pkg/diagnostics"
@@ -42,6 +43,10 @@ type PublishFeedsPlugin struct {
 	// postFeedHashCache memoizes per-post feed semantic hashes for the current build.
 	postFeedHashMu    sync.RWMutex
 	postFeedHashCache map[string]string
+	ioRecorder        *diagnostics.PublishIORecorder
+	// dailyOwned maps each daily output directory to the manifest entries
+	// this build owns, from Write until the final Cleanup refresh.
+	dailyOwned map[string][]string
 }
 
 // NewPublishFeedsPlugin creates a new PublishFeedsPlugin.
@@ -134,6 +139,13 @@ func (p *PublishFeedsPlugin) Configure(m *lifecycle.Manager) error {
 // Feed generation is parallelized for better performance with many feeds.
 // Uses incremental build cache to skip feeds with unchanged content.
 func (p *PublishFeedsPlugin) Write(m *lifecycle.Manager) error {
+	stats := &diagnostics.PublishIORecorder{}
+	p.ioRecorder = stats
+	defer func() {
+		m.ContentLedger().SetPublishIO(p.Name(), stats.Snapshot())
+		p.ioRecorder = nil
+	}()
+
 	p.resetPostFeedHashCache()
 	p.navPreviews = nil
 	if previews, ok := m.Cache().Get("nav_previews"); ok {
@@ -144,7 +156,11 @@ func (p *PublishFeedsPlugin) Write(m *lifecycle.Manager) error {
 
 	config := m.Config()
 	feedConfigs := getCachedFeedConfigs(m)
+	stats.Consider(len(feedConfigs))
 	if err := validateShortsRoutes(feedConfigs, m.Posts()); err != nil {
+		return err
+	}
+	if err := validateDailyRoutes(feedConfigs, m.Posts()); err != nil {
 		return err
 	}
 
@@ -162,7 +178,26 @@ func (p *PublishFeedsPlugin) Write(m *lifecycle.Manager) error {
 			return err
 		}
 	}
-	return reconcileShortsRoutes(config.OutputDir, feedConfigs, m.Posts())
+	if err := reconcileShortsRoutes(config.OutputDir, feedConfigs, m.Posts()); err != nil {
+		return err
+	}
+	if err := p.reconcileDailyRoutes(config.OutputDir, feedConfigs); err != nil {
+		return err
+	}
+	return p.snapshotDailyOwnership(config.OutputDir, feedConfigs)
+}
+
+// Priority runs Cleanup after every step that rewrites HTML output.
+func (p *PublishFeedsPlugin) Priority(stage lifecycle.Stage) int {
+	if stage == lifecycle.StageCleanup {
+		return lifecycle.PriorityLast + 50
+	}
+	return lifecycle.PriorityDefault
+}
+
+// Cleanup records the final hashes of daily pages that later steps rewrote.
+func (p *PublishFeedsPlugin) Cleanup(_ *lifecycle.Manager) error {
+	return p.refreshDailyOwnership()
 }
 
 func getCachedFeedConfigs(m *lifecycle.Manager) []models.FeedConfig {
@@ -218,6 +253,7 @@ func (p *PublishFeedsPlugin) publishFeeds(m *lifecycle.Manager, config *lifecycl
 			skip, hash := p.shouldSkipFeedWithConfigAndChanges(fc, buildCache, outputDir, config, affectedPaths)
 			if skip {
 				skippedCount++
+				p.ioRecorder.Skip()
 				recordFeedOutput(m, fc)
 				continue
 			}
@@ -242,6 +278,7 @@ func (p *PublishFeedsPlugin) publishFeeds(m *lifecycle.Manager, config *lifecycl
 		skip, hash := p.shouldSkipFeedWithConfigAndChanges(fc, buildCache, outputDir, config, affectedPaths)
 		if skip {
 			skippedCount++
+			p.ioRecorder.Skip()
 			recordFeedOutput(m, fc)
 			continue
 		}
@@ -311,6 +348,7 @@ func (p *PublishFeedsPlugin) publishFeedsAsync(m *lifecycle.Manager, feedConfigs
 			skip, hash := p.shouldSkipFeedWithConfigAndChanges(fc, buildCache, outputDir, config, affectedPaths)
 			if skip {
 				skippedCount++
+				p.ioRecorder.Skip()
 				recordFeedOutput(m, fc)
 				continue
 			}
@@ -340,6 +378,7 @@ func (p *PublishFeedsPlugin) publishFeedsAsync(m *lifecycle.Manager, feedConfigs
 					countMu.Lock()
 					skippedCount++
 					countMu.Unlock()
+					p.ioRecorder.Skip()
 					recordFeedOutput(m, fc)
 					return
 				}
@@ -458,6 +497,7 @@ func (p *PublishFeedsPlugin) computeFeedHashWithConfigAndCache(fc *models.FeedCo
 	writeBoolField(fc.HasView(models.FeedViewSimple))
 	writeBoolField(fc.HasView(models.FeedViewCalendar))
 	writeBoolField(fc.HasView(models.FeedViewShorts))
+	writeBoolField(fc.HasView(models.FeedViewDaily))
 	writeStringField(fc.ShortsURL())
 	writeBoolField(fc.Formats.RSS)
 	writeBoolField(fc.Formats.Atom)
@@ -536,11 +576,7 @@ func computePrivateFeedItemHash(post *models.Post) string {
 // Returns (skip bool, hash string) - hash is returned so callers can reuse it
 // for caching without recomputing.
 func (p *PublishFeedsPlugin) shouldSkipFeed(fc *models.FeedConfig, cache interface{}, outputDir string) (skip bool, hash string) {
-	return p.shouldSkipFeedWithConfig(fc, cache, outputDir, nil)
-}
-
-func (p *PublishFeedsPlugin) shouldSkipFeedWithConfig(fc *models.FeedConfig, cache interface{}, outputDir string, config *lifecycle.Config) (skip bool, hash string) {
-	return p.shouldSkipFeedWithConfigAndChanges(fc, cache, outputDir, config, nil)
+	return p.shouldSkipFeedWithConfigAndChanges(fc, cache, outputDir, nil, nil)
 }
 
 func (p *PublishFeedsPlugin) shouldSkipFeedWithConfigAndChanges(
@@ -577,6 +613,10 @@ func (p *PublishFeedsPlugin) shouldSkipFeedWithConfigAndChanges(
 		if _, err := os.Stat(path); err != nil {
 			return false, currentHash
 		}
+	}
+
+	if dailyViewEnabled(fc) && !dailyActivityOutputsExist(filepath.Join(p.determineFeedDir(outputDir, fc.Slug), dailyActivityDir)) {
+		return false, currentHash
 	}
 
 	// A prior build may have cached a classic/fallback HTML page despite an
@@ -684,6 +724,10 @@ func (p *PublishFeedsPlugin) expectedFeedOutputPaths(fc *models.FeedConfig, outp
 	if fc.Formats.HTML && fc.HasView(models.FeedViewCalendar) {
 		add(filepath.Join(feedDir, "calendar.json"))
 	}
+	if dailyViewEnabled(fc) {
+		add(filepath.Join(feedDir, dailyActivityDir, "index.html"))
+		add(filepath.Join(feedDir, dailyActivityDir, dailyActivityMarker))
+	}
 	if sidebarChunksEnabled(fc) {
 		count := len(publicSidebarChunkPosts(fc))
 		if count > 0 {
@@ -767,6 +811,7 @@ func (p *PublishFeedsPlugin) publishFeed(fc *models.FeedConfig, config *lifecycl
 	// Define all format publishers with their configurations
 	publishers := []feedFormatPublisher{
 		{name: "HTML", enabled: fc.Formats.HTML, publish: func() error { return p.publishHTMLPages(htmlFC, config, modelsConfig, feedDir, renderCtx) }},
+		{name: "Daily activity", enabled: dailyViewEnabled(fc), publish: func() error { return p.publishDailyActivity(htmlFC, config, modelsConfig, feedDir) }},
 		{name: "Calendar data", enabled: fc.Formats.HTML && fc.HasView(models.FeedViewCalendar), publish: func() error { return p.publishCalendarJSON(htmlFC, feedDir) }},
 		{name: "Sidebar chunks", enabled: sidebarChunksEnabled(fc), publish: func() error { return p.publishSidebarChunks(fc, feedDir) }},
 		{name: "SimpleHTML", enabled: simpleHTMLViewEnabled(fc), publish: func() error { return p.publishSimpleHTMLPages(htmlFC, config, modelsConfig, feedDir, renderCtx) }},
@@ -804,11 +849,17 @@ func (p *PublishFeedsPlugin) publishFeed(fc *models.FeedConfig, config *lifecycl
 		}
 	}
 
+	p.ioRecorder.OutputWritten()
 	return nil
 }
 
 // cleanupDisabledFeedViewOutputs prunes only outputs owned by this feed.
 func cleanupDisabledFeedViewOutputs(fc *models.FeedConfig, outputDir, feedDir string) error {
+	if !dailyViewEnabled(fc) {
+		if err := cleanupDailyActivity(filepath.Join(feedDir, dailyActivityDir)); err != nil {
+			return err
+		}
+	}
 	if !fc.HasView(models.FeedViewShorts) {
 		if err := cleanupDisabledShorts(outputDir, fc.ShortsURL(), fc.Slug); err != nil {
 			return err
@@ -926,16 +977,6 @@ func ensureDefaultCollectionPage(fc *models.FeedConfig) {
 	}}
 }
 
-func feedConfigWithOutputPosts(fc *models.FeedConfig) *models.FeedConfig {
-	clone := cloneFeedConfigWithPosts(fc, filterFeedOutputPosts(fc.Posts, fc.IncludesPrivate()))
-	baseURL := "/" + clone.Slug
-	if clone.Slug == "" {
-		baseURL = "/"
-	}
-	clone.Paginate(baseURL)
-	return clone
-}
-
 // determineFeedDir returns the output directory for a feed based on its slug.
 func (p *PublishFeedsPlugin) determineFeedDir(outputDir, slug string) string {
 	if slug == "" {
@@ -966,6 +1007,7 @@ func (p *PublishFeedsPlugin) safeWriteFile(path string, content []byte) error {
 	}
 
 	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, content) {
+		p.ioRecorder.FileUnchanged()
 		return nil
 	}
 
@@ -979,8 +1021,11 @@ func (p *PublishFeedsPlugin) writeFile(path string, content []byte) error {
 		return err
 	}
 
-	//nolint:gosec // G306: Output files need 0644 for web serving
-	return os.WriteFile(path, content, 0o644)
+	start := time.Now()
+	//nolint:gosec // G306: output files need 0644 for web serving
+	err := os.WriteFile(path, content, 0o644)
+	p.ioRecorder.RecordWrite(len(content), time.Since(start), err)
+	return err
 }
 
 // publishFormat publishes a single format if enabled and handles redirects.
@@ -1755,7 +1800,7 @@ func (p *PublishFeedsPlugin) publishSitemap(fc *models.FeedConfig, config *lifec
 
 	// Add all posts in this feed
 	for _, post := range fc.Posts {
-		if !post.Published || post.Draft || post.Skip || post.Private {
+		if post == nil || !post.Published || post.Draft || post.Skip || post.Private || sitemapPostNoindex(post) {
 			continue
 		}
 
@@ -1950,4 +1995,6 @@ var (
 	_ lifecycle.Plugin          = (*PublishFeedsPlugin)(nil)
 	_ lifecycle.ConfigurePlugin = (*PublishFeedsPlugin)(nil)
 	_ lifecycle.WritePlugin     = (*PublishFeedsPlugin)(nil)
+	_ lifecycle.CleanupPlugin   = (*PublishFeedsPlugin)(nil)
+	_ lifecycle.PriorityPlugin  = (*PublishFeedsPlugin)(nil)
 )

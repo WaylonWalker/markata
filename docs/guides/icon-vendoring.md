@@ -10,7 +10,22 @@ tags:
   - assets
 ---
 
-# Vendoring Icon Packs
+
+Download and pin local **SVG icon packs**—automatically on first use for Lucide, or explicitly from npm / direct `.tgz` archives—for reproducible, offline-safe icon shortcodes.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to pin Lucide or third-party icon packs in `[markata-go.icons.vendor]`, disable automatic fallback, customize cache/target directories, configure `.tgz` archives, handle offline builds, and verify licenses and SVG safety.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Pinning & Fallback | Explicit Lucide pin from npm, disabling automatic fallback, pinning versions, custom cache/target | [Explicit Lucide pin from npm](#explicit-lucide-pin-from-npm) · [Disable the automatic Lucide fallback](#disable-the-automatic-lucide-fallback) · [Pin versions](#pin-versions) · [Custom cache and target](#custom-cache-and-target) |
+| Archives & Operations | Pack archive layout, direct `.tgz` archives, offline builds, licenses, SVG safety, multiple packs | [Pack-specific archive layout](#pack-specific-archive-layout) · [Direct `.tgz` archives](#direct-tgz-archives) · [Offline builds](#offline-builds) · [Multiple packs](#multiple-packs) |
+
+:::
 
 markata-go has two related icon-vendoring paths:
 
@@ -22,10 +37,10 @@ Ordinary builds that never reference a missing Lucide icon do not download the d
 ## Explicit Lucide pin from npm
 
 ```toml
-[icons.vendor]
+[markata-go.icons.vendor]
 enabled = true
 
-[[icons.vendor.packs]]
+[[markata-go.icons.vendor.packs]]
 name = "lucide"
 version = "1.48.0"
 source = "npm"
@@ -50,14 +65,14 @@ Explicit vendoring runs during Configure, so it downloads/materializes configure
 
 ## Disable the automatic Lucide fallback
 
-If you want icon rendering to remain strictly local unless `[icons.vendor]` is explicitly configured:
+If you want icon rendering to remain strictly local unless `[markata-go.icons.vendor]` is explicitly configured:
 
 ```toml
-[icons]
+[markata-go.icons]
 auto_vendor = false
 ```
 
-This does not disable explicitly configured `[icons.vendor]` packs.
+This does not disable explicitly configured `[markata-go.icons.vendor]` packs.
 
 ## Pin versions
 
@@ -70,7 +85,7 @@ When you explicitly upgrade a pack, change its configured version and rebuild. m
 ## Custom cache and target
 
 ```toml
-[icons.vendor]
+[markata-go.icons.vendor]
 enabled = true
 cache_dir = ".cache/markata-icons"
 target = "static/.icons"
@@ -88,7 +103,7 @@ The zero-config Lucide fallback reuses those same vendor/cache mechanics and sel
 Different packages arrange SVGs and licenses differently. Configure those archive-relative paths per pack:
 
 ```toml
-[[icons.vendor.packs]]
+[[markata-go.icons.vendor.packs]]
 name = "my-pack"
 version = "2.4.0"
 source = "npm"
@@ -105,7 +120,7 @@ license_path = "LICENSE.md"
 You can also use a versioned HTTP or HTTPS tarball directly:
 
 ```toml
-[[icons.vendor.packs]]
+[[markata-go.icons.vendor.packs]]
 name = "house-icons"
 version = "2026.09.1"
 source = "url"
@@ -127,7 +142,7 @@ To prohibit runtime network access entirely:
 MARKATA_GO_OFFLINE=1 markata-go build
 ```
 
-For **explicit** `[icons.vendor]` packs, offline mode requires the archive cache or an existing materialized pack; otherwise the build fails.
+For **explicit** `[markata-go.icons.vendor]` packs, offline mode requires the archive cache or an existing materialized pack; otherwise the build fails.
 
 For the **automatic Lucide fallback**, a cache miss does not fail the site build. The unresolved shortcode remains literal. This lets normal offline builds keep working even when a previously unused Lucide icon appears.
 
@@ -149,19 +164,19 @@ Only `.svg` files under the configured icon directory are copied; symlinks are i
 
 ## Multiple packs
 
-Add more `[[icons.vendor.packs]]` blocks as needed. Pack names must be unique because the name becomes the first directory component and shortcode namespace.
+Add more `[[markata-go.icons.vendor.packs]]` blocks as needed. Pack names must be unique because the name becomes the first directory component and shortcode namespace.
 
 ```toml
-[icons.vendor]
+[markata-go.icons.vendor]
 enabled = true
 
-[[icons.vendor.packs]]
+[[markata-go.icons.vendor.packs]]
 name = "lucide"
 version = "1.48.0"
 source = "npm"
 package = "lucide-static"
 
-[[icons.vendor.packs]]
+[[markata-go.icons.vendor.packs]]
 name = "brand"
 version = "1.3.0"
 source = "url"

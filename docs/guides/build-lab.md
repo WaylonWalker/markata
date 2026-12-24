@@ -9,7 +9,22 @@ tags:
   - reproducibility
 ---
 
-# Build Lab
+
+Compare clean and incremental Markata-Go builds between a **baseline** and **candidate** binary in deterministic, isolated workspaces with full output manifests and correctness checks.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to run a smoke comparison, author a scenario file, interpret failures and output classes, and understand Build Lab's isolation and environment pinning.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Running Comparisons | Smoke comparison, writing a scenario file | [Run a smoke comparison](#run-a-smoke-comparison) · [Use a scenario file](#use-a-scenario-file) |
+| Interpreting Results | Reading failures, output classes, isolation and environment pinning | [Read failures correctly](#read-failures-correctly) · [Output classes](#output-classes) · [Isolation and environment](#isolation-and-environment) |
+
+:::
 
 Build Lab compares a baseline binary with a candidate binary. It runs each
 build in an isolated temporary workspace and records output manifests and

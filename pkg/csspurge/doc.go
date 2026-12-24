@@ -33,6 +33,7 @@
 //   - js-* - JavaScript-added classes
 //   - htmx-* - HTMX framework classes
 //   - pagefind-* - Pagefind search UI classes
+//   - bleve-search* - Bleve search dropdown classes
 //   - glightbox* - GLightbox image viewer classes
 //   - active, hidden, loading - Common state classes
 //   - dark, light - Theme mode classes

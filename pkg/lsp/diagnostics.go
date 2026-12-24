@@ -1,7 +1,11 @@
 package lsp
 
 import (
+	"os"
+	"strings"
+
 	"github.com/WaylonWalker/markata/pkg/diagnostics"
+	"github.com/WaylonWalker/markata/pkg/prose"
 )
 
 // indexResolver adapts the Index to the diagnostics.Resolver interface.
@@ -26,6 +30,12 @@ func (s *Server) publishDiagnostics(uri, content string) error {
 		Diagnostics: diagnosticsList,
 	}
 
+	s.docMu.RLock()
+	if doc := s.documents[uri]; doc != nil {
+		version := doc.Version
+		params.Version = &version
+	}
+	s.docMu.RUnlock()
 	return s.sendNotification("textDocument/publishDiagnostics", params)
 }
 
@@ -41,6 +51,7 @@ func (s *Server) computeDiagnostics(uri, content string) []Diagnostic {
 	issues := diagnostics.Check(filePath, content, resolver)
 
 	diagnosticsList := make([]Diagnostic, 0, len(issues))
+	lines := strings.Split(content, "\n")
 
 	for _, issue := range issues {
 		diag := Diagnostic{
@@ -53,9 +64,43 @@ func (s *Server) computeDiagnostics(uri, content string) []Diagnostic {
 			Message:  issue.Message,
 			Code:     issue.Code,
 		}
+		if diag.Range.Start.Line >= 0 && diag.Range.Start.Line < len(lines) {
+			diag.Range.Start.Character = utf16Column(lines[diag.Range.Start.Line], diag.Range.Start.Character)
+		}
+		if diag.Range.End.Line >= 0 && diag.Range.End.Line < len(lines) {
+			diag.Range.End.Character = utf16Column(lines[diag.Range.End.Line], diag.Range.End.Character)
+		}
 		diagnosticsList = append(diagnosticsList, diag)
 	}
 
+	// Editorial prose observations use the same source positions as CLI
+	// diagnostics. They are informational rather than build-blocking errors.
+	if os.Getenv("MARKATA_PROSE_ENABLED") == "1" {
+		preferences, err := prose.LoadPreferences(filePath)
+		if err != nil {
+			s.logger.Printf("Cannot load prose preferences: %v", err)
+		}
+		for _, issue := range prose.Check(content, preferences.Options()) {
+			if s.proseIssueIgnored(uri, issue, content) {
+				continue
+			}
+			span, err := prose.UTF16Range(content, issue)
+			if err != nil {
+				s.logger.Printf("Skipping invalid prose range: %v", err)
+				continue
+			}
+			diagnosticsList = append(diagnosticsList, Diagnostic{
+				Range: Range{
+					Start: Position{Line: span.Start.Line, Character: span.Start.Character},
+					End:   Position{Line: span.End.Line, Character: span.End.Character},
+				},
+				Severity: DiagnosticSeverityHint,
+				Source:   "markata-prose",
+				Code:     issue.Rule,
+				Message:  issue.Message,
+			})
+		}
+	}
 	return diagnosticsList
 }
 

@@ -10,7 +10,22 @@ tags:
   - automation
 ---
 
-# AI Agent Prompt Templates
+
+Generate reusable **OpenCode GPT-5.4 prompt files** directly from one or more GitHub issues using markata-go's prompt templates and generator script.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to locate the prompt templates, generate single- or multi-issue prompt files, pass CLI options, and understand output file naming.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Templates & Usage | Included template files, generating prompt files, CLI options | [Files](#files) · [Generate Prompt Files](#generate-prompt-files) · [Options](#options) |
+| Output & Notes | Output naming conventions and workflow notes | [Output Naming](#output-naming) · [Notes](#notes) |
+
+:::
 
 markata-go includes reusable GPT-5.4 prompt templates for OpenCode workflows.
 Use the generator script to fetch issue metadata from GitHub and render prompt

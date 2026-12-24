@@ -11,7 +11,22 @@ tags:
   - configuration
 ---
 
-# Custom Linting Rules
+
+Tailor **markdownlint rules, frontmatter schemas, and project style guides** to your Markata-Go repository—including rule inheritance, directory overrides, and custom validators.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to configure markdownlint, write custom markdownlint and frontmatter validation rules, enforce project style guides, manage rule overrides, and build custom validators.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Built-in & Custom Rules | markdownlint configuration, custom markdownlint rules, frontmatter validation | [markdownlint Configuration](#markdownlint-configuration) · [Custom markdownlint Rules](#custom-markdownlint-rules) · [Frontmatter Validation Rules](#frontmatter-validation-rules) |
+| Style Guides & Validators | Project style guides, rule inheritance & overrides, creating custom validators | [Project Style Guides](#project-style-guides) · [Rule Inheritance and Overrides](#rule-inheritance-and-overrides) · [Creating Custom Validators](#creating-custom-validators) · [See Also](#see-also) |
+
+:::
 
 This guide covers how to configure linting rules for your specific needs, including markdownlint customization, custom frontmatter validation, and creating project-specific style guides.
 

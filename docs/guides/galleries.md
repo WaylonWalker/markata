@@ -9,7 +9,11 @@ tags:
   - galleries
 ---
 
-# Photo galleries
+
+Create a **photo gallery page** (`template: gallery.html`) or a **photo-first feed** with the default Markata theme—no custom templates required.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to build a gallery page from frontmatter image lists, set up photo-first feeds, and handle long post titles cleanly.
 
 Create a gallery page with `template: gallery.html` and a list of images:
 

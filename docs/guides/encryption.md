@@ -11,11 +11,27 @@ tags:
   - security
 ---
 
-# Encryption and Private Posts
 
-markata-go can encrypt post content so that only visitors with the correct password can read it. Encryption uses AES-256-GCM and runs entirely client-side -- your server never sees the decrypted content.
+Protect sensitive posts with client-side **AES-256-GCM** encryption—markata-go encrypts private HTML at build time and decrypts it in the visitor's browser via the Web Crypto API so plaintext never touches your static host.
 
-> **Key principle:** Private posts are **never published in plaintext**. If the encryption key is missing, the build fails rather than exposing your content.
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to configure `[markata-go.encryption]` and `MARKATA_GO_ENCRYPTION_KEY_*`, enforce password strength, source-encrypt or decrypt Markdown files, define multiple access levels, and verify the privacy boundary across feeds, search, and warm builds.
+
+!!! warning "Key principle"
+    Private posts are **never published in plaintext**. If the encryption key is missing, the build fails rather than exposing your content.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Setup & Workflow | `.env` quick start, AES-256-GCM build/decrypt flow, config options, env vars | [Quick Start](#quick-start) · [How It Works](#how-it-works) · [Configuration](#configuration) |
+| Passwords & Source Files | Strength policy, CLI password generator, source-encrypt/decrypt commands, lint rule | [Password Strength Policy](#password-strength-policy) · [Lint Rule](#lint-rule) |
+| Private Posts & Keys | `private: true`, named keys, private tags, build behavior, multiple access levels | [Making Posts Private](#making-posts-private) · [Build Behavior](#build-behavior) · [Multiple Access Levels](#multiple-access-levels) |
+| Browser & Privacy | Client-side decryption, public vs private boundary, warm builds/key rotation, security notes | [Client-Side Decryption](#client-side-decryption) · [Privacy Boundary](#privacy-boundary) · [Privacy Protection](#privacy-protection) · [Security Notes](#security-notes) |
+
+:::
 
 ## Quick Start
 
@@ -44,6 +60,13 @@ markata-go build
 The post's HTML content is replaced with an encrypted blob and a password prompt. Visitors enter the password in their browser to decrypt and view the content.
 
 ## How It Works
+
+```mermaid
+flowchart LR
+    A[Private post<br/>private: true] --> B[Build-time encryption<br/>PBKDF2 + AES-256-GCM]
+    B --> C[Static HTML<br/>data-encrypted + password form]
+    C --> D[Browser Web Crypto API<br/>Client-side decryption]
+```
 
 1. During the build, the encryption plugin finds all posts with `private: true`
 2. It encrypts the rendered HTML using AES-256-GCM with a password derived via PBKDF2
