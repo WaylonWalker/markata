@@ -111,22 +111,39 @@ When `js/md-scrolly.js` runs:
   event rather than adding their own scroll handlers.
 - **One handler per page.** A single passive `scroll` listener and a single
   `resize` listener, throttled with `requestAnimationFrame`, serve every
-  scrolly on the page. All layout reads for a frame happen before any writes.
+  scrolly on the page. All layout reads for a frame (band heights, scrolly,
+  step and stage rects) happen before any writes (step state, stage
+  mirroring, internal custom properties); when a write moves a stage, the
+  runtime measures again in the next frame. Scrollies removed from the
+  document are dropped at the start of every frame and never fire `md:step`.
 - **Idempotent.** The script MUST be safe to load more than once
   (`window.MarkataScrolly.scan()` re-scans). It MUST pick up new scrollies on
   `view-transition-complete` and `pageshow` and forget ones removed from the
   document.
-- **No focus management.** The runtime MUST NOT move, trap or steal focus, and
-  MUST NOT add `tabindex`. Keyboard users scroll steps into view by tabbing
-  to their links; the scroll handler then updates the active step.
+- **Focus.** The runtime MUST NOT move, trap or steal focus, and MUST NOT
+  add `tabindex`. When focus enters a step (a `focusin` inside a
+  `.md-step`), that step is preferred: while it is in view (its top above the
+  viewport bottom and its bottom below the top edge, or below the stage on
+  phones) it is the active step, whatever the line rule says, so tabbing to a
+  link in a step makes that step active even when the browser scrolls it just
+  under the line. The preference ends on `focusout` or once the step leaves
+  view; then the line rule applies again.
 
 ## Layout and behaviour (default theme)
 
 - **Wide screens** (live, viewport > 820px): two columns. The stage is sticky
   in the first column at `top: var(--md-stage-top)` (plus the height of a
   sticky section band, see below), about one viewport tall with its content
-  centred; the steps scroll past in the second column, spaced so about one
-  step is near the reading line at a time.
+  centred when it fits. Content taller than the stage scrolls inside it from
+  its first child (auto margins, never `justify-content: center`, so nothing
+  overflows above the scroll origin). The stage spans one grid row per step
+  (the runtime sets the internal custom property `--md-scrolly-steps`), so it
+  stays stuck for any number of steps. The steps scroll past in the second
+  column, spaced so about one step is near the reading line at a time. A
+  scrolly without a stage keeps one full-width column (the second column is
+  an implicit grid track that only exists when steps are placed in it).
+  Steps after the stage take the second column without `:has()`; browsers
+  with `:has()` also handle a stage written after some steps.
 - **Phone** (live, viewport ≤ 820px): one column. The stage sticks flush at
   `top: var(--md-sticky-top)` (plus a sticky section band), so no step shows
   above it, at `height: var(--md-stage-height-phone)` (default `45vh`) with an opaque
@@ -189,7 +206,8 @@ makes its head title sticky:
 - No JavaScript is required. Print shows a static heading.
 - A live `md-scrolly` inside a sticky section offsets its sticky stage by the
   band's measured height (the runtime sets the internal custom property
-  `--md-scrolly-head` on the scrolly; it is not part of the theme contract).
+  `--md-scrolly-head` on the scrolly; it is not part of the theme contract,
+  nor is `--md-scrolly-steps`).
 
 ## Theme tokens
 
@@ -255,5 +273,9 @@ component selectors to recolour the components.
    bottom, `md:step` fires once per change with the correct detail, stage
    mirroring works, no-JS output is stacked with every step visible,
    reduced motion declares no transitions, print shows every step and the
-   stage once at the top, and default-token contrast passes in light and dark.
+   stage once at the top, default-token contrast passes in light and dark, a
+   stage taller than the viewport is readable from its first child, a
+   stage-less scrolly uses the full width, the stage spans every step's row
+   (more than 99 steps), tabbing to a link activates its step at 1280x800 and
+   390x844, and a removed scrolly fires no events.
 5. `md-section {.sticky}` sticks its H2 inside the section only.

@@ -26,7 +26,9 @@
       if (!steps.length) return;
       const stage = kids(el, 'md-stage')[0] || null;
       const head = el.closest('.md-section.sticky')?.querySelector(':scope > .md-section-head > h2') || null;
-      const s = {el, steps, stage, head, active: -1, copied: [], base: stage ? Object.assign({}, stage.dataset) : {}};
+      const s = {el, steps, stage, head, active: -1, focus: -1, headPx: -1, copied: [], base: stage ? Object.assign({}, stage.dataset) : {}};
+      // The live stage spans one grid row per step (internal, not a token).
+      el.style.setProperty('--md-scrolly-steps', String(steps.length));
       scenes.push(s);
       // Go live at once so the first measurement sees the live layout.
       activate(s, 0);
@@ -81,31 +83,44 @@
     queued = false;
     const all = force;
     force = false;
+    // A removed scrolly reads as a zero rect; drop it before it can match.
+    scenes = scenes.filter(s => s.el.isConnected);
     const H = innerHeight;
     const phone = innerWidth <= PHONE;
     const root = document.documentElement;
     const atBottom = scrollY + H >= root.scrollHeight - 4;
-    if (all) {
-      // Layout pass: offset stages below a sticky section band.
-      const heights = scenes.map(s => (s.head ? s.head.offsetHeight : 0));
-      scenes.forEach((s, n) => s.el.style.setProperty('--md-scrolly-head', heights[n] + 'px'));
-      scenes.forEach(fitCharts);
-    }
-    // Read every position first, then write, so scrollies never thrash layout.
+    // Reads first: band heights and every pick, then all writes below.
+    const heads = all ? scenes.map(s => (s.head ? s.head.offsetHeight : 0)) : null;
     const picks = scenes.map(s => {
       const box = s.el.getBoundingClientRect();
       if (!all && (box.top > H * 1.5 || box.bottom < -H * 0.5)) return -1;
+      const under = phone && s.stage ? s.stage.getBoundingClientRect().bottom : 0;
+      if (s.focus >= 0) {
+        // Keyboard focus wins while its step is in view (not under the stage).
+        const r = s.steps[s.focus].getBoundingClientRect();
+        if (r.top < H && r.bottom > Math.max(0, under)) return s.focus;
+        s.focus = -1;
+      }
       if (atBottom && box.bottom <= H + 2) return s.steps.length - 1;
       let y = H * LINE_WIDE;
-      if (phone && s.stage) {
-        // The stage covers the top, so read from the free space below where
-        // it is now (stuck under any sticky band, or still scrolling in).
-        const under = s.stage.getBoundingClientRect().bottom;
-        if (under > 0 && under < H) y = under + (H - under) * LINE_PHONE;
-      }
+      // On phones the stage covers the top, so read from the free space below
+      // where it is now (stuck under any sticky band, or still scrolling in).
+      if (under > 0 && under < H) y = under + (H - under) * LINE_PHONE;
       return crossed(s, y);
     });
     picks.forEach((index, n) => index >= 0 && activate(scenes[n], index));
+    if (heads) {
+      // Offset stages below a sticky section band; re-measure if it moved.
+      let moved = false;
+      scenes.forEach((s, n) => {
+        if (s.headPx === heads[n]) return;
+        s.headPx = heads[n];
+        s.el.style.setProperty('--md-scrolly-head', heads[n] + 'px');
+        moved = true;
+      });
+      scenes.forEach(fitCharts);
+      if (moved) ask(true);
+    }
   }
 
   function ask(all) {
@@ -116,6 +131,13 @@
   }
 
   window.MarkataScrolly = {scan};
+  // Remember the step that holds keyboard focus; never move focus.
+  document.addEventListener('focusin', e => {
+    const step = e.target.closest && e.target.closest('.md-scrolly > .md-step');
+    scenes.forEach(s => { s.focus = step ? s.steps.indexOf(step) : -1; });
+    if (step) ask(false);
+  });
+  document.addEventListener('focusout', () => scenes.forEach(s => { s.focus = -1; }));
   addEventListener('scroll', () => ask(false), {passive: true});
   addEventListener('resize', () => ask(true));
   addEventListener('load', () => ask(true));

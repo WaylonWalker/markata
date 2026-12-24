@@ -108,6 +108,10 @@ func TestRenderMarkdownPlugin_DetectScrolly(t *testing.T) {
 		{"sticky section only", "::: md-section {.sticky}\n## Title\n\nBody\n:::", false},
 		{"similar class", "::: md-scrolly-note\nA\n:::", false},
 		{"word in text", "Write an md-scrolly container.", false},
+		{"fenced code block", "```markdown\n:::: md-scrolly\n::: md-step\nA\n:::\n::::\n```", false},
+		{"fenced html in code", "```html\n<section class=\"md-scrolly\"><div class=\"md-step\">A</div></section>\n```", false},
+		{"tilde fence", "~~~~\n::: md-scrolly\n~~~~", false},
+		{"inline code", "Use `::: md-scrolly` for stories.", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

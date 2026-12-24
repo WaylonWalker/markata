@@ -27,33 +27,43 @@
   .md-scrolly > :is(.md-stage, .md-step) > :last-child { margin-bottom: 0; }
 
   /* Live: the runtime set data-md-active. Wide screens put the stage in a
-     sticky first column; steps scroll past in the second. */
+     sticky first column; steps scroll past in the second. A scrolly without
+     a stage keeps one full-width column: the second column is implicit and
+     only exists when steps are placed in it. */
   .md-scrolly[data-md-active] {
     --md-scrolly-stage-top: calc(var(--md-stage-top) + var(--md-scrolly-head, 0px));
-    grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+    grid-template-columns: minmax(0, 6fr);
+    grid-auto-columns: minmax(0, 5fr);
     column-gap: clamp(1.25rem, 3vw, 2.5rem);
     row-gap: 0;
   }
   .md-scrolly[data-md-active] > .md-stage {
     grid-column: 1;
-    grid-row: 1 / span 99;
+    /* The runtime sets the step count, so the stage spans every row. */
+    grid-row: 1 / span var(--md-scrolly-steps, 99);
     align-self: start;
     position: sticky;
     top: var(--md-scrolly-stage-top);
     z-index: 2;
     display: flex;
     flex-direction: column;
-    justify-content: center;
     box-sizing: border-box;
     height: calc(100vh - var(--md-scrolly-stage-top) - 1rem);
     height: calc(100svh - var(--md-scrolly-stage-top) - 1rem);
     overflow: auto;
   }
+  /* Auto margins centre short content but never push tall content above the
+     scroll origin, unlike justify-content: center. */
+  .md-scrolly[data-md-active] > .md-stage > :first-child { margin-top: auto; }
+  .md-scrolly[data-md-active] > .md-stage > :last-child { margin-bottom: auto; }
   .md-scrolly[data-md-active] > .md-step {
-    grid-column: 2;
     margin-block: 12vh 38vh;
     color: var(--color-text-muted);
   }
+  /* Steps after the stage (the documented order) take the second column;
+     :has also covers a stage written after some steps. */
+  .md-scrolly[data-md-active] > .md-stage ~ .md-step,
+  .md-scrolly[data-md-active]:has(> .md-stage) > .md-step { grid-column: 2; }
   .md-scrolly[data-md-active] > .md-step:last-child { margin-bottom: 20vh; }
   .md-scrolly[data-md-active] > .md-step.is-active {
     border-left-color: var(--md-step-active-border);
@@ -80,12 +90,15 @@
     }
     .md-scrolly[data-md-active] > .md-stage {
       grid-row: 1;
-      justify-content: flex-start;
       height: var(--md-stage-height-phone);
       padding-block: .5rem;
       border-bottom: 1px solid var(--color-border);
     }
-    .md-scrolly[data-md-active] > .md-step { grid-column: 1; margin-block: 10vh 40vh; }
+    .md-scrolly[data-md-active] > .md-stage > :first-child { margin-top: 0; }
+    .md-scrolly[data-md-active] > .md-stage > :last-child { margin-bottom: 0; }
+    .md-scrolly[data-md-active] > .md-step { margin-block: 10vh 40vh; }
+    .md-scrolly[data-md-active] > .md-stage ~ .md-step,
+    .md-scrolly[data-md-active]:has(> .md-stage) > .md-step { grid-column: 1; }
     .md-scrolly[data-md-active] > .md-stage .chartjs-figure-compact .chartjs-canvas {
       height: max(7rem, calc(var(--md-stage-height-phone) - 8rem));
     }
