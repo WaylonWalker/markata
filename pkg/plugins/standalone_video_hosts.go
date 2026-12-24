@@ -211,6 +211,7 @@ func (p *videoHostPolicy) allowsAll(sources []string) bool {
 
 // HTML element names the video host policy reads.
 const (
+	htmlTagImg    = "img"
 	htmlTagVideo  = "video"
 	htmlTagSource = "source"
 	htmlTagTrack  = "track"
@@ -227,7 +228,7 @@ func applyVideoHostPolicy(articleHTML string, policy *videoHostPolicy, config *m
 		return articleHTML
 	}
 	lower := strings.ToLower(articleHTML)
-	if !strings.Contains(lower, "<img") && !strings.Contains(lower, "<"+htmlTagVideo) {
+	if !strings.Contains(lower, "<"+htmlTagImg) && !strings.Contains(lower, "<"+htmlTagVideo) {
 		return articleHTML
 	}
 	v := videoPolicyWriter{policy: policy, converter: NewMDVideoPlugin(), convertImages: mdVideoEnabled(config),
@@ -273,7 +274,7 @@ func (v *videoPolicyWriter) writeTag(z *xhtml.Tokenizer, tokenType xhtml.TokenTy
 			v.links++
 		}
 		v.out.WriteString(raw)
-	case "img":
+	case htmlTagImg:
 		src, alt := tokenAttr(token, "src"), tokenAttr(token, "alt")
 		switch {
 		case !v.convertImages || !v.converter.isVideoURL(src):
