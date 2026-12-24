@@ -123,6 +123,10 @@ RUN set -eu; \
 # Copy the binary
 COPY --from=builder /app/markata-go /usr/local/bin/markata-go
 
+# Ship the project license and third-party license/NOTICE files with the binary.
+COPY --from=builder /app/LICENSE /usr/share/licenses/markata-go/LICENSE
+COPY --from=builder /app/third_party /usr/share/licenses/markata-go/third_party
+
 # Pre-seed the builder image with the CDN asset cache and MermaidJS source so
 # markata-go builds can run without internet access at runtime.
 ARG BUNDLED_ASSETS_CACHE_DIR=/usr/local/share/markata-go/assets-cache
@@ -173,6 +177,10 @@ COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certifi
 
 # Copy the binary
 COPY --from=builder /app/markata-go /usr/local/bin/markata-go
+
+# Ship the project license and third-party license/NOTICE files with the binary.
+COPY --from=builder /app/LICENSE /usr/share/licenses/markata-go/LICENSE
+COPY --from=builder /app/third_party /usr/share/licenses/markata-go/third_party
 
 # Set working directory for user content
 WORKDIR /site

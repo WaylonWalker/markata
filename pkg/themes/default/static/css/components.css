@@ -5894,4 +5894,13 @@ body.reader-mode::after {
     color: var(--color-text-muted);
     font-variant-numeric: tabular-nums;
   }
+  .post-content .md-math {
+    max-width: 100%;
+    overflow-x: auto;
+    padding-block: .5rem;
+  }
+  .post-content .md-math:focus-visible {
+    outline: 2px solid var(--color-primary, currentColor);
+    outline-offset: 2px;
+  }
 }
