@@ -37,6 +37,8 @@ type workspaceChanges struct {
 	Staged    int               `json:"staged"`
 	Unstaged  int               `json:"unstaged"`
 	Untracked int               `json:"untracked"`
+	// OriginSync is the hosted origin sync status; absent when sync is off.
+	OriginSync *originSyncStatus `json:"origin_sync,omitempty"`
 }
 
 // parseWorkspaceChanges decodes -z porcelain v1, including the reversed
@@ -156,6 +158,7 @@ func (h *Handler) serveWorkspaceChanges(w http.ResponseWriter, r *http.Request) 
 	}
 	result := workspaceChanges{
 		Head: strings.TrimSpace(head), Entries: entries, Total: len(entries), Attention: len(entries),
+		OriginSync: h.originSyncSnapshot(),
 	}
 	receipts, receiptErr := workspacePublishReceipts(ctx, root)
 	if receiptErr != nil {

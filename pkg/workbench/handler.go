@@ -125,6 +125,8 @@ type Handler struct {
 	dropperUploader    DropperUploader
 	// publishSyncTimeouts overrides sync phase budgets; zero uses defaults.
 	publishSyncTimeouts publishSyncTimeouts
+	// originSync records hosted origin sync outcomes for the Changes panel.
+	originSync originSyncTracker
 }
 
 // New builds immutable appearance assets once. Reuse the handler for all requests.
