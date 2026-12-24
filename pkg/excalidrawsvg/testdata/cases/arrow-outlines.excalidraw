@@ -1,0 +1,96 @@
+{
+ "appState": {
+  "gridSize": null,
+  "viewBackgroundColor": "#ffffff"
+ },
+ "elements": [
+  {
+   "angle": 0,
+   "backgroundColor": "transparent",
+   "boundElements": null,
+   "endArrowhead": "triangle_outline",
+   "endBinding": null,
+   "fillStyle": "solid",
+   "frameId": null,
+   "groupIds": [],
+   "height": 0,
+   "id": "arrow-198",
+   "isDeleted": false,
+   "lastCommittedPoint": null,
+   "link": null,
+   "locked": false,
+   "opacity": 100,
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     240,
+     0
+    ]
+   ],
+   "roughness": 1,
+   "roundness": null,
+   "seed": 198,
+   "startArrowhead": "circle_outline",
+   "startBinding": null,
+   "strokeColor": "#1e1e1e",
+   "strokeStyle": "solid",
+   "strokeWidth": 2,
+   "type": "arrow",
+   "updated": 1,
+   "version": 1,
+   "versionNonce": 1,
+   "width": 240,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "angle": 0,
+   "backgroundColor": "transparent",
+   "boundElements": null,
+   "endArrowhead": "circle",
+   "endBinding": null,
+   "fillStyle": "solid",
+   "frameId": null,
+   "groupIds": [],
+   "height": 30,
+   "id": "arrow-205",
+   "isDeleted": false,
+   "lastCommittedPoint": null,
+   "link": null,
+   "locked": false,
+   "opacity": 100,
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     240,
+     30
+    ]
+   ],
+   "roughness": 1,
+   "roundness": null,
+   "seed": 205,
+   "startArrowhead": "diamond_outline",
+   "startBinding": null,
+   "strokeColor": "#1e1e1e",
+   "strokeStyle": "dotted",
+   "strokeWidth": 2,
+   "type": "arrow",
+   "updated": 1,
+   "version": 1,
+   "versionNonce": 1,
+   "width": 240,
+   "x": 0,
+   "y": 80
+  }
+ ],
+ "files": {},
+ "source": "markata-test",
+ "type": "excalidraw",
+ "version": 2
+}

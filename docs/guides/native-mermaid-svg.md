@@ -33,10 +33,26 @@ Native SVG is the default on native Go builds. Existing `client`, `cli` and
 `chromium` modes remain available as explicit choices. WASM workers continue to
 use `client` because native Go Mermaid is unavailable in their target.
 
-Unsupported diagram syntax returns an actionable error (never silently falls
-back to a browser); use `mode = "client"` or `mode = "chromium"` for diagrams
-that require the full Mermaid.js grammar. The Python API, CLI `render`, and
-site builder select `go` by default.
+The native renderer never falls back to a build-time browser. When it cannot
+draw a diagram, only that diagram falls back, with a build warning that names
+the post and diagram type. If the bundled Mermaid.js 10.9.5 supports the type,
+Mermaid renders that diagram in the reader's browser, and the warning suggests
+`mode = "chromium"` for build-time SVG. Otherwise the diagram stays a code
+block. The Python API, CLI `render`, and site builder select `go` by default.
+
+## Diagram type coverage
+
+Measured with go-mermaid v0.1.6 on small fixtures of each type
+(`TestNativeMermaid_DiagramTypeCoverage`):
+
+| Diagram type | Native `go` mode | Bundled Mermaid.js 10.9.5 (`client`, `chromium`) |
+|---|---|---|
+| flowchart / graph, sequence, class, state, ER, pie, mindmap, timeline, quadrant, requirement, journey | Native SVG | Supported |
+| gantt, gitGraph, sankey, xychart, block | Native SVG, simplified (fewer axis, label, and section details) | Supported |
+| C4 | Native SVG; the diagram title is not drawn | Supported |
+| kanban, packet, radar | Native SVG | Not supported |
+| architecture | Not supported: stays a code block | Not supported |
+| Syntax go-mermaid cannot parse (for example sequence `critical`/`option`, the `info` diagram) | Falls back to client-side Mermaid | Supported |
 
 ## Customize in a site
 

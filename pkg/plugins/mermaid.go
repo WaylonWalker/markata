@@ -15,6 +15,12 @@ import (
 )
 
 const (
+	// mermaidClientFallbackAttr marks a diagram the native renderer could not
+	// draw; Mermaid renders it in the reader's browser.
+	mermaidClientFallbackAttr = `data-markata-mermaid-fallback="client"`
+	// mermaidStaticAttr marks server-rendered SVG that client scripts skip.
+	mermaidStaticAttr = `data-markata-mermaid-static`
+
 	mermaidModeClient   = "client"
 	mermaidModeGo       = "go"
 	mermaidModeCLI      = "cli"
@@ -507,6 +513,7 @@ func (p *MermaidPlugin) processPost(post *models.Post) error {
 		mode = mermaidModeClient
 	}
 	var renderErr error
+	usedClientFallback := false
 	if hasLanguageMermaid {
 		result = mermaidCodeBlockRegex.ReplaceAllStringFunc(result, func(match string) string {
 			foundMermaid = true
@@ -536,6 +543,19 @@ func (p *MermaidPlugin) processPost(post *models.Post) error {
 
 			// For pre-rendering modes (cli/chromium): render to SVG
 			svgOutput, err := p.renderDiagram(post, diagramCode)
+			if err != nil && mode == mermaidModeGo {
+				// The default renderer never starts a browser. A diagram the
+				// native renderer cannot draw is handed to Mermaid in the
+				// reader's browser; Chromium stays an explicit opt-in. A type
+				// the bundled Mermaid.js cannot draw either stays a code block.
+				if !bundledMermaidJSSupports(diagramCode) {
+					warnMermaidUnrenderable(post.Path, diagramCode, err)
+					return match
+				}
+				usedClientFallback = true
+				warnNativeMermaidFallback(post.Path, diagramCode, err)
+				return `<pre class="mermaid" ` + mermaidClientFallbackAttr + `>` + "\n" + html.EscapeString(diagramCode) + "\n</pre>"
+			}
 			if err != nil {
 				log.Printf("[mermaid] render error for %s: %v", post.Path, err)
 				renderErr = models.NewMermaidRenderError(post.Path, p.config.Mode, "failed to render diagram", err)
@@ -551,9 +571,15 @@ func (p *MermaidPlugin) processPost(post *models.Post) error {
 		return renderErr
 	}
 
+	if usedClientFallback {
+		// Server-rendered SVG blocks on the same page must not be re-run by
+		// the client script, which would replace them with their label text.
+		result = strings.ReplaceAll(result, `<pre class="mermaid">`+"\n<svg", `<pre class="mermaid" `+mermaidStaticAttr+`>`+"\n<svg")
+	}
+
 	// If we found mermaid blocks, inject appropriate scripts
 	if foundMermaid || strings.Contains(result, `class="mermaid"`) {
-		if mode == mermaidModeClient {
+		if mode == mermaidModeClient || usedClientFallback {
 			result = p.injectMermaidScript(result)
 		} else if p.config.Lightbox {
 			// Pre-rendered modes (cli/chromium): SVGs are already in the HTML,
@@ -610,7 +636,7 @@ func (p *MermaidPlugin) injectMermaidScript(htmlContent string) string {
   mermaid.initialize({ startOnLoad: false, theme: '` + p.config.Theme + `' });
   window.initMermaid = async (root = document) => {
     const roots = Array.isArray(root) ? root : [root];
-    const blocks = roots.flatMap(node => node.matches?.('pre.mermaid') ? [node] : [...(node.querySelectorAll?.('pre.mermaid') || [])]);
+    const blocks = roots.flatMap(node => node.matches?.('pre.mermaid') ? [node] : [...(node.querySelectorAll?.('pre.mermaid') || [])]).filter(node => !node.hasAttribute('data-markata-mermaid-static'));
     if (!blocks.length) return;
     try {
       await mermaid.run({ nodes: blocks });
@@ -645,7 +671,7 @@ func (p *MermaidPlugin) cssVariablesScript() string {
   let renderQueue = Promise.resolve();
   const renderDiagrams = async (root = document) => {
     const roots = Array.isArray(root) ? root : [root];
-    const blocks = roots.flatMap(node => node.matches?.('pre.mermaid') ? [node] : [...(node.querySelectorAll?.('pre.mermaid') || [])]);
+    const blocks = roots.flatMap(node => node.matches?.('pre.mermaid') ? [node] : [...(node.querySelectorAll?.('pre.mermaid') || [])]).filter(node => !node.hasAttribute('data-markata-mermaid-static'));
     if (blocks.length === 0) return;
 
     for (const block of blocks) {

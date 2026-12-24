@@ -16,6 +16,10 @@ LICENSE_FILES = {
     "lucide.txt": ROOT / "pkg/plugins/standalone_icons/LICENSE",
     "gomathgo/LICENSE": ROOT / "third_party/gomathgo/LICENSE",
     "gomathgo/NOTICE": ROOT / "third_party/gomathgo/NOTICE",
+    "perfect-freehand/LICENSE": ROOT / "third_party/perfect-freehand/LICENSE",
+    "perfect-freehand/NOTICE": ROOT / "third_party/perfect-freehand/NOTICE",
+    "roughjs/LICENSE": ROOT / "third_party/roughjs/LICENSE",
+    "roughjs/NOTICE": ROOT / "third_party/roughjs/NOTICE",
 }
 
 

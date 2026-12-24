@@ -19,7 +19,7 @@
   ],
   "diagram_modes": {
     "chartjs": ["client"],
-    "excalidraw": ["auto", "cached", "chromium"],
+    "excalidraw": ["auto", "cached", "native", "chromium"],
     "mermaid": ["client", "go"]
   },
   "asset_modes": ["inline", "linked"],

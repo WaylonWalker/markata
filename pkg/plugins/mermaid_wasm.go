@@ -4,6 +4,7 @@ package plugins
 
 import (
 	"fmt"
+	"log"
 
 	"github.com/WaylonWalker/markata/pkg/models"
 )
@@ -17,4 +18,14 @@ func newMermaidRenderer(config models.MermaidConfig, _ *mermaidPaletteColors) (m
 		return nil, fmt.Errorf("WASM supports client Mermaid rendering only")
 	}
 	return &clientRenderer{config: config}, nil
+}
+
+func bundledMermaidJSSupports(string) bool { return true }
+
+func warnMermaidUnrenderable(postPath, _ string, err error) {
+	log.Printf("[mermaid] warning: %s: diagram is published as a code block: %v", postPath, err)
+}
+
+func warnNativeMermaidFallback(postPath, _ string, err error) {
+	log.Printf("[mermaid] warning: %s: diagram falls back to client-side Mermaid: %v", postPath, err)
 }

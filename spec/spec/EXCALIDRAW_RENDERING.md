@@ -1,28 +1,30 @@
 # Excalidraw Static Rendering
 
-**Status:** editor-exported artifact reuse is implemented; browserless runtime
-renderer integration is still under evaluation.
+**Status:** editor-exported artifact reuse and the native Go renderer are
+implemented. Chromium remains an explicit compatibility mode.
 **Tracked by:** [#2014](https://github.com/WaylonWalker/markata/issues/2014).
 **Related:** [Excalidraw authoring](EXCALIDRAW.md),
 [static visualization foundation](STATIC_VISUALIZATIONS.md).
 
 ## Rendering contract
 
-The site builder and standalone Markdown renderer MUST NOT start a browser,
-download browser assets, or contact a rendering service unless the author
-explicitly selects `mode = "chromium"`.
+Rendering is browser-free by default. The site builder and standalone
+Markdown renderer MUST NOT start or probe a browser, download browser assets,
+or contact a rendering service unless the author explicitly selects
+`mode = "chromium"`.
 
 The default `auto` mode MUST first use an Excalidraw SVG artifact only when its
 source fingerprint matches the scene JSON, renderer identity, font inputs,
-theme, and all output options. If no matching artifact exists, it MUST report
-that fact and explain how to select an explicit compatibility renderer. A
-future browserless renderer may be used after artifact lookup, but it must pass
-the shared fixture corpus and cross-platform checks before Markata advertises
-it as available. A renderer failure MUST NOT fall back to Chromium.
+theme, and all output options. If no matching artifact exists, or the artifact
+is stale or unreadable, `auto` MUST render the scene with the native Go
+renderer. A renderer failure MUST NOT fall back to Chromium.
 
 The `chromium` mode MUST be an explicit configuration choice. Chromium mode
-MUST remain isolated from `auto` and browserless modes so an unavailable or
-failed browserless renderer cannot start a browser.
+MUST remain isolated from `auto`, `cached`, and `native` so an unavailable or
+failed browserless renderer cannot start a browser. A build guard test MUST run
+a full default-configuration build with Mermaid and Excalidraw content, no
+browser on `PATH`, and a launch observer that fails on any browser start or
+probe.
 
 ## Static SVG requirements
 
@@ -32,11 +34,17 @@ other resources. Fonts MUST be embedded in the SVG or published as local,
 content-addressed assets that use Markata's base-path-aware URL handling.
 
 The shared SVG validator MUST continue to reject active content and external
-resources. If Excalidraw output needs embedded raster images, use an explicit
-Excalidraw validation policy. That policy MUST allow only bounded, inline raster
-payloads with an approved MIME type; it MUST reject nested SVG payloads and
-external links. The global validator MUST remain strict for every other
-renderer. Every SVG size limit MUST remain explicit and tested.
+resources. Embedded Excalidraw images use the explicit
+`SVGPolicyInlineRasterImages` policy, which only the native renderer (and
+`auto`, which reaches it) declares. That policy MUST allow an `<image>` only
+when its single `href` is a canonical base64 data URL of `image/png`,
+`image/jpeg`, `image/gif`, or `image/webp`, at most 3 MiB decoded, whose bytes
+start with that type's file signature. It MUST reject nested SVG payloads,
+external links, and every other active or external construct exactly as the
+strict policy does. The asset records its policy, and publication revalidates
+with the same policy. The global validator MUST remain strict for every other
+renderer. `cached` and `chromium` modes reject image elements before
+rendering. Every SVG size limit MUST remain explicit and tested.
 
 Before shared validation, the explicit Chromium compatibility renderer MUST
 replace Excalidraw's pinned font URLs with `data:font/woff2` values read from
@@ -91,19 +99,100 @@ The default backend MUST be selected from measured fidelity, offline behavior,
 cross-platform support, maintenance, packaging, and runtime cost. No candidate
 is considered production-ready from its language or project description alone.
 
-The current comparison and its measurements are recorded in
+The comparison and its measurements are recorded in
 [`docs/reports/excalidraw-renderer-comparison.md`](../../docs/reports/excalidraw-renderer-comparison.md).
-The comparison does not select a universal renderer backend: the Rust
-candidate is promising but has a known bound-text rotation mismatch and only
-Linux x86-64 release qualification; Node candidates add substantial memory
-and dependency cost. The editor's official browser export should be evaluated
-as the source of a fingerprinted pre-rendered artifact before adding a build
-runtime dependency.
+The native Go renderer was selected as the browserless backend: it adds no
+runtime dependency, runs on every platform the Go binary supports, and its
+measured fidelity is recorded in the next sections. The Rust and Node
+candidates were not adopted.
+
+## Native Go renderer
+
+`mode = "native"` (and `auto` on an artifact miss) uses `pkg/excalidrawsvg`.
+It MUST NOT start a browser, subprocess, or network request. It reproduces the
+export of the bundled Excalidraw 0.18.1 package:
+
+- A Go port of rough.js 4.6 (generator, renderer, hachure, cross-hatch, and
+  zigzag fillers, hachure-fill, points-on-curve, points-on-path) keeps the
+  original order of every pseudo-random call, so an element's `seed` produces
+  the same strokes as the reference. The MIT notices are kept in
+  `third_party/roughjs`.
+- A Go port of perfect-freehand 1.2 outlines freedraw strokes
+  (`third_party/perfect-freehand`).
+- Excalidraw's own rough options, roughness adjustment, corner radii, diamond
+  points, elbow-arrow paths, arrowheads (arrow, bar, dot, circle, triangle,
+  diamond, their outline forms, and the crowfoot set), bounds, text layout,
+  frames, opacity, rotation, theme filter, and image placement are ported from
+  the 0.18.1 export code. Numbers are formatted like JavaScript.
+
+Supported elements: rectangle, diamond, ellipse, line, arrow (including curved
+and elbow arrows and bound labels), freedraw, text (including bound text),
+frame and magic frame, and image. Supported options: `seed`, `roughness`,
+`strokeWidth`, `strokeStyle` (solid, dashed, dotted), `fillStyle` (hachure,
+cross-hatch, solid, zigzag), `opacity`, `angle`, `roundness` (legacy,
+proportional, adaptive), `viewBackgroundColor`, `exportBackground`,
+`frameRendering`, and dark mode. An unknown fill style is drawn as hachure and
+reported as a diagnostic.
+
+Safety requirements:
+
+- Every author-controlled string MUST be XML-escaped; invalid UTF-8 and
+  characters XML cannot carry are replaced.
+- Element ids MUST NOT reach the SVG; mask and symbol ids are derived hashes.
+- Colours MUST match a hex, named, or `rgb()`/`hsl()` syntax; anything else is
+  replaced with the element default and reported, so paint attributes cannot
+  carry `url(...)` or other CSS.
+- Links and web embeds remain rejected by the scene gate.
+- Fonts MUST come only from the bundled font manifest. The renderer embeds each
+  bundled font file whose `unicode-range` covers a character the scene draws in
+  that family; the reference exporter's local Helvetica is not embedded.
+- Scenes are bounded: 4 MiB of JSON, 20,000 elements, 50,000 points per
+  element, finite coordinates within ±10^7, dimensions within 2×10^5, and the
+  4 MiB SVG output limit.
+
+Output MUST be deterministic for a fixed scene, theme, and renderer version on
+a platform. Platforms that fuse multiply-add instructions MAY differ in the
+last bit of a coordinate, so golden tests compare numbers within 0.011.
+
+Known, deliberate differences from the reference:
+
+- Fonts are embedded as whole bundled files instead of browser-generated
+  subsets, so text SVGs are larger (for example 190 KB instead of 21 KB for the
+  five-family corpus scene). The full fonts keep kerning, which moves some
+  glyph edges by a fraction of a pixel.
+- Excalidraw 0.18.1 attaches frame and image clip paths through namespaced
+  attributes that browsers ignore. The native renderer omits those clip paths,
+  which matches what the official export shows.
+- A curved arrow with an even number of points keeps its label's stored
+  position instead of measuring the label position along the curve.
+
+## Fidelity and the artifact decision
+
+`pkg/plugins/excalidraw_fidelity_test.go` (build tag `render_fidelity`) is
+the only test that runs the official exporter in Chromium. It renders 31
+option-focused scenes plus the renderer corpus in light and dark themes,
+rasterizes reference and native SVGs in Chromium, and records pixel metrics.
+With `EXCALIDRAW_FIDELITY_UPDATE=1` it writes the reference SVGs (font data
+stripped) to `pkg/excalidrawsvg/testdata/reference`, which browser-free unit
+tests use as goldens.
+
+Measured on 2026-12-24 (72 renders): every scene without text is
+pixel-identical to the reference, including the 360-element large scene.
+Scenes with text are 89.5–99.6% pixel-identical (58 of 72 renders are
+identical; all 14 others contain text), with at most 5.3% of pixels
+differing by more than 40/255 (the text-injection scene, from kerning).
+
+A matching editor artifact MUST still win over native rendering in `auto`.
+The artifact is the official exporter's output with subset fonts, so it is
+the reference by definition and is smaller for text scenes. Native rendering
+removes the browser from every build without changing a matching artifact's
+bytes. Revisit this when the native renderer subsets fonts.
 
 ## Current modes
 
-The supported modes are `auto`, `cached`, and `chromium`. `auto` reads a
-matching editor artifact and never starts Chromium. `cached` requires a
-matching artifact. `chromium` explicitly selects the existing browser
-compatibility renderer. Unknown modes are configuration errors. Do not
-advertise `node` or `rust` until their adapters are implemented and validated.
+The supported modes are `auto`, `cached`, `native`, and `chromium`. `auto`
+reads a matching editor artifact and otherwise renders natively; it never
+starts Chromium. `cached` requires a matching artifact. `native` always renders
+in Go. `chromium` explicitly selects the browser compatibility renderer.
+Unknown modes are configuration errors. Do not advertise `node` or `rust`
+until their adapters are implemented and validated.

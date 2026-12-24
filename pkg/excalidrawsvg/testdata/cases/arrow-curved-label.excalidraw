@@ -1,0 +1,101 @@
+{
+ "appState": {
+  "gridSize": null,
+  "viewBackgroundColor": "#ffffff"
+ },
+ "elements": [
+  {
+   "angle": 0,
+   "backgroundColor": "transparent",
+   "boundElements": [
+    {
+     "id": "arrow-label",
+     "type": "text"
+    }
+   ],
+   "endArrowhead": "arrow",
+   "endBinding": null,
+   "fillStyle": "solid",
+   "frameId": null,
+   "groupIds": [],
+   "height": 70,
+   "id": "labelled-arrow",
+   "isDeleted": false,
+   "lastCommittedPoint": null,
+   "link": null,
+   "locked": false,
+   "opacity": 100,
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     120,
+     -50
+    ],
+    [
+     260,
+     20
+    ]
+   ],
+   "roughness": 1,
+   "roundness": {
+    "type": 2
+   },
+   "seed": 226,
+   "startArrowhead": null,
+   "startBinding": null,
+   "strokeColor": "#1e1e1e",
+   "strokeStyle": "solid",
+   "strokeWidth": 2,
+   "type": "arrow",
+   "updated": 1,
+   "version": 1,
+   "versionNonce": 1,
+   "width": 260,
+   "x": 0,
+   "y": 60
+  },
+  {
+   "angle": 0,
+   "autoResize": true,
+   "backgroundColor": "transparent",
+   "boundElements": null,
+   "containerId": "labelled-arrow",
+   "fillStyle": "solid",
+   "fontFamily": 5,
+   "fontSize": 20,
+   "frameId": null,
+   "groupIds": [],
+   "height": 25,
+   "id": "arrow-label",
+   "isDeleted": false,
+   "lineHeight": 1.25,
+   "link": null,
+   "locked": false,
+   "opacity": 100,
+   "originalText": "calls",
+   "roughness": 1,
+   "roundness": null,
+   "seed": 233,
+   "strokeColor": "#1e1e1e",
+   "strokeStyle": "solid",
+   "strokeWidth": 2,
+   "text": "calls",
+   "textAlign": "center",
+   "type": "text",
+   "updated": 1,
+   "version": 1,
+   "versionNonce": 1,
+   "verticalAlign": "middle",
+   "width": 50,
+   "x": 95,
+   "y": -2.5
+  }
+ ],
+ "files": {},
+ "source": "markata-test",
+ "type": "excalidraw",
+ "version": 2
+}

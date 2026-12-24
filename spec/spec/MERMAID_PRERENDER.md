@@ -133,7 +133,16 @@ mmdc --version
 
 ### Native Go Mode (Default)
 
-Native Mermaid generation runs inside the Go process without a browser, Node, or mmdc. Unsupported syntax produces an explicit error; select `client` or `chromium` explicitly to use Mermaid.js.
+Native Mermaid generation runs inside the Go process without a browser, Node, or mmdc. It MUST NOT fall back to Chromium, mmdc, or any other build-time browser.
+
+When the native renderer cannot draw one diagram (go-mermaid reports an unsupported type, a parse error, or a layout error, or the output fails SVG validation), that diagram falls back on its own; other diagrams in the post stay server-rendered SVG:
+
+- If the bundled Mermaid.js (10.9.5, shared by `client` and `chromium` modes) supports the diagram type, the block becomes `<pre class="mermaid" data-markata-mermaid-fallback="client">` with the HTML-escaped source, and the post gets the client Mermaid script. Mermaid then renders it in the reader's browser, not at build time. Server-rendered SVG blocks in the same post carry `data-markata-mermaid-static`, which the client script skips.
+- If Mermaid.js 10.9.5 cannot draw the type either (`architecture`, `kanban`, `packet`, `radar`, `treemap`, `zenuml`), the block stays a highlighted `language-mermaid` code block.
+
+Each fallback logs a build warning that names the post path, the diagram type, and the error. A client fallback warning also names `[markata-go.mermaid] mode = "chromium"` (with the `markata-browser-builder` image) as the opt-in build-time renderer. A code-block warning says that no bundled renderer supports the type instead, because Chromium mode would fail too.
+
+`TestNativeMermaid_DiagramTypeCoverage` records which diagram types go-mermaid draws natively, so a dependency upgrade that adds or drops a type changes a test.
 
 ### Chromium Mode (chromedp)
 
@@ -276,6 +285,8 @@ To use client-side rendering instead, change your config:
 1. **Fix the dependency** - Install the required tool
 2. **Specify the path** - If tool is installed at non-standard location
 3. **Switch modes** - Change to `mode = "client"` for no-dependency fallback
+
+The default `go` mode has no external dependency. It never fails a build because a diagram is unsupported; see [Native Go Mode](#native-go-mode-default) for the per-diagram fallback.
 
 ## Feature Behavior
 

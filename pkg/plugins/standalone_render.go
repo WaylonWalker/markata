@@ -283,13 +283,14 @@ func (r *StandaloneResult) renderExcalidraw(post *models.Post, options Standalon
 	if len(availableExcalidrawModes()) == 0 {
 		return fmt.Errorf("static Excalidraw rendering is unavailable in this build")
 	}
-	renderer, err := newExcalidrawRenderer(parseExcalidrawConfig(configExtra(options.Config)), excalidrawDarkMode(options.Config))
+	config := parseExcalidrawConfig(configExtra(options.Config))
+	renderer, err := newExcalidrawRenderer(config, excalidrawDarkMode(options.Config))
 	if err != nil {
 		return err
 	}
 	defer renderer.Close()
 	var pipeline visualizations.Pipeline
-	updated, _, err := replaceExcalidrawBlocks(post.ArticleHTML, func(sceneSource string) (visualizations.Asset, error) {
+	updated, _, err := replaceExcalidrawBlocksForMode(post.ArticleHTML, excalidrawModeAllowsImages(config.Mode), func(sceneSource string) (visualizations.Asset, error) {
 		return pipeline.Compile(context.Background(), renderer, visualizations.Request{Source: sceneSource})
 	}, inlineExcalidrawFigure)
 	if err != nil {
@@ -308,7 +309,7 @@ func configExtra(config *models.Config) map[string]any {
 }
 
 func inlineExcalidrawFigure(asset visualizations.Asset, alt string) (string, error) {
-	if _, err := visualizations.NewSVGAsset(asset.SVG); err != nil {
+	if _, err := visualizations.NewSVGAssetWithPolicy(asset.SVG, asset.Policy); err != nil {
 		return "", err
 	}
 	return `<figure class="markata-visualization"><img src="data:image/svg+xml;base64,` + base64.StdEncoding.EncodeToString(asset.SVG) +
