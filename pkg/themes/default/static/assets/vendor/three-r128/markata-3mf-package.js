@@ -8,7 +8,12 @@
 (function (global) {
   'use strict';
   const MiB = 1024 * 1024;
-  const limits = Object.freeze({ compressed: 128 * MiB, expanded: 256 * MiB, entry: 128 * MiB, entries: 4096 });
+  // Shared with the Go build (pkg/plugins/model_3mf.go): archive, entry count,
+  // and central directory limits match, so a poster never outlives the viewer.
+  const limits = Object.freeze({ compressed: 128 * MiB, expanded: 256 * MiB, entry: 128 * MiB, entries: 4096, directory: 4 * MiB });
+  // Deflate cannot expand more than 1032:1, so a larger declared size is a lie
+  // that would otherwise force a large allocation before inflating.
+  const maxDeflateRatio = 1032;
   const table = Uint32Array.from({length:256}, (_, value) => {
     for (let bit=0; bit<8; bit++) value=(value>>>1)^((value&1)?0xedb88320:0);
     return value>>>0;
@@ -35,7 +40,8 @@
     if(end<0) invalid('missing central directory');
     const count=u16(end+10), start=u32(end+16), size=u32(end+12);
     if(u16(end+4)||u16(end+6)||u16(end+8)!==count||count===0||count>limits.entries||
-      start+size!==end) invalid('multi-disk, ZIP64, or oversized directory');
+      size>limits.directory||start+size!==end||
+      (end>=20&&u32(end-20)===0x07064b50)) invalid('multi-disk, ZIP64, or oversized directory');
     const entries=[], names=new Set(), ranges=[];
     let cursor=start, total=0;
     const decode=new TextDecoder('utf-8',{fatal:true});
@@ -47,7 +53,8 @@
       const offset=u32(cursor+42), next=cursor+46+nameLength+extra+comment;
       if(!nameLength||next>end||u16(cursor+34)||flags&1||flags&64||
         (method!==0&&method!==8)||expanded>limits.entry||compressed>limits.compressed||
-        (method===0&&expanded!==compressed)) invalid('entry metadata');
+        (method===0&&expanded!==compressed)||
+        (method===8&&expanded>compressed*maxDeflateRatio+64)) invalid('entry metadata');
       const name=decode.decode(bytes.subarray(cursor+46,cursor+46+nameLength));
       // ZIP package entries are paths, not filesystem names or JS object keys.
       const parts=name.replace(/\/$/,'').split('/');

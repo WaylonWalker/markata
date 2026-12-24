@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/xml"
 	"errors"
@@ -30,11 +31,14 @@ import (
 
 var mdVideoLog = logging.Component("md_video").Phase("render")
 
-// 3MF package limits. The build only indexes the archive and reads one small
-// thumbnail part into memory; it never extracts entries to the filesystem.
+// 3MF package limits. They match the browser package reader
+// (markata-3mf-package.js), so a model never gets a poster the viewer refuses
+// to open. The build only indexes the archive and reads one small thumbnail
+// part into memory; it never extracts entries to the filesystem.
 const (
-	threeMFMaxArchiveBytes     = 512 << 20
-	threeMFMaxEntries          = 8192
+	threeMFMaxArchiveBytes     = 128 << 20
+	threeMFMaxEntries          = 4096
+	threeMFMaxDirectoryBytes   = 4 << 20
 	threeMFMaxRelsBytes        = 256 << 10
 	threeMFMaxThumbnailBytes   = 8 << 20
 	threeMFMaxThumbnailPixels  = 4096
@@ -95,6 +99,11 @@ func inspect3MFPackage(reader io.ReaderAt, size int64) (threeMFPackageInfo, erro
 	if size <= 0 || size > threeMFMaxArchiveBytes {
 		return result, fmt.Errorf("%w: archive size %d outside 1..%d bytes", ErrInvalid3MFPackage, size, threeMFMaxArchiveBytes)
 	}
+	// archive/zip parses every central directory header it finds before any
+	// count check, so bound the directory from the end record first.
+	if err := check3MFDirectory(reader, size); err != nil {
+		return result, err
+	}
 	archive, err := zip.NewReader(reader, size)
 	if err != nil {
 		return result, fmt.Errorf("%w: %w", ErrInvalid3MFPackage, err)
@@ -131,6 +140,66 @@ func inspect3MFPackage(reader io.ReaderAt, size int64) (threeMFPackageInfo, erro
 		break
 	}
 	return result, nil
+}
+
+const (
+	zipEndSignature       = 0x06054b50
+	zipEndLength          = 22
+	zipMaxCommentLength   = 0xffff
+	zip64LocatorSignature = 0x07064b50
+	zip64LocatorLength    = 20
+)
+
+// check3MFDirectory reads the end of central directory record and rejects
+// archives whose declared entry count or directory size exceeds the limits,
+// or whose directory does not end exactly at the end record. That last rule
+// stops archive/zip from scanning undeclared headers: its directory reader
+// runs from the declared offset to the end of the file. ZIP64 (and its
+// locator) is rejected, like multi-disk archives; no valid 3MF within these
+// limits needs it, and the browser reader rejects it too.
+func check3MFDirectory(reader io.ReaderAt, size int64) error {
+	record, endOffset, zip64Locator, err := readZipEndRecord(reader, size)
+	if err != nil {
+		return err
+	}
+	disk, directoryDisk := binary.LittleEndian.Uint16(record[4:]), binary.LittleEndian.Uint16(record[6:])
+	diskEntries, entries := binary.LittleEndian.Uint16(record[8:]), binary.LittleEndian.Uint16(record[10:])
+	directorySize, directoryOffset := binary.LittleEndian.Uint32(record[12:]), binary.LittleEndian.Uint32(record[16:])
+	switch {
+	case zip64Locator || entries == 0xffff || directorySize == 0xffffffff || directoryOffset == 0xffffffff:
+		return fmt.Errorf("%w: ZIP64 archives are not supported", ErrInvalid3MFPackage)
+	case disk != 0 || directoryDisk != 0 || diskEntries != entries:
+		return fmt.Errorf("%w: multi-disk archives are not supported", ErrInvalid3MFPackage)
+	case entries == 0 || int(entries) > threeMFMaxEntries:
+		return fmt.Errorf("%w: %d entries outside 1..%d", ErrInvalid3MFPackage, entries, threeMFMaxEntries)
+	case directorySize > threeMFMaxDirectoryBytes || int64(directorySize) < int64(entries)*46:
+		return fmt.Errorf("%w: central directory size %d invalid for %d entries", ErrInvalid3MFPackage, directorySize, entries)
+	case int64(directoryOffset)+int64(directorySize) != endOffset:
+		return fmt.Errorf("%w: central directory does not end at the end record", ErrInvalid3MFPackage)
+	}
+	return nil
+}
+
+// readZipEndRecord returns the end of central directory record, its archive
+// offset, and whether a ZIP64 locator precedes it. It reads at most the
+// 64 KiB tail that can hold the record and its comment.
+func readZipEndRecord(reader io.ReaderAt, size int64) (record []byte, offset int64, zip64Locator bool, err error) {
+	tailLength := min(size, int64(zipEndLength+zipMaxCommentLength))
+	if tailLength < zipEndLength {
+		return nil, 0, false, fmt.Errorf("%w: archive too small", ErrInvalid3MFPackage)
+	}
+	tail := make([]byte, tailLength)
+	if _, err := reader.ReadAt(tail, size-tailLength); err != nil && !errors.Is(err, io.EOF) {
+		return nil, 0, false, fmt.Errorf("%w: read end record: %w", ErrInvalid3MFPackage, err)
+	}
+	for i := len(tail) - zipEndLength; i >= 0; i-- {
+		if binary.LittleEndian.Uint32(tail[i:]) == zipEndSignature &&
+			i+zipEndLength+int(binary.LittleEndian.Uint16(tail[i+20:])) == len(tail) {
+			locator := i >= zip64LocatorLength && binary.LittleEndian.Uint32(tail[i-zip64LocatorLength:]) == zip64LocatorSignature
+			return tail[i : i+zipEndLength], size - tailLength + int64(i), locator, nil
+		}
+	}
+	return nil, 0, false, fmt.Errorf("%w: missing end of central directory", ErrInvalid3MFPackage)
 }
 
 // safe3MFPartName normalizes a ZIP entry name to an OPC part name and

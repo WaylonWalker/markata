@@ -3,6 +3,7 @@ package plugins
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"image"
 	"image/color"
@@ -10,6 +11,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -381,5 +383,66 @@ func TestStandaloneModelAssets_3MFSelectsOnlyItsLoader(t *testing.T) {
 		if strings.Contains(name, "3MF") || strings.Contains(name, "3mf") {
 			t.Fatalf("STL page selected 3MF asset %s", name)
 		}
+	}
+}
+
+// zipWithCentralHeaders returns an archive of n minimal central directory
+// headers and an end record that declares count entries and directorySize
+// bytes ending at the record.
+func zipWithCentralHeaders(n int, count uint16, directorySize uint32, zip64 bool) []byte {
+	const header = 46
+	data := make([]byte, 0, n*header+42)
+	for i := 0; i < n; i++ {
+		entry := make([]byte, header)
+		binary.LittleEndian.PutUint32(entry, 0x02014b50)
+		data = append(data, entry...)
+	}
+	if zip64 {
+		locator := make([]byte, 20)
+		binary.LittleEndian.PutUint32(locator, 0x07064b50)
+		data = append(data, locator...)
+	}
+	end := make([]byte, 22)
+	binary.LittleEndian.PutUint32(end, 0x06054b50)
+	binary.LittleEndian.PutUint16(end[8:], count)
+	binary.LittleEndian.PutUint16(end[10:], count)
+	binary.LittleEndian.PutUint32(end[12:], directorySize)
+	binary.LittleEndian.PutUint32(end[16:], uint32(len(data))-directorySize) //nolint:gosec // fixtures stay far below 4 GiB
+	return append(data, end...)
+}
+
+func TestInspect3MFPackage_RejectsHeaderFloodsBeforeParsing(t *testing.T) {
+	const flood = 50000 // 2.3 MB of minimal headers, built in memory
+	for _, tc := range []struct {
+		name string
+		data []byte
+	}{
+		// An honest end record that declares too many entries.
+		{"declared entries", zipWithCentralHeaders(threeMFMaxEntries+1, threeMFMaxEntries+1, (threeMFMaxEntries+1)*46, false)},
+		// A lying end record: one small entry declared, thousands of headers
+		// before it that archive/zip would otherwise parse.
+		{"undeclared headers", func() []byte {
+			data := zipWithCentralHeaders(flood, 1, 46, false)
+			binary.LittleEndian.PutUint32(data[len(data)-6:], 0) // directory offset 0
+			return data
+		}()},
+		{"oversized directory", zipWithCentralHeaders(1, 1, threeMFMaxDirectoryBytes+1, false)},
+		{"zip64 count", zipWithCentralHeaders(1, 0xffff, 46, false)},
+		{"zip64 locator", zipWithCentralHeaders(1, 1, 46, true)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var before, after runtime.MemStats
+			runtime.GC()
+			runtime.ReadMemStats(&before)
+			_, err := inspectTest3MF(t, tc.data)
+			runtime.ReadMemStats(&after)
+			if !errors.Is(err, ErrInvalid3MFPackage) {
+				t.Fatalf("err = %v, want ErrInvalid3MFPackage", err)
+			}
+			// Only the 64 KiB end-record tail may be read; no File structs.
+			if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 1<<20 {
+				t.Fatalf("rejection allocated %d bytes", allocated)
+			}
+		})
 	}
 }

@@ -83,3 +83,46 @@ test('browser registry and Go classifier enable the same model formats', () => {
     assert.match(registry, new RegExp(name.replace('.', '\\.')));
   }
 });
+
+test('rejects declared sizes deflate cannot produce before allocating them', async () => {
+  const {unpack} = loadReader();
+  const zip = fixtures.makeZip({'_rels/.rels': 'rels', '3D/3dmodel.model': '<model/>'});
+  const directory = zip.readUInt32LE(zip.length - 6);
+  const second = directory + 46 + Buffer.byteLength('_rels/.rels');
+  const compressed = zip.readUInt32LE(second + 20);
+  const offset = zip.readUInt32LE(second + 42);
+  // A few-byte entry claiming the full 128 MiB entry budget (and the
+  // matching local header, so only the ratio check can catch it).
+  const lie = Buffer.from(zip);
+  lie.writeUInt32LE(128 * 1024 * 1024, second + 24);
+  lie.writeUInt32LE(128 * 1024 * 1024, offset + 22);
+  assert.ok(lie.length < 1024);
+  const started = process.memoryUsage().arrayBuffers;
+  await assert.rejects(unpack(arrayBuffer(lie)), /entry metadata/);
+  assert.ok(process.memoryUsage().arrayBuffers - started < 16 * 1024 * 1024, 'no declared-size allocation');
+  // The largest legal ratio is still accepted metadata.
+  const legal = Buffer.from(zip);
+  legal.writeUInt32LE(compressed * 1032 + 64, second + 24);
+  legal.writeUInt32LE(compressed * 1032 + 64, offset + 22);
+  await assert.rejects(unpack(arrayBuffer(legal)), /inflated size mismatch/);
+});
+
+test('rejects an oversized central directory and a ZIP64 locator', async () => {
+  const {unpack, limits} = loadReader();
+  assert.equal(limits.entries, 4096);
+  assert.equal(limits.compressed, 128 * 1024 * 1024);
+  assert.equal(limits.directory, 4 * 1024 * 1024);
+  const zip = fixtures.makeZip({'_rels/.rels': 'rels'});
+  const directory = zip.readUInt32LE(zip.length - 6);
+  const locator = Buffer.alloc(20);
+  locator.writeUInt32LE(0x07064b50);
+  // Insert the locator between the directory and the end record and grow the
+  // declared directory so the bounds still line up.
+  const withLocator = Buffer.concat([zip.subarray(0, zip.length - 22), locator, zip.subarray(zip.length - 22)]);
+  withLocator.writeUInt32LE(withLocator.readUInt32LE(withLocator.length - 10) + 20, withLocator.length - 10);
+  await assert.rejects(unpack(arrayBuffer(withLocator)), /ZIP64/);
+  const huge = Buffer.from(zip);
+  huge.writeUInt32LE(limits.directory + 1, huge.length - 10);
+  await assert.rejects(unpack(arrayBuffer(huge)), /oversized directory/);
+  assert.ok(directory > 0);
+});

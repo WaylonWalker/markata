@@ -18,6 +18,9 @@
     }],
     ['3mf', {
       loaders: ['markata-3mf-package.js', '3MFLoader.js'],
+      // Matches Markata3MFPackage.limits.compressed and the Go build limit;
+      // the download stops here instead of buffering a larger file.
+      maxBytes: 128 * 1024 * 1024,
       ready: (three) => !!three.ThreeMFLoader && !!window.Markata3MFPackage,
       createModel: create3MFModel,
       prepareURL: (source) => source.searchParams.set('markata_3mf', '1'),
@@ -1054,10 +1057,20 @@
     return Number(response.headers.get('content-length')) || 0;
   }
 
-  async function readModelResponse(response, onProgress) {
+  function modelTooLarge(maxBytes) {
+    return new Error('Model is larger than the ' + formatBytes(maxBytes) + ' limit for this format');
+  }
+
+  // maxBytes caps the download while it streams, before any format parser.
+  async function readModelResponse(response, onProgress, maxBytes = Infinity) {
     let total = decodedLength(response);
+    if (total > maxBytes) {
+      if (response.body && response.body.cancel) response.body.cancel().catch(() => {});
+      throw modelTooLarge(maxBytes);
+    }
     if (!response.body || !response.body.getReader) {
       const buffer = await response.arrayBuffer();
+      if (buffer.byteLength > maxBytes) throw modelTooLarge(maxBytes);
       onProgress(buffer.byteLength, total || buffer.byteLength);
       return buffer;
     }
@@ -1067,8 +1080,12 @@
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      chunks.push(value);
       received += value.byteLength;
+      if (received > maxBytes) {
+        reader.cancel().catch(() => {});
+        throw modelTooLarge(maxBytes);
+      }
+      chunks.push(value);
       // Cross-origin responses hide Content-Encoding; outgrowing the length shows it.
       if (total && received > total) total = 0;
       onProgress(received, total);
@@ -1508,6 +1525,7 @@
       let buffer;
       if (request.workspace) {
         buffer = await requestWorkspaceModel(request.rawSource, state.abortController.signal);
+        if (adapter.maxBytes && buffer.byteLength > adapter.maxBytes) throw modelTooLarge(adapter.maxBytes);
       } else {
         const source = request.source;
         const response = await fetch(source.href, {
@@ -1520,7 +1538,7 @@
           setModelSize(widget, total);
           setStatus(widget, 'Loading the 3D model (' + formatBytes(total) + ')…');
         }
-        buffer = await readModelResponse(response, (received, length) => updateProgress(state, received, length));
+        buffer = await readModelResponse(response, (received, length) => updateProgress(state, received, length), adapter.maxBytes);
         // The decoded byte count is the true file size, whatever the encoding.
         setModelSize(widget, buffer.byteLength);
       }

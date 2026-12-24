@@ -1067,8 +1067,17 @@ HTML: `STLLoader.js` for STL; `markata-3mf-package.js` then `3MFLoader.js` for
   reader using the native `DecompressionStream('deflate-raw')`; no fflate) and
   the vendored three.js r128 `3MFLoader.js` only when a 3MF widget opens. STL
   pages never request them.
-- Package reader limits: archive ≤ 128 MiB, ≤ 4096 entries, each inflated entry
-  ≤ 128 MiB, inflated total ≤ 256 MiB. It rejects ZIP64, multi-disk, encrypted,
+- Shared package limits (the browser reader and the Go build use the same
+  values, so a model never gets a poster the viewer refuses to open): archive
+  ≤ 128 MiB, ≤ 4096 entries, central directory ≤ 4 MiB and ending exactly at
+  the end record. ZIP64 (sentinel values or a ZIP64 locator) and multi-disk
+  archives are rejected. The Go build checks these from the end record before
+  `archive/zip` parses any header.
+- Browser reader limits: each inflated entry ≤ 128 MiB, inflated total
+  ≤ 256 MiB, and a declared deflated size above `compressed × 1032 + 64` (more
+  than deflate can produce) is rejected before anything is allocated. The
+  viewer stops a 3MF download as soon as it passes 128 MiB (or refuses it from
+  `Content-Length`), before the reader runs. It rejects encrypted,
   unsupported compression, overlapping entries, size or CRC-32 mismatches, and
   names that are empty, absolute, contain `\`, NUL, `:`, `.`/`..` segments,
   prototype keys, or case-insensitive duplicates. Only `_rels/.rels` and `3D/**`
@@ -1092,8 +1101,8 @@ HTML: `STLLoader.js` for STL; `markata-3mf-package.js` then `3MFLoader.js` for
   thumbnail, and never extracts entries to disk. Thumbnail order: the package
   thumbnail relationship, `Metadata/thumbnail.png`, then Bambu's
   `Metadata/plate_1.png`. The thumbnail must be PNG or JPEG, ≤ 8 MiB, at most
-  4096 px per side, and pass the CRC check. Archives over 512 MiB or 8192
-  entries, unsafe or duplicate names, and invalid ZIPs give no poster. A valid
+  4096 px per side, and pass the CRC check. Archives outside the shared package
+  limits, unsafe or duplicate names, and invalid ZIPs give no poster. A valid
   thumbnail is written as `/assets/model-posters/{name}.{sha256-16}.{png|jpg}`
   in the output (name from the model URL, never from ZIP entries) during the
   Write stage, before image optimization. Dropper URLs keep the Dropper
