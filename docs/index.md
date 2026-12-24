@@ -133,4 +133,4 @@ Open [localhost:8000](http://localhost:8000). Run `markata build` when you are r
 
 :::
 
-Continue with the [quickstart](/docs/quickstart/), learn [how to write posts](/docs/guides/authoring/), or [explore all documentation](/docs/).
+Continue with the [quickstart](/docs/quickstart/), learn [how to write posts](/docs/guides/authoring/), see [live examples of every component](/docs/examples/), or [explore all documentation](/docs/).
