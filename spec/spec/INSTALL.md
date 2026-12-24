@@ -134,7 +134,7 @@ atom = true
 json = true
 
 # Auto-generate tag pages
-[markata-go.feeds.auto_tags]
+[markata-go.auto_feeds.tags]
 enabled = true
 slug_prefix = "tags"
 ```

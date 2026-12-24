@@ -121,7 +121,7 @@ version (for example `github.com/WaylonWalker/markata@v0.15.0`), and add
 or a compiled site binary, not the unmodified stock `markata`. The matching
 test file demonstrates deterministic metadata and skipped-post handling.
 
-Read [Custom Plugins](/docs/guides/custom-plugins/) for the complete setup,
+Read [Custom Plugins](https://markata.dev/docs/guides/custom-plugins/) for the complete setup,
 validation, security and rollback steps. No custom runtime loader is implied.
 
 ## Registration Pattern

@@ -19,29 +19,55 @@ func TestSiteSkill_ReturnsValidFS(t *testing.T) {
 	f.Close()
 }
 
-func TestSiteSkill_ContainsAllRequiredTopics(t *testing.T) {
-	requiredTopics := []string{
-		"topics/configuration.md",
-		"topics/writing-frontmatter.md",
-		"topics/rich-markdown.md",
-		"topics/visual-authoring.md",
-		"topics/visualize-session.md",
-		"topics/chart-authoring.md",
-		"topics/cli-usage.md",
-		"topics/build-deployment.md",
-		"topics/faster-builds.md",
-		"topics/theme-creation.md",
-		"topics/template-management.md",
-		"topics/plugin-creation.md",
-		"topics/roads.md",
-	}
+var requiredSkillTopics = []string{
+	"topics/configuration.md",
+	"topics/writing-frontmatter.md",
+	"topics/rich-markdown.md",
+	"topics/visual-authoring.md",
+	"topics/visualize-session.md",
+	"topics/chart-authoring.md",
+	"topics/cli-usage.md",
+	"topics/build-deployment.md",
+	"topics/faster-builds.md",
+	"topics/theme-creation.md",
+	"topics/template-management.md",
+	"topics/plugin-creation.md",
+	"topics/roads.md",
+	"topics/page-performance.md",
+	"topics/triage-and-fixes.md",
+	"topics/kubernetes-labs.md",
+	"topics/stl-models.md",
+	"topics/standalone-rendering.md",
+}
 
+var requiredSkillRefs = []string{
+	"reference/template-context.md",
+	"reference/feed-patterns.md",
+	"reference/palette-reference.md",
+}
+
+var requiredSkillExamples = []string{
+	"examples/fast.toml",
+	"examples/markata-go.local.toml",
+	"examples/palettes/my-brand.toml",
+	"examples/templates/base.html",
+	"examples/templates/post.html",
+	"examples/templates/feed.html",
+	"examples/editorial-visual-composition.md",
+	"examples/chart-composition.md",
+}
+
+var requiredSkillEvals = []string{
+	"evals/evals.json",
+}
+
+func TestSiteSkill_ContainsAllRequiredTopics(t *testing.T) {
 	skillFS, err := SiteSkill()
 	if err != nil {
 		t.Fatalf("SiteSkill() error = %v", err)
 	}
 
-	for _, topic := range requiredTopics {
+	for _, topic := range requiredSkillTopics {
 		t.Run(topic, func(t *testing.T) {
 			info, err := fs.Stat(skillFS, topic)
 			if err != nil {
@@ -55,18 +81,12 @@ func TestSiteSkill_ContainsAllRequiredTopics(t *testing.T) {
 }
 
 func TestSiteSkill_ContainsReferenceFiles(t *testing.T) {
-	requiredRefs := []string{
-		"reference/template-context.md",
-		"reference/feed-patterns.md",
-		"reference/palette-reference.md",
-	}
-
 	skillFS, err := SiteSkill()
 	if err != nil {
 		t.Fatalf("SiteSkill() error = %v", err)
 	}
 
-	for _, ref := range requiredRefs {
+	for _, ref := range requiredSkillRefs {
 		t.Run(ref, func(t *testing.T) {
 			info, err := fs.Stat(skillFS, ref)
 			if err != nil {
@@ -80,23 +100,12 @@ func TestSiteSkill_ContainsReferenceFiles(t *testing.T) {
 }
 
 func TestSiteSkill_ContainsExampleFiles(t *testing.T) {
-	requiredExamples := []string{
-		"examples/fast.toml",
-		"examples/markata-go.local.toml",
-		"examples/palettes/my-brand.toml",
-		"examples/templates/base.html",
-		"examples/templates/post.html",
-		"examples/templates/feed.html",
-		"examples/editorial-visual-composition.md",
-		"examples/chart-composition.md",
-	}
-
 	skillFS, err := SiteSkill()
 	if err != nil {
 		t.Fatalf("SiteSkill() error = %v", err)
 	}
 
-	for _, example := range requiredExamples {
+	for _, example := range requiredSkillExamples {
 		t.Run(example, func(t *testing.T) {
 			info, err := fs.Stat(skillFS, example)
 			if err != nil {
@@ -110,16 +119,12 @@ func TestSiteSkill_ContainsExampleFiles(t *testing.T) {
 }
 
 func TestSiteSkill_ContainsEvalFiles(t *testing.T) {
-	requiredEvals := []string{
-		"evals/evals.json",
-	}
-
 	skillFS, err := SiteSkill()
 	if err != nil {
 		t.Fatalf("SiteSkill() error = %v", err)
 	}
 
-	for _, evalFile := range requiredEvals {
+	for _, evalFile := range requiredSkillEvals {
 		t.Run(evalFile, func(t *testing.T) {
 			info, err := fs.Stat(skillFS, evalFile)
 			if err != nil {
@@ -138,9 +143,11 @@ func TestListFiles_ReturnsExpectedFiles(t *testing.T) {
 		t.Fatalf("ListFiles() error = %v", err)
 	}
 
-	// SKILL.md + 8 topic files + 3 reference files + 6 example files + 1 eval file = 19 minimum
-	if len(files) < 19 {
-		t.Fatalf("ListFiles() returned %d files, expected at least 19", len(files))
+	// SKILL.md plus every required topic, reference, example, and eval file.
+	minimum := 1 + len(requiredSkillTopics) + len(requiredSkillRefs) +
+		len(requiredSkillExamples) + len(requiredSkillEvals)
+	if len(files) < minimum {
+		t.Fatalf("ListFiles() returned %d files, expected at least %d", len(files), minimum)
 	}
 
 	hasSkill := false
