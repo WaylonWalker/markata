@@ -8,6 +8,11 @@ tags:
 ---
 
 
+Pair any rendered Markdown example with a collapsible **source disclosure** using native HTML `<details>`—supporting mouse, keyboard, and screen readers with zero JavaScript.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to attach an authored source disclosure after a live Markdown example and understand its output HTML and compatibility guarantees.
+
 A source disclosure can follow any rendered Markdown example. Markata renders
 this as native HTML `<details>`, so it supports mouse, keyboard, and
 screen readers **without JavaScript**. No new JS bundle is necessary.
