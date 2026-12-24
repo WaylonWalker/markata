@@ -2763,6 +2763,17 @@ sets the linked asset URL prefix (default `/markata-assets`). `--unsafe` permits
 raw authored HTML for trusted content. No site build or configuration is needed.
 See [Python and FastAPI rendering](/docs/guides/python-renderer/).
 
+Use `--id-prefix PREFIX` when several rendered fragments share one page. Every
+generated ID (headings, footnotes, tabs, charts, Mermaid markers) and every
+reference to one, including chart initialization scripts, starts with
+`PREFIX`. The prefix must start with an ASCII letter followed by ASCII letters,
+digits, `-`, or `_`; other values fail. Without the flag, output is unchanged.
+
+```bash
+printf '## Setup\n' | markata-go render --id-prefix note-42-
+# <h2 id="note-42-setup">Setup</h2>
+```
+
 Use `markata-go render --kubernetes-labs off|static|interactive` (also available
 through `markata render`) to opt into experimental fixed Kubernetes labs.
 The default is `off`; `static` emits read-only lab HTML without scripts, and
@@ -2801,7 +2812,8 @@ Use `markata render --stdio` for a long-running JSON Lines session. Send one
 JSON request per line with `id`, `op`, and, for rendering, `source`. Each
 nonempty request receives one JSON response line. Use `op: "capabilities"` to
 inspect support and `op: "shutdown"` to stop the process. Set render options
-per request in `options`, including `"kubernetes_labs":"interactive"`;
+per request in `options`, including `"kubernetes_labs":"interactive"` and
+`"id_prefix":"note-42-"`;
 the command rejects other render mode flags with `--stdio` (a host may pin
 site configuration using `--workspace`). The three lab modes share the existing
 eight-variant renderer cache bound. See the [stdio protocol](../../spec/spec/RENDERER_STDIO.md)

@@ -20,7 +20,7 @@ Render Markata Markdown directly from **Python and FastAPI** using the bundled G
 
 | Area | Topics covered | Jump to |
 |---|---|---|
-| Python & FastAPI API | Fragments and signals, serving assets separately, scope and trusted content | [Fragments and signals](#fragments-and-signals) · [Serve assets separately](#serve-assets-separately) · [Scope and trusted content](#scope-and-trusted-content) |
+| Python & FastAPI API | Fragments and signals, serving assets separately, several renders on one page, scope and trusted content | [Fragments and signals](#fragments-and-signals) · [Serve assets separately](#serve-assets-separately) · [Several renders on one page](#several-renders-on-one-page) · [Scope and trusted content](#scope-and-trusted-content) |
 | Protocol & Assets | CLI protocol, appearance controls, installation size and offline icons | [CLI protocol](#cli-protocol) · [Reuse the site's appearance controls](#reuse-the-sites-appearance-controls) · [Installation size and offline icons](#installation-size-and-offline-icons) |
 
 :::
@@ -117,11 +117,55 @@ def index():
 ```
 
 For multiple pages, combine their bundled assets by ID and retain each page's
-ordered generated initialization scripts. Generated chart IDs are local to one
-render result: render all Markdown for a document together. Do not deduplicate
-generated scripts across unrelated results. If browser content is replaced after
-page load, the application must execute its initialization scripts; simply
-assigning `innerHTML` does not execute them.
+ordered generated initialization scripts. Without `id_prefix`, generated IDs
+are local to one render result, so either render all Markdown for a page
+together or give each result its own prefix (see
+[Several renders on one page](#several-renders-on-one-page)). Do not
+deduplicate generated scripts across unrelated results. If browser content is
+replaced after page load, the application must execute its initialization
+scripts; simply assigning `innerHTML` does not execute them.
+
+## Several renders on one page
+
+Use `id_prefix` when one page shows several separately rendered documents, such
+as a list of notes or comments. Each render numbers its own IDs, so two notes on
+one page would otherwise both contain `setup`, `fn:1`, `md-tab-1-0`, or the same
+chart ID, and the second chart would not draw.
+
+```python
+from markata import render
+
+notes = {41: "## Setup\n\nA footnote[^1].\n\n[^1]: Details.",
+         42: "## Setup\n\nAnother note[^1].\n\n[^1]: More details."}
+results = [render(source, id_prefix=f"note-{note_id}-") for note_id, source in notes.items()]
+
+html = "".join(result.html for result in results)
+# <h2 id="note-41-setup">, <a href="#note-41-fn:1">, <h2 id="note-42-setup">, ...
+```
+
+The prefix is added to every ID the renderer generates and to every reference
+to those IDs:
+
+- heading IDs, `{#id}` attributes, and container IDs such as `md-scrolly`
+  stages, and Markdown links such as `[Setup](#setup)` that point at them;
+- footnote IDs and their back-references;
+- `md-tabs` tab and panel IDs with their `aria-controls` and `aria-labelledby`;
+- chart canvas, data, and caption IDs, including the lookups in each chart's
+  generated initialization script;
+- the marker IDs inside server-rendered Mermaid diagrams.
+
+A prefix must start with an ASCII letter and contain only ASCII letters, digits,
+`-`, and `_`. Include your own separator, as in `note-42-`. Any other value
+raises `ValueError` before the renderer starts. `id_prefix=None` (the default)
+leaves the output exactly as it was.
+
+A link to a fragment that the document does not define, such as
+`[Comments](#comments)`, keeps its authored target so it can still reach an
+element of your page. Raw HTML written with `unsafe=True` is not changed.
+
+`render_async()` and `RendererPool.render()` take the same `id_prefix`
+keyword. The pool sends it with each request, so one warm worker serves every
+prefix. From the command line, use `markata-go render --id-prefix note-42-`.
 
 ## Scope and trusted content
 

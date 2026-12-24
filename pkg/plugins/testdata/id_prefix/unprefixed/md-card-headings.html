@@ -1,0 +1,46 @@
+<hr>
+<h2 id="title-card-heading-overflow-regression-description-card-permalinks-nested-headings-and-independently-scrollable-code-and-comparison-tables-slug-md-card-headings-date-2026-10-26-published-true">title: &ldquo;Card heading overflow regression&rdquo;
+description: &ldquo;Card permalinks, nested headings, and independently scrollable code and comparison tables&rdquo;
+slug: &ldquo;md-card-headings&rdquo;
+date: 2026-10-26
+published: true</h2>
+<h2 id="an-ordinary-article-heading">An ordinary article heading</h2>
+<div class="md-grid">
+<div class="md-card">
+<h4 id="title">Title</h4>
+<p>A short card should never need a horizontal scrollbar.</p>
+</div>
+<div class="md-card">
+<h4 id="a-longer-card-heading-that-wraps-across-several-lines-on-narrow-screens">A longer card heading that wraps across several lines on narrow screens</h4>
+<div class="md-stack">
+<h5 id="nested-heading">Nested heading</h5>
+<p>Permalinks remain available for nested headings too.</p>
+</div>
+</div>
+<div class="md-card">
+<h4 id="wide-code">Wide code</h4>
+<div class="code-block" data-lang="text"><pre class="chroma"><code><span class="line"><span class="cl">This intentionally long code line must remain scrollable inside the code block: abcdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyz
+</span></span></code></pre></div>
+</div>
+</div>
+<div class="md-grid">
+<div class="md-card">
+<h4 id="wide-comparison-table">Wide comparison table</h4>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th>Before</th>
+<th>After</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VeryWideComponentNameWithoutBreakOpportunitiesABCDEFGHIJKLMNOPQRSTUVWXYZ</td>
+<td>BeforeValueWithoutBreakOpportunitiesABCDEFGHIJKLMNOPQRSTUVWXYZ</td>
+<td>AfterValueWithoutBreakOpportunitiesABCDEFGHIJKLMNOPQRSTUVWXYZ</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>

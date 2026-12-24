@@ -270,22 +270,39 @@ def _validate_kubernetes_labs(mode: str) -> None:
         raise ValueError("kubernetes_labs must be off, static, or interactive")
 
 
+_ID_PREFIX = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
+
+
+def _id_prefix_args(id_prefix: str | None) -> list[str]:
+    """Validate an id prefix and return its renderer argv; None adds no prefix."""
+    if id_prefix is None:
+        return []
+    if not isinstance(id_prefix, str) or not _ID_PREFIX.fullmatch(id_prefix):
+        raise ValueError("id_prefix must start with an ASCII letter and contain only ASCII letters, digits, '-' and '_'")
+    return ["--id-prefix", id_prefix]
+
+
 def render(markdown: str, *, inline_assets: bool = False,
            asset_base: str = "/markata-assets", unsafe: bool = False,
            mermaid_mode: str = "go", kubernetes_labs: str = "off",
+           id_prefix: str | None = None,
            timeout: float = 30, workspace: str | None = None) -> RenderResult:
     """Render using one bundled Go process; input is passed over stdin, never a shell.
 
     For a standalone response, use inline_assets=True and result.document().
     Otherwise serve bundled asset contents from result.assets below asset_base.
     Rich Markdown output is not an HTML sanitizer. Sanitize untrusted input/output.
+    id_prefix (e.g. "note-42-") prefixes every generated id and reference so
+    several renders can share one page.
     """
     if mermaid_mode not in ("client", "go"):
         raise ValueError("mermaid_mode must be client or go")
     _validate_kubernetes_labs(kubernetes_labs)
+    prefix_args = _id_prefix_args(id_prefix)
     command = _command(inline_assets, asset_base, unsafe)
     command += ["--mermaid-mode", mermaid_mode]
     command += ["--kubernetes-labs", kubernetes_labs]
+    command += prefix_args
     if workspace is not None:
         command += ['--workspace', str(workspace)]
     try:
@@ -299,14 +316,17 @@ def render(markdown: str, *, inline_assets: bool = False,
 async def render_async(markdown: str, *, inline_assets: bool = False,
                        asset_base: str = "/markata-assets", unsafe: bool = False,
                        mermaid_mode: str = "go", kubernetes_labs: str = "off",
+                       id_prefix: str | None = None,
                        timeout: float = 30, workspace: str | None = None) -> RenderResult:
     """Render without blocking an ASGI event loop; reap the process on cancellation."""
     if mermaid_mode not in ("client", "go"):
         raise ValueError("mermaid_mode must be client or go")
     _validate_kubernetes_labs(kubernetes_labs)
+    prefix_args = _id_prefix_args(id_prefix)
     command = _command(inline_assets, asset_base, unsafe)
     command += ["--mermaid-mode", mermaid_mode]
     command += ["--kubernetes-labs", kubernetes_labs]
+    command += prefix_args
     if workspace is not None:
         command += ['--workspace', str(workspace)]
     try:

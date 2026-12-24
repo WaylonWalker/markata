@@ -46,7 +46,7 @@ func GetStandaloneCapabilities() StandaloneCapabilities {
 		SchemaVersion:       StandaloneSchemaVersion,
 		Renderer:            "markata-standalone",
 		Formats:             []string{"html_fragment"},
-		Options:             []string{"asset_base", "inline_assets", "unsafe", "mermaid_mode", "kubernetes_labs"},
+		Options:             []string{"asset_base", "inline_assets", "unsafe", "mermaid_mode", "kubernetes_labs", "id_prefix"},
 		Features:            features,
 		DiagramModes:        diagramModes,
 		AssetModes:          []string{"inline", "linked"},

@@ -199,6 +199,20 @@ behavior, safe errors, CSP, and same-root preview replacement. This
 specification does not change current capability fixtures or user docs;
 those ship with the implementing slices.
 
+## Specified extension: id prefix
+
+Hosts that put several render results on one page pass `id_prefix`. The
+normative behavior, validation and coverage are in
+[RENDER_ID_PREFIX.md](RENDER_ID_PREFIX.md).
+
+- The CLI (`--id-prefix`), stdio (`options.id_prefix`), Python sync, async and
+  pool renders, and `StandaloneOptions.IDPrefix` bind the same option.
+- Capabilities add `id_prefix` to `options`. Schema v1 and the result fields
+  do not change.
+- Without a prefix, output is byte-identical to a renderer without the option.
+- With a prefix, every generated id and every reference to it, including the
+  lookups in generated initialization scripts, carries the prefix.
+
 ## Compatibility and verification gates
 
 - Run the capability fixture and standalone render tests when changing capabilities or the result schema.

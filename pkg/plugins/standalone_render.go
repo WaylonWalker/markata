@@ -32,6 +32,10 @@ type StandaloneOptions struct {
 	// OmitAssetContent keeps bundled assets linked and omits their bytes.
 	// Browser hosts must export and serve the native presentation bundle.
 	OmitAssetContent bool
+	// IDPrefix namespaces every id the render generates and every reference
+	// to one, so several documents can share a page. Empty adds no prefix.
+	// See ValidateIDPrefix and spec/spec/RENDER_ID_PREFIX.md.
+	IDPrefix string
 }
 
 const (
@@ -64,6 +68,7 @@ type StandaloneResult struct {
 	BodyEndHTML      string          `json:"body_end_html"`
 	omitAssetContent bool
 	inlineAssets     bool
+	ids              elementIDs
 }
 
 // RenderStandalone uses the site's Markdown, Mermaid, and Chart.js renderers.
@@ -118,13 +123,20 @@ func NewStandaloneRenderer(options StandaloneOptions) *StandaloneRenderer {
 
 // Render renders one independent document with fresh IDs and feature signals.
 func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, error) {
+	return renderer.RenderWithIDPrefix(source, renderer.options.IDPrefix)
+}
+
+// RenderWithIDPrefix renders one document whose generated ids all start with
+// prefix, overriding the renderer's IDPrefix option. Persistent hosts use it
+// to vary the prefix per document without configuring another parser.
+func (renderer *StandaloneRenderer) RenderWithIDPrefix(source, prefix string) (*StandaloneResult, error) {
 	p, options := renderer.parser, renderer.options
-	if options.KubernetesLabs != "" && options.KubernetesLabs != labModeOff &&
-		options.KubernetesLabs != labModeStatic && options.KubernetesLabs != labModeInteractive {
-		return nil, fmt.Errorf("unsupported standalone Kubernetes labs mode %q", options.KubernetesLabs)
+	options.IDPrefix = prefix
+	if err := validateStandaloneRenderOptions(options); err != nil {
+		return nil, err
 	}
 	post := &models.Post{Content: source, Extra: map[string]interface{}{}}
-	article, err := p.renderArticleHTML(source)
+	article, err := p.renderArticleHTML(source, idPrefixParseOption(prefix)...)
 	if err != nil {
 		return nil, fmt.Errorf("render markdown: %w", err)
 	}
@@ -142,6 +154,7 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 		post.ArticleHTML = replaceModelImages(post.ArticleHTML, modelOptions)
 	}
 	r := &StandaloneResult{omitAssetContent: options.OmitAssetContent, inlineAssets: options.InlineAssets, SchemaVersion: StandaloneSchemaVersion, Features: map[string]bool{featureFenceMermaid: false, featureFenceChartJS: false, excalidrawName: false, standaloneFeatureSTLModel: false}, Assets: []RenderAsset{}, ExternalURLs: []string{}}
+	r.ids = elementIDs{prefix: prefix}
 	if err := r.renderDiagrams(post, options); err != nil {
 		return nil, err
 	}
@@ -186,6 +199,18 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 	return r, nil
 }
 
+// validateStandaloneRenderOptions rejects per-render options before any work.
+func validateStandaloneRenderOptions(options StandaloneOptions) error {
+	if err := ValidateIDPrefix(options.IDPrefix); err != nil {
+		return err
+	}
+	if options.KubernetesLabs != "" && options.KubernetesLabs != labModeOff &&
+		options.KubernetesLabs != labModeStatic && options.KubernetesLabs != labModeInteractive {
+		return fmt.Errorf("unsupported standalone Kubernetes labs mode %q", options.KubernetesLabs)
+	}
+	return nil
+}
+
 func (r *StandaloneResult) renderDiagrams(post *models.Post, options StandaloneOptions) error {
 	if err := r.renderExcalidraw(post, options); err != nil {
 		return fmt.Errorf("render excalidraw: %w", err)
@@ -193,6 +218,7 @@ func (r *StandaloneResult) renderDiagrams(post *models.Post, options StandaloneO
 	mermaid := NewMermaidPlugin()
 	mermaid.config.Lightbox = false
 	mermaid.escapeClientSource = true
+	mermaid.ids = r.ids
 	mode := options.MermaidMode
 	if mode == "" && options.Config != nil && options.Config.Extra != nil {
 		switch raw := options.Config.Extra["mermaid"].(type) {
@@ -252,6 +278,7 @@ func (r *StandaloneResult) renderDiagrams(post *models.Post, options StandaloneO
 		r.collectScripts(mermaidScript)
 	}
 	chart := NewChartJSPlugin()
+	chart.ids = r.ids
 	chart.scriptCollector = func(fragment string) { r.collectScripts(fragment) }
 	if err := chart.processPost(post); err != nil {
 		return fmt.Errorf("render chartjs: %w", err)

@@ -34,6 +34,7 @@ type MermaidPlugin struct {
 	assetURLs          map[string]string
 	cache              *buildcache.Cache
 	renderKey          string
+	ids                elementIDs // standalone renders may namespace diagram ids
 }
 
 // NewMermaidPlugin creates a new MermaidPlugin with default settings.
@@ -601,6 +602,12 @@ func (p *MermaidPlugin) processPost(post *models.Post) error {
 				mermaidErr.DiagramIndex = diagramIndex
 				renderErr = mermaidErr
 				return match
+			}
+
+			// A prefixed render gives each diagram its own id scope, so
+			// fixed marker ids such as "arrow" stay unique on the page.
+			if p.ids.prefix != "" {
+				svgOutput = scopeSVGIDs(svgOutput, p.ids.id(fmt.Sprintf("mermaid-%d-", diagramIndex)))
 			}
 
 			// Return the SVG wrapped in a mermaid container

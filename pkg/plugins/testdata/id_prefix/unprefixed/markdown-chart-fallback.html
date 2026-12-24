@@ -1,0 +1,92 @@
+<hr>
+<h2 id="title-chart-figures-and-accessible-data-description-rendering-fixture-for-chart-captions-disclosure-states-and-legacy-charts-date-2026-10-26-published-true-slug-markdown-chart-fallback">title: &ldquo;Chart figures and accessible data&rdquo;
+description: &ldquo;Rendering fixture for chart captions, disclosure states, and legacy charts&rdquo;
+date: 2026-10-26
+published: true
+slug: markdown-chart-fallback</h2>
+<h1 id="chart-figures-and-accessible-data">Chart figures and accessible data</h1>
+<h2 id="compact-horizontal-figure">Compact horizontal figure</h2>
+<p>The data starts collapsed, but its summary remains usable without JavaScript.</p>
+<figure class="chartjs-figure chartjs-figure-compact"><figcaption id="chartjs-ac298ee060-1-caption"><strong class="chartjs-figure-title">Build time</strong><p class="chartjs-figure-caption">Seconds per build; lower is better. Full &amp; incremental builds.</p></figcaption>
+<div class="chartjs-container">
+  <div class="chartjs-canvas"><canvas id="chartjs-ac298ee060-1" hidden role="img" aria-label="Build time" aria-describedby="chartjs-ac298ee060-1-caption"></canvas></div>
+  <div id="chartjs-ac298ee060-1-data"><details class="chartjs-data"><summary>Chart data</summary><table><caption>Chart data</caption><thead><tr><th scope="col">Label</th><th scope="col">Seconds</th></tr></thead><tbody><tr><th scope="row">Full</th><td>46</td></tr><tr><th scope="row">Incremental</th><td>21</td></tr></tbody></table></details></div>
+</div></figure>
+<h2 id="caption-only-figure-default-open-data">Caption-only figure, default-open data</h2>
+<figure class="chartjs-figure"><figcaption id="chartjs-ac298ee060-2-caption"><p class="chartjs-figure-caption">Completed items by month. This longer caption wraps naturally at narrow widths without centering or italic styling.</p></figcaption>
+<div class="chartjs-container">
+  <div class="chartjs-canvas"><canvas id="chartjs-ac298ee060-2" hidden role="img" aria-label="Chart visualization; expand Chart data for exact values" aria-describedby="chartjs-ac298ee060-2-caption"></canvas></div>
+  <div id="chartjs-ac298ee060-2-data"><details class="chartjs-data" open><summary>Chart data</summary><table><caption>Chart data</caption><thead><tr><th scope="col">Label</th><th scope="col">Items</th></tr></thead><tbody><tr><th scope="row">January</th><td>8</td></tr><tr><th scope="row">February</th><td>12</td></tr><tr><th scope="row">March</th><td>6</td></tr><tr><th scope="row">April</th><td>10</td></tr></tbody></table></details></div>
+</div></figure>
+<h2 id="title-only-figure-with-configuration-fallback">Title-only figure with configuration fallback</h2>
+<figure class="chartjs-figure"><figcaption id="chartjs-ac298ee060-3-caption"><strong class="chartjs-figure-title">Effort versus outcome</strong></figcaption>
+<div class="chartjs-container">
+  <div class="chartjs-canvas"><canvas id="chartjs-ac298ee060-3" hidden role="img" aria-label="Effort versus outcome" aria-describedby="chartjs-ac298ee060-3-caption"></canvas></div>
+  <div id="chartjs-ac298ee060-3-data"><details class="chartjs-data"><summary>Chart configuration</summary><pre><code>{&#34;data&#34;:{&#34;datasets&#34;:[{&#34;data&#34;:[{&#34;x&#34;:1,&#34;y&#34;:2},{&#34;x&#34;:3,&#34;y&#34;:5}],&#34;label&#34;:&#34;Observations&#34;}]},&#34;type&#34;:&#34;scatter&#34;}</code></pre></details></div>
+</div></figure>
+<h2 id="legacy-chart-no-figure">Legacy chart, no figure</h2>
+<p>This chart retains the original container and expanded no-JS table.</p>
+<div class="chartjs-container">
+  <div class="chartjs-canvas"><canvas id="chartjs-ac298ee060-4" hidden role="img" aria-label="Chart visualization; expand Chart data for exact values"></canvas></div>
+  <div id="chartjs-ac298ee060-4-data"><details class="chartjs-data" open><summary>Chart data</summary><table><caption>Chart data</caption><thead><tr><th scope="col">Label</th><th scope="col">Items</th></tr></thead><tbody><tr><th scope="row">Docs</th><td>8</td></tr><tr><th scope="row">Tests</th><td>12</td></tr></tbody></table></details></div>
+</div>
+
+-- generated-1 --
+
+(function() {
+const initCharts = function() {
+  (function() {
+    const ctx = document.getElementById('chartjs-ac298ee060-1');
+    if (!ctx || typeof Chart !== 'function') return;
+    ctx.hidden = false;
+    try {
+      new Chart(ctx, {"data":{"datasets":[{"borderRadius":7,"borderSkipped":false,"data":[46,21],"label":"Seconds","maxBarThickness":14}],"labels":["Full","Incremental"]},"options":{"aspectRatio":3,"indexAxis":"y","plugins":{"legend":{"display":false}}},"type":"bar"});
+      const data = document.querySelector('#chartjs-ac298ee060-1-data > details');
+      if (data) data.open = false;
+    } catch (error) {
+      ctx.hidden = true;
+    }
+  })();
+  (function() {
+    const ctx = document.getElementById('chartjs-ac298ee060-2');
+    if (!ctx || typeof Chart !== 'function') return;
+    ctx.hidden = false;
+    try {
+      new Chart(ctx, {"data":{"datasets":[{"data":[8,12,6,10],"label":"Items"}],"labels":["January","February","March","April"]},"type":"line"});
+      const data = document.querySelector('#chartjs-ac298ee060-2-data > details');
+      if (data) data.open = false;
+    } catch (error) {
+      ctx.hidden = true;
+    }
+  })();
+  (function() {
+    const ctx = document.getElementById('chartjs-ac298ee060-3');
+    if (!ctx || typeof Chart !== 'function') return;
+    ctx.hidden = false;
+    try {
+      new Chart(ctx, {"data":{"datasets":[{"data":[{"x":1,"y":2},{"x":3,"y":5}],"label":"Observations"}]},"type":"scatter"});
+      const data = document.querySelector('#chartjs-ac298ee060-3-data > details');
+      if (data) data.open = false;
+    } catch (error) {
+      ctx.hidden = true;
+    }
+  })();
+  (function() {
+    const ctx = document.getElementById('chartjs-ac298ee060-4');
+    if (!ctx || typeof Chart !== 'function') return;
+    ctx.hidden = false;
+    try {
+      new Chart(ctx, {"data":{"datasets":[{"data":[8,12],"label":"Items"}],"labels":["Docs","Tests"]},"type":"bar"});
+      const data = document.getElementById('chartjs-ac298ee060-4-data');
+      if (data) data.open = false;
+    } catch (error) {
+      ctx.hidden = true;
+    }
+  })();
+};
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initCharts, {once: true});
+} else {
+  initCharts();
+}
+})();

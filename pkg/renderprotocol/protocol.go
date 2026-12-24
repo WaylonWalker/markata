@@ -28,6 +28,9 @@ type Options struct {
 	AssetBase      string `json:"asset_base,omitempty"`
 	MermaidMode    string `json:"mermaid_mode,omitempty"`
 	KubernetesLabs string `json:"kubernetes_labs,omitempty"`
+	// IDPrefix namespaces one document's generated ids. It is applied per
+	// request and is not part of the warm parser cache key.
+	IDPrefix string `json:"id_prefix,omitempty"`
 }
 
 // Request is the v1 request envelope shared by future protocol adapters.
@@ -74,6 +77,7 @@ func Handle(req Request) Response {
 			Unsafe: req.Options.Unsafe, InlineAssets: req.Options.InlineAssets,
 			AssetBase: req.Options.AssetBase, MermaidMode: req.Options.MermaidMode,
 			KubernetesLabs: req.Options.KubernetesLabs,
+			IDPrefix:       req.Options.IDPrefix,
 		})
 		if err != nil {
 			return failure(req.ID, "render_failed", err.Error())
@@ -101,7 +105,9 @@ func (s *session) handle(req Request) Response {
 	if s.renderers == nil {
 		s.renderers = make(map[Options]*plugins.StandaloneRenderer)
 	}
-	renderer := s.renderers[req.Options]
+	key := req.Options
+	key.IDPrefix = "" // applied per render, so prefixes do not churn the cache
+	renderer := s.renderers[key]
 	if renderer == nil {
 		// Limit variants when clients provide arbitrary asset base URLs.
 		if len(s.renderers) >= 8 {
@@ -113,9 +119,9 @@ func (s *session) handle(req Request) Response {
 			MermaidMode:    req.Options.MermaidMode,
 			KubernetesLabs: req.Options.KubernetesLabs,
 		})
-		s.renderers[req.Options] = renderer
+		s.renderers[key] = renderer
 	}
-	result, err := renderer.Render(req.Source)
+	result, err := renderer.RenderWithIDPrefix(req.Source, req.Options.IDPrefix)
 	if err != nil {
 		return failure(req.ID, "render_failed", err.Error())
 	}

@@ -25,6 +25,13 @@ and send one JSON request per line. Provide a unique `id`, `op: "render"`, and
 `options`. Read one JSON response per nonempty request line and stop with
 `op: "shutdown"`. This transport does not load a site workspace.
 
+When one page shows several separately rendered documents (notes, comments,
+cards), pass a distinct `id_prefix` to each render: `render(md, id_prefix="note-42-")`,
+`markata-go render --id-prefix note-42-`, or `"id_prefix"` in stdio `options`.
+Every generated id and every reference to it, including chart init scripts,
+gets the prefix, so do not rewrite ids in the HTML or scripts yourself. The
+prefix must start with an ASCII letter followed by letters, digits, `-` or `_`.
+
 For application integrations, `markata.appearance()` provides the site's picker and
 asset catalog. Use `result.document(appearance=...)` for site article layout instead
 of copying templates or modifying rendered HTML. Standalone rendering includes

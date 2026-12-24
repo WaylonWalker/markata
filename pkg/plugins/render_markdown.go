@@ -213,7 +213,8 @@ func createMarkdownRenderer(chromaTheme string, lineNumbers bool, extConfig Mark
 
 	// Add Footnote extension (PHP Markdown Extra style footnotes)
 	if extConfig.FootnoteEnabled {
-		extensions = append(extensions, extension.Footnote)
+		// Footnote ids share the render's id prefix (see id_prefix.go).
+		extensions = append(extensions, extension.NewFootnote(extension.WithFootnoteIDPrefixFunction(footnoteIDPrefix)))
 	}
 
 	options := []goldmark.Option{
@@ -227,6 +228,7 @@ func createMarkdownRenderer(chromaTheme string, lineNumbers bool, extConfig Mark
 				util.Prioritized(&AttributeTransformer{}, -100),
 				util.Prioritized(&HeadingIDTransformer{}, -90),
 				util.Prioritized(&codeFenceTransformer{}, -85),
+				util.Prioritized(&idPrefixTransformer{}, idPrefixTransformerPriority),
 			),
 		),
 		goldmark.WithRendererOptions(
@@ -664,8 +666,9 @@ func (p *RenderMarkdownPlugin) renderPost(post *models.Post) error {
 // renderArticleHTML produces the canonical article-cache boundary without
 // mutating a post or cache. Migration probes and fresh renders use the same
 // Markdown conversion and post-processing pipeline.
-func (p *RenderMarkdownPlugin) renderArticleHTML(content string) (string, error) {
-	renderedHTML, err := p.doRender(content)
+// Parse options, such as an id prefix context, apply to this call only.
+func (p *RenderMarkdownPlugin) renderArticleHTML(content string, opts ...parser.ParseOption) (string, error) {
+	renderedHTML, err := p.convertMarkdown(content, opts...)
 	if err != nil {
 		return "", err
 	}
@@ -676,6 +679,11 @@ func (p *RenderMarkdownPlugin) renderArticleHTML(content string) (string, error)
 
 // doRender performs the actual markdown to HTML conversion.
 func (p *RenderMarkdownPlugin) doRender(content string) (string, error) {
+	return p.convertMarkdown(content)
+}
+
+// convertMarkdown converts content with optional per-call parse options.
+func (p *RenderMarkdownPlugin) convertMarkdown(content string, opts ...parser.ParseOption) (string, error) {
 	// Pre-process: prepare blockquote attributions before goldmark rendering
 	content = prepareMarkdownAttribution(content)
 
@@ -688,7 +696,7 @@ func (p *RenderMarkdownPlugin) doRender(content string) (string, error) {
 	defer markdownBufferPool.Put(buf)
 
 	// Convert markdown to HTML
-	if err := p.md.Convert([]byte(content), buf); err != nil {
+	if err := p.md.Convert([]byte(content), buf, opts...); err != nil {
 		return "", err
 	}
 

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "renderer": "markata-standalone",
   "formats": ["html_fragment"],
-  "options": ["asset_base", "inline_assets", "unsafe", "mermaid_mode", "kubernetes_labs"],
+  "options": ["asset_base", "inline_assets", "unsafe", "mermaid_mode", "kubernetes_labs", "id_prefix"],
   "features": [
     "admonitions",
     "anchors",

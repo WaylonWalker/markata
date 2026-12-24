@@ -105,6 +105,20 @@ rule. Hosts should prefer linked/cached assets for repeated renders.
 No protocol operation starts or disposes browser clusters; `dispose(root)`
 belongs to the consuming document's JavaScript lifecycle.
 
+## Specified extension: id prefix option
+
+The per-request option `id_prefix` namespaces one document's generated ids, as
+defined in [RENDER_ID_PREFIX.md](RENDER_ID_PREFIX.md):
+
+```json
+{"id":"note-42","op":"render","source":"## Setup\n","options":{"id_prefix":"note-42-"}}
+```
+
+The prefix is applied per render and MUST NOT be part of the warm renderer
+cache key, so requests with different prefixes share one configured parser
+and a prefix never leaks into a later request. An invalid prefix returns
+`render_failed` for that request; a non-string value returns `invalid_json`.
+
 ## Verification
 
 ```sh

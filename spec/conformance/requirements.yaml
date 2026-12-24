@@ -165,3 +165,23 @@ requirements:
       - tools/kubernetes-labs/cronjobs-smoke.mjs
     status: implemented
     notes: E2 implements global-first lazy engine resolution, guarded registration and versioned registry reuse, explicit per-root sharing and starting/running/draining caps, and synchronous retirement with confirmed retryable disposal for attached or detached roots. CronJob questions emit no child scope roots; three declared views share the same two-live-engine cap as Job/native labs. Reset releases a slot only after cleanup. Disposal never recurses, including for malformed host nesting; hosts must dispose each explicit root before replacing its content.
+  - id: RENDER_ID-001
+    level: MUST
+    scope: markata-go
+    summary: A standalone render's id_prefix namespaces every generated id and every reference to it, and leaves output byte-identical when omitted.
+    spec: spec/spec/RENDER_ID_PREFIX.md
+    implementation:
+      - pkg/plugins/id_prefix.go
+      - pkg/plugins/standalone_render.go
+      - pkg/renderprotocol/protocol.go
+      - cmd/markata-go/cmd/render.go
+      - python/markata/rendering.py
+      - python/markata/pool.py
+    tests:
+      - pkg/plugins/standalone_id_prefix_test.go
+      - pkg/plugins/standalone_id_prefix_browser_test.go
+      - pkg/renderprotocol/id_prefix_test.go
+      - cmd/markata-go/cmd/render_id_prefix_test.go
+      - python/tests/test_id_prefix.py
+    status: implemented
+    notes: Covers headings, attribute and container ids, md-tabs, footnotes, Chart.js ids and init scripts, native Mermaid SVG ids, and the interactive Kubernetes workspace diagnostic. Raw authored HTML, runtime ids from bundled scripts, and the WASM worker are not covered.

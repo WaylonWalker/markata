@@ -104,6 +104,12 @@ func (r *StandaloneResult) renderStandaloneLabs(body, mode string) string {
 			component = strings.ReplaceAll(component, "Interactive controls require JavaScript.", "Interactive lab unavailable in this view.")
 			component = strings.ReplaceAll(component, "JavaScript is required to start this fixed simulation.", "Interactive lab unavailable in this view.")
 			component = strings.ReplaceAll(component, "JavaScript is required.", "Interactive lab unavailable in this view.")
+			if r.ids.prefix != "" {
+				// The workspace markup has one fixed diagnostic id; number it so
+				// two workspaces in one prefixed render stay unique.
+				component = strings.ReplaceAll(component, `id="k8s-workspace-diagnostic"`,
+					`id="`+r.ids.id(fmt.Sprintf("k8s-workspace-diagnostic-%d", i+1))+`"`)
+			}
 			out.WriteString(component)
 		} else if mode == labModeStatic {
 			out.WriteString(f.staticComponent(defs))

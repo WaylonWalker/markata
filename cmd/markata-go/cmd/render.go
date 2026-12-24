@@ -91,6 +91,7 @@ func newRenderCommand() *cobra.Command {
 	cmd.Flags().StringVar(&options.AssetBase, "asset-base", "/markata-assets", "URL prefix for serving manifest assets")
 	cmd.Flags().StringVar(&options.MermaidMode, "mermaid-mode", "", "Mermaid rendering: go (default, native SVG) or client (browser)")
 	cmd.Flags().StringVar(&options.KubernetesLabs, "kubernetes-labs", "off", "Kubernetes labs: off (default), static, or experimental interactive")
+	cmd.Flags().StringVar(&options.IDPrefix, "id-prefix", "", "Prefix every generated id and reference, e.g. note-42- (letter, then letters, digits, - or _)")
 	return cmd
 }
 
@@ -100,7 +101,8 @@ func stdioHasConflictingFlags(cmd *cobra.Command, appearance, capabilities, json
 		cmd.Flags().Changed("asset-base") ||
 		cmd.Flags().Changed("unsafe") ||
 		cmd.Flags().Changed("mermaid-mode") ||
-		cmd.Flags().Changed("kubernetes-labs")
+		cmd.Flags().Changed("kubernetes-labs") ||
+		cmd.Flags().Changed("id-prefix")
 }
 
 func init() { rootCmd.AddCommand(newRenderCommand()) }

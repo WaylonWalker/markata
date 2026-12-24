@@ -1,0 +1,134 @@
+<hr>
+<h2 id="title-from-platform-foundations-to-agent-workflows-description-a-pure-markdown-story-overview-rail-sticky-sections-and-open-items-date-2026-10-26-published-true-template-post-slug-story-layout-content_width-wide">title: &ldquo;From platform foundations to agent workflows&rdquo;
+description: &ldquo;A pure Markdown story: overview rail, sticky sections, and open items.&rdquo;
+date: 2026-10-26
+published: true
+template: post
+slug: story-layout
+content_width: wide</h2>
+<p>Our platform grew from shared infrastructure into a home for telemetry, delivery, and agent workflows. This story follows the work, the outcomes, and what remains open.</p>
+<div class="md-grid rail" data-gap="lg">
+<div class="md-card">
+<div class="md-icon">
+<p><span class="icon" data-icon="lucide/bot" aria-hidden="true" style="display:inline-flex;line-height:1;vertical-align:-0.125em"><svg   class="lucide lucide-bot"   xmlns="http://www.w3.org/2000/svg"       viewBox="0 0 24 24"   fill="none"   stroke="currentColor"   stroke-width="2"   stroke-linecap="round"   stroke-linejoin="round"  width="1em" height="1em" aria-hidden="true" focusable="false">   <path d="M12 8V4H8" />   <rect width="16" height="12" x="4" y="8" rx="2" />   <path d="M2 14h2" />   <path d="M20 14h2" />   <path d="M15 13v2" />   <path d="M9 13v2" /> </svg></span></p>
+</div>
+<p><em>2026</em></p>
+<h3 id="agent-workflows"><a href="#2026-agent-workflows-and-access">Agent workflows</a></h3>
+<p>Agents inspect runs, read logs, and rerun jobs.</p>
+</div>
+<div class="md-card">
+<div class="md-icon">
+<p><span class="icon" data-icon="lucide/activity" aria-hidden="true" style="display:inline-flex;line-height:1;vertical-align:-0.125em"><svg   class="lucide lucide-activity"   xmlns="http://www.w3.org/2000/svg"       viewBox="0 0 24 24"   fill="none"   stroke="currentColor"   stroke-width="2"   stroke-linecap="round"   stroke-linejoin="round"  width="1em" height="1em" aria-hidden="true" focusable="false">   <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" /> </svg></span></p>
+</div>
+<p><em>2025</em></p>
+<h3 id="platform-visibility"><a href="#2025-platform-visibility">Platform visibility</a></h3>
+<p>Telemetry connects services and teams.</p>
+</div>
+<div class="md-card">
+<div class="md-icon">
+<p><span class="icon" data-icon="lucide/git-branch" aria-hidden="true" style="display:inline-flex;line-height:1;vertical-align:-0.125em"><svg   class="lucide lucide-git-branch"   xmlns="http://www.w3.org/2000/svg"       viewBox="0 0 24 24"   fill="none"   stroke="currentColor"   stroke-width="2"   stroke-linecap="round"   stroke-linejoin="round"  width="1em" height="1em" aria-hidden="true" focusable="false">   <path d="M15 6a9 9 0 0 0-9 9V3" />   <circle cx="18" cy="6" r="3" />   <circle cx="6" cy="18" r="3" /> </svg></span></p>
+</div>
+<p><em>2024</em></p>
+<h3 id="delivery"><a href="#2024-delivery">Delivery</a></h3>
+<p>Repeatable releases replace manual steps.</p>
+</div>
+<div class="md-card">
+<div class="md-icon">
+<p><span class="icon" data-icon="lucide/blocks" aria-hidden="true" style="display:inline-flex;line-height:1;vertical-align:-0.125em"><svg   class="lucide lucide-blocks"   xmlns="http://www.w3.org/2000/svg"       viewBox="0 0 24 24"   fill="none"   stroke="currentColor"   stroke-width="2"   stroke-linecap="round"   stroke-linejoin="round"  width="1em" height="1em" aria-hidden="true" focusable="false">   <path d="M10 22V7a1 1 0 0 0-1-1H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5a1 1 0 0 0-1-1H2" />   <rect x="14" y="2" width="8" height="8" rx="1" /> </svg></span></p>
+</div>
+<p><em>2023</em></p>
+<h3 id="foundations"><a href="#2023-foundations">Foundations</a></h3>
+<p>Shared infrastructure provides the base.</p>
+</div>
+</div>
+<section class="md-section">
+<div class="md-section-head">
+<h2 id="2026-agent-workflows-and-access"><span class="md-section-kicker">2026</span>
+Agent workflows and access</h2>
+<p>Agents became first-class users, and the platform tightened identity around them.</p>
+</div>
+<div class="md-section-body">
+<h3 id="identity-that-teams-can-review">Identity that teams can review</h3>
+<p>The login service collects job-role data so teams can understand access changes.
+Reviewers can connect a person&rsquo;s role to the systems they use, rather than
+reconstructing those relationships from separate tools.</p>
+<h3 id="safer-credentials">Safer credentials</h3>
+<p>Applications moved to individually managed keys. Release checklists now include
+the relevant connections and ownership records, making each rollout easier to
+verify and each exception easier to explain.</p>
+<ul>
+<li>Rotate credentials without sharing private material.</li>
+<li>Record owners alongside service identities.</li>
+<li>Keep a readable migration checklist.</li>
+</ul>
+<h3 id="clearer-job-views">Clearer job views</h3>
+<p>Pipeline names replace entrypoints and timestamps show both relative and
+calendar formats. Filters show counts, so operators can see the size of a
+problem before drilling into individual runs.</p>
+<h3 id="evidence-before-automation">Evidence before automation</h3>
+<p>The next step is not simply more automation. Teams need a clear account of
+what happened, what changed, and which actions remain reversible. Logs and
+reviewable job history provide that account.</p>
+<h3 id="a-steady-feedback-loop">A steady feedback loop</h3>
+<p>Short reviews connect agent behaviour to platform decisions. Each review
+starts with a concrete run, checks the recorded evidence, and ends with a
+small improvement that can be measured on the next release.</p>
+</div>
+</section>
+<section class="md-section">
+<div class="md-section-head">
+<h2 id="2025-platform-visibility"><span class="md-section-kicker">2025</span>
+Platform visibility</h2>
+<p>Telemetry made platform behaviour easier to understand.</p>
+</div>
+<div class="md-section-body">
+<h3 id="services-in-one-place">Services in one place</h3>
+<p>Shared dashboards brought service health into a common view. Teams can follow
+a request across its lifetime instead of guessing where it stopped.</p>
+<h3 id="faster-feedback">Faster feedback</h3>
+<p>Builds became shorter and release checks became more predictable. Smaller
+changes now reach reviewers with enough context to make a confident decision.</p>
+</div>
+</section>
+<section class="md-section">
+<div class="md-section-head">
+<h2 id="2024-delivery"><span class="md-section-kicker">2024</span>
+Delivery</h2>
+<p>Repeatable releases created a dependable path from source to production.</p>
+</div>
+<div class="md-section-body">
+<h3 id="reviewable-changes">Reviewable changes</h3>
+<p>Release records explain which version is running and who approved it.
+Deployment work is no longer hidden in a collection of manual commands.</p>
+</div>
+</section>
+<section class="md-section">
+<div class="md-section-head">
+<h2 id="2023-foundations"><span class="md-section-kicker">2023</span>
+Foundations</h2>
+<p>Shared compute and credentials gave the platform its base.</p>
+</div>
+<div class="md-section-body">
+<h3 id="a-common-starting-point">A common starting point</h3>
+<p>Teams built on a shared operating model while keeping ownership of their
+applications. That balance made the next stages possible.</p>
+</div>
+</section>
+<section class="md-section">
+<div class="md-section-head">
+<h2 id="still-open">Still open</h2>
+<p>These questions need evidence, not a completion badge.</p>
+</div>
+<div class="md-section-body">
+<div class="md-grid pending" data-columns="2">
+<div class="md-card">
+<h3 id="lucide-key-round-access-reviews"><span class="icon" data-icon="lucide/key-round" aria-hidden="true" style="display:inline-flex;line-height:1;vertical-align:-0.125em"><svg   class="lucide lucide-key-round"   xmlns="http://www.w3.org/2000/svg"       viewBox="0 0 24 24"   fill="none"   stroke="currentColor"   stroke-width="2"   stroke-linecap="round"   stroke-linejoin="round"  width="1em" height="1em" aria-hidden="true" focusable="false">   <path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" />   <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /> </svg></span> Access reviews</h3>
+<p>Confirm the review cadence and record who owns each decision.</p>
+</div>
+<div class="md-card">
+<h3 id="lucide-list-checks-outcome-measures"><span class="icon" data-icon="lucide/list-checks" aria-hidden="true" style="display:inline-flex;line-height:1;vertical-align:-0.125em"><svg   class="lucide lucide-list-checks"   xmlns="http://www.w3.org/2000/svg"       viewBox="0 0 24 24"   fill="none"   stroke="currentColor"   stroke-width="2"   stroke-linecap="round"   stroke-linejoin="round"  width="1em" height="1em" aria-hidden="true" focusable="false">   <path d="M13 5h8" />   <path d="M13 12h8" />   <path d="M13 19h8" />   <path d="m3 17 2 2 4-4" />   <path d="m3 7 2 2 4-4" /> </svg></span> Outcome measures</h3>
+<p>Agree on the measures that will show whether the workflow is improving.</p>
+</div>
+</div>
+</div>
+</section>
