@@ -45,6 +45,7 @@ const (
 	standaloneFeatureCode        = "code"
 	standaloneFeatureRoads       = "roads"
 	standaloneFeatureSTLModel    = "stl_model"
+	standaloneFeature3MFModel    = "3mf_model"
 	standaloneFeatureScrolly     = "scrolly"
 )
 
@@ -149,7 +150,7 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 		}
 		post.ArticleHTML = replaceModelImages(post.ArticleHTML, modelOptions)
 	}
-	r := &StandaloneResult{omitAssetContent: options.OmitAssetContent, inlineAssets: options.InlineAssets, SchemaVersion: StandaloneSchemaVersion, Features: map[string]bool{featureFenceMermaid: false, featureFenceChartJS: false, excalidrawName: false, standaloneFeatureSTLModel: false}, Assets: []RenderAsset{}, ExternalURLs: []string{}}
+	r := &StandaloneResult{omitAssetContent: options.OmitAssetContent, inlineAssets: options.InlineAssets, SchemaVersion: StandaloneSchemaVersion, Features: map[string]bool{featureFenceMermaid: false, featureFenceChartJS: false, excalidrawName: false, standaloneFeatureSTLModel: false, standaloneFeature3MFModel: false}, Assets: []RenderAsset{}, ExternalURLs: []string{}}
 	if err := r.renderDiagrams(post, options, chartTable); err != nil {
 		return nil, err
 	}
@@ -163,7 +164,7 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 	post.Extra = map[string]interface{}{}
 	p.detectCSSRequirements(post)
 	r.HTML = expandStandaloneIcons(post.ArticleHTML)
-	r.Features[standaloneFeatureSTLModel] = len(standaloneModelAssets(r.HTML)) > 0
+	r.Features[standaloneFeatureSTLModel], r.Features[standaloneFeature3MFModel] = standaloneModelFeatures(r.HTML)
 	r.detectEnhancements()
 	for signal, feature := range map[string]string{
 		"needs_code_css": standaloneFeatureCode, "needs_admonitions_css": standaloneFeatureAdmonitions,
@@ -392,12 +393,12 @@ func (r *StandaloneResult) addPresentationAssets() error {
 			}
 		}
 	}
-	if r.Features[standaloneFeatureSTLModel] {
+	if modelAssets := standaloneModelFeatureAssets(r.Features[standaloneFeatureSTLModel], r.Features[standaloneFeature3MFModel]); len(modelAssets) > 0 {
 		kind := "resource"
 		if r.inlineAssets {
 			kind = standaloneScriptKind
 		}
-		for _, name := range standaloneSTLModelAssets() {
+		for _, name := range modelAssets {
 			if err := r.addBundled(name, kind, "body_end"); err != nil {
 				return err
 			}
@@ -410,21 +411,42 @@ func (r *StandaloneResult) addPresentationAssets() error {
 	return nil
 }
 
-// standaloneModelAssets selects bundled resources for enabled adapters only.
-// Preserve the legacy STL feature and markup for older standalone consumers.
-// Adapter paths are constants, never derived from authored format attributes.
-func standaloneModelAssets(articleHTML string) []string {
-	if strings.Contains(articleHTML, `data-markata-stl-model`) ||
-		(strings.Contains(articleHTML, `data-markata-model`) && strings.Contains(articleHTML, `data-model-format="stl"`)) {
-		return standaloneSTLModelAssets()
-	}
-	return nil
+// standaloneModelFeatures reports which model adapters articleHTML uses.
+// Preserve the legacy STL feature and markup for older standalone consumers:
+// stl_model is true for the legacy data-markata-stl-model marker as well as
+// the generic widget with the STL format.
+func standaloneModelFeatures(articleHTML string) (stl, threeMF bool) {
+	generic := strings.Contains(articleHTML, `data-markata-model`)
+	stl = strings.Contains(articleHTML, `data-markata-stl-model`) ||
+		(generic && strings.Contains(articleHTML, `data-model-format="stl"`))
+	threeMF = generic && strings.Contains(articleHTML, `data-model-format="3mf"`)
+	return stl, threeMF
 }
 
-// standaloneSTLModelAssets lists the shared Three.js runtime and the STL adapter.
-func standaloneSTLModelAssets() []string {
+// standaloneModelAssets selects bundled resources for the model adapters
+// that articleHTML uses.
+func standaloneModelAssets(articleHTML string) []string {
+	return standaloneModelFeatureAssets(standaloneModelFeatures(articleHTML))
+}
+
+// standaloneModelFeatureAssets lists the shared Three.js runtime and the
+// loaders for enabled adapters only, so asset queries can select them by
+// feature name without HTML. Adapter paths are constants, never derived from
+// authored format attributes.
+func standaloneModelFeatureAssets(stl, threeMF bool) []string {
 	const vendor = "assets/vendor/three-r128/"
-	return []string{vendor + "three.min.js", vendor + "OrbitControls.js", vendor + "BufferGeometryUtils.js", vendor + "STLLoader.js"}
+	if !stl && !threeMF {
+		return nil
+	}
+	assets := []string{vendor + "three.min.js", vendor + "OrbitControls.js", vendor + "BufferGeometryUtils.js"}
+	if stl {
+		assets = append(assets, vendor+"STLLoader.js")
+	}
+	if threeMF {
+		// The bounded package reader must load before the 3MF loader.
+		assets = append(assets, vendor+"markata-3mf-package.js", vendor+"3MFLoader.js")
+	}
+	return assets
 }
 
 func (r *StandaloneResult) addBundled(name, kind, placement string) error {

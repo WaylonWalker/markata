@@ -241,8 +241,15 @@ can send one option set to both operations. See
 [PYTHON_RENDERER.md](PYTHON_RENDERER.md#implemented-chart-data-disclosure).
 
 Capability discovery advertises `chart_table` in `options`, the supported
-`chart_table_modes`, and the `tabs` and `stl_model` features, which the base
-renderer already signalled but did not list. These are additive.
+`chart_table_modes`, and the `tabs`, `stl_model` and `3mf_model` features,
+which the base renderer already signalled but did not list. These are additive.
+Model features select model assets by name: either one adds the shared
+Three.js runtime (`three.min.js`, `OrbitControls.js`,
+`BufferGeometryUtils.js`), then `STLLoader.js` for `stl_model`, then
+`markata-3mf-package.js` before `3MFLoader.js` for `3mf_model`, then
+`js/md-3d-model.js`. `stl_model` stays true for the legacy
+`data-markata-stl-model` markup that older standalone consumers rely on; a
+document with only 3MF models reports `3mf_model` alone.
 
 ## Compatibility and verification gates
 

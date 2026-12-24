@@ -57,6 +57,8 @@ func TestStandaloneAssets_MatchesRender(t *testing.T) {
 		"road":       "::: road\nHello\n:::\n",
 		"scrolly":    "::: md-scrolly\n:::: md-step\nA\n::::\n:::\n",
 		"stl_model":  "![Part](https://dropper.waylonwalker.com/file/part.stl)\n",
+		"3mf_model":  "![Part](/assets/models/part.3mf)\n",
+		"stl_3mf":    "![A](/assets/models/a.stl)\n\n![B](/assets/models/b.3mf)\n",
 		"chartjs":    assetTestChart,
 		"mermaid":    assetTestMermaid,
 		"lab":        assetTestLab,
@@ -320,5 +322,61 @@ func TestRenderStandalone_ChartLibraryKeepsInitializerIDs(t *testing.T) {
 	}
 	if strings.Contains(result.Assets[n-1].Content, "<script") || result.Assets[n-2].URL != "" {
 		t.Fatalf("library tag leaked into the initializer: %+v", result.Assets[n-2:])
+	}
+}
+
+// TestStandaloneAssets_3MFModel renders a 3MF model and checks that the render
+// and the feature query agree on the 3mf_model feature and on the ordered
+// model assets: the shared Three.js runtime, then the package reader before
+// the 3MF loader, then the viewer. A 3MF-only document is not an STL model.
+func TestStandaloneAssets_3MFModel(t *testing.T) {
+	const vendor = "assets/vendor/three-r128/"
+	shared := []string{vendor + "three.min.js", vendor + "OrbitControls.js", vendor + "BufferGeometryUtils.js"}
+	tests := []struct {
+		name     string
+		source   string
+		features []string
+		want     []string
+	}{
+		{"3mf", "![Part](/assets/models/part.3mf)\n", []string{standaloneFeature3MFModel},
+			append(append([]string{}, shared...), vendor+"markata-3mf-package.js", vendor+"3MFLoader.js", "js/md-3d-model.js")},
+		{"stl_and_3mf", "![A](/assets/models/a.stl)\n\n![B](/assets/models/b.3mf)\n", []string{standaloneFeature3MFModel, standaloneFeatureSTLModel},
+			append(append([]string{}, shared...), vendor+"STLLoader.js", vendor+"markata-3mf-package.js", vendor+"3MFLoader.js", "js/md-3d-model.js")},
+	}
+	modelAssetIDs := func(assets []RenderAsset) []string {
+		ids := []string{}
+		for _, id := range assetIDs(assets) {
+			if strings.HasPrefix(id, vendor) || id == "js/md-3d-model.js" {
+				ids = append(ids, id)
+			}
+		}
+		return ids
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rendered, err := RenderStandalone(tt.source, StandaloneOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := []string{}
+			for _, name := range []string{standaloneFeature3MFModel, standaloneFeatureSTLModel} {
+				if rendered.Features[name] {
+					got = append(got, name)
+				}
+			}
+			if !reflect.DeepEqual(got, tt.features) {
+				t.Fatalf("render model features = %v, want %v", got, tt.features)
+			}
+			if got := modelAssetIDs(rendered.Assets); !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("render model assets = %v, want %v", got, tt.want)
+			}
+			queried, err := StandaloneAssets(tt.features, StandaloneOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := modelAssetIDs(queried.Assets); !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("queried model assets = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

@@ -176,7 +176,7 @@ one document, so get them from each `render()` result.
 
 Valid feature names are the `features` listed by `markata render --capabilities`:
 `admonitions`, `anchors`, `chartjs`, `checklists`, `code`, `figures`,
-`kubernetes_labs`, `mermaid`, `roads`, `scrolly`, `stl_model`, `tables`,
+`kubernetes_labs`, `mermaid`, `roads`, `scrolly`, `stl_model`, `3mf_model`, `tables`,
 `tabs`, and `excalidraw` when the build supports it. An unknown name raises
 `markata.RenderError`, and its message lists the valid names. A single string
 such as `assets("chartjs")` raises `TypeError`; pass a list.

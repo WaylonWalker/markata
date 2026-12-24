@@ -191,7 +191,7 @@ func TestRenderCommand_AssetsOnlyErrors(t *testing.T) {
 		flags []string
 		want  string
 	}{
-		{[]string{"--assets-only", "--features", "chartjs,sparkles"}, "valid features: admonitions, anchors, chartjs"},
+		{[]string{"--assets-only", "--features", "chartjs,sparkles"}, "valid features: 3mf_model, admonitions, anchors, chartjs"},
 		{[]string{"--features", "chartjs"}, "--features requires --assets-only"},
 		{[]string{"--assets-only", "--capabilities"}, "cannot be combined"},
 		{[]string{"--assets-only", "--features", "chartjs", "--chart-table", "bogus"}, "chart table"},

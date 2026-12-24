@@ -4,6 +4,7 @@
   "formats": ["html_fragment"],
   "options": ["asset_base", "inline_assets", "unsafe", "mermaid_mode", "kubernetes_labs", "chart_table"],
   "features": [
+    "3mf_model",
     "admonitions",
     "anchors",
     "chartjs",

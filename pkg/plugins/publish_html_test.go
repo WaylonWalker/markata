@@ -166,9 +166,9 @@ func TestPublishHTMLWriteMeasuredFile_PreservesCSSSelectorIdentity(t *testing.T)
 	content := []byte(`<main class="same-output" id="stable"></main>`)
 	writeHTML(t, path, string(content))
 
-	// The identity cache requires files to predate its observation by one
-	// second, so age this output before priming it.
-	time.Sleep(1100 * time.Millisecond)
+	// The identity cache requires files to predate its observation by the
+	// stability margin, so age this output before priming it.
+	time.Sleep(fileidentity.StabilityMargin + 100*time.Millisecond)
 	first, firstStats, err := scanHTMLFilesForSelectorsWithStats(outputDir, cacheDir, 1, false)
 	if err != nil || firstStats.CacheMode != htmlSelectorCacheModeScan {
 		t.Fatalf("initial selector scan: stats=%+v err=%v", firstStats, err)
