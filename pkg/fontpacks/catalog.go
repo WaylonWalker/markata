@@ -115,22 +115,6 @@ type License struct {
 	SHA256    string `yaml:"sha256"`
 }
 
-// FindFamily resolves a family directory using the caller's precedence order.
-// Passing project, user, then builtin roots implements the catalog policy while
-// keeping the package independent of a particular installation layout.
-func FindFamily(id string, roots ...string) (string, error) {
-	for _, root := range roots {
-		if root == "" {
-			continue
-		}
-		path := filepath.Join(root, id)
-		if _, err := os.Stat(filepath.Join(path, "manifest.yaml")); err == nil {
-			return path, nil
-		}
-	}
-	return "", fmt.Errorf("font family %q not found in catalog precedence roots", id)
-}
-
 type Face struct {
 	Style      string               `yaml:"style"`
 	Variable   bool                 `yaml:"variable"`
@@ -372,19 +356,6 @@ func AssetSHA256FS(source fs.FS, path string) (hash string, bytes int64, err err
 	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:]), int64(len(b)), nil
-}
-
-// ShortHash returns a display/cache identifier from a full hash.
-func ShortHash(full string) string {
-	if len(full) < 12 {
-		return full
-	}
-	return full[:12]
-}
-
-// AssetHash is kept as a compatibility alias and now returns the full hash.
-func AssetHash(path string) (hash string, bytes int64, err error) {
-	return AssetSHA256(path)
 }
 
 // SortedKeys makes generated CSS and reports deterministic.

@@ -136,8 +136,11 @@ builderAdmin:
     enabled: false
     repository: ""
     branch: main
-    depth: 1
+    depth: 1 # 0 clones full history
     image: alpine/git:2.47.2
+    # Remove a leftover HEAD.lock before reconciling. Enable only when this
+    # init container has exclusive access to the source checkout.
+    recoverStaleHeadLock: false
     pullPolicy: IfNotPresent
   # Optional hosted Markdown editor sidecar. It shares the source checkout but
   # has a separate Hlab ForwardAuth ingress and Traefik-only network policy.
@@ -145,6 +148,15 @@ builderAdmin:
     enabled: false
     port: 8766
     requiredScope: ""
+    workspace:
+      # Separate keeps editor drafts away from the builder's clean checkout.
+      # Shared retains the historical mount for existing installations.
+      mode: shared
+      syncInterval: 5m
+      # clone seeds a new public-repository checkout. copy-legacy saves the
+      # old checkout and overlays its local posts and drafts on a fresh clone.
+      bootstrap: clone
+      legacySubPath: ""
     ingress:
       host: ""
       ingressClassName: ""
@@ -347,6 +359,14 @@ storage:
     hostPath:
       path: ""
       type: Directory
+  editor:
+    # Used only when builderAdmin.editor.workspace.mode is separate.
+    existingClaimName: ""
+    storageClassName: ""
+    size: 10Gi
+    accessModes:
+      - ReadWriteOnce
+    pvcNameSuffix: ""
   site:
     mode: pvc
     # Bind an existing claim instead of creating a chart-managed site PVC.

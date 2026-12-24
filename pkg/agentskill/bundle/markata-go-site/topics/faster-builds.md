@@ -54,6 +54,11 @@ Use `--benchmark-summary-json=<path>` when you only need timings, hotspots, and
 aggregate content/cache counts. Run one warm build to prime plugin caches, then
 use later warm builds for steady-state comparisons.
 
+For Builder Admin, inspect `no_op=skipped` and the baseline result in the
+build log. A `changes=` field identifies which input fingerprint components
+changed during the build. Check the snapshot and validation timings before
+attributing all of the worker time to rendering or promotion.
+
 ## What `--fast` Skips
 
 Fast mode is for local iteration. It keeps the normal content pipeline but skips expensive non-essential work.

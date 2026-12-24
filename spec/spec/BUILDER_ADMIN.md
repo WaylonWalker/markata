@@ -51,6 +51,17 @@ Required trigger sources:
 - rollback action
 - signed GitHub or Forgejo push webhook after a successful source update
 - Helm startup/leadership acquisition when the running Builder commit differs from the latest successful build; this MUST go through the serialized queue rather than a direct build
+- source catch-up on leadership and on a short interval when webhook support and source sync before build are both enabled, so a missed push delivery cannot leave the live release behind the configured branch
+
+A build queued because the Builder commit changed MUST use a clean Markata build so
+cached rendered pages cannot hide output changes in the new executable. Explicit
+force mode MUST also clear the generated output and Markata build cache before
+building. When a cache mount is configured, the clean build MUST target its
+`build` directory; otherwise it MUST target the source tree's `.markata`
+directory. It MUST preserve external plugin caches; normal builds MUST retain
+the warm Markata cache. The build configuration override MUST have the same
+contents for a forced build and an ordinary build. Builder Admin MUST pass the
+forced cache target separately to the build command.
 
 ## Leadership And Handoff
 
@@ -138,9 +149,29 @@ MUST use separate builder-admin instances with independent source checkouts, sit
 secrets, and branch configuration.
 
 For an accepted matching push, the active leader MUST run `git -C <source-dir> pull --ff-only origin <branch>`.
-It MUST enqueue a build only when the checked-out commit changes. Pull failures and non-fast-forward
-updates MUST not enqueue a build. The corresponding build record MUST use trigger type `webhook`
-and retain provider, repository, branch, commit, and delivery metadata when supplied.
+It MUST skip the build only when the checked-out commit is unchanged AND the live release was already
+built from that same revision. A missed delivery, a restart that fast-forwards the checkout before
+Builder Admin starts, or a failed build after a successful pull MUST still publish once the checkout
+matches the live source again. Pull failures and non-fast-forward updates MUST not replace the live
+release. The corresponding build record MUST use trigger type `webhook` and retain provider,
+repository, branch, commit, and delivery metadata when supplied.
+
+When webhook support and source sync before build are both enabled, the active leader MUST enqueue
+the same fast-forward-and-publish check on leadership and at least every two minutes thereafter.
+Catch-up MUST use the serialized queue, MUST leave the current release in place when the build fails,
+and MUST record trigger type `source-catch-up`. Every build record MUST carry the checkout revision
+captured before any build step can fail. Every rollback record MUST record the checkout HEAD at
+rollback time as `checkout_commit`, distinct from release source provenance. Catch-up MUST NOT
+rebuild an unchanged checkout when the most recent relevant history record is either:
+
+- a build with a known source revision that ran against that same revision and failed, or
+- a successful rollback whose recorded checkout HEAD equals the current HEAD; a rollback record
+  without a recorded HEAD MUST be treated as matching.
+
+Failed rollbacks and records without a revision, such as pull failures, are not relevant. Catch-up
+MUST resume once HEAD moves to a different revision. This uses persisted build history, so a restart
+does not retry a failed revision or undo a rollback. Webhook deliveries and manual or forced builds
+MUST still build the current revision.
 
 Filesystem changes remain visible to the source watcher while a webhook pull runs. This prioritizes
 local author edits over deduplicating watcher events: a concurrent or delayed filesystem change MAY
@@ -205,7 +236,9 @@ releases. An unsafe pointer, unsupported file type, or changed release entry
 MUST fall through to a normal build. Concurrent out-of-band edits are outside
 the serialization contract. A no-op MUST NOT extend the baseline expiry or
 refresh publication timestamps such as the diagnostics artifact's `BuiltAt`
-value.
+value or `.well-known/time`. A no-op with the well-known time endpoint
+enabled MUST preserve the existing published timestamp; changed inputs or an
+explicit full build MUST regenerate it.
 
 Before accepting an unchanged result, Builder Admin MUST perform a final
 stability check. It MUST re-read Git source metadata and compare it with the
@@ -226,34 +259,71 @@ date in the fingerprint. On Linux, external cache entries MUST include file
 identity metadata that detects same-size, same-mtime rewrites through change
 time. Platforms without that identity MUST run a normal build. Failure to read
 or persist the baseline MUST fail closed and MUST NOT fail an otherwise
-successful publication.
+successful publication. When two input snapshots differ, the build log MUST
+identify the changed components by name. It MUST omit their paths, values, and
+hashes. Builder Admin MUST log the durations of the before and after snapshots,
+semantic validation, and release-baseline save for full builds.
 
-The incremental build cache hook MUST be active and enabled. Its configured
-`build-cache.json` file MUST be included in the no-op input snapshot. Baseline
-creation MUST fail closed if the build log reports a cache save failure. When a
-source post can resolve external embed metadata, baseline creation MUST verify
-that the persistent build cache contains a matching embed-transform result for
-that post under the current source content and embed configuration. A missing, stale, disabled, or
-unpersisted transform result MUST disable baseline creation.
+When a dedicated cache mount is configured, Builder Admin MUST recognize only
+its `.markata` and `.markata-cache` symlinks. It MUST verify that they resolve
+to `<cache-mount>/build` and `<cache-mount>/plugin`, respectively. These
+Builder-managed caches are derived build state and MUST NOT be included in the
+no-op input fingerprint. The configured cache mount and both target
+directories MUST be existing ordinary directories; symlink components in those
+paths MUST disable the shortcut. A mismatched managed target, a missing
+managed link, either path not being Git-ignored, or any symlink inside a managed
+cache tree MUST also disable the shortcut. Configured external cache roots
+remain fingerprinted separately.
+
+Without a dedicated cache mount, existing `.markata` and `.markata-cache`
+directories are derived state and MUST NOT be fingerprinted when Git reports
+them as ignored. They MUST remain ordinary directories without nested
+symlinks; an absent directory is allowed when no mount is configured. If Git
+does not ignore these paths, their untracked files remain visible to the source
+snapshot and conservatively disable the shortcut.
+
+The incremental build cache hook MUST be active and enabled. Its
+`build-cache.json` file MUST NOT be included in the no-op input fingerprint;
+normal builds update derived cache metadata even when semantic inputs do not
+change. Baseline creation MUST fail closed if the build log reports a cache save
+failure. When a source post can resolve external embed metadata, baseline
+creation MUST verify that the persistent build cache contains a matching
+embed-transform result for that post under the current source content and
+embed configuration. A missing, stale, disabled, or unpersisted transform
+result MUST disable baseline creation.
+
+When embed and link-avatar checks read the build cache during the same baseline
+validation, they MAY share one parsed cache snapshot. The cache file MUST be a
+regular file with a verified identity before and after loading, and that
+identity MUST remain unchanged through both checks. A missing, unidentifiable,
+or changed file MUST fail closed when coverage requires it.
 
 When Tailwind builds are enabled, the shortcut MUST be disabled until its
 external executable and installer cache are included in the input contract.
 An explicit `tailwind.build = false` setting is required to use the shortcut.
 Enabled icon-vendor downloads, Python docs generation, external link hover,
-Mermaid modes other than the native Go renderer, and Excalidraw Chromium
-rendering MUST also disable the shortcut until their external inputs are
-included in the fingerprint contract.
+Mermaid CLI/Chromium modes, and Excalidraw Chromium rendering MUST also disable
+the shortcut until their external inputs are included in the fingerprint
+contract. Mermaid client mode MAY use the shortcut because build-time output
+retains the source text and the source/config snapshots cover its inputs.
 The Pagefind search backend MUST disable the shortcut because a CLI binary can
 become available or auto-install later and produce a new index. The Bleve
 backend MAY use the shortcut when its configured source and cache roots match.
 
 When build-time link avatars are enabled, baseline creation MUST verify that
-every renderable Markdown post has a persisted link-avatar transform result.
-Missing transform coverage MUST disable baseline creation because the plugin
-can fetch remote favicon data during a full render. Browser-only avatar mode
-does not require this check. Self-hosted CDN assets MUST have complete verified
-cache entries before a baseline is recorded; missing assets can become
-available on a later build and change output.
+every configured Markdown source path has a persisted link-avatar transform
+result. Verification MUST enumerate paths without parsing Markdown because the
+source snapshot already verifies file identities and changed paths. Posts with skipped or empty
+`ArticleHTML` MUST persist an empty result keyed by the hash of the empty input,
+and verification MUST accept only that exact empty-result marker. Missing
+transform coverage MUST disable baseline creation because the plugin can fetch
+remote favicon data during a full render. Browser-only avatar mode does not
+require this check. The service MAY reuse parsed coverage data while the regular
+build-cache file identity remains unchanged; a cache replacement during a load
+MUST fail closed.
+Self-hosted CDN assets MUST have complete verified cache entries before a
+baseline is recorded; missing assets can become available on a later build and
+change output.
 
 When Markdown contains mention candidates and mention metadata is enabled, the
 shortcut MUST be disabled until it can prove complete fresh cache coverage for
@@ -269,8 +339,11 @@ plugins can read those files as assets. It MUST also reject Git stat settings
 and index flags that can hide changed tracked files from `git status`. It MUST
 reject configured `core.fsmonitor` hooks and absolute content globs. Any external
 theme template or static directory that can affect the build MUST be included in
-the input fingerprint. The default `.well-known/time` endpoint changes on every
-build, so sites that enable it MUST use a full build.
+the input fingerprint. The `.well-known/time` endpoint is generated from build
+time, but it is an output rather than an input. When the verified inputs and
+live release remain unchanged, Builder Admin MAY return `unchanged` and preserve
+the existing timestamp. A full build after an input change or force request MUST
+generate a new timestamp.
 
 Manual UI and API build requests MUST default to the verified unchanged check.
 Both surfaces MUST provide an explicit force option that bypasses it. Legacy
@@ -312,6 +385,11 @@ detail or diagnostic disclosure.
 Decorative backgrounds MUST NOT reduce text contrast or run through operational data. The UI
 MUST retain readable, useful layouts at narrow viewport widths; repeated operational records
 MUST reflow into labeled rows or otherwise provide an explicit, usable narrow-screen treatment.
+
+At narrow viewport widths, detail disclosures for these records MUST stay collapsed until the operator opens them,
+including release detail rows that expose raw IDs. An opened detail MUST wrap long IDs and paths inside the viewport
+rather than extending the page horizontally. Record controls such as disclosures, tabs, and build or record links
+SHOULD provide touch targets of at least 44 CSS pixels in height.
 
 The workspace view MUST display one primary panel at a time when switching between builds, refresh runs, and releases. Tabs MUST NOT leave multiple primary panels visually stacked on top of each other.
 
@@ -534,6 +612,13 @@ an existing checkout MUST be fast-forwarded to that branch before the service st
 directory without a Git checkout MUST fail without deleting its contents. The init step MUST NOT
 receive webhook secrets; subsequent signed push events remain responsible for source updates and
 queued builds.
+The init step MUST fail if the existing checkout has local commits or tracked
+changes that prevent a fast-forward. It MUST NOT reset or overwrite them.
+When source sync before build is enabled, every queued build MUST try a
+fast-forward pull before checking for a no-op or building. A failed pull MUST
+record a failed build rather than report a successful build of stale source.
+Webhook and catch-up requests MAY skip the build when the pull finds no new
+revision and the live release already matches that revision.
 
 When the backing filesystem creates reserved root entries such as `lost+found`, the chart MUST
 place the checkout in a dedicated child directory and mount that checkout as the builder source.

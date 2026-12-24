@@ -12,11 +12,13 @@ tags:
   - aesthetics
 ---
 
-## Themes, Palettes, and Aesthetics
+Customize your site's look progressively—start by picking a color palette and visual aesthetic in `markata-go.toml`, preview changes live with the built-in theme picker, and layer CSS variables, fonts, backgrounds, or template overrides only where you need them.
 
-markata-go makes it easy to customize your site's appearance. You can go from zero configuration to a beautiful site, then progressively customize as needed.
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to choose built-in palettes and aesthetics, configure light/dark mode and the live theme picker, run `markata-go palette` and `aesthetic` CLI commands, tune fonts, media borders, background decorations, and seasonal theme calendars, and optimize CSS output.
 
-> **Prerequisites:** This guide assumes you've completed the [Getting Started](/docs/getting-started/) guide and have a working markata-go site.
+!!! info "Prerequisites"
+    This guide assumes you've completed the [Getting Started](/docs/getting-started/) guide and have a working markata-go site.
 
 ## Quick Start
 
@@ -28,6 +30,55 @@ palette = "catppuccin-mocha"
 ```
 
 That's it! Your entire site now uses the Catppuccin Mocha color scheme.
+
+::: md-grid {data-columns="3" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-palette: Palettes & dark mode
+
+Pick from built-in light and dark palettes, check WCAG contrast, or clone and create your own.
+
+[Available palettes](#available-palettes) · [Dark mode](#dark-mode-support)
+
+::::
+
+:::: md-card
+
+### :lucide-shapes: Aesthetics & fonts
+
+Pair any palette with an aesthetic (spacing, borders, radius, shadows) and custom or self-hosted fonts.
+
+[Aesthetics](#aesthetics) · [Font configuration](#font-configuration)
+
+::::
+
+:::: md-card
+
+### :lucide-sliders-horizontal: Live theme picker
+
+Press `t` to preview palettes, styles, fonts, and reading size live—and bake your choices back to config.
+
+[Live theme picker](#live-theme-picker) · [Header preferences](#header-preferences)
+
+::::
+
+:::
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Getting Started | Header preferences, built-in palettes, 4 progressive customization levels | [Header Preferences](#header-preferences) · [Available Palettes](#available-palettes) · [Configuration Levels](#configuration-levels) |
+| Reference & Dark Mode | `[markata-go.theme]`, CSS variables, motion/touch, reading progress, light/dark palettes | [Theme Configuration Reference](#theme-configuration-reference) · [Dark Mode Support](#dark-mode-support) |
+| Live Picker & CLI | Theme switcher, baking to config, keyboard shortcuts, JS API, `palette` CLI commands, custom palettes | [Live Theme Picker](#live-theme-picker) · [Palette CLI Commands](#palette-cli-commands) · [Creating Custom Palettes](#creating-custom-palettes) |
+| Aesthetics & Overrides | Aesthetics, visual comparison, overrides, template overrides, static assets, per-post styling, CSS optimization | [Aesthetics](#aesthetics) · [Template Overrides](#template-overrides) · [CSS Optimization](#css-optimization) |
+| Visual Effects & Fonts | Media borders/gradients, background decorations, seasonal calendar, Google/self-hosted fonts | [Media Borders](#media-borders-and-gradient-effects) · [Background Decorations](#background-decorations) · [Seasonal Theme Calendar](#seasonal-theme-calendar) · [Font Configuration](#font-configuration) |
+| Guidance | Best practices, troubleshooting, next steps | [Best Practices](#best-practices) · [Troubleshooting](#troubleshooting) |
+
+:::
 
 ---
 
@@ -79,12 +130,20 @@ markata-go palette check catppuccin-mocha
 
 markata-go supports progressive customization - start simple and add complexity only when needed.
 
+::: md-tabs {data-label="Customization level" style="boxed"}
+
+:::: md-tab {label="Level 1: Palette"}
+
 ### Level 1: Just Pick a Palette
 
 ```toml
 [markata-go.theme]
 palette = "dracula"
 ```
+
+::::
+
+:::: md-tab {label="Level 2: Color Overrides"}
 
 ### Level 2: Override Specific Colors
 
@@ -98,6 +157,10 @@ palette = "nord-dark"
 "--color-primary" = "#88c0d0"
 "--color-link" = "#8fbcbb"
 ```
+
+::::
+
+:::: md-tab {label="Level 3: Custom CSS"}
 
 ### Level 3: Add Custom CSS
 
@@ -122,6 +185,10 @@ Then create `static/my-styles.css`:
 }
 ```
 
+::::
+
+:::: md-tab {label="Level 4: Templates"}
+
 ### Level 4: Override Templates
 
 Override specific template files by creating them in your `templates/` directory:
@@ -135,6 +202,10 @@ my-site/
 ```
 
 Your custom templates take precedence over theme templates.
+
+::::
+
+:::
 
 ---
 
@@ -180,6 +251,11 @@ These CSS custom properties can be overridden:
 | `--color-border-soft` | `--color-border` at 60% alpha, for section dividers | Derived |
 | `--heading-rule` | Color of the short accent bar under `h1`/`h2` | `color-mix(in srgb, var(--color-primary) 55%, transparent)` |
 | `--radius-sm` / `--radius` / `--radius-lg` / `--radius-xl` | Corner radius scale | `0.375rem` / `0.5rem` / `0.75rem` / `1rem` |
+| `--ease-out` | Curve for things entering, leaving, or being pressed | `cubic-bezier(0.23, 1, 0.32, 1)` |
+| `--ease-in-out` | Curve for things moving across the screen | `cubic-bezier(0.77, 0, 0.175, 1)` |
+| `--ease-drawer` | Curve for drawers and sheets | `cubic-bezier(0.32, 0.72, 0, 1)` |
+| `--duration-press` | Button press feedback duration | `160ms` |
+| `--press-scale` | How far buttons shrink while pressed (`1` turns it off) | `0.97` |
 | `--leading-prose` | Article body line-height | `1.7` |
 | `--color-code-bg` | Code block background | Depends on palette |
 | `--color-code-text` | Code block text | Depends on palette |
@@ -198,6 +274,43 @@ These CSS custom properties can be overridden:
 | `--article-progress-start` | Gradient start color for the filled portion | `var(--color-primary)` |
 | `--article-progress-end` | Gradient end color for the filled portion | `var(--color-primary-light, var(--color-primary))` |
 | `--article-progress-glow` | Glow color around the indicator | `color-mix(in srgb, var(--color-primary) 35%, transparent)` |
+
+### Motion and Touch
+
+The default theme is tuned to feel right on phones as well as desktops:
+
+- Buttons shrink slightly (`--press-scale`) the moment they are pressed, so a
+  tap feels acknowledged. Set `--press-scale` to `1` to turn this off.
+- Cards and links that lift or zoom on hover only do so on devices with a real
+  mouse or trackpad. On a phone, a tapped card no longer stays lifted.
+- Search and other text fields render at 16px on touch screens, so iOS Safari
+  does not zoom the page when you tap into them.
+- The mobile browser's status bar and toolbar color follows your active
+  palette, including after switching palettes or light and dark mode.
+
+When you write custom CSS, reuse the motion tokens instead of the built-in
+`ease` keywords, and gate hover motion the same way the theme does:
+
+```css
+.my-popover {
+  opacity: 0;
+  transform: scale(0.95);
+  transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
+}
+.my-popover.is-open {
+  opacity: 1;
+  transform: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .my-card:hover {
+    transform: translateY(-2px);
+  }
+}
+```
+
+Keep interface animations under about 300ms, use `--ease-out` for things that
+appear or disappear, and avoid `ease-in`, which makes interfaces feel slow.
 
 ---
 
@@ -849,7 +962,12 @@ markata-go includes 5 built-in aesthetics:
 
 ### Visual Comparison
 
+::: md-grid {data-columns="3" data-gap="md"}
+
+:::: md-card
+
 **Brutal:**
+
 ```
 ┌────────────────────────┐
 │ No rounding            │
@@ -859,7 +977,12 @@ markata-go includes 5 built-in aesthetics:
 └────────────────────────┘
 ```
 
+::::
+
+:::: md-card
+
 **Balanced (default):**
+
 ```
 ╭────────────────────────╮
 │ Subtle 4-8px rounding  │
@@ -869,7 +992,12 @@ markata-go includes 5 built-in aesthetics:
 ╰────────────────────────╯
 ```
 
+::::
+
+:::: md-card
+
 **Elevated:**
+
 ```
 ╭────────────────────────╮
 │                        │
@@ -880,6 +1008,10 @@ markata-go includes 5 built-in aesthetics:
 │                        │
 ╰────────────────────────╯
 ```
+
+::::
+
+:::
 
 ### Configuration Examples
 
@@ -2003,27 +2135,28 @@ Use `markata-go palette check` to verify your color choices meet WCAG guidelines
 
 ---
 
----
-
 ## Next Steps
 
-Now that you've styled your site, here are recommended next steps:
+::: md-grid {data-columns="2" data-gap="lg"}
 
-**Customize your templates:**
-- [Templates Guide](/docs/guides/templates/) - Modify HTML structure, add custom partials, and use template inheritance
+:::: md-card
 
-**Organize your content:**
-- [Feeds Guide](/docs/guides/feeds/) - Create filtered collections, archives, and tag pages
+### :lucide-layout-template: Templates & feeds
 
-**Deploy your site:**
-- [Deployment Guide](/docs/guides/deployment/) - Deploy to GitHub Pages, Netlify, Vercel, or self-host
+Modify HTML structure, add partials, and create filtered collections and archives.
 
----
+[Templates Guide](/docs/guides/templates/) · [Feeds Guide](/docs/guides/feeds/) · [Deployment Guide](/docs/guides/deployment/)
 
-## See Also
+::::
 
-- [Keyboard Navigation Guide](/docs/guides/keyboard-navigation/) - Comprehensive keyboard shortcuts for site navigation
-- [Configuration Guide](/docs/guides/configuration/) - All configuration options
-- [Templates Guide](/docs/guides/templates/) - Template syntax and customization
-- [Frontmatter Guide](/docs/guides/frontmatter/) - Post-level configuration
-- [Quick Reference](/docs/guides/quick-reference/) - Theme snippets and CLI commands
+:::: md-card
+
+### :lucide-book-open: Related references
+
+Explore keyboard shortcuts, configuration options, frontmatter fields, and quick snippets.
+
+[Keyboard Navigation](/docs/guides/keyboard-navigation/) · [Configuration Guide](/docs/guides/configuration/) · [Frontmatter Guide](/docs/guides/frontmatter/) · [Quick Reference](/docs/guides/quick-reference/)
+
+::::
+
+:::

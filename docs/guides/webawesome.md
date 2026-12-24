@@ -11,6 +11,22 @@ tags:
 ---
 
 
+Render [Web Awesome](https://webawesome.com/) interactive UI components—image comparisons, expandable details, tabs, copy buttons, QR codes, badges, tooltips, carousels, and animated images—directly from Markdown.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to preview the comparison demo, understand theme integration and vendored/CDN asset loading, write all supported Markdown shortcuts, configure `[markata-go.webawesome]`, and load raw Web Awesome components.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Demo & Assets | Live comparison demo, theme integration, vendored vs CDN asset loading | [Demo](#demo) · [Theme Integration](#theme-integration) · [Asset Loading](#asset-loading) |
+| Syntax & Config | All Markdown shortcuts, `[markata-go.webawesome]` configuration, raw components | [Markdown](#markdown) · [Configuration](#configuration) · [Raw Components](#raw-components) · [Component Loading](#component-loading) |
+
+:::
+
 markata-go can render [Web Awesome](https://webawesome.com/) components from Markdown. The built-in shortcuts focus on content patterns that make sense for blogs and docs: comparisons, expandable details, tabs, copy buttons, QR codes, badges, tags, tooltips, carousels, and animated images.
 
 ## Demo

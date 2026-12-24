@@ -11,7 +11,21 @@ tags:
 ---
 
 
-The garden view plugin generates a knowledge graph of your site's content, showing how posts relate through tags and internal links. It exports the graph as JSON and renders an interactive garden page.
+Explore your site's content as an interactive **knowledge graph** (`/garden/` and `/garden/graph.json`) with tag clusters and internal link relationships—enabled by default.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to inspect `/garden/graph.json` and `/garden/index.html`, configure `[markata-go.garden]`, filter posts and exclude tags, cap node counts, customize templates, integrate D3/ForceGraph libraries, or disable the garden view.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Setup & Schema | Quick start, `[markata-go.garden]` config, `graph.json` structure, tag clusters | [Quick Start](#quick-start) · [Configuration](#configuration) · [Graph JSON](#graph-json) · [Tag Clusters](#tag-clusters) |
+| Filtering & Customizing | Filtering posts, node limits, excluding tags, custom templates, viz libraries, disabling | [Filtering](#filtering) · [Excluding Tags](#excluding-tags) · [Custom Templates](#custom-templates) · [Disabling the Garden](#disabling-the-garden) |
+
+:::
 
 ## Quick Start
 

@@ -473,6 +473,7 @@
   {% endif %}
   {% endblock %}
   <script src="{{ 'js/adaptive-loading.js' | theme_asset_hashed }}" defer></script>
+  <script src="{{ 'js/feed-relative-time.js' | theme_asset_hashed }}" defer></script>
 </head>
 <body class="{% block body_class %}{% endblock %}">
   <a href="#main-content" class="skip-link">Skip to main content</a>
@@ -898,6 +899,9 @@
   <!-- Conditional CSS loader: injects missing CSS after view-transition SPA navigations -->
   <script src="{{ 'js/conditional-css.js' | theme_asset_hashed }}" defer></script>
   {% endif %}
+
+  {# Browser chrome (mobile status bar, app title bar) follows the active palette and mode. #}
+  <script src="{{ 'js/theme-color.js' | theme_asset_hashed }}" defer></script>
 
   {# Lightweight sidebar fallback if optional navigation JavaScript is unavailable. #}
   {% if config.components.feed_sidebar.enabled or resolved_doc_sidebar.enabled or resolved_content_sidebar.enabled %}

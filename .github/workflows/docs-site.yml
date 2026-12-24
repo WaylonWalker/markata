@@ -6,11 +6,13 @@ on:
     paths:
       - 'docs/**'
       - 'docs-site/**'
+      - 'scripts/md-3d-model*.test.cjs'
       - 'markata-docs.toml'
       - 'cmd/markata-go/**'
       - 'pkg/**'
       - 'templates/**'
       - 'static/**'
+      - 'install.sh'
       - 'go.mod'
       - 'go.sum'
       - '.github/workflows/docs-site.yml'
@@ -19,15 +21,22 @@ on:
     paths:
       - 'docs/**'
       - 'docs-site/**'
+      - 'scripts/md-3d-model*.test.cjs'
       - 'markata-docs.toml'
       - 'cmd/markata-go/**'
       - 'pkg/**'
       - 'templates/**'
       - 'static/**'
+      - 'install.sh'
       - 'go.mod'
       - 'go.sum'
       - '.github/workflows/docs-site.yml'
   workflow_dispatch:
+    inputs:
+      update_visual_baselines:
+        description: 'Capture fresh docs screenshots instead of comparing them; review and commit them from the docs-site-browser-screenshots artifact'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -60,6 +69,12 @@ jobs:
           test -s docs-site/_site/docs/guides/authoring/index.html
           test -s docs-site/_site/docs/guides/deployment/index.html
           test -s docs-site/_site/docs/guides/deployment-guide/index.html
+          # Verify the generated branded installer before advertising its URL.
+          test -s docs-site/_site/install.sh
+          cmp install.sh static/install.sh
+          cmp static/install.sh docs-site/_site/install.sh
+          bash -n docs-site/_site/install.sh
+          head -n 1 docs-site/_site/install.sh | grep -Fx '#!/bin/bash'
           test -s docs-site/_site/favicon.ico
           grep -F 'class="chroma"' docs-site/_site/docs/guides/authoring/index.html
           grep -F 'aria-label="Documentation navigation"' docs-site/_site/docs/guides/authoring/index.html
@@ -76,7 +91,13 @@ jobs:
           npm install --no-save --no-package-lock playwright@1.56.1 pixelmatch@5.3.0 pngjs@7.0.0
           npx --no-install playwright install --with-deps chromium
       - name: Verify rendered homepage and documentation in browsers
+        env:
+          UPDATE_DOCS_VISUAL_BASELINES: ${{ inputs.update_visual_baselines && '1' || '' }}
         run: node --test scripts/docs-site.browser.test.cjs
+      - name: Verify inline model viewer math and capture Chromium proof
+        run: node --test scripts/md-3d-model.test.cjs scripts/md-3d-model.browser.test.cjs
+      - name: Verify direct model loading in Chromium
+        run: node --test scripts/md-3d-model-direct.browser.test.cjs
       - name: Save documentation screenshots
         if: always()
         uses: actions/upload-artifact@v7

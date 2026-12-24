@@ -6,6 +6,22 @@ published: true
 ---
 
 
+Make every `chartjs` fenced block **accessible and JavaScript-free by default**—emitting a build-time HTML data table alongside the interactive canvas, plus optional titles, captions, and compact figures.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to add chart titles, captions, and compact sizing, control the initial data disclosure state, and understand horizontal bar defaults and fallback behavior.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Authoring & Layout | Working chart example, titles, captions, compact figures | [Example](#example) · [Titles, captions, and compact figures](#titles-captions-and-compact-figures) |
+| Disclosure & Defaults | Initial data disclosure state, JS/no-JS behavior, horizontal bar defaults | [Initial data disclosure state](#initial-data-disclosure-state) · [Behavior](#behavior) · [Horizontal bar defaults](#horizontal-bar-defaults) |
+
+:::
+
 `chartjs` fenced blocks render a standard HTML **data table at build time**.
 They retain a JavaScript-free representation even if the Chart.js CDN is
 unavailable, the reader disables JavaScript, or interactive rendering fails.
@@ -63,6 +79,21 @@ TOC. The canvas is labelled by the title and references the figcaption.
 Short horizontal bar figures (up to four labels) use a compact canvas, capped at
 130px; other figures retain normal Chart.js sizing. You do not need page CSS or
 JavaScript. Neither title nor caption interprets HTML or Markdown.
+
+### Chart size
+
+Each canvas sits alone in a `div.chartjs-canvas`, apart from the data table, as
+Chart.js requires for responsive charts. By default a chart keeps Chart.js's
+aspect-ratio sizing. For a fixed height, for example when a chart sets
+`"maintainAspectRatio": false` or sits in a card or column, set
+`--chartjs-height` on the chart or any parent:
+
+```css
+.dashboard .chartjs-canvas { --chartjs-height: 260px; }
+```
+
+The theme's `.chartjs-canvas` rule has zero specificity, so a page's own rule
+for that class always takes precedence.
 
 These authoring keys are stripped before Chart.js receives the JSON. We use JSON
 metadata rather than fence attributes because the Markdown renderer retains

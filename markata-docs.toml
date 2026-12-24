@@ -1,4 +1,5 @@
 [markata-go]
+hooks = ["default", "experimental_kubernetes_labs"]
 title = "Markata"
 description = "Documentation for Markata, the Markdown static site generator."
 url = "https://markata.dev"

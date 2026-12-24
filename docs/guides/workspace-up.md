@@ -6,6 +6,21 @@ published: true
 tags: [documentation, editor, cli]
 ---
 
+Launch Markata's **browser editor** and **live-reloading site builder** together from a single terminal with `markata up`.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to start both workspace processes (`127.0.0.1:8766` and live preview), change ports or run a single component, and configure remote or background access.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Workspace Options | Changing ports, running one component, remote and background access | [Change ports or run one component](#change-ports-or-run-one-component) · [Remote and background access](#remote-and-background-access) |
+
+:::
+
 # Start your writing workspace
 
 After creating a site with `markata config init` or working in an existing Markata

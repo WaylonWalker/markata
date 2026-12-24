@@ -11,6 +11,22 @@ tags:
 ---
 
 
+Complete command-line reference for **markata-go**—covering all 40 subcommands, global and per-command flags, environment variables, exit codes, and common workflows.
+
+!!! abstract "What you'll do & what you get"
+    Use this reference to look up any `markata-go` command or flag, check short aliases (`b`, `s`, `serv`, `a`, `ls`), configure `MARKATA_GO_*` environment overrides, and copy common build, serve, lint, and CI workflows.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Core CLI | Overview, `--skill`, `up`, `setup`, `triage`, global flags | [Overview](#overview) · [Agent-first setup: `--skill`](#agent-first-setup-skill) · [Local editor and preview: `up`](#local-editor-and-preview-up) · [Optional workspace bootstrap: `setup`](#optional-workspace-bootstrap-setup) · [Agent-assisted troubleshooting: `triage`](#agent-assisted-troubleshooting-triage) · [Global Flags](#global-flags) |
+| Commands & Automation | All subcommands, environment variables, exit codes, common workflows, editorial & standalone render | [Commands](#commands) · [Environment Variables](#environment-variables) · [Exit Codes](#exit-codes) · [Common Workflows](#common-workflows) · [Editorial authoring](#editorial-authoring) · [Render Markdown without a site](#render-markdown-without-a-site) · [Go Markdown workbench demo](#go-markdown-workbench-demo) |
+
+:::
+
 markata-go provides a command-line interface for building, serving, and managing your static site.
 
 ## Overview
@@ -163,6 +179,11 @@ These flags are available for all commands:
 | `--no-color` | | Disable ANSI color on all streams | `false` |
 | `--log-format` | | Log formatting: `auto`, `plain`, or `rich` | `auto` |
 | `--no-input` | | Disable prompts and interactive UI | `false` |
+| `--cpuprofile` | | Write CPU profile to file | `""` |
+| `--memprofile` | | Write memory profile to file | `""` |
+| `--skill` | | Print the bundled, agent-first setup guide to stdout | `false` |
+| `--version` | | Print version for `markata-go` | `false` |
+| `--help` | `-h` | Show help for `markata-go` or a subcommand | `false` |
 
 ### Config File Discovery
 
@@ -231,6 +252,27 @@ Issues: https://github.com/WaylonWalker/markata-go/issues
 
 ## Commands
 
+### Additional Commands Quick Reference
+
+Run `markata-go <command> --help` for full usage and flags on any subcommand.
+
+::: md-table
+
+| Command | Alias | Description | Key subcommands / flags |
+|---|---|---|---|
+| `admin` | `a` | Start the local Builder Admin control center (`/_markata/`) | `--fast`, `--port`, `--host` |
+| `benchmark` | | Run performance benchmarks on generated test sites (`small`, `medium`, ...) | `markata-go benchmark --help` |
+| `blogroll` | | Manage external RSS/Atom blogroll subscriptions | `add`, `check`, `disable`, `update` |
+| `completion` | | Generate shell autocompletion scripts | `bash`, `fish`, `powershell`, `zsh` |
+| `fonts` | | Inspect and maintain Markata font packs | `add`, `doctor`, `licenses`, `list` |
+| `import` | | Import content from external sources (PESOS pattern) | `rss`, `jsonfeed` |
+| `steam` | | Import Steam games and achievements as Markdown posts | `achievements` |
+| `theme` | | Test and validate themes and palettes | `render-all`, `gallery`, `check-all` |
+| `update` | | Check for and install the latest `markata-go` release | `--check`, `--force` |
+| `webmentions` | | Manage incoming and outgoing webmentions | `fetch` |
+
+:::
+
 ### version
 
 Print the version, commit, build date, Go runtime, and platform for this CLI
@@ -241,6 +283,51 @@ at compile time. Use `--short` when a script needs only the version string.
 markata-go version
 markata-go version --short
 ```
+
+### prose
+
+`markata-go prose` checks Markdown for non-blocking writing suggestions and
+manages project-level exceptions and accepted spelling words. Checks do not
+modify the source file.
+
+```bash
+markata-go prose check posts/example.md
+markata-go prose check posts/example.md --json
+markata-go prose check posts/example.md --ignore-rule prose/cliche
+markata-go prose check posts/example.md --harper
+markata-go prose ignore prose/cliche posts/example.md
+markata-go prose ignore-phrase prose/intensifier "very unique" posts/example.md
+markata-go prose dictionary add QuickSync posts/example.md
+markata-go prose dictionary list posts/example.md
+markata-go prose dictionary remove QuickSync posts/example.md
+```
+
+`check` reports Markata prose rules and can optionally include local Harper
+spelling and grammar suggestions with `--harper`; `--harper-bin` selects the
+executable. Use `--json` for machine-readable diagnostics and repeat
+`--ignore-rule` to suppress selected rule IDs for that check. `ignore` saves a
+rule-wide exception, while `ignore-phrase` saves an exception for one phrase
+without disabling the rule.
+
+Dictionary commands accept technical spelling terms that should not be flagged
+by Harper's spelling check. They read or update the nearest
+`.markata-prose.json` found by walking upward from the Markdown file. If no file
+exists, writes create it beside the Markdown file. Omitting the optional
+Markdown path uses `untitled.md` in the current directory, so the file is
+created there when needed. The `accepted_words` field is a JSON string array;
+words are stored lowercase and matched case-insensitively. For example:
+
+```json
+{
+  "accepted_words": ["quicksync"]
+}
+```
+
+Add, list, and remove affect only this dictionary and do not suppress unrelated
+grammar findings or Markata prose rules. The workbench also supports
+same-origin `POST /workspace/prose/dictionary/add` with
+`{"word":"QuickSync"}`; it writes the word at the workspace root and does not
+accept a client-supplied path.
 
 ### lsp
 
@@ -521,6 +608,8 @@ markata-go build [flags]
 | `--benchmark-json` | | Write benchmark details as JSON; use `-` for stdout | `""` |
 | `--benchmark-summary-json` | | Write compact benchmark JSON without content entries; use `-` for stdout | `""` |
 | `--benchmark-detailed` | | Print per-stage benchmark resource summaries | `false` |
+| `--page-weight` | | Write per-page HTML weight telemetry and emit budget warnings | `true` |
+| `--page-weight-html-kb` | | Warn when a post exceeds this many KiB of generated HTML | `160` |
 | `--verbose` | `-v` | Enable verbose logging | `false` |
 | `--output` | `-o` | Override output directory | from config |
 
@@ -881,6 +970,7 @@ Pass a Markdown file to serve only that page at `/`, using the same single-file 
 | `--port` | `-p` | Port to listen on | `8000` |
 | `--host` | | Host address to bind to | `localhost` |
 | `--bind` | | Address to listen on (alias for `--host`) | `localhost` |
+| `--dag` | | Use the experimental serial DAG executor for initial builds and rebuilds | `false` |
 | `--admin` | | Explicitly enable the local Control Center on loopback | Loopback default |
 | `--no-admin` | | Disable the local Control Center | `false` |
 | `--no-tui` | | Use line-oriented output | `false` |
@@ -1302,11 +1392,11 @@ curl "http://localhost:3001/api/search?q=docker&tags=devops&from=2024-01-01"
 #### Configuration
 
 ```toml
-[search]
+[markata-go.search]
 backend = "bleve"           # "pagefind" (default) or "bleve"
 endpoint = "/api/search"    # API endpoint path
 
-[search.bleve]
+[markata-go.search.bleve]
 endpoint = "https://search.example.com/api/search"  # Optional remote endpoint for navbar client
 fuzzy = false               # Default fuzzy matching
 limit = 20                  # Default result limit
@@ -1558,20 +1648,20 @@ Built-in content types with aliases are shown in `markata-go new --list` as `typ
 **Configuration Example:**
 
 ```toml
-[content_templates]
+[markata-go.content_templates]
 directory = "content-templates"
 
-[content_templates.placement]
+[markata-go.content_templates.placement]
 post = "blog"       # Override: posts go to blog/
 page = "pages"
 docs = "documentation"
 
-[[content_templates.templates]]
+[[markata-go.content_templates.templates]]
 name = "tutorial"
 directory = "tutorials"
 body = "## Prerequisites\n\n## Steps\n\n## Summary"
 
-[content_templates.templates.frontmatter]
+[markata-go.content_templates.templates.frontmatter]
 templateKey = "tutorial"
 series = ""
 ```
@@ -1703,6 +1793,7 @@ markata-go lint [files...] [flags]
 
 | Flag | Description | Default |
 |------|-------------|---------|
+| `--dry-run` | Show which files would be checked without linting | `false` |
 | `--fix` | Automatically fix detected issues | `false` |
 
 #### Detected Issues
@@ -2333,6 +2424,7 @@ markata-go migrate templates [path]
 | `--dry-run` | `-n` | Show changes without writing | `false` |
 | `--format` | `-f` | Output format (toml, yaml) | `toml` |
 | `--json` | | Output results as JSON | `false` |
+| `--report` | | Write migration report to file | `""` |
 
 #### Subcommands
 
@@ -2608,6 +2700,30 @@ sets the linked asset URL prefix (default `/markata-assets`). `--unsafe` permits
 raw authored HTML for trusted content. No site build or configuration is needed.
 See [Python and FastAPI rendering](/docs/guides/python-renderer/).
 
+Use `markata-go render --kubernetes-labs off|static|interactive` (also available
+through `markata render`) to opt into experimental fixed Kubernetes labs.
+The default is `off`; `static` emits read-only lab HTML without scripts, and
+`interactive` emits components plus ordered local assets. For example:
+
+```bash
+markata-go render --json --kubernetes-labs interactive \
+  --asset-base /markata-assets < lab.md
+markata-go render --appearance > appearance.json
+```
+
+Serve the appearance export's base64-decoded asset bytes under `/markata-assets`,
+including `assets/kubernetes-lab/{article.css,article.mjs,engine.mjs,LICENSES.txt}`.
+Preserve the result's `data-markata-k8s-scope` root, include its ordered head/body
+tags, and await `markataKubernetesLabs.dispose(root)` before replacing content.
+`resource` assets are served files, not executable tags. JSON output includes
+`features.kubernetes_labs` and `features.kubernetes_labs_error`; invalid modes
+fail, while invalid fences produce safe diagnostics. Capabilities include
+`kubernetes_labs_modes`. Labs do not resolve authored manifest sources.
+See the [complete embedding host and CSP example](../guides/python-renderer/#embed-an-experimental-kubernetes-lab):
+linked modules need `script-src 'self'`, the simulation needs no network
+connections (`connect-src 'none'`), and inline modules require exact-content
+hashes or nonces, with engine before article. No eval or blob URLs are required.
+
 `markata render --appearance` emits versioned JSON with reusable appearance picker
 markup, ordered style/script paths, and base64 asset bytes. It does not read stdin.
 Host applications serve these assets and insert the controls in their own layouts.
@@ -2622,8 +2738,10 @@ Use `markata render --stdio` for a long-running JSON Lines session. Send one
 JSON request per line with `id`, `op`, and, for rendering, `source`. Each
 nonempty request receives one JSON response line. Use `op: "capabilities"` to
 inspect support and `op: "shutdown"` to stop the process. Set render options
-per request in `options`; the command rejects `--workspace` and other render
-mode flags with `--stdio`. See the [stdio protocol](../../spec/spec/RENDERER_STDIO.md)
+per request in `options`, including `"kubernetes_labs":"interactive"`;
+the command rejects other render mode flags with `--stdio` (a host may pin
+site configuration using `--workspace`). The three lab modes share the existing
+eight-variant renderer cache bound. See the [stdio protocol](../../spec/spec/RENDERER_STDIO.md)
 for framing, limits, errors, and a working example.
 
 ## Go Markdown workbench demo

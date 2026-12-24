@@ -303,6 +303,9 @@ func DefaultPreservePatterns() []string {
 		// Pagefind search UI classes
 		"pagefind-*",
 
+		// Bleve search dropdown (rendered by bleve-search.js after page load)
+		"bleve-search*",
+
 		// GLightbox image viewer
 		"glightbox*",
 		"gslide*",
@@ -391,5 +394,9 @@ func DefaultPreserveAttributes() []string {
 		// Road styles are selected by roads.js at runtime
 		"data-road",
 		"data-road-ready",
+
+		// Search controls and hidden rows are added after Markdown rendering.
+		"data-markata-table-search",
+		"data-markata-search-hidden",
 	}
 }

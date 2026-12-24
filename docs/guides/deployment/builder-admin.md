@@ -77,8 +77,12 @@ impact, compare Builder Admin build times on the same warm source revision.
 Helm enables `builderAdmin.buildOnStartupRevisionChange: true` by default.
 When the replacement Builder Admin pod acquires leadership, it compares the
 running binary's embedded Git commit against the **last successful real build**.
-If the revisions differ, it immediately enqueues a normal full build with
-trigger `startup-revision` and records the comparison in build history.
+If the revisions differ, it immediately enqueues a clean full build with
+trigger `startup-revision` and records the comparison in build history. The
+clean build clears generated output and Markata's managed build cache, while
+keeping external plugin caches. With a cache mount, it clears
+`<cache-mount>/build`; otherwise it clears `<source>/.markata`. This makes
+rendering changes in the new executable apply to unchanged source pages.
 Publication remains atomic: a failed build keeps the last live release.
 
 An unchanged restart does not enqueue another build. Existing pending normal
@@ -401,7 +405,10 @@ The default **Jobs** workspace is the primary operational view. It puts running 
 work, and completed builds, refreshes, and rollbacks in one list. Use **Build if changed** for a
 manual build. Builder Admin can record it as unchanged when a recent successful release still
 matches the verified source, configuration, and external cache inputs. Use **Force full build** to
-bypass this check. An unchanged result does not prepare a workspace or create a release.
+bypass this check and clear generated output and Markata's managed build cache before rendering.
+External plugin caches stay warm. The forced build uses the same configuration
+override as the next ordinary build, so the override alone does not reset the
+warm cache. An unchanged result does not prepare a workspace or create a release.
 
 The unchanged check applies to manual UI and API requests and builds automatically queued after the
 successful `reader-update` refresh task. Other refresh tasks use a full build. A reader update that
@@ -410,10 +417,32 @@ minutes and expires at the next local calendar day boundary. If
 the service cannot verify its inputs, it runs a normal build. Build history records the unchanged
 result and its check duration. The build API accepts an optional `{"force": true}` body; existing
 empty-body requests continue to work. An unchanged result does not refresh publication timestamps
-such as the diagnostics artifact's `BuiltAt` value.
+such as the diagnostics artifact's `BuiltAt` value or `.well-known/time`. A no-op keeps the
+timestamp from the last published build. A full build after an input change or a force request
+generates a new timestamp.
+
+When a dedicated cache mount is configured, Builder Admin verifies that its `.markata` build-cache
+link and `.markata-cache` plugin-cache link resolve to `<cache-mount>/build` and
+`<cache-mount>/plugin`. It does not fingerprint these managed cache trees: they hold derived build
+state that can be rewritten during a successful build without changing the site's inputs. The
+configured mount and target directories must exist as ordinary directories without symlink
+components. A mismatched target, missing link, or symlink inside either managed cache tree disables
+the shortcut. Configured external cache roots remain part of the input check. Keep both link paths
+present and Git-ignored so they are not treated as source files.
+
+Without a dedicated cache mount, existing `.markata` and `.markata-cache` directories are treated
+as derived state when Git reports them as ignored. They must be ordinary directories without
+nested symlinks. Missing cache directories are allowed when no mount is configured. If Git does not
+ignore these paths, their untracked files remain visible to the source check and conservatively
+prevent the no-op shortcut.
 
 The [unchanged-build benchmark report](/docs/reports/builder-admin-noop-benchmark/) records the local
 performance method and its limits. Production storage still needs a separate measurement.
+
+If the build log reports that inputs changed during the build, read the
+listed components. For example, `changes=source,inputs` means that Git source
+state and the input file identities changed. The full-build log also records
+how long the service spent on the snapshots, semantic checks, and baseline save.
 
 If Markdown contains mention candidates, the service runs a full build. It cannot use the unchanged
 result until it can prove fresh cache coverage for every referenced external domain. A nonempty cache
@@ -424,23 +453,30 @@ because plugins can use them as assets. Unsafe Git stat settings and index flags
 also disable the shortcut. Tailwind builds must be explicitly disabled with
 `tailwind.build = false`; otherwise the external binary and installer cache can change output
 without changing the source fingerprint. Enabled icon-vendor downloads, Python docs generation,
-external link hover, non-Go Mermaid modes, and Excalidraw Chromium rendering also use external inputs
-that disable the shortcut. Pagefind search also disables the shortcut because its CLI can appear
+external link hover, Mermaid CLI/Chromium rendering, and Excalidraw Chromium rendering also use
+external inputs that disable the shortcut. Mermaid client mode remains eligible: it preserves the
+diagram source for browser rendering, and the site configuration and generated page are fingerprinted.
+Pagefind search also disables the shortcut because its CLI can appear
 after a build that skipped indexing. The Bleve backend remains eligible. Use **Force full build** to
 retry transient external fetches before the unchanged window expires. Absolute content globs are not
-eligible. External theme template and static directories are fingerprinted when present. The default
-`.well-known/time` endpoint changes on every build, so sites that enable it use a full build.
+eligible. External theme template and static directories are fingerprinted when present. Sites that
+enable `.well-known/time` can use the unchanged result; it preserves the timestamp from the last
+published build and advances it only after a full build.
 
 When a post can fetch external embed metadata, the service also verifies that the persistent
-build cache contains the current transformed result for that post. The build cache must be enabled,
-and a custom cache directory is included in the input check. The service also verifies the live
+build cache contains the current transformed result for that post. The build cache must be enabled.
+Its derived `build-cache.json` file is not fingerprinted; the specific external cache roots and
+transform results that can affect output are checked separately. The service also verifies the live
 release pointer, every release entry's file identity, and the running builder executable before it
 records an unchanged result. Builder Admin treats published releases as immutable between atomic
 promotions; concurrent edits by other writers are outside this guarantee.
 
-For local or hosted link avatars, each renderable Markdown post must also have a persisted transform
-result. Self-hosted CDN assets must be present in the verified asset cache. If either cache is
-incomplete, Builder Admin runs a full build so remote data or assets can be retried.
+For local or hosted link avatars, every Markdown path selected by the site's content globs must
+have a persisted transform result. Builder Admin checks the paths and cache entries without
+re-parsing Markdown; its source snapshot verifies source file identities and changed paths. Skipped posts and
+posts with empty article HTML have an explicit empty-input result. Missing or invalid cache entries
+make Builder Admin run a full build so remote favicon data can be retried.
+Self-hosted CDN assets must be present in the verified asset cache.
 
 Then inspect the build row for status, queue wait, build duration, trigger, and release.
 
@@ -449,7 +485,8 @@ the raw log. Release pruning runs asynchronously after publication, so a complet
 before old release files finish deleting; the recorded prune timing updates when cleanup completes.
 Raw IDs and filesystem paths are detail data rather than dashboard metrics. On narrow screens,
 each build and release reflows into a labeled record so operators do not need to read a clipped
-desktop table.
+desktop table. Release rows keep their raw IDs collapsed until you tap the row, and opened details
+wrap long IDs instead of scrolling the page sideways.
 
 ## Protected Release Previews
 
@@ -505,8 +542,10 @@ Forgejo uses the same URL and secret; select its push event. Builder admin accep
 `X-Hub-Signature-256` and Forgejo's `X-Gitea-Signature` headers. Invalid signatures, events other
 than push, and pushes to another branch are ignored or rejected without running a build.
 
-For an accepted matching push, builder admin runs `git -C <source-dir> pull --ff-only origin <branch>`. It queues
-a build only when that changes the checkout. Ensure the deployed source directory is a clean clone
+For an accepted matching push, builder admin runs `git -C <source-dir> pull --ff-only origin <branch>`. It skips
+the build only when the checkout is unchanged and the live release already matches that revision.
+A missed webhook, a restart that fast-forwards source before the builder starts, or a failed build
+after a successful pull still publishes on the next catch-up. Ensure the deployed source directory is a clean clone
 with an authenticated `origin` remote and that its checked-out branch tracks the configured branch.
 The normal source watcher remains active during the pull so a local author edit is never ignored.
 That safety measure can produce a follow-up file-watch build after a push.
@@ -546,7 +585,19 @@ builderAdmin:
 `sourceGit` only seeds an empty source directory or refreshes an existing Git
 checkout. If the directory contains files but no `.git` repository, startup
 fails without deleting those files. The webhook continues to use a
-fast-forward-only pull and queues a build only when the checkout changes.
+fast-forward-only pull. With source sync enabled, Builder Admin also catches
+up on leadership and every two minutes: it fast-forwards the configured branch
+and publishes when the live release is behind. A failed catch-up build leaves
+the current public release in place. Catch-up does not retry a revision whose
+latest build failed, and it does not replace a release you rolled back to while
+HEAD stays on the same commit. Both hold across restarts. Push a new commit,
+redeliver the webhook, or start a manual build to publish again.
+An existing checkout is fast-forwarded only when it has no local tracked
+changes and no divergent commits. Startup fails instead of resetting it.
+With `sourceGit.enabled`, the chart also passes
+`--sync-source-before-build`. Every manual, scheduled, or webhook build first
+tries a fast-forward pull. A failed pull records a failed build, so a manual
+rebuild cannot report success using stale source.
 Configure the builder's site config with `search.configPath` when the source
 repository uses a non-default config filename.
 
@@ -557,8 +608,8 @@ secret with preview environments.
 
 If GitHub or Forgejo reports a successful delivery but no build appears, verify the delivery branch,
 the service's configured branch, the HMAC secret, and that `git -C <source-dir> pull --ff-only origin <branch>`
-succeeds in the builder container. A delivery for an unchanged commit intentionally does not queue
-a build.
+succeeds in the builder container. A delivery for an unchanged commit does not
+rebuild when the live release already matches that commit.
 
 ## Rollback
 

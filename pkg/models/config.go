@@ -1549,16 +1549,6 @@ type CSVFenceConfig struct {
 	Delimiter string `json:"delimiter" yaml:"delimiter" toml:"delimiter"`
 }
 
-// NewCSVFenceConfig creates a new CSVFenceConfig with default values.
-func NewCSVFenceConfig() CSVFenceConfig {
-	return CSVFenceConfig{
-		Enabled:    true,
-		TableClass: "csv-table",
-		HasHeader:  true,
-		Delimiter:  ",",
-	}
-}
-
 // MermaidConfig configures the mermaid plugin.
 type MermaidConfig struct {
 	// Enabled controls whether mermaid processing is active (default: true)
@@ -1729,6 +1719,9 @@ func NewChartJSConfig() ChartJSConfig {
 
 // ContributionGraphConfig configures the contribution_graph plugin.
 type ContributionGraphConfig struct {
+	// Mode chooses auto (native when supported, client otherwise), strict go, or client.
+	Mode string `json:"mode" yaml:"mode" toml:"mode"`
+
 	// Enabled controls whether contribution graph processing is active (default: true)
 	Enabled bool `json:"enabled" yaml:"enabled" toml:"enabled"`
 
@@ -1749,6 +1742,7 @@ type ContributionGraphConfig struct {
 // NewContributionGraphConfig creates a new ContributionGraphConfig with default values.
 func NewContributionGraphConfig() ContributionGraphConfig {
 	return ContributionGraphConfig{
+		Mode:               defaultExcalidrawMode,
 		Enabled:            true,
 		CDNURL:             "/assets/vendor/cal-heatmap",
 		ContainerClass:     "contribution-graph-container",
@@ -3438,31 +3432,6 @@ type ResourceLoadingMode struct {
 	// - "lazy" (default): Load on first user interaction (hover, focus, keyboard shortcut)
 	// - "eager": Load immediately on page load
 	Loading string `json:"loading,omitempty" yaml:"loading,omitempty" toml:"loading,omitempty"`
-}
-
-// NewResourcesConfig creates a new ResourcesConfig with default values.
-func NewResourcesConfig() ResourcesConfig {
-	return ResourcesConfig{
-		Strategy:  "conditional",
-		ForceLoad: []string{},
-		Search:    ResourceLoadingMode{Loading: "lazy"},
-		GLightbox: ResourceLoadingMode{Loading: "lazy"},
-	}
-}
-
-// IsConditional returns true if resources should be loaded conditionally.
-func (r *ResourcesConfig) IsConditional() bool {
-	return r.Strategy != "eager"
-}
-
-// IsForceLoaded returns true if a resource should always be loaded.
-func (r *ResourcesConfig) IsForceLoaded(name string) bool {
-	for _, n := range r.ForceLoad {
-		if n == name {
-			return true
-		}
-	}
-	return false
 }
 
 // AssetsConfig configures external CDN asset handling for self-hosting.

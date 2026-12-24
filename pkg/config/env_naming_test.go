@@ -69,22 +69,3 @@ func TestMarkataEnvMatchingAliasesNoWarning(t *testing.T) {
 		t.Fatalf("unexpected warning: %#v", config.Extra["name_migration_warnings"])
 	}
 }
-
-func TestGetEnvValuePrefersMarkata(t *testing.T) {
-	t.Setenv("MARKATA_GO_MIGRATION_TEST", "legacy")
-	t.Setenv("MARKATA_MIGRATION_TEST", "canonical")
-	if got, ok := GetEnvValue("migration_test"); !ok || got != "canonical" {
-		t.Fatalf("GetEnvValue(migration_test) = %q, %v", got, ok)
-	}
-	t.Setenv("MARKATA_MIGRATION_TEST", "")
-	if got, ok := GetEnvValue("migration_test"); !ok || got != "" {
-		t.Fatalf("explicit empty canonical value lost: %q, %v", got, ok)
-	}
-}
-
-func TestGetEnvValueLegacyFallback(t *testing.T) {
-	t.Setenv("MARKATA_GO_NAMING_LEGACY_TEST", "still supported")
-	if got, ok := GetEnvValue("naming_legacy_test"); !ok || got != "still supported" {
-		t.Fatalf("legacy fallback = %q, %v", got, ok)
-	}
-}

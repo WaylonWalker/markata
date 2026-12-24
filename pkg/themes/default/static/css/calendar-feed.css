@@ -305,12 +305,28 @@ html.light .calendar-year-nav select { color-scheme: light; }
   inset-inline-start: 50%;
   inset-block-start: calc(100% + 0.3rem);
   width: min(22rem, 82vw);
+  box-sizing: border-box;
+  max-height: 65vh;
+  overflow: auto;
   padding: 0.65rem;
   translate: -50% 0;
   border: 1px solid var(--calendar-border);
   border-radius: 0.7rem;
   background: var(--color-background, Canvas);
   box-shadow: 0 0.2rem 0.75rem color-mix(in srgb, currentColor 7%, transparent);
+}
+
+/* A manual popover remains in the disclosure's DOM (including tab order),
+   but escapes container-query and page/footer stacking contexts. */
+.calendar-day-preview[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  translate: none;
+  width: min(22rem, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  color: inherit;
+  overscroll-behavior: contain;
 }
 
 .calendar-preview-summary {
@@ -411,7 +427,7 @@ html.light .calendar-year-nav select { color-scheme: light; }
     gap: 0.15rem;
   }
 
-  .calendar-day-preview {
+  .calendar-day-preview:not([popover]) {
     position: fixed;
     inset-inline: 1rem;
     inset-block: auto 1rem;

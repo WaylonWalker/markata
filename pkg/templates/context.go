@@ -161,6 +161,7 @@ func postToMapUncached(p *models.Post) map[string]interface{} {
 
 	if p.Date != nil {
 		m["date"] = *p.Date
+		m["feed_time_precision"] = FeedTimePrecision(p)
 	} else {
 		m["date"] = nil
 	}
@@ -194,6 +195,7 @@ func postToMapUncached(p *models.Post) map[string]interface{} {
 	}
 
 	m["editorial_history_view"] = editorialHistoryToMaps(p)
+	m["feed_media_inventory"] = feedMediaInventory(p)
 
 	// Add legacy author field
 	if p.Author != nil {
@@ -1308,6 +1310,7 @@ func feedToMap(f *models.FeedConfig) map[string]interface{} {
 		"simple":   f.HasView(models.FeedViewSimple),
 		"calendar": f.HasView(models.FeedViewCalendar),
 		"shorts":   f.HasView(models.FeedViewShorts),
+		"daily":    f.Formats.HTML && f.HasView(models.FeedViewDaily),
 	}
 
 	formats := map[string]interface{}{
@@ -1722,14 +1725,4 @@ func (c Context) Clone() Context {
 	}
 
 	return clone
-}
-
-// TimeValue is a helper type to make time.Time work better in templates.
-type TimeValue struct {
-	time.Time
-}
-
-// String returns the time formatted as RFC3339.
-func (t TimeValue) String() string {
-	return t.Time.Format(time.RFC3339)
 }

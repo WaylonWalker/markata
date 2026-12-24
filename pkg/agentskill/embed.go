@@ -1,7 +1,6 @@
 package agentskill
 
 import (
-	"embed"
 	"io/fs"
 	"path"
 	"sort"
@@ -9,9 +8,6 @@ import (
 
 // SiteSkillName is the default bundled skill name for markata-go sites.
 const SiteSkillName = "markata-go-site"
-
-//go:embed all:bundle/markata-go-site
-var bundledSkills embed.FS
 
 // SiteSkill returns the embedded filesystem for the bundled markata-go site skill.
 func SiteSkill() (fs.FS, error) {

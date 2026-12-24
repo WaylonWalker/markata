@@ -12,6 +12,22 @@ tags:
 ---
 
 
+Catch broken frontmatter, Markdown lint errors, dead links, and missing image alt text **before every commit** using `pre-commit` hooks and custom validation scripts.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to install `pre-commit`, configure YAML frontmatter, Markdown, link, and alt-text hooks, add custom validators, copy the complete `.pre-commit-config.yaml`, and troubleshoot hook issues.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Setup & Checks | Installation, basic config, YAML frontmatter, Markdown linting, link checking, image alt text | [Installation](#installation) · [Basic Configuration](#basic-configuration) · [YAML Frontmatter Validation](#yaml-frontmatter-validation) · [Markdown Linting](#markdown-linting) · [Link Checking](#link-checking) · [Image Alt Text Validation](#image-alt-text-validation) |
+| Custom & Full Config | Custom validation scripts, complete configuration example, troubleshooting | [Custom Validation Scripts](#custom-validation-scripts) · [Complete Configuration Example](#complete-configuration-example) · [Troubleshooting](#troubleshooting) · [See Also](#see-also) |
+
+:::
+
 Pre-commit hooks automatically validate your content before each commit, catching issues early in the development cycle. This guide shows you how to set up comprehensive content quality checks for your markata-go site.
 
 ## Table of Contents

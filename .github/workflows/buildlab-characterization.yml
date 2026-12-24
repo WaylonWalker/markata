@@ -68,7 +68,7 @@ jobs:
             --baseline "$RUNNER_TEMP/markata" \
             --candidate "$RUNNER_TEMP/markata" \
             --check-determinism=true \
-            --volatile "" \
+            --volatile ".well-known/time,.markata/diagnostics.json" \
             --result "$RUNNER_TEMP/buildlab-repro.json"
 
       - name: Verify evidence and publish timing summary

@@ -212,11 +212,6 @@ type configItem struct {
 	level int    // Indentation level (0 = top-level)
 }
 
-// NewModel creates a new TUI model with default theme.
-func NewModel(app *services.App) Model {
-	return NewModelWithTheme(app, nil)
-}
-
 // NewModelWithTheme creates a new TUI model with the specified theme.
 // If theme is nil, the default theme is used.
 func NewModelWithTheme(app *services.App, theme *Theme) Model {

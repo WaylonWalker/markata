@@ -48,6 +48,12 @@ var noOpDateFormat = regexp.MustCompile(`date\s*(?::|\()\s*["']([^"']+)["']`)
 var noOpJinjaFlag = regexp.MustCompile(`(?im)^\s*jinja(?:_md)?\s*:\s*(?:true|yes|on)\s*(?:#.*)?$`)
 var noOpMentionCandidate = regexp.MustCompile(`(?i)(?:^|[^@~\w])([@~])([a-zA-Z][a-zA-Z0-9_.-]*)(?:[^a-zA-Z0-9_.-]|$)`)
 
+type noOpBuildCacheState struct {
+	path     string
+	identity string
+	cache    *buildcache.Cache
+}
+
 type noOpBaseline struct {
 	Version            int       `json:"version"`
 	Fingerprint        string    `json:"fingerprint"`
@@ -62,6 +68,7 @@ type noOpSnapshot struct {
 	SourceCommit           string
 	SourceFingerprint      string
 	BuilderFingerprint     string
+	ConfigFingerprint      string
 	EnvironmentFingerprint string
 	EncoderFingerprint     string
 	InputFingerprint       string
@@ -254,7 +261,10 @@ func (s *Service) captureNoOpSnapshot(ctx context.Context) (noOpSnapshot, error)
 	if err := validateNoOpConfig(siteConfig, s.cfg.MermaidMode); err != nil {
 		return noOpSnapshot{}, err
 	}
-	inputRoots := noOpInputRoots(s.cfg.SourceDir, configPath, s.cfg.CacheMount, siteConfig)
+	if err := validateNoOpManagedCacheTrees(ctx, s.cfg.SourceDir, s.cfg.CacheMount); err != nil {
+		return noOpSnapshot{}, err
+	}
+	inputRoots := noOpInputRoots(s.cfg.SourceDir, configPath, siteConfig)
 	themeRoots, err := noOpExternalThemeRoots(s.cfg.SourceDir, s.executable, siteConfig.Theme.Name)
 	if err != nil {
 		return noOpSnapshot{}, err
@@ -325,6 +335,7 @@ func (s *Service) captureNoOpSnapshot(ctx context.Context) (noOpSnapshot, error)
 		SourceCommit:           source.Commit,
 		SourceFingerprint:      sourceFingerprint,
 		BuilderFingerprint:     builderFingerprint,
+		ConfigFingerprint:      buildcache.ContentHash(string(configJSON) + "\x00" + string(extraJSON)),
 		EnvironmentFingerprint: environmentFingerprint,
 		EncoderFingerprint:     encoderFingerprint,
 		InputFingerprint:       inputFingerprint,
@@ -345,7 +356,10 @@ func (s *Service) confirmNoOpSnapshot(ctx context.Context, expected noOpSnapshot
 	if time.Now().Format("2006-01-02") != expected.CalendarDay {
 		return noOpSnapshot{}, errors.New("no-op snapshot crossed a calendar day")
 	}
-	inputRoots := noOpInputRoots(s.cfg.SourceDir, expected.ConfigPath, s.cfg.CacheMount, expected.siteConfig)
+	if err := validateNoOpManagedCacheTrees(ctx, s.cfg.SourceDir, s.cfg.CacheMount); err != nil {
+		return noOpSnapshot{}, err
+	}
+	inputRoots := noOpInputRoots(s.cfg.SourceDir, expected.ConfigPath, expected.siteConfig)
 	themeRoots, err := noOpExternalThemeRoots(s.cfg.SourceDir, s.executable, expected.siteConfig.Theme.Name)
 	if err != nil {
 		return noOpSnapshot{}, err
@@ -434,6 +448,12 @@ func (s *Service) noOpSourceSnapshot(ctx context.Context, siteConfig *models.Con
 			if directory && !siteGitignore(filepath.ToSlash(path)) {
 				return false, nil
 			}
+			if noOpManagedCacheRootPath(s.cfg.SourceDir, absolutePath) {
+				// Builder-managed caches are derived state. Their paths are
+				// validated separately, but cache writes must not invalidate a
+				// baseline for otherwise unchanged source inputs.
+				return true, nil
+			}
 			if !noOpPathCoveredByRoots(absolutePath, inputRoots) {
 				inputRoots = append(inputRoots, absolutePath)
 			}
@@ -444,6 +464,196 @@ func (s *Service) noOpSourceSnapshot(ctx context.Context, siteConfig *models.Con
 		return sourcegit.State{}, 0, nil, fmt.Errorf("read source snapshot: %w", err)
 	}
 	return source, time.Since(start).Milliseconds(), compactNoOpInputRoots(inputRoots), nil
+}
+
+func noOpManagedCacheRootPath(sourceDir, path string) bool {
+	relative, err := filepath.Rel(filepath.Clean(sourceDir), filepath.Clean(path))
+	if err != nil {
+		return false
+	}
+	switch filepath.ToSlash(relative) {
+	case ".markata", ".markata-cache":
+		return true
+	default:
+		return false
+	}
+}
+
+// noOpManagedCacheRoots verifies Builder Admin's cache-mount links. The cache
+// trees contain derived state, so their contents are not no-op input roots.
+func noOpManagedCacheRoots(sourceDir, cacheMount string) ([]string, error) {
+	roots := make([]string, 0, 2)
+	for _, name := range []string{".markata", ".markata-cache"} {
+		root, err := resolveNoOpIgnoredCacheRoot(sourceDir, cacheMount, filepath.Join(sourceDir, name))
+		if err != nil {
+			return nil, err
+		}
+		roots = append(roots, root)
+	}
+	return roots, nil
+}
+
+func validateNoOpManagedCacheTrees(ctx context.Context, sourceDir, cacheMount string) error {
+	roots, err := noOpManagedCacheRoots(sourceDir, cacheMount)
+	if err != nil {
+		return err
+	}
+	for _, root := range roots {
+		if err := validateNoOpCacheTree(ctx, root); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateNoOpCacheTree(ctx context.Context, root string) error {
+	info, err := os.Lstat(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect no-op cache %q: %w", root, err)
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("no-op cache root %q is not a regular directory", root)
+	}
+	paths := make([]noOpPathIdentity, 0)
+	err = filepath.WalkDir(root, func(path string, _ fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if path == root {
+			return nil
+		}
+		paths = append(paths, noOpPathIdentity{path: path})
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("validate no-op cache tree %q: %w", root, err)
+	}
+	if err := statNoOpPaths(ctx, paths); err != nil {
+		return fmt.Errorf("validate no-op cache tree %q: %w", root, err)
+	}
+	for _, path := range paths {
+		if path.info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("no-op cache %q contains a symlink", path.path)
+		}
+	}
+	return nil
+}
+
+// resolveNoOpIgnoredCacheRoot allows only the cache symlinks Builder Admin
+// creates for a configured cache mount. Gitignore discovery sees the symlink
+// itself as an ignored input directory; validate its configured target without
+// treating derived cache contents as semantic inputs.
+func resolveNoOpIgnoredCacheRoot(sourceDir, cacheMount, path string) (string, error) {
+	absoluteSource, err := filepath.Abs(sourceDir)
+	if err != nil {
+		return "", fmt.Errorf("resolve source root: %w", err)
+	}
+	absolutePath, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve cache symlink path: %w", err)
+	}
+	info, err := os.Lstat(absolutePath)
+	if errors.Is(err, fs.ErrNotExist) {
+		if strings.TrimSpace(cacheMount) == "" {
+			return absolutePath, nil
+		}
+		return "", fmt.Errorf("managed cache symlink %q is missing", path)
+	}
+	if err != nil {
+		return "", fmt.Errorf("inspect cache input: %w", err)
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		if strings.TrimSpace(cacheMount) == "" {
+			return absolutePath, nil
+		}
+		return "", fmt.Errorf("managed cache root %q is not a symlink", path)
+	}
+
+	relative, err := filepath.Rel(absoluteSource, absolutePath)
+	if err != nil {
+		return "", fmt.Errorf("locate cache symlink: %w", err)
+	}
+	var targetName string
+	switch filepath.ToSlash(relative) {
+	case ".markata":
+		targetName = "build"
+	case ".markata-cache":
+		targetName = "plugin"
+	default:
+		return "", fmt.Errorf("unsupported symlink root %q", path)
+	}
+	if strings.TrimSpace(cacheMount) == "" {
+		return "", fmt.Errorf("managed cache symlink %q has no configured cache mount", path)
+	}
+	mountPath, err := resolveNoOpCacheMount(absoluteSource, cacheMount)
+	if err != nil {
+		return "", err
+	}
+	targetPath := filepath.Join(mountPath, targetName)
+	if err := requireNoOpRealDirectory(targetPath, "configured cache target"); err != nil {
+		return "", err
+	}
+	expectedTarget, err := filepath.EvalSymlinks(targetPath)
+	if err != nil {
+		return "", fmt.Errorf("resolve expected cache target: %w", err)
+	}
+	actualTarget, err := filepath.EvalSymlinks(absolutePath)
+	if err != nil {
+		return "", fmt.Errorf("resolve cache symlink target: %w", err)
+	}
+	if filepath.Clean(actualTarget) != filepath.Clean(expectedTarget) {
+		return "", fmt.Errorf("cache symlink %q targets %q, want configured cache target %q", path, actualTarget, expectedTarget)
+	}
+	actualInfo, err := os.Stat(actualTarget)
+	if err != nil {
+		return "", fmt.Errorf("inspect cache symlink target: %w", err)
+	}
+	if !actualInfo.IsDir() {
+		return "", fmt.Errorf("cache symlink %q target is not a directory", path)
+	}
+	return actualTarget, nil
+}
+
+func resolveNoOpCacheMount(sourceDir, cacheMount string) (string, error) {
+	if strings.TrimSpace(cacheMount) == "" {
+		return "", fmt.Errorf("managed cache symlink has no configured cache mount")
+	}
+	mountPath := cacheMount
+	if !filepath.IsAbs(mountPath) {
+		mountPath = filepath.Join(sourceDir, mountPath)
+	}
+	mountPath, err := filepath.Abs(mountPath)
+	if err != nil {
+		return "", fmt.Errorf("resolve cache mount: %w", err)
+	}
+	if err := requireNoOpRealDirectory(mountPath, "cache mount"); err != nil {
+		return "", err
+	}
+	resolvedMount, err := filepath.EvalSymlinks(mountPath)
+	if err != nil {
+		return "", fmt.Errorf("resolve cache mount path: %w", err)
+	}
+	if filepath.Clean(resolvedMount) != filepath.Clean(mountPath) {
+		return "", fmt.Errorf("cache mount %q contains a symlink", mountPath)
+	}
+	return mountPath, nil
+}
+
+func requireNoOpRealDirectory(path, label string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("inspect %s: %w", label, err)
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%s %q is not a regular directory", label, path)
+	}
+	return nil
 }
 
 func hashNoOpInputRoots(ctx context.Context, h hash.Hash, sourceRoot string, roots []string) (int64, int64, error) {
@@ -504,7 +714,16 @@ func (s *Service) validateNoOpSemantics(ctx context.Context) (time.Time, error) 
 	if err := checkJinjaTimeUse(ctx, s.cfg.SourceDir, siteConfig); err != nil {
 		return time.Time{}, err
 	}
-	if err := checkNoOpEmbedCache(ctx, s.cfg.SourceDir, s.cfg.CacheMount, siteConfig); err != nil {
+	needsEmbedCache := !embedsDisabled(siteConfig.Extra)
+	needsLinkAvatarCache := noOpHookEnabled(siteConfig, "link_avatars") && plugins.LinkAvatarsRequiresBuildTimeRender(siteConfig.Extra)
+	var cache *buildcache.Cache
+	if needsEmbedCache || needsLinkAvatarCache {
+		cache, err = s.loadNoOpBuildCache(noOpBuildCacheDir(s.cfg.SourceDir, s.cfg.CacheMount, siteConfig))
+		if err != nil {
+			return time.Time{}, fmt.Errorf("load build cache for no-op semantic checks: %w", err)
+		}
+	}
+	if err := checkNoOpEmbedCacheWithCache(ctx, s.cfg.SourceDir, siteConfig, cache); err != nil {
 		return time.Time{}, err
 	}
 	if noOpHookEnabled(siteConfig, "cdn_assets") {
@@ -512,8 +731,13 @@ func (s *Service) validateNoOpSemantics(ctx context.Context) (time.Time, error) 
 			return time.Time{}, err
 		}
 	}
-	if noOpHookEnabled(siteConfig, "link_avatars") {
-		if err := checkNoOpLinkAvatarCache(ctx, s.cfg.SourceDir, s.cfg.CacheMount, siteConfig); err != nil {
+	if needsLinkAvatarCache {
+		if err := checkNoOpLinkAvatarCacheWithCache(ctx, s.cfg.SourceDir, siteConfig, cache); err != nil {
+			return time.Time{}, err
+		}
+	}
+	if needsEmbedCache || needsLinkAvatarCache {
+		if err := s.verifyNoOpBuildCacheStable(noOpBuildCacheDir(s.cfg.SourceDir, s.cfg.CacheMount, siteConfig)); err != nil {
 			return time.Time{}, err
 		}
 	}
@@ -586,9 +810,9 @@ func validateNoOpContentPatterns(patterns []string) error {
 }
 
 func validateNoOpExternalInputs(siteConfig *models.Config, builderMermaidMode []string) error {
-	if noOpWellKnownTimeEnabled(siteConfig) {
-		return errors.New("the well-known time endpoint changes on every build")
-	}
+	// Build-time outputs such as .well-known/time are preserved by the
+	// no-op release check. Only inputs that can change independently of the
+	// captured source, configuration, and cache fingerprints need guards here.
 	if noOpTailwindBuildEnabled(siteConfig) {
 		return errors.New("tailwind builds use an external executable and cache that are not covered by no-op snapshots")
 	}
@@ -613,20 +837,30 @@ func validateNoOpExternalInputs(siteConfig *models.Config, builderMermaidMode []
 	return nil
 }
 
-func noOpWellKnownTimeEnabled(siteConfig *models.Config) bool {
-	if siteConfig == nil || !siteConfig.WellKnown.IsEnabled() {
-		return false
-	}
-	for _, entry := range siteConfig.WellKnown.AutoGenerateList() {
-		if strings.EqualFold(strings.TrimSpace(entry), "time") {
-			return true
-		}
-	}
-	return false
-}
-
 func (s *Service) noOpInputSnapshot(ctx context.Context) (noOpSnapshot, error) {
 	return s.captureNoOpSnapshot(ctx)
+}
+
+// noOpSnapshotChanges reports component names without exposing paths or digests.
+func noOpSnapshotChanges(before, after noOpSnapshot) string {
+	var changes []string
+	for _, component := range []struct{ name, before, after string }{
+		{"source", before.SourceFingerprint, after.SourceFingerprint},
+		{"inputs", before.InputFingerprint, after.InputFingerprint},
+		{"config", before.ConfigFingerprint, after.ConfigFingerprint},
+		{"builder", before.BuilderFingerprint, after.BuilderFingerprint},
+		{"environment", before.EnvironmentFingerprint, after.EnvironmentFingerprint},
+		{"image_encoders", before.EncoderFingerprint, after.EncoderFingerprint},
+		{"calendar_day", before.CalendarDay, after.CalendarDay},
+	} {
+		if component.before != component.after {
+			changes = append(changes, component.name)
+		}
+	}
+	if len(changes) == 0 {
+		return "other"
+	}
+	return strings.Join(changes, ",")
 }
 
 func (s *Service) saveNoOpBaseline(ctx context.Context, snapshot noOpSnapshot, releaseID string, now time.Time) error {
@@ -815,13 +1049,7 @@ func statNoOpReleasePaths(ctx context.Context, releasePath string, paths []strin
 		return nil, err
 	}
 	entries := make([]noOpReleaseIdentity, len(paths))
-	workers := runtime.GOMAXPROCS(0) * 2
-	if workers < 8 {
-		workers = 8
-	}
-	if workers > 32 {
-		workers = 32
-	}
+	workers := noOpReleaseStatWorkerCount()
 	jobs := make(chan int)
 	var wg sync.WaitGroup
 	var errorOnce sync.Once
@@ -887,7 +1115,7 @@ func statNoOpReleasePath(ctx context.Context, releaseRoot, path string) (noOpRel
 	return noOpReleaseIdentity{name: filepath.ToSlash(relative), info: info}, nil
 }
 
-func forEachNoOpContentFile(ctx context.Context, sourceDir string, siteConfig *models.Config, visit func(string, []byte) (bool, error)) error {
+func forEachNoOpContentPath(ctx context.Context, sourceDir string, siteConfig *models.Config, visit func(string) (bool, error)) error {
 	files, err := sourcegit.Command(ctx, sourceDir, "ls-files", "--cached", "--others", "--exclude-standard", "-z").Output()
 	if err != nil {
 		return fmt.Errorf("list content files for no-op verification: %w", err)
@@ -910,14 +1138,7 @@ func forEachNoOpContentFile(ctx context.Context, sourceDir string, siteConfig *m
 		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > 32<<20 {
 			return fmt.Errorf("content source %q is unsafe", name)
 		}
-		data, err := os.ReadFile(path)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf("read content source %q: %w", name, err)
-		}
-		done, err := visit(name, data)
+		done, err := visit(name)
 		if err != nil {
 			return err
 		}
@@ -926,6 +1147,93 @@ func forEachNoOpContentFile(ctx context.Context, sourceDir string, siteConfig *m
 		}
 	}
 	return nil
+}
+
+func forEachNoOpContentFile(ctx context.Context, sourceDir string, siteConfig *models.Config, visit func(string, []byte) (bool, error)) error {
+	return forEachNoOpContentPath(ctx, sourceDir, siteConfig, func(name string) (bool, error) {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		path := filepath.Join(sourceDir, filepath.FromSlash(name))
+		data, err := os.ReadFile(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("read content source %q: %w", name, err)
+		}
+		return visit(name, data)
+	})
+}
+
+func forEachNoOpContentFileConcurrent(ctx context.Context, sourceDir string, siteConfig *models.Config, workerCount int, visit func(string, []byte) error) error {
+	if workerCount < 1 {
+		workerCount = 1
+	}
+	scanCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	jobs := make(chan string)
+	var wg sync.WaitGroup
+	var errorOnce sync.Once
+	var firstErr error
+	setError := func(err error) {
+		if err != nil {
+			errorOnce.Do(func() {
+				firstErr = err
+				cancel()
+			})
+		}
+	}
+	for worker := 0; worker < workerCount; worker++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-scanCtx.Done():
+					return
+				case name, ok := <-jobs:
+					if !ok {
+						return
+					}
+					if err := scanCtx.Err(); err != nil {
+						setError(err)
+						return
+					}
+					path := filepath.Join(sourceDir, filepath.FromSlash(name))
+					data, err := os.ReadFile(path)
+					if errors.Is(err, fs.ErrNotExist) {
+						continue
+					}
+					if err != nil {
+						setError(fmt.Errorf("read content source %q: %w", name, err))
+						return
+					}
+					if err := visit(name, data); err != nil {
+						setError(err)
+						return
+					}
+				}
+			}
+		}()
+	}
+	pathErr := forEachNoOpContentPath(scanCtx, sourceDir, siteConfig, func(name string) (bool, error) {
+		select {
+		case <-scanCtx.Done():
+			return false, scanCtx.Err()
+		case jobs <- name:
+			return false, nil
+		}
+	})
+	close(jobs)
+	wg.Wait()
+	if firstErr != nil {
+		return firstErr
+	}
+	if pathErr != nil {
+		return pathErr
+	}
+	return ctx.Err()
 }
 
 func isNoOpContentFile(siteConfig *models.Config, name string) bool {
@@ -1013,8 +1321,18 @@ func checkNoOpEmbedCache(ctx context.Context, sourceDir, cacheMount string, site
 	if err != nil {
 		return fmt.Errorf("load build cache for embed verification: %w", err)
 	}
-	return forEachNoOpContentFile(ctx, sourceDir, siteConfig, func(name string, data []byte) (bool, error) {
-		return false, checkNoOpEmbedCacheEntry(name, data, cache, siteConfig)
+	return checkNoOpEmbedCacheWithCache(ctx, sourceDir, siteConfig, cache)
+}
+
+func checkNoOpEmbedCacheWithCache(ctx context.Context, sourceDir string, siteConfig *models.Config, cache *buildcache.Cache) error {
+	if siteConfig == nil || embedsDisabled(siteConfig.Extra) {
+		return nil
+	}
+	if cache == nil {
+		return errors.New("build cache snapshot is unavailable for embed verification")
+	}
+	return forEachNoOpContentFileConcurrent(ctx, sourceDir, siteConfig, noOpStatWorkerCount(), func(name string, data []byte) error {
+		return checkNoOpEmbedCacheEntry(name, data, cache, siteConfig)
 	})
 }
 
@@ -1129,36 +1447,98 @@ func checkNoOpLinkAvatarCache(ctx context.Context, sourceDir, cacheMount string,
 	if err != nil {
 		return fmt.Errorf("load build cache for link-avatar verification: %w", err)
 	}
-	return forEachNoOpContentFile(ctx, sourceDir, siteConfig, func(name string, data []byte) (bool, error) {
-		return false, checkNoOpLinkAvatarCacheEntry(name, data, cache, siteConfig)
+	return checkNoOpLinkAvatarCacheWithCache(ctx, sourceDir, siteConfig, cache)
+}
+
+func checkNoOpLinkAvatarCacheWithCache(ctx context.Context, sourceDir string, siteConfig *models.Config, cache *buildcache.Cache) error {
+	if siteConfig == nil || !plugins.LinkAvatarsRequiresBuildTimeRender(siteConfig.Extra) {
+		return nil
+	}
+	if cache == nil {
+		return errors.New("build cache snapshot is unavailable for link-avatar verification")
+	}
+	return forEachNoOpContentPath(ctx, sourceDir, siteConfig, func(name string) (bool, error) {
+		return false, checkNoOpLinkAvatarCacheEntry(name, cache)
 	})
 }
 
-func checkNoOpLinkAvatarCacheEntry(name string, data []byte, cache *buildcache.Cache, siteConfig *models.Config) error {
-	post, err := plugins.ParsePostFromContentWithConfig(filepath.ToSlash(name), string(data), siteConfig)
+func (s *Service) loadNoOpBuildCache(cacheDir string) (*buildcache.Cache, error) {
+	cacheDir = filepath.Clean(cacheDir)
+	cachePath := filepath.Join(cacheDir, buildcache.CacheFileName)
+	s.noOpBuildCacheMu.Lock()
+	defer s.noOpBuildCacheMu.Unlock()
+
+	info, err := os.Lstat(cachePath)
+	if errors.Is(err, fs.ErrNotExist) {
+		if s.noOpBuildCache != nil && s.noOpBuildCache.path == cachePath && s.noOpBuildCache.identity == "" {
+			return s.noOpBuildCache.cache, nil
+		}
+		cache := buildcache.New(cacheDir)
+		s.noOpBuildCache = &noOpBuildCacheState{path: cachePath, cache: cache}
+		return cache, nil
+	}
 	if err != nil {
-		return fmt.Errorf("load link-avatar source %q: %w", name, err)
+		return nil, err
 	}
-	if post.Skip || (strings.TrimSpace(post.Content) == "" && !noOpPostHasLink(post)) {
-		return nil
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("build cache file is not a regular file")
 	}
-	cached := cache.GetCachedPost(post.Path)
-	if cached == nil || cached.LinkAvatarsHash == "" || cached.LinkAvatarsHTML == "" {
-		return fmt.Errorf("link-avatar transform cache is missing for %q", name)
+	identity := noOpCacheFileIdentity(info)
+	if identity == "" {
+		return nil, errors.New("build cache file identity is unavailable")
+	}
+	if s.noOpBuildCache != nil && s.noOpBuildCache.path == cachePath && s.noOpBuildCache.identity == identity {
+		return s.noOpBuildCache.cache, nil
+	}
+	cache, err := buildcache.Load(cacheDir)
+	if err != nil {
+		return nil, err
+	}
+	after, err := os.Lstat(cachePath)
+	if err != nil || !after.Mode().IsRegular() || after.Mode()&os.ModeSymlink != 0 || noOpCacheFileIdentity(after) != identity {
+		return nil, errors.New("build cache changed during no-op baseline validation")
+	}
+	s.noOpBuildCache = &noOpBuildCacheState{path: cachePath, identity: identity, cache: cache}
+	return cache, nil
+}
+
+func (s *Service) verifyNoOpBuildCacheStable(cacheDir string) error {
+	cachePath := filepath.Join(filepath.Clean(cacheDir), buildcache.CacheFileName)
+	s.noOpBuildCacheMu.Lock()
+	defer s.noOpBuildCacheMu.Unlock()
+	state := s.noOpBuildCache
+	if state == nil || state.path != cachePath {
+		return errors.New("build cache snapshot is unavailable after no-op validation")
+	}
+	info, err := os.Lstat(cachePath)
+	if state.identity == "" {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return errors.New("build cache changed during no-op baseline validation")
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || noOpCacheFileIdentity(info) != state.identity {
+		return errors.New("build cache changed during no-op baseline validation")
 	}
 	return nil
 }
 
-func noOpPostHasLink(post *models.Post) bool {
-	if post == nil {
-		return false
+func noOpCacheFileIdentity(info fs.FileInfo) string {
+	identity := fileidentity.Read(info)
+	if identity.Inode == 0 {
+		return ""
 	}
-	for _, key := range []string{"link", "url"} {
-		if value, ok := post.Get(key).(string); ok && strings.TrimSpace(value) != "" {
-			return true
-		}
+	return fmt.Sprintf("%d:%d:%d:%d:%d:%d", identity.Device, identity.Inode, identity.Size, identity.Mode, identity.Modified, identity.Changed)
+}
+
+func checkNoOpLinkAvatarCacheEntry(name string, cache *buildcache.Cache) error {
+	cached := cache.GetCachedPost(filepath.ToSlash(name))
+	emptyArticleHash := buildcache.ContentHash("")
+	if cached == nil || cached.LinkAvatarsHash == "" ||
+		(cached.LinkAvatarsHTML == "") != (cached.LinkAvatarsHash == emptyArticleHash) {
+		return fmt.Errorf("link-avatar transform cache is missing for %q", name)
 	}
-	return false
+	return nil
 }
 
 func embedsDisabled(extra map[string]any) bool {
@@ -1191,10 +1571,6 @@ func noOpBuildCacheDir(sourceDir, cacheMount string, siteConfig *models.Config) 
 		return filepath.Join(sourceDir, cacheMount, "build")
 	}
 	return filepath.Join(sourceDir, ".markata")
-}
-
-func noOpBuildCacheFile(sourceDir, cacheMount string, siteConfig *models.Config) string {
-	return filepath.Join(noOpBuildCacheDir(sourceDir, cacheMount, siteConfig), buildcache.CacheFileName)
 }
 
 func noOpMetadataString(metadata map[string]any, key string) string {
@@ -1301,7 +1677,7 @@ func writePrivateAtomic(path string, data []byte) error {
 	return os.Rename(tmp, path)
 }
 
-func noOpInputRoots(sourceDir, configPath, cacheMount string, siteConfig *models.Config) []string {
+func noOpInputRoots(sourceDir, configPath string, siteConfig *models.Config) []string {
 	seen := make(map[string]struct{})
 	var dirs []string
 	add := func(value string) {
@@ -1325,7 +1701,6 @@ func noOpInputRoots(sourceDir, configPath, cacheMount string, siteConfig *models
 	for _, path := range siteConfig.ExternalCacheDirs() {
 		add(path)
 	}
-	add(noOpBuildCacheFile(sourceDir, cacheMount, siteConfig))
 	mentionsConfig := noOpMentionsConfig(siteConfig)
 	add(mentionsConfig.GetCacheDir())
 	if siteConfig.Extra != nil {
@@ -1573,7 +1948,17 @@ func noOpExternalMermaidRenderer(siteConfig *models.Config, builderModes []strin
 	if len(builderModes) > 0 && strings.TrimSpace(builderModes[0]) != "" {
 		mode = strings.TrimSpace(builderModes[0])
 	}
-	return !strings.EqualFold(mode, "go")
+	// Go mode renders deterministic SVGs in-process. Client mode only keeps
+	// the Mermaid source in the page for the browser script, so its build-time
+	// output is also deterministic and covered by the source/config snapshots.
+	// CLI and Chromium modes depend on external renderers whose output is not
+	// covered by the no-op fingerprints.
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "go", "client":
+		return false
+	default:
+		return true
+	}
 }
 
 func noOpExternalExcalidrawRenderer(siteConfig *models.Config) bool {
@@ -1613,6 +1998,10 @@ func extraStringField(value any, name string) string {
 }
 
 func hashNoOpTree(ctx context.Context, h hash.Hash, root string, entryCount *int64) error {
+	return hashNoOpTreeWithWorkers(ctx, h, root, entryCount, noOpStatWorkerCount())
+}
+
+func hashNoOpTreeWithWorkers(ctx context.Context, h hash.Hash, root string, entryCount *int64, workers int) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -1638,7 +2027,8 @@ func hashNoOpTree(ctx context.Context, h hash.Hash, root string, entryCount *int
 	if err := writeNoOpIdentity(h, "input-dir", root, info); err != nil {
 		return err
 	}
-	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+	paths := make([]noOpPathIdentity, 0)
+	err = filepath.WalkDir(root, func(path string, _ fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -1653,22 +2043,112 @@ func hashNoOpTree(ctx context.Context, h hash.Hash, root string, entryCount *int
 		if entryCount != nil {
 			*entryCount++
 		}
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		if err := writeNoOpIdentity(h, "input-entry", filepath.ToSlash(strings.TrimPrefix(path, root+string(os.PathSeparator))), info); err != nil {
-			return err
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("no-op input %q contains a symlink", path)
-		}
+		paths = append(paths, noOpPathIdentity{
+			path: path,
+			name: filepath.ToSlash(strings.TrimPrefix(path, root+string(os.PathSeparator))),
+		})
 		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("walk no-op cache %q: %w", root, err)
 	}
+	if err := statNoOpPathsWithWorkers(ctx, paths, workers); err != nil {
+		return fmt.Errorf("walk no-op cache %q: %w", root, err)
+	}
+	for _, path := range paths {
+		if err := writeNoOpIdentity(h, "input-entry", path.name, path.info); err != nil {
+			return err
+		}
+		if path.info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("no-op input %q contains a symlink", path.path)
+		}
+	}
 	return nil
+}
+
+type noOpPathIdentity struct {
+	path string
+	name string
+	info fs.FileInfo
+}
+
+func noOpStatWorkerCount() int {
+	// Four workers performed best on the production source volume. Larger pools
+	// increased latency there, even when the container had more available CPUs.
+	return 4
+}
+
+func noOpReleaseStatWorkerCount() int {
+	workers := runtime.GOMAXPROCS(0) * 2
+	if workers < 8 {
+		workers = 8
+	}
+	if workers > 32 {
+		workers = 32
+	}
+	return workers
+}
+
+func statNoOpPaths(ctx context.Context, paths []noOpPathIdentity) error {
+	return statNoOpPathsWithWorkers(ctx, paths, noOpStatWorkerCount())
+}
+
+func statNoOpPathsWithWorkers(ctx context.Context, paths []noOpPathIdentity, workers int) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > len(paths) {
+		workers = len(paths)
+	}
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	var errorOnce sync.Once
+	var firstErr error
+	setError := func(err error) {
+		if err != nil {
+			errorOnce.Do(func() { firstErr = err })
+		}
+	}
+	for worker := 0; worker < workers; worker++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for index := range jobs {
+				if err := ctx.Err(); err != nil {
+					setError(err)
+					continue
+				}
+				info, err := os.Lstat(paths[index].path)
+				if err != nil {
+					setError(err)
+					continue
+				}
+				paths[index].info = info
+			}
+		}()
+	}
+	for index := range paths {
+		select {
+		case <-ctx.Done():
+			setError(ctx.Err())
+			close(jobs)
+			wg.Wait()
+			return firstErr
+		case jobs <- index:
+		}
+	}
+	close(jobs)
+	wg.Wait()
+	if firstErr != nil {
+		return firstErr
+	}
+	return ctx.Err()
 }
 
 func writeNoOpIdentity(h hash.Hash, label, name string, info fs.FileInfo) error {

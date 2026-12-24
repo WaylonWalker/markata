@@ -44,10 +44,10 @@ url = "https://example.com"
 # =============================================================================
 # FEED DEFAULTS
 # =============================================================================
-[markata-go.feeds.defaults]
+[markata-go.feed_defaults]
 items_per_page = 10
 
-[markata-go.feeds.defaults.formats]
+[markata-go.feed_defaults.formats]
 html = true
 rss = true
 
@@ -901,7 +901,7 @@ For sites with 1000+ posts:
 
 1. **Limit feed items:**
    ```toml
-   [markata-go.feeds.syndication]
+   [markata-go.feed_defaults.syndication]
    max_items = 50    # Don't include all posts in RSS/Atom
    ```
 

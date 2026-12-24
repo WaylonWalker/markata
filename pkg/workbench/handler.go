@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -33,6 +32,7 @@ import (
 	"github.com/WaylonWalker/markata/pkg/lsp"
 	"github.com/WaylonWalker/markata/pkg/models"
 	"github.com/WaylonWalker/markata/pkg/plugins"
+	"github.com/WaylonWalker/markata/pkg/prose"
 	"github.com/WaylonWalker/markata/pkg/visualizations"
 )
 
@@ -51,9 +51,6 @@ const (
 	workbenchLightMode          = "light"
 	workbenchDarkMode           = "dark"
 )
-
-//go:embed web
-var web embed.FS
 
 const maxSource = 200000
 
@@ -126,6 +123,8 @@ type Handler struct {
 	hostedAuth         *hostedAuth
 	gitPublisher       GitPublisher
 	dropperUploader    DropperUploader
+	// publishSyncTimeouts overrides sync phase budgets; zero uses defaults.
+	publishSyncTimeouts publishSyncTimeouts
 }
 
 // New builds immutable appearance assets once. Reuse the handler for all requests.
@@ -350,6 +349,26 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		serve(w, r, "favicon.ico", data)
+	case r.URL.Path == "/workspace/model":
+		// Only the authenticated parent editor may fetch workspace model bytes.
+		// No wildcard CORS: the isolated preview uses a parent-mediated bridge.
+		reader, ok := h.workspace.(interface {
+			ReadModel(string) ([]byte, error)
+		})
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		name := r.URL.Query().Get("path")
+		data, err := reader.ReadModel(name)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", "attachment")
+		http.ServeContent(w, r, path.Base(name), time.Time{}, bytes.NewReader(data))
 	case strings.HasPrefix(r.URL.Path, "/images/"):
 		// Inline gallery Markdown uses /images/... while the cover image is
 		// rendered through /workspace/image. Both must use the same contained
@@ -535,23 +554,31 @@ func (h *Handler) prepareRender(r *http.Request, req *renderRequest) (*renderRes
 	markdown := renderWorkbenchEmbeds(*req.Markdown, index, h.root)
 	markdown = renderWorkbenchWikilinks(markdown, index)
 	markdown, sourceAnchors := markSourceContainers(markdown)
-	frontmatterPreview := renderFrontmatterPreview(frontmatterSource(req), markdown)
+	frontmatterPreview := h.renderSiteFrontmatterPreview(frontmatterSource(req), markdown, req.SourcePath)
 	// Index revisions change while the first preview is open. Plain Markdown
 	// has no workspace references, so an index update does not invalidate it.
 	if !strings.Contains(*req.Markdown, "[[") && !strings.Contains(*req.Markdown, "![embed](") {
 		revision = 0
 	}
-	cacheKey := fmt.Sprintf("%d\x00%s", revision, markdown)
+	cacheKey := fmt.Sprintf("%d\x00%s\x00%s", revision, req.KubernetesLabs, markdown)
 	result := h.lastResult
 	cached := result != nil && h.lastSource == cacheKey
 	if !cached {
 		var err error
-		result, err = h.renderer.Render(markdown)
+		renderer := h.renderer
+		if req.KubernetesLabs != "" && req.KubernetesLabs != "off" {
+			renderer = plugins.NewStandaloneRenderer(plugins.StandaloneOptions{
+				Config: h.siteConfig, Unsafe: true, AssetBase: "/appearance", MermaidMode: "client",
+				KubernetesLabs: req.KubernetesLabs, InlineAssets: req.KubernetesLabs == "interactive",
+			})
+		}
+		result, err = renderer.Render(markdown)
 		if err != nil {
 			return nil, err
 		}
 		for _, asset := range result.Assets {
-			if !strings.HasPrefix(asset.ID, "generated-") && asset.Content != "" {
+			if !strings.HasPrefix(asset.ID, "generated-") && asset.Content != "" &&
+				!strings.HasPrefix(asset.ID, "assets/kubernetes-lab/") {
 				h.assets[asset.ID] = []byte(asset.Content)
 			}
 		}
@@ -581,8 +608,10 @@ func frontmatterSource(req *renderRequest) string {
 type renderRequest struct {
 	Markdown          *string           `json:"markdown"`
 	FrontmatterSource *string           `json:"frontmatter_source,omitempty"`
+	SourcePath        string            `json:"source_path,omitempty"`
 	Appearance        map[string]string `json:"appearance"`
 	IncludeDocument   *bool             `json:"include_document"`
+	KubernetesLabs    string            `json:"kubernetes_labs,omitempty"`
 }
 
 // renderResponse matches the Python reference's full-document/fragment contract.
@@ -738,6 +767,11 @@ func (h *Handler) decodeRequest(w http.ResponseWriter, r *http.Request) *renderR
 		fail(w, 400, "markdown must be a string")
 		return nil
 	}
+	if req.KubernetesLabs != "" && req.KubernetesLabs != "off" &&
+		req.KubernetesLabs != "static" && req.KubernetesLabs != "interactive" {
+		fail(w, 400, "kubernetes_labs must be off, static, or interactive")
+		return nil
+	}
 	if len(*req.Markdown) > maxSource {
 		fail(w, 413, "document exceeds 200000 UTF-8 bytes")
 		return nil
@@ -808,19 +842,71 @@ func dataStylesheetLink(css []byte) string {
 	return `<link rel="stylesheet" href="data:text/css;base64,` + base64.StdEncoding.EncodeToString(css) + `">`
 }
 
+// serveProseIgnoreRule is the only persistence bridge for web prose ignores.
+// It never accepts a filesystem path or arbitrary configuration mutation.
+func (h *Handler) serveProseIgnoreRule(w http.ResponseWriter, r *http.Request) {
+	if !h.sameOriginWorkspaceMutation(r) {
+		fail(w, http.StatusForbidden, "same-origin workspace writes are required")
+		return
+	}
+	if r.Header.Get("Content-Type") != "application/json" {
+		fail(w, http.StatusUnsupportedMediaType, "send Content-Type: application/json")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	var req struct {
+		Rule   string `json:"rule"`
+		Phrase string `json:"phrase,omitempty"`
+	}
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil {
+		fail(w, http.StatusBadRequest, "invalid prose ignore request")
+		return
+	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		fail(w, http.StatusBadRequest, "expected one prose ignore request")
+		return
+	}
+	if !prose.KnownRule(req.Rule) || (req.Phrase != "" && !prose.ValidPhrase(req.Rule, req.Phrase)) {
+		fail(w, http.StatusBadRequest, "unknown prose rule or invalid phrase")
+		return
+	}
+	h.workspaceWriteMu.Lock()
+	defer h.workspaceWriteMu.Unlock()
+	// Site root is server-owned; clients cannot pick paths outside it.
+	var err error
+	if req.Phrase == "" {
+		_, err = prose.IgnoreRuleAtRoot(h.root, req.Rule)
+	} else {
+		_, err = prose.IgnorePhraseAtRoot(h.root, req.Rule, req.Phrase)
+	}
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, "could not save prose preference")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if _, err := io.WriteString(w, "{\"ok\":true}"); err != nil {
+		return
+	}
+}
+
 func isWorkspaceRoute(routePath, method string) bool {
 	switch {
 	case routePath == "/workspace" || routePath == "/workspace/templates" || routePath == "/workspace/content-number" || routePath == "/workspace/image" || routePath == "/workspace/index-status" || routePath == "/workspace/changes":
 		return method == http.MethodGet
 	case routePath == "/workspace/new-post" || routePath == "/workspace/dropper-upload":
 		return method == http.MethodPost
-	case routePath == "/workspace/link-metadata":
+	case routePath == "/workspace/link-metadata" || routePath == "/workspace/prose/ignore-rule" ||
+		routePath == "/workspace/prose/dictionary/add":
 		return method == http.MethodPost
 	case routePath == "/workspace/template-settings":
 		return method == http.MethodPost
 	case routePath == "/workspace/file":
 		return method == http.MethodGet || method == http.MethodPut || method == http.MethodPost
-	case routePath == "/workspace/publish/commit" || routePath == "/workspace/publish/push" || routePath == "/workspace/publish/discard":
+	case routePath == "/workspace/publish/commit" || routePath == "/workspace/publish/push" || routePath == "/workspace/publish/discard" || routePath == "/workspace/publish/sync" || routePath == "/workspace/publish/isolated":
 		return method == http.MethodPost
 	case routePath == "/workspace/publish/deployment" || routePath == "/workspace/publish/review" || routePath == "/workspace/publish/readiness":
 		return method == http.MethodGet
@@ -955,6 +1041,14 @@ func (h *Handler) serveWorkspace(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/workspace/dropper-upload" {
 		h.serveWorkspaceDropperUpload(w, r)
+		return
+	}
+	if r.URL.Path == "/workspace/prose/ignore-rule" {
+		h.serveProseIgnoreRule(w, r)
+		return
+	}
+	if r.URL.Path == "/workspace/prose/dictionary/add" {
+		h.serveProseDictionaryAdd(w, r)
 		return
 	}
 	if r.URL.Path == "/workspace/new-post" {
@@ -1188,8 +1282,26 @@ func (h *Handler) serveWorkspace(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
+	if h.hostedAuth != nil && (r.URL.Path == "/workspace/publish/commit" ||
+		r.URL.Path == "/workspace/publish/push" ||
+		r.URL.Path == "/workspace/publish/sync") {
+		fail(w, http.StatusForbidden, "hosted editor publishes directly to origin; refresh and use Publish post")
+		return
+	}
 	if r.URL.Path == "/workspace/publish/commit" {
+		h.workspaceWriteMu.Lock()
+		defer h.workspaceWriteMu.Unlock()
 		h.servePublishCommit(w, r)
+		return
+	}
+	if r.URL.Path == "/workspace/publish/isolated" {
+		h.servePublishIsolated(w, r)
+		return
+	}
+	if r.URL.Path == "/workspace/publish/sync" {
+		h.workspaceWriteMu.Lock()
+		defer h.workspaceWriteMu.Unlock()
+		h.servePublishSync(w, r)
 		return
 	}
 	if r.URL.Path == "/workspace/publish/discard" {

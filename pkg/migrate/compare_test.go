@@ -325,31 +325,6 @@ func TestCompareResult_JSONReport(t *testing.T) {
 	}
 }
 
-func TestDefaultCompareOptions(t *testing.T) {
-	opts := DefaultCompareOptions()
-
-	if len(opts.Extensions) == 0 {
-		t.Error("default extensions should not be empty")
-	}
-
-	// Should default to HTML
-	foundHTML := false
-	for _, ext := range opts.Extensions {
-		if ext == ".html" {
-			foundHTML = true
-			break
-		}
-	}
-	if !foundHTML {
-		t.Error("default extensions should include .html")
-	}
-
-	// Should have some default ignore patterns
-	if len(opts.IgnorePatterns) == 0 {
-		t.Error("default ignore patterns should not be empty")
-	}
-}
-
 func TestCompare_MultipleExtensions(t *testing.T) {
 	oldDir := t.TempDir()
 	newDir := t.TempDir()

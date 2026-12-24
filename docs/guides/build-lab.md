@@ -10,6 +10,22 @@ tags:
 ---
 
 
+Compare clean and incremental Markata-Go builds between a **baseline** and **candidate** binary in deterministic, isolated workspaces with full output manifests and correctness checks.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to run a smoke comparison, author a scenario file, interpret failures and output classes, and understand Build Lab's isolation and environment pinning.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Running Comparisons | Smoke comparison, writing a scenario file | [Run a smoke comparison](#run-a-smoke-comparison) · [Use a scenario file](#use-a-scenario-file) |
+| Interpreting Results | Reading failures, output classes, isolation and environment pinning | [Read failures correctly](#read-failures-correctly) · [Output classes](#output-classes) · [Isolation and environment](#isolation-and-environment) |
+
+:::
+
 Build Lab compares a baseline binary with a candidate binary. It runs each
 build in an isolated temporary workspace and records output manifests and
 correctness checks. It runs ordinary `markata-go build` commands. It does not
@@ -159,7 +175,10 @@ on-demand production-output check. Choose *Actions → Build Lab characterizatio
 itself** (not a second runner) to compare isolated baseline, incremental,
 and repeated clean production builds of `examples/editor-site`.
 
-The workflow deliberately uses neither `--fast` nor a volatile-path exemption.
+The workflow does not use `--fast`. It exempts only two volatile paths, the
+same ones the Build Lab integration tests exempt: `.well-known/time` (the
+build timestamp) and `.markata/diagnostics.json` (build diagnostics that
+record when the build ran). Every other output file must match byte for byte.
 The resulting `buildlab-repro.json` artifact records the fixture digest,
 binary SHA-256, execution environment, per-checkpoint output equality, and
 clean/repeat/incremental timings. A separate standard-library parser checks

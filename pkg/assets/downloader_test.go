@@ -29,7 +29,13 @@ func TestNewDownloader(t *testing.T) {
 }
 
 func TestRegistry_IncludesWebAwesomeArchive(t *testing.T) {
-	asset := GetAsset("webawesome")
+	var asset *Asset
+	for _, candidate := range Registry() {
+		if candidate.Name == "webawesome" {
+			asset = &candidate
+			break
+		}
+	}
 	if asset == nil {
 		t.Fatal("expected webawesome asset in default registry")
 	}
