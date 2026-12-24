@@ -9,6 +9,22 @@ tags:
   - markdown
 ---
 
+Launch or embed markata-go's built-in **live Markdown editor** (`markata editor --workspace ./docs`) with side-by-side preview, language assistance, frontmatter editing, command palette, and git review.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to start `markata editor`, use language assistance and page-property forms, embed the Go HTTP handler in your own server, call the Render API, benchmark persistent preview updates, and review changes before publishing.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Editing & Features | Quick start, language assistance, editing page properties, command palette, git review | [Language assistance](#language-assistance) · [Edit page properties](#edit-page-properties) · [Command palette and Markdown commands](#command-palette-and-markdown-commands) · [Review changes before publishing (experimental)](#review-changes-before-publishing-experimental) |
+| Embedding & API | Embedding the Go handler, Render API, persistent preview checks, server benchmarks | [Embed the handler](#embed-the-handler) · [Render API](#render-api) · [Check persistent preview updates](#check-persistent-preview-updates) · [Benchmark the server](#benchmark-the-server) |
+
+:::
+
 Run the shipped Go editor command:
 
 ```bash

@@ -9,18 +9,81 @@ tags:
   - reference
 ---
 
-## Configuration
+Configure your site in `markata-go.toml` (or YAML/JSON), split large configs with `include`, override values per environment with `--merge-config` or `MARKATA_GO_*`, and preview changes live while running `markata-go serve`.
 
-markata-go uses a flexible configuration system that supports multiple file formats, environment variable overrides, and intelligent merging from multiple sources.
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to configure every `[markata-go]` setting and plugin table, understand file discovery and merge precedence, validate and inspect resolved values from the CLI, or preview and **Bake** edits live from the `serve` settings sidebar.
 
-## Chart data disclosures
+## Quick Start
 
-`[markata-go.chartjs] data_display = "open"` keeps chart data expanded before
-JavaScript initializes (the default). Set it to `"collapsed"` for a compact
-initial view. Per-chart top-level JSON `data_display` overrides this default.
-The summary stays usable without JavaScript. See
-[chart figures and fallbacks](markdown-chart-fallback.md) for titles, captions,
-and examples.
+Start with a minimal `markata-go.toml` in your project root:
+
+```toml
+[markata-go]
+title = "My Site"
+description = "A site built with markata-go"
+url = "https://example.com"
+output_dir = "public"
+
+[markata-go.glob]
+patterns = ["pages/**/*.md", "posts/**/*.md"]
+use_gitignore = true
+
+[markata-go.theme]
+palette = "catppuccin-mocha"
+```
+
+::: md-grid {data-columns="3" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-sliders-horizontal: Edit live while serving
+
+Press `Alt+,` during `markata-go serve` to preview any setting and **Bake** diffs back to config.
+
+[Edit settings while serving](#edit-settings-while-serving)
+
+::::
+
+:::: md-card
+
+### :lucide-check-circle: Validate & inspect
+
+Run `markata-go config validate` for typo suggestions and `config show` for annotated sources.
+
+[Configuration CLI commands](#configuration-cli-commands)
+
+::::
+
+:::: md-card
+
+### :lucide-layers: Compose & override
+
+Split configs with `include = [...]`, layer `-m` files, or override in CI with `MARKATA_GO_*`.
+
+[Compose config files](#compose-config-files)
+
+::::
+
+:::
+
+## Jump to a Section
+
+Filter this table to jump straight to any configuration topic:
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Workflows | `include` files, live serve settings sidebar, `--site-dir`, validation & typo hints | [Compose Config Files](#compose-config-files) · [Edit Settings While Serving](#edit-settings-while-serving) · [CLI Commands](#configuration-cli-commands) |
+| Formats & Merging | File discovery order, TOML/YAML/JSON, `--merge-config`, `MARKATA_GO_*` env vars, precedence | [Supported Formats](#supported-formats) · [Environment Variable Overrides](#environment-variable-overrides) · [Configuration Merging](#configuration-merging) |
+| Core & Discovery | `[markata-go]`, `[markata-go.glob]`, `templates`, error pages, resource hints, diagnostics | [Core Settings](#core-settings-markata-go) · [Glob Settings](#glob-settings-markata-goglob) |
+| Theme, Layout & UI | `[markata-go.theme]`, aesthetics, `layout`, `sidebar`, `header`, `footer_layout`, `nav`, `components`, `tailwind`, CSS purge/bundle | [Theme Settings](#theme-settings-markata-gotheme) · [Layout System](#layout-system-markata-golayout) · [Sidebar Configuration](#sidebar-configuration-markata-gosidebar) |
+| Markdown, Media & Diagrams | `[markata-go.markdown]`, `toc`, `chartjs`, `mermaid`, `excalidraw`, `embeds`, `external_link_hover`, `images`, `image_optimization`, `md_video` | [Markdown Settings](#markdown-settings-markata-gomarkdown) · [Mermaid Settings](#mermaid-settings-markata-gomermaid) · [Image Library](#image-library) |
+| Feeds, Search & Metadata | `feeds`, `feed_defaults`, `series`, `search`, `seo`, `head`, `authors`, `blogroll`, `content_index`, `post_formats`, `llms_txt`, `well_known` | [Feed Defaults](#feed-defaults-markata-gofeed_defaults) · [Search Settings](#search-settings-search) · [Authors Configuration](#authors-configuration) |
+| Security, Assets & Patterns | `[encryption]`, `css_minify`, `js_minify`, IndieWeb, Python docs, starter patterns, complete example | [Encryption Settings](#encryption-settings) · [CSS and JS Minification](#css-and-js-minification) · [Common Configuration Patterns](#common-configuration-patterns) |
+
+:::
 
 ## Compose Config Files
 
@@ -226,6 +289,10 @@ discovery, relative config flags, templates, content files, and caches.
 | `.yaml`, `.yml` | YAML | Good for complex structures |
 | `.json` | JSON | Strict, good for programmatic generation |
 
+::: md-tabs {data-label="Config format" style="boxed"}
+
+:::: md-tab {label="TOML (Recommended)"}
+
 ### TOML Example (Recommended)
 
 ```toml
@@ -242,6 +309,10 @@ use_gitignore = true
 [markata-go.markdown]
 extensions = ["tables", "strikethrough", "tasklist"]
 ```
+
+::::
+
+:::: md-tab {label="YAML"}
 
 ### YAML Example
 
@@ -265,6 +336,10 @@ markata-go:
       - tasklist
 ```
 
+::::
+
+:::: md-tab {label="JSON"}
+
 ### JSON Example
 
 ```json
@@ -284,6 +359,10 @@ markata-go:
   }
 }
 ```
+
+::::
+
+:::
 
 ## Configuration Namespacing
 
@@ -2667,22 +2746,14 @@ markata-go config init --force
 
 ## Configuration Merging
 
-markata-go merges configuration from multiple sources in order of increasing precedence:
+markata-go merges configuration from multiple sources in order of increasing precedence (later sources override earlier sources; nested objects are deep merged; arrays replace rather than append):
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                    CONFIGURATION RESOLUTION                          │
-├─────────────────────────────────────────────────────────────────────┤
-│  1. Built-in defaults                                                │
-│  2. User config file (~/.config/markata-go/config.toml)             │
-│  3. Local config file (./markata-go.toml)                           │
-│  4. Environment variables (MARKATA_GO_*)                            │
-│  5. CLI arguments (--output-dir, --config, etc.)                    │
-│                                                                      │
-│  Later sources OVERRIDE earlier sources                              │
-│  Nested objects are DEEP MERGED                                     │
-│  Arrays REPLACE (not append)                                        │
-└─────────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+    A[1. Built-in defaults] --> B[2. User config<br/>~/.config/markata-go/config.toml]
+    B --> C[3. Local config<br/>./markata-go.toml]
+    C --> D[4. Environment variables<br/>MARKATA_GO_*]
+    D --> E[5. CLI arguments<br/>--output-dir, --config]
 ```
 
 ### Merge Behavior
@@ -2898,134 +2969,140 @@ MARKATA_GO_ENCRYPTION_MIN_PASSWORD_LENGTH=20
 
 ## Complete Configuration Example
 
-Here's a comprehensive example showing all available options:
+Expand below for a comprehensive example showing all available options:
 
-```toml
-[markata-go]
-# Site metadata
-title = "My Awesome Blog"
-description = "A blog about technology and life"
-url = "https://example.com"
-author = "Jane Doe"
-language = "en"
-author_url = "https://example.com/about/"
-managing_editor = "editor@example.com (Jane Doe)"
-webmaster = "webmaster@example.com (Jane Doe)"
-copyright = "Copyright 2026 Jane Doe"
+??? example "Complete `markata-go.toml` example"
 
-# Directory configuration
-output_dir = "public"
-templates_dir = "templates"
-assets_dir = "static"
+    ```toml
+    [markata-go]
+    # Site metadata
+    title = "My Awesome Blog"
+    description = "A blog about technology and life"
+    url = "https://example.com"
+    author = "Jane Doe"
+    language = "en"
+    author_url = "https://example.com/about/"
+    managing_editor = "editor@example.com (Jane Doe)"
+    webmaster = "webmaster@example.com (Jane Doe)"
+    copyright = "Copyright 2026 Jane Doe"
 
-# Plugin configuration
-hooks = ["default"]
-disabled_hooks = []
+    # Directory configuration
+    output_dir = "public"
+    templates_dir = "templates"
+    assets_dir = "static"
 
-# Performance
-concurrency = 0  # Auto-detect
+    # Plugin configuration
+    hooks = ["default"]
+    disabled_hooks = []
 
-# Content discovery
-[markata-go.glob]
-patterns = [
-    "posts/**/*.md",
-    "pages/*.md",
-    "docs/**/*.md"
-]
-use_gitignore = true
+    # Performance
+    concurrency = 0  # Auto-detect
 
-# Markdown processing
-[markata-go.markdown]
-extensions = ["tables", "strikethrough", "autolinks", "tasklist"]
+    # Content discovery
+    [markata-go.glob]
+    patterns = [
+        "posts/**/*.md",
+        "pages/*.md",
+        "docs/**/*.md"
+    ]
+    use_gitignore = true
 
-# Feed defaults (inherited by all feeds)
-[markata-go.feed_defaults]
-items_per_page = 10
-orphan_threshold = 3
+    # Markdown processing
+    [markata-go.markdown]
+    extensions = ["tables", "strikethrough", "autolinks", "tasklist"]
 
-[markata-go.feed_defaults.formats]
-html = true
-rss = true
-atom = false
-json = false
+    # Feed defaults (inherited by all feeds)
+    [markata-go.feed_defaults]
+    items_per_page = 10
+    orphan_threshold = 3
 
-[markata-go.feed_defaults.templates]
-html = "feed.html"
-rss = "rss.xml"
-atom = "atom.xml"
-json = "feed.json"
-card = "partials/card.html"
+    [markata-go.feed_defaults.formats]
+    html = true
+    rss = true
+    atom = false
+    json = false
 
-[markata-go.feed_defaults.syndication]
-max_items = 20
-include_content = true
+    [markata-go.feed_defaults.templates]
+    html = "feed.html"
+    rss = "rss.xml"
+    atom = "atom.xml"
+    json = "feed.json"
+    card = "partials/card.html"
 
-# Home page feed
-[[markata-go.feeds]]
-slug = ""
-title = "Latest Posts"
-filter = "published == True"
-sort = "date"
-reverse = true
-items_per_page = 5
+    [markata-go.feed_defaults.syndication]
+    max_items = 20
+    include_content = true
 
-[markata-go.feeds.formats]
-html = true
+    # Home page feed
+    [[markata-go.feeds]]
+    slug = ""
+    title = "Latest Posts"
+    filter = "published == True"
+    sort = "date"
+    reverse = true
+    items_per_page = 5
 
-# Blog archive
-[[markata-go.feeds]]
-slug = "blog"
-title = "Blog"
-description = "All blog posts"
-filter = "published == True"
-sort = "date"
-reverse = true
+    [markata-go.feeds.formats]
+    html = true
 
-[markata-go.feeds.formats]
-html = true
-rss = true
-atom = true
-json = true
+    # Blog archive
+    [[markata-go.feeds]]
+    slug = "blog"
+    title = "Blog"
+    description = "All blog posts"
+    filter = "published == True"
+    sort = "date"
+    reverse = true
 
-# Featured posts
-[[markata-go.feeds]]
-slug = "featured"
-title = "Featured Posts"
-description = "Hand-picked featured content"
-filter = "published == True and featured == True"
-sort = "date"
-reverse = true
-items_per_page = 6
+    [markata-go.feeds.formats]
+    html = true
+    rss = true
+    atom = true
+    json = true
 
-[markata-go.feeds.formats]
-html = true
-rss = true
+    # Featured posts
+    [[markata-go.feeds]]
+    slug = "featured"
+    title = "Featured Posts"
+    description = "Hand-picked featured content"
+    filter = "published == True and featured == True"
+    sort = "date"
+    reverse = true
+    items_per_page = 6
 
-# Authors
-[markata-go.authors]
-generate_pages = false
-feeds_enabled = false
+    [markata-go.feeds.formats]
+    html = true
+    rss = true
 
-[markata-go.authors.authors.jane]
-name = "Jane Doe"
-role = "author"
-url = "https://janedoe.com"
-active = true
-default = true
+    # Authors
+    [markata-go.authors]
+    generate_pages = false
+    feeds_enabled = false
 
-# CSS minification
-[markata-go.css_minify]
-enabled = true
-exclude = []
-preserve_comments = ["Copyright"]
+    [markata-go.authors.authors.jane]
+    name = "Jane Doe"
+    role = "author"
+    url = "https://janedoe.com"
+    active = true
+    default = true
 
-# JS minification
-[markata-go.js_minify]
-enabled = true
-exclude = []
-```
+    # CSS minification
+    [markata-go.css_minify]
+    enabled = true
+    exclude = []
+    preserve_comments = ["Copyright"]
+
+    # JS minification
+    [markata-go.js_minify]
+    enabled = true
+    exclude = []
+    ```
 
 ## Common Configuration Patterns
+
+::: md-tabs {data-label="Configuration pattern" style="boxed"}
+
+:::: md-tab {label="Minimal Blog"}
 
 ### Minimal Blog
 
@@ -3050,6 +3127,10 @@ html = true
 rss = true
 ```
 
+::::
+
+:::: md-tab {label="Documentation Site"}
+
 ### Documentation Site
 
 ```toml
@@ -3073,6 +3154,10 @@ sort = "title"
 [markata-go.feeds.formats]
 html = true
 ```
+
+::::
+
+:::: md-tab {label="Multi-Section Site"}
 
 ### Multi-Section Site
 
@@ -3120,6 +3205,10 @@ sort = "title"
 html = true
 ```
 
+::::
+
+:::: md-tab {label="CI/CD Deployment"}
+
 ### CI/CD Deployment
 
 ```toml
@@ -3137,6 +3226,10 @@ Then in CI:
 ```bash
 MARKATA_GO_URL=https://example.com markata-go build
 ```
+
+::::
+
+:::
 
 ## CSS and JS Minification
 
@@ -3211,18 +3304,14 @@ Run validation explicitly:
 markata-go config validate
 ```
 
-## See Also
+## Chart data disclosures
 
-- [Getting Started](/docs/getting-started/) - Quick start guide
-- [Themes Guide](/docs/guides/themes/) - Theme and palette customization
-- [Feeds Guide](/docs/guides/feeds/) - Detailed feed configuration
-- [Blogroll Guide](/docs/guides/blogroll/) - RSS reader and blogroll setup
-- [Templates Guide](/docs/guides/templates/) - Template configuration and usage
-- [Sidebars Guide](/docs/guides/sidebars/) - Sidebar navigation setup
-- [Frontmatter Guide](/docs/guides/frontmatter/) - Post metadata reference
-- [CLI Reference](/docs/reference/cli/) - Command-line interface reference
-- [Plugin Reference](/docs/reference/plugins/) - Plugin configuration and development
-
+`[markata-go.chartjs] data_display = "open"` keeps chart data expanded before
+JavaScript initializes (the default). Set it to `"collapsed"` for a compact
+initial view. Per-chart top-level JSON `data_display` overrides this default.
+The summary stays usable without JavaScript. See
+[chart figures and fallbacks](markdown-chart-fallback.md) for titles, captions,
+and examples.
 
 ## Video loading preferences
 
@@ -3247,3 +3336,29 @@ Add `experimental_kubernetes_labs` to `markata-go.hooks` alongside `default`
 to render fixed selector lab fences. The default hook set leaves them as code.
 See the [local selector lab guide](/docs/guides/kubernetes-selector-lab/) and
 [readiness lab guide](/docs/guides/kubernetes-readiness-lab/).
+
+## See Also
+
+::: md-grid {data-columns="2" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-palette: Appearance & layout
+
+Customize palettes, aesthetics, Pongo2 templates, and sidebars.
+
+[Themes](/docs/guides/themes/) · [Templates](/docs/guides/templates/) · [Sidebars](/docs/guides/sidebars/)
+
+::::
+
+:::: md-card
+
+### :lucide-rss: Content, feeds & reference
+
+Explore frontmatter fields, feed collections, blogroll, CLI, and plugins.
+
+[Frontmatter](/docs/guides/frontmatter/) · [Feeds](/docs/guides/feeds/) · [Blogroll](/docs/guides/blogroll/) · [CLI](/docs/reference/cli/) · [Plugins](/docs/reference/plugins/)
+
+::::
+
+:::

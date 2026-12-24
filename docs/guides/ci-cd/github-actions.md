@@ -12,6 +12,22 @@ tags:
 ---
 
 
+Build and deploy your Markata-Go site automatically with **GitHub Actions**—supporting GitHub Pages, Netlify, Cloudflare Pages, AWS S3, PR previews, caching, and scheduled rebuilds.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to drop in `.github/workflows/deploy.yml`, deploy to your target host, configure PR previews and multi-environment pipelines, optimize caching, and troubleshoot workflow runs.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Deploy Targets | Quick start, GitHub Pages, Netlify, Cloudflare Pages, AWS S3 | [Quick Start](#quick-start) · [GitHub Pages](#github-pages) · [Netlify](#netlify) · [Cloudflare Pages](#cloudflare-pages) · [AWS S3](#aws-s3) |
+| Advanced Pipelines | Preview deployments, multi-environment deployments, caching strategies, scheduled builds, troubleshooting | [Preview Deployments](#preview-deployments) · [Multi-Environment Deployments](#multi-environment-deployments) · [Caching Strategies](#caching-strategies) · [Scheduled Builds](#scheduled-builds) · [Troubleshooting](#troubleshooting) · [Next Steps](#next-steps) |
+
+:::
+
 GitHub Actions provides powerful CI/CD capabilities directly integrated with your GitHub repository. This guide covers everything from basic deployments to advanced multi-environment setups.
 
 ## Quick Start

@@ -10,6 +10,22 @@ tags:
   - hosting
 ---
 
+Deploy your Markata-Go static site anywhere—from **GitHub Pages, Netlify, Vercel, and Cloudflare Pages** to **self-hosted nginx and Docker**—with production build checklists and CI/CD best practices.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to prepare production builds, deploy to major managed hosts or your own server, apply CI/CD best practices, and troubleshoot common deployment issues.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Managed Hosting | Production builds, GitHub Pages, Netlify, Vercel, Cloudflare Pages | [Building for Production](#building-for-production) · [Deploying to GitHub Pages](#deploying-to-github-pages) · [Deploying to Netlify](#deploying-to-netlify) · [Deploying to Vercel](#deploying-to-vercel) · [Deploying to Cloudflare Pages](#deploying-to-cloudflare-pages) |
+| Self-Hosting & Ops | Self-hosting (nginx/Docker), CI/CD best practices, troubleshooting, next steps | [Self-Hosting](#self-hosting) · [CI/CD Best Practices](#cicd-best-practices) · [Troubleshooting](#troubleshooting) · [Next Steps](#next-steps) · [See Also](#see-also) |
+
+:::
+
 ## Deployment and Hosting Guide
 
 This guide covers deploying markata-go sites to various hosting platforms, from managed services like GitHub Pages and Netlify to self-hosted solutions using nginx or Docker.

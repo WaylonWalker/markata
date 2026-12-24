@@ -8,6 +8,22 @@ tags:
 ---
 
 
+Ship native **Go `markata` binaries on PyPI** (`pip install markata`) using Simon Willison's `go-to-wheel`—compiling `./cmd/markata` into eight platform wheels with automated publication.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to understand the PyPI handoff decision, build and test wheels locally without publishing, review automated PyPI publication, and check compatibility consequences and installation status.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Packaging & Release | Packaging tool (`go-to-wheel`), local build/test, automated PyPI publication | [Packaging tool](#packaging-tool) · [Build and test, without publishing](#build-and-test-without-publishing) · [Automated PyPI publication](#automated-pypi-publication) |
+| Compatibility | Compatibility consequences and current installation status | [Compatibility consequences](#compatibility-consequences) · [Current installation status](#current-installation-status) |
+
+:::
+
 **Decision (October 18, 2026): `pip install markata` should install the Go
 implementation.** This is an intentional handoff of the existing PyPI
 distribution name, not a rename of the Python import-compatible library.

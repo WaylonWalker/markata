@@ -6,6 +6,21 @@ published: true
 tags: [documentation, editor]
 ---
 
+Browse and open files from any cloned Markata site workspace in the **Go or Python editor**, honoring your site's `markata-go.toml` glob patterns, gitignore rules, and server state.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to start the editor pointed at a workspace, call the workspace tree API, understand site defaults, and reuse server state across requests.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Workspace API & Defaults | API endpoints, glob/gitignore site defaults, reusing server state | [API usage](#api-usage) · [Site defaults](#site-defaults) · [Reuse server state](#reuse-server-state) |
+
+:::
+
 Start the Go editor for a cloned site:
 
 ```bash

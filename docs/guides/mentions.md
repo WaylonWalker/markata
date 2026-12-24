@@ -10,11 +10,56 @@ tags:
 ---
 
 
-The mentions plugin transforms `@handle` syntax in your markdown content into HTML links. It resolves handles from three sources:
+Transform `@handle` mentions in Markdown into HTML links automatically, resolving handles from your **blogroll feeds**, configured **authors**, and **internal posts** (such as contact or author pages).
 
-1. **Blogroll feeds** - External RSS/Atom feeds from your blogroll configuration
-2. **Authors** - Authors defined in your site configuration (automatically registered)
-3. **Internal posts** - Posts in your site matching filter expressions (like contact pages)
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to configure `[markata-go.mentions]` and `from_posts` sources, understand handle resolution priority, use chat admonitions and tilde quote attributions, protect code blocks and email addresses, and lint missing mentions locally.
+
+::: md-grid {data-columns="3" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-at-sign: Three handle sources
+
+Resolve `@handles` from blogroll feeds, configured authors, and internal posts.
+
+[Basic Usage](#basic-usage) · [Configuration](#configuration)
+
+::::
+
+:::: md-card
+
+### :lucide-message-square: Chat & attributions
+
+Style `@handle` chat admonitions and `~ @handle` blockquote attributions.
+
+[Chat Admonitions](#chat-admonitions) · [Quote Attributions](#quote-attributions-with-a-tilde)
+
+::::
+
+:::: md-card
+
+### :lucide-shield-check: Safe & lintable
+
+Automatic code-block and email protection, plus local missing-mention linting.
+
+[Handle Resolution Priority](#handle-resolution-priority) · [Configuration Reference](#configuration-reference)
+
+::::
+
+:::
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Setup & Sources | `@handle` syntax, `[markata-go.mentions]`, internal posts, blogroll, authors | [Basic Usage](#basic-usage) · [Configuration](#configuration) · [Resolving from Internal Posts](#resolving-from-internal-posts) |
+| Formatting & Safety | Trailing punctuation, chat admonitions, resolution priority, CSS, code/email protection | [Chat Admonitions](#chat-admonitions) · [Handle Resolution Priority](#handle-resolution-priority) · [Styling Mentions](#styling-mentions) |
+| Reference & Linting | Full config tables, team/author examples, tilde quote attributions, missing-mention lint | [Configuration Reference](#configuration-reference) · [Examples](#examples) · [Quote Attributions](#quote-attributions-with-a-tilde) |
+
+:::
 
 ## Basic Usage
 

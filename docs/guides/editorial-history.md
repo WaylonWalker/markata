@@ -9,6 +9,21 @@ tags:
   - frontmatter
 ---
 
+Credit copy editors and reviewers alongside authors and record **editorial revision history** directly in post frontmatter—rendered cleanly below the byline by the default theme.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to assign editorial roles in `authors`, record revisions in frontmatter, inspect recorded changes on built pages, and customize editorial history templates.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Recording & Display | Recording revisions, inspecting changes on built posts, custom templates | [Record a revision](#record-a-revision) · [Inspect changes](#inspect-changes) · [Custom templates](#custom-templates) |
+
+:::
+
 Keep the writer prominent while giving every editor credit. The default theme
 shows editors below the author byline. The first credited editor is visible;
 additional editors appear in a compact avatar stack that expands to show their

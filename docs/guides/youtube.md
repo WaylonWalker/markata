@@ -11,6 +11,22 @@ tags:
 ---
 
 
+Turn any standalone YouTube URL in Markdown into a responsive embedded video automatically—with timestamp support, privacy-enhanced mode, and custom styling.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to embed standalone YouTube URLs, check supported URL formats and timestamps, configure `[markata-go.youtube]`, style embeds, see what stays a plain link, and troubleshoot embeds.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Usage & Formats | Quick start, supported URL formats, timestamps, `[markata-go.youtube]` config | [Quick Start](#quick-start) · [Supported URL Formats](#supported-url-formats) · [Timestamps](#timestamps) · [Configuration](#configuration) |
+| Styling & Troubleshooting | CSS styling, non-embedded links, output HTML, tips, troubleshooting | [Styling](#styling) · [What Doesn't Get Embedded](#what-doesnt-get-embedded) · [Output HTML](#output-html) · [Troubleshooting](#troubleshooting) |
+
+:::
+
 markata-go automatically converts YouTube URLs into responsive embedded videos. Just paste a YouTube link on its own line, and it becomes a playable video embed.
 
 Note: This guide covers the YouTube plugin (standalone URLs). The embeds plugin's oEmbed-based YouTube renders use Lite YouTube by default.

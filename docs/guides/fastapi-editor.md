@@ -9,6 +9,22 @@ tags:
   - markdown
 ---
 
+Run a single-file **FastAPI live Markdown editor** (`uv run examples/fastapi_editor.py`) with 250ms live Markata previews, local draft persistence, language assistance, and workspace file support.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to launch the FastAPI demo editor, run its integration tests, use shared editor commands and language assistance, and work with workspace files.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Demo & Testing | Launching `fastapi_editor.py`, running demo integration tests | [Run the demo integration tests](#run-the-demo-integration-tests) |
+| Editor Features | Shared editor behavior, Markdown commands, language assistance, workspace files | [Shared editor behavior](#shared-editor-behavior) · [Insert Markdown commands](#insert-markdown-commands) · [Language assistance](#language-assistance) · [Workspace files](#workspace-files) |
+
+:::
+
 Run the single-file example:
 
 ```bash

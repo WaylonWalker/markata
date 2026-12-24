@@ -9,6 +9,22 @@ tags:
   - markdown
 ---
 
+Render Markata Markdown entirely inside a **browser WebAssembly worker**—with saved drafts, offline editing, zero backend APIs, and static hosting support.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to build and serve the WASM workbench locally, manage offline drafts, embed the WASM worker in another app, deploy statically, and run browser checks.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Running & Embedding | Offline drafts, using the WASM worker in another app, static hosting | [Drafts and offline use](#drafts-and-offline-use) · [Use the worker in another app](#use-the-worker-in-another-app) · [Static hosting](#static-hosting) |
+| Verification & Features | Browser checks, shared editor behavior, Markdown commands | [Browser checks](#browser-checks) · [Shared editor behavior](#shared-editor-behavior) · [Insert Markdown commands](#insert-markdown-commands) |
+
+:::
+
 Build and serve the workbench from the repository root:
 
 ```bash

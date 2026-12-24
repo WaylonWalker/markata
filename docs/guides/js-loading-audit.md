@@ -3,6 +3,11 @@ title: Audit JavaScript requested by real pages
 description: Compare actual cold and repeat JavaScript resource requests before changing Markata's asset pipeline.
 ---
 
+Measure actual **cold and repeat JavaScript requests** made by real browsers across representative Markata pages using Playwright before changing the asset pipeline.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to run `scripts/js-loading-audit.cjs` against a built or deployed site, inspect the JSON report, and understand the audit's scope boundaries.
+
 # JavaScript loading audit
 
 The first phase of [issue #2071](https://github.com/WaylonWalker/markata/issues/2071) measures **what browsers request**, not everything copied into the generated site's static asset directory.
