@@ -2,6 +2,7 @@
 package plugins
 
 import (
+	"errors"
 	"fmt"
 	"html"
 	"log"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/WaylonWalker/markata/pkg/buildcache"
+	"github.com/WaylonWalker/markata/pkg/diagnostics"
 	"github.com/WaylonWalker/markata/pkg/lifecycle"
 	"github.com/WaylonWalker/markata/pkg/models"
 )
@@ -279,7 +281,12 @@ func (p *MermaidPlugin) Render(m *lifecycle.Manager) (err error) {
 			strings.Contains(post.ArticleHTML, `class="mermaid"`)
 	})
 
-	if err := m.ProcessPostsSliceConcurrently(posts, p.processPost); err != nil {
+	ledger := m.ContentLedger()
+	if err := m.ProcessPostsSliceConcurrently(posts, func(post *models.Post) error {
+		err := p.processPost(post)
+		recordMermaidRenderDiagnostic(ledger, post, err)
+		return err
+	}); err != nil {
 		return err
 	}
 
@@ -311,6 +318,56 @@ func (p *MermaidPlugin) Render(m *lifecycle.Manager) (err error) {
 	}
 
 	return nil
+}
+
+// recordMermaidRenderDiagnostic adds a source-scoped content error for a
+// diagram that failed to pre-render, so it appears in the build summary and
+// diagnostics instead of only on stderr. The post is still emitted with the
+// diagram source left as a code block.
+func recordMermaidRenderDiagnostic(ledger *diagnostics.ContentLedger, post *models.Post, err error) {
+	var renderErr *models.MermaidRenderError
+	if ledger == nil || post == nil || !errors.As(err, &renderErr) {
+		return
+	}
+	message := "Mermaid diagram could not be rendered"
+	if renderErr.Err != nil {
+		message += ": " + renderErr.Err.Error()
+	}
+	line := mermaidFenceLine(post, renderErr.DiagramIndex)
+	ledger.AddIssue(diagnostics.Issue{
+		File:     post.Path,
+		Range:    diagnostics.Range{StartLine: line, EndLine: line},
+		Code:     diagnostics.ReasonMermaidRenderError,
+		Severity: diagnostics.SeverityError,
+		Message:  message,
+	})
+}
+
+// mermaidFenceLinePattern finds Mermaid fence openings at any indentation and
+// after blockquote markers, so fences in lists and admonitions are located.
+var mermaidFenceLinePattern = regexp.MustCompile("^[ \\t>]*(?:```+|~~~+)[ \\t]*mermaid\\b")
+
+// mermaidFenceLine returns the 0-based source line of the index-th Mermaid
+// fence (counting from 1), offset past the frontmatter. It returns 0 when the
+// fence cannot be found, for example in generated content.
+func mermaidFenceLine(post *models.Post, index int) int {
+	if index < 1 {
+		return 0
+	}
+	offset := 0
+	if post.RawFrontmatter != "" {
+		offset = strings.Count(strings.TrimRight(post.RawFrontmatter, "\n"), "\n") + 3
+	}
+	seen := 0
+	for i, line := range strings.Split(post.Content, "\n") {
+		if mermaidFenceLinePattern.MatchString(line) {
+			seen++
+			if seen == index {
+				return offset + i
+			}
+		}
+	}
+	return 0
 }
 
 func (p *MermaidPlugin) renderDiagram(post *models.Post, diagramCode string) (string, error) {
@@ -507,9 +564,11 @@ func (p *MermaidPlugin) processPost(post *models.Post) error {
 		mode = mermaidModeClient
 	}
 	var renderErr error
+	diagramIndex := 0
 	if hasLanguageMermaid {
 		result = mermaidCodeBlockRegex.ReplaceAllStringFunc(result, func(match string) string {
 			foundMermaid = true
+			diagramIndex++
 			if renderErr != nil {
 				return match
 			}
@@ -538,7 +597,9 @@ func (p *MermaidPlugin) processPost(post *models.Post) error {
 			svgOutput, err := p.renderDiagram(post, diagramCode)
 			if err != nil {
 				log.Printf("[mermaid] render error for %s: %v", post.Path, err)
-				renderErr = models.NewMermaidRenderError(post.Path, p.config.Mode, "failed to render diagram", err)
+				mermaidErr := models.NewMermaidRenderError(post.Path, p.config.Mode, "failed to render diagram", err)
+				mermaidErr.DiagramIndex = diagramIndex
+				renderErr = mermaidErr
 				return match
 			}
 

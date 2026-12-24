@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/WaylonWalker/markata/pkg/fsutil"
 	"github.com/WaylonWalker/markata/pkg/runtimeenv"
 )
 
@@ -266,8 +267,9 @@ func (d *Downloader) CopyToOutput(asset Asset, outputDir string) error {
 		return fmt.Errorf("read cached file: %w", err)
 	}
 
-	// Write to output
-	if err := os.WriteFile(outputPath, data, 0o644); err != nil { //nolint:gosec // output files need to be readable by web server
+	// Write to output; an identical file is left untouched so warm builds
+	// keep unchanged vendor assets and their modification times.
+	if _, err := fsutil.WriteFileIfChanged(outputPath, data, 0o644); err != nil {
 		return fmt.Errorf("write output file: %w", err)
 	}
 
@@ -493,7 +495,7 @@ func copyDir(dst, src string) error {
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(target, content, 0o644); err != nil { //nolint:gosec // output assets need web-readable permissions
+		if _, err := fsutil.WriteFileIfChanged(target, content, 0o644); err != nil {
 			return fmt.Errorf("write output asset file: %w", err)
 		}
 		return nil

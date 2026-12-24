@@ -60,7 +60,7 @@ If a private post has no explicit frontmatter title or description, search must 
 ### Basic Configuration
 
 ```toml
-[search]
+[markata-go.search]
 enabled = true              # Default: true
 position = "navbar"         # navbar, sidebar, footer, custom
 placeholder = "Search..."   # Search input placeholder text
@@ -69,7 +69,7 @@ placeholder = "Search..."   # Search input placeholder text
 ### Advanced Configuration
 
 ```toml
-[search]
+[markata-go.search]
 enabled = true
 position = "navbar"
 placeholder = "Search..."
@@ -79,7 +79,7 @@ ranking_boost_title = 2.0   # Boost title matches (default: 2.0)
 ranking_boost_heading = 1.5 # Boost heading matches (default: 1.5)
 
 # Pagefind CLI options
-[search.pagefind]
+[markata-go.search.pagefind]
 bundle_dir = "_pagefind"    # Output directory for index (default: "_pagefind")
 exclude_selectors = [".no-search", "nav", "footer"]  # Elements to exclude
 root_selector = "main"      # Element containing searchable content
@@ -96,18 +96,18 @@ For sites with multiple content types, configure feed-specific search instances:
 
 ```toml
 # Global search (all published content)
-[search]
+[markata-go.search]
 enabled = true
 position = "navbar"
 
 # Feed-specific search instances
-[[search.feeds]]
+[[markata-go.search.feeds]]
 name = "guides"
 filter = "published && feed:guides"
 position = "sidebar"
 placeholder = "Search guides..."
 
-[[search.feeds]]
+[[markata-go.search.feeds]]
 name = "blog"
 filter = "published && feed:blog"
 position = "navbar"
@@ -669,7 +669,7 @@ The search UI MUST support a config-driven remote endpoint.
 Example target configuration:
 
 ```toml
-[search.bleve]
+[markata-go.search.bleve]
 endpoint = "https://search.example.com/api/search"
 cors_origins = ["https://example.com"]
 ```

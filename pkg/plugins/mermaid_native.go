@@ -90,9 +90,13 @@ func (r *nativeMermaidRenderer) render(source string) (string, error) {
 		options = append(options, gomermaid.WithTransparentBackground())
 	}
 
-	svg, err := gomermaid.Render(sanitizeNativeMermaidSource(source), options...)
+	source, protected := protectQuotedMermaidLabels(sanitizeNativeMermaidSource(source))
+	svg, err := gomermaid.Render(source, options...)
 	if err != nil {
 		return "", fmt.Errorf("native Mermaid: %w", err)
+	}
+	if protected {
+		svg = []byte(quotedLabelRestorer.Replace(string(svg)))
 	}
 	if r.palette != nil && r.config.UseCSSVariables {
 		svg = nativeMermaidPaletteCSS(svg, r.palette)
@@ -110,6 +114,81 @@ func (r *nativeMermaidRenderer) render(source string) (string, error) {
 }
 
 func (r *nativeMermaidRenderer) close() error { return nil }
+
+// quotedLabelDelimiters maps node-shape delimiters to private-use
+// placeholders used while a quoted label is parsed.
+var quotedLabelDelimiters = map[rune]rune{
+	'[': '\ue000', ']': '\ue001',
+	'(': '\ue002', ')': '\ue003',
+	'{': '\ue004', '}': '\ue005',
+}
+
+var quotedLabelRestorer = strings.NewReplacer(
+	"\ue000", "[", "\ue001", "]",
+	"\ue002", "(", "\ue003", ")",
+	"\ue004", "{", "\ue005", "}",
+)
+
+// protectQuotedMermaidLabels lets flowchart labels such as
+// A["[[markata-go.feeds]]"] or B("f(x)") render natively, as they do in
+// Mermaid.js. go-mermaid v0.1.6 ends a node shape at the first closing
+// delimiter even inside a double-quoted label, so shape delimiters inside
+// quotes are swapped for private-use placeholders before parsing and restored
+// in the SVG. Only flowchart and graph diagrams are changed, and only when the
+// source has no private-use placeholder runes of its own. Remove this once
+// go-mermaid handles quoted labels.
+func protectQuotedMermaidLabels(source string) (string, bool) {
+	if !strings.ContainsRune(source, '"') || strings.ContainsAny(source, "\ue000\ue001\ue002\ue003\ue004\ue005") {
+		return source, false
+	}
+	if kind := mermaidDiagramKeyword(source); kind != "flowchart" && kind != "graph" {
+		return source, false
+	}
+	var out strings.Builder
+	out.Grow(len(source))
+	inQuote, changed := false, false
+	for _, r := range source {
+		switch {
+		case r == '\n':
+			inQuote = false
+		case r == '"':
+			inQuote = !inQuote
+		case inQuote:
+			if placeholder, ok := quotedLabelDelimiters[r]; ok {
+				r, changed = placeholder, true
+			}
+		}
+		out.WriteRune(r)
+	}
+	if !changed {
+		return source, false
+	}
+	return out.String(), true
+}
+
+// mermaidDiagramKeyword returns the first word of the diagram declaration,
+// skipping blank lines, %% comments and directives, and a leading ---
+// frontmatter block.
+func mermaidDiagramKeyword(source string) string {
+	lines := strings.Split(source, "\n")
+	for i := 0; i < len(lines); i++ {
+		line := strings.TrimSpace(lines[i])
+		if line == "---" {
+			i++
+			for i < len(lines) && strings.TrimSpace(lines[i]) != "---" {
+				i++
+			}
+			continue
+		}
+		if line == "" || strings.HasPrefix(line, "%%") {
+			continue
+		}
+		if fields := strings.Fields(line); len(fields) > 0 {
+			return fields[0]
+		}
+	}
+	return ""
+}
 
 // Only rewrite SVG paint attributes, never author-supplied node labels or URLs.
 // The fallback preserves the server-rendered appearance until the CSS palette

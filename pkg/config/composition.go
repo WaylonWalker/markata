@@ -25,6 +25,7 @@ func loadResolvedConfig(configPath string) (*models.Config, error) {
 	}
 
 	warnings := normalizeRenderingTheme(rawWrapper)
+	userRaw := rawWrapper
 	defaultRaw, err := rawWrapperFromDefaultConfig()
 	if err != nil {
 		return nil, fmt.Errorf("failed to encode default config: %w", err)
@@ -41,6 +42,7 @@ func loadResolvedConfig(configPath string) (*models.Config, error) {
 	if len(warnings) > 0 {
 		config.Extra["theme_migration_warnings"] = warnings
 	}
+	recordIgnoredSections(config, userRaw)
 	return config, nil
 }
 
@@ -309,8 +311,16 @@ func configFromRawWrapper(rawWrapper map[string]any) (*models.Config, error) {
 	return config, nil
 }
 
+// contentTemplatesSection is read at the top level of a config file as well
+// as under markata-go; `markata-go new` reads the same top-level table.
+const contentTemplatesSection = "content_templates"
+
+// topLevelSectionKeys lists the tables the loader reads outside the
+// markata-go namespace. They are never reported as misplaced.
+var topLevelSectionKeys = []string{contentTemplatesSection}
+
 func applyContentTemplateSettings(config *models.Config, rawWrapper map[string]any) error {
-	settings, ok := rawWrapper["content_templates"]
+	settings, ok := rawWrapper[contentTemplatesSection]
 	if !ok {
 		if markataGo, exists := rawWrapper["markata-go"].(map[string]any); exists {
 			settings, ok = markataGo["content_templates"]

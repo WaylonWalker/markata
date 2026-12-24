@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/WaylonWalker/markata/pkg/models"
+
+	"github.com/spf13/pflag"
 )
 
 func TestRunSearchServer_InvalidMode(t *testing.T) {
@@ -112,5 +114,38 @@ func TestConfiguredSearchEndpoints(t *testing.T) {
 				t.Fatalf("handler path = %q, want %q", handlerPath, tt.wantHandlerPath)
 			}
 		})
+	}
+}
+
+// Regression for #2423: help and docs show `markata-go search <query>
+// --format path`, so the root search command must accept the query flags.
+func TestSearchCommand_RootAcceptsQueryFlags(t *testing.T) {
+	root := searchCmd()
+	query := searchRunCmd()
+	query.Flags().VisitAll(func(flag *pflag.Flag) {
+		if root.Flags().Lookup(flag.Name) == nil {
+			t.Errorf("search is missing --%s from search query", flag.Name)
+		}
+	})
+	for _, args := range [][]string{
+		{"kubernetes", "--format", "path"},
+		{"docker", "--filter", "published == True", "--limit", "10"},
+		{"cli", "--sort", "date", "--order", "desc"},
+		{"golang", "--fields", "title,tags"},
+		{"tutoral", "--fuzzy"},
+	} {
+		cmd, rest, err := root.Find(args)
+		if err != nil {
+			t.Fatalf("Find(%q): %v", args, err)
+		}
+		if cmd != root {
+			t.Fatalf("Find(%q) dispatched to %q, want root search", args, cmd.Name())
+		}
+		if err := cmd.ParseFlags(rest); err != nil {
+			t.Errorf("search %q: %v", args, err)
+		}
+	}
+	if got, err := root.Flags().GetString("format"); err != nil || got != "path" {
+		t.Errorf("--format parsed as %q, want path", got)
 	}
 }

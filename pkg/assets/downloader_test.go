@@ -531,3 +531,40 @@ func buildTestTarGz(t *testing.T, files map[string]string) []byte {
 
 	return buf.Bytes()
 }
+
+func TestDownloader_CopyToOutput_UnchangedKeepsMtime(t *testing.T) {
+	cacheDir := t.TempDir()
+	outputDir := t.TempDir()
+	d := NewDownloader(cacheDir, false)
+	asset := Asset{Name: "test-asset", LocalPath: "test/file.js"}
+	cachedPath := filepath.Join(cacheDir, asset.LocalPath)
+	if err := os.MkdirAll(filepath.Dir(cachedPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cachedPath, []byte("v1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.CopyToOutput(asset, outputDir); err != nil {
+		t.Fatal(err)
+	}
+	outputPath := filepath.Join(outputDir, asset.LocalPath)
+	old := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := os.Chtimes(outputPath, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.CopyToOutput(asset, outputDir); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(outputPath); err != nil || !info.ModTime().Equal(old) {
+		t.Fatalf("unchanged vendor asset was rewritten (err=%v)", err)
+	}
+	if err := os.WriteFile(cachedPath, []byte("v2"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.CopyToOutput(asset, outputDir); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(outputPath); err != nil || string(data) != "v2" {
+		t.Fatalf("changed vendor asset not copied: %q %v", data, err)
+	}
+}
