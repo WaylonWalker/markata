@@ -11,7 +11,23 @@ tags:
 ---
 
 
-A quick reference for common markata-go commands, configuration snippets, and troubleshooting tips.
+Keep this cheat sheet handy for everyday `markata-go` CLI commands, copy-paste TOML and frontmatter snippets, filter expressions, template helpers, environment variables, and fast troubleshooting.
+
+!!! abstract "What you'll do & what you get"
+    Use this one-page reference to look up build/serve/palette CLI commands, minimal config and frontmatter templates, feed filter expressions, pongo2 snippets, `MARKATA_GO_*` env vars, and common file locations.
+
+## Jump to a Section
+
+::: md-table
+
+| Cheat Sheet Section | What's inside | Jump to |
+|---|---|---|
+| CLI & Icons | Build, serve, content, config, palette commands, Lucide icon shortcuts, production verification | [CLI Commands](#cli-commands) · [Icon Shortcuts](#rich-markdown-icon-shortcuts) |
+| Config & Frontmatter | Minimal, blog, docs, theme, nav configs; basic, full, draft, and landing-page frontmatter | [Configuration Snippets](#configuration-snippets) · [Frontmatter Snippets](#frontmatter-snippets) |
+| Filters & Templates | Feed filter expressions, date/conditional/custom-field/pagination pongo2 snippets | [Filter Expressions](#filter-expressions) · [Template Snippets](#template-snippets) |
+| Env, Paths & Fixes | `MARKATA_GO_*` env vars, quick troubleshooting checklist, default file locations | [Environment Variables](#environment-variables) · [Quick Troubleshooting](#quick-troubleshooting) · [Common File Locations](#common-file-locations) |
+
+:::
 
 ---
 
@@ -462,6 +478,8 @@ markata-go config validate
 
 ## Common File Locations
 
+::: md-table
+
 | Purpose | Default Location |
 |---------|-----------------|
 | Configuration | `./markata-go.toml` |
@@ -471,11 +489,32 @@ markata-go config validate
 | Build output | `./public/` |
 | Custom CSS | `./static/custom.css` |
 
+:::
+
 ---
 
 ## Next Steps
 
-- **[Getting Started](/docs/getting-started/)** - Full installation tutorial
-- **[Configuration Guide](/docs/guides/configuration/)** - Complete config reference
-- **[Troubleshooting](/docs/troubleshooting/)** - Detailed problem solutions
-- **[Guides Hub](/docs/guides/)** - Learning paths and all guides
+::: md-grid {data-columns="2" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-rocket: Getting started & hub
+
+Walk through full setup or browse guided learning paths for blogs, docs, and developers.
+
+[Getting Started](/docs/getting-started/) · [Guides Hub](/docs/guides/)
+
+::::
+
+:::: md-card
+
+### :lucide-wrench: Full config & troubleshooting
+
+Dive into every configuration key or diagnose build and serve issues in detail.
+
+[Configuration Guide](/docs/guides/configuration/) · [Troubleshooting](/docs/troubleshooting/)
+
+::::
+
+:::

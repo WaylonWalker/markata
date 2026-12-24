@@ -10,7 +10,22 @@ tags:
 ---
 
 
-The embeds plugin lets you embed rich preview cards for both internal posts and external URLs in your markdown content.
+Embed rich preview cards for both **internal posts** (`![[slug]]`) and **external URLs** (`![embed](url)`, `[!embed](url)`, or `![[https://...]]`) with automatic oEmbed and Open Graph resolution.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to embed internal posts and external URLs, choose embed display modes (`card`, `hover`, `rich`), configure oEmbed providers, caching, and Lite YouTube, style embed cards, and troubleshoot slow builds or fallbacks.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Syntax & Modes | Internal `![[slug]]` embeds, external `![embed](url)` syntax, metadata resolution, modes, Gists | [Quick Start](#quick-start) · [Internal Embeds](#internal-embeds) · [External Embeds](#external-embeds) |
+| Configuration | `[markata-go.embeds]`, offline mode, oEmbed auto-discovery, provider overrides, Lite YouTube | [Configuration](#configuration) |
+| Styling & Examples | Custom CSS, code-block protection, blog/docs examples, wikilinks comparison, troubleshooting | [Styling](#styling) · [Examples](#examples) · [Comparison with Wikilinks](#comparison-with-wikilinks) · [Troubleshooting](#troubleshooting) |
+
+:::
 
 ## Quick Start
 
