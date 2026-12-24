@@ -127,7 +127,8 @@
 .workspace-changes-tools{display:flex;align-items:center;gap:5px;flex:none}
 .workspace-changes-tools button{min-height:30px;font:600 11px system-ui,sans-serif;border:1px solid var(--editor-divider,#ddd);border-radius:6px;background:transparent;color:inherit;padding:4px 8px;cursor:pointer}
 .workspace-changes-tools #workspace-changes-review-open{background:var(--color-primary,#245fc5);border-color:var(--color-primary,#245fc5);color:var(--color-on-primary,#fff)}
-.workspace-changes-tools #workspace-changes-review-open:disabled{opacity:.5;cursor:default}
+/* Disabled = nothing to review. Keep the label readable (>= 4.5:1) instead of fading the primary fill. */
+.workspace-changes-tools #workspace-changes-review-open:disabled{opacity:1;cursor:default;background:var(--color-surface,#f4f7fb);border-color:var(--editor-divider,#c8d5e2);color:var(--color-text-muted,#52697f);filter:none}
 .workspace-changes-tools #workspace-changes-refresh,.workspace-changes-tools #workspace-changes-close{width:30px;padding:0;font-size:17px}
 .workspace-changes-tools button:hover:not(:disabled){filter:brightness(.96)}
 #site-changes #publish-review-open{min-height:30px;padding:0 7px;font-size:10px;white-space:nowrap}

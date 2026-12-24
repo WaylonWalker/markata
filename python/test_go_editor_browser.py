@@ -149,6 +149,12 @@ class GoEditorBrowserTest(unittest.TestCase):
         self.edit("---\ntemplate: shot\nimage: /images/first.webp\n---\n")
         image = self.preview.locator(".workbench-frontmatter-image img")
         expect(image).to_have_attribute("src", "/workspace/image?path=images%2Ffirst.webp")
+        # The preview can update before Playwright delivers the response
+        # event; pump events until the metadata-only render is recorded.
+        for _ in range(100):
+            if self.renders and self.renders[-1]["source_lines"] == []:
+                break
+            self.page.wait_for_timeout(50)
         self.assertEqual(self.renders[-1]["source_lines"], [])
         self.edit("---\ntemplate: photo.html\nimage: /images/second.webp\n---\n\nCaption.")
         expect(image).to_have_attribute("src", "/workspace/image?path=images%2Fsecond.webp")

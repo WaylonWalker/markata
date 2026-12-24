@@ -29,7 +29,7 @@
     add(id, label, description, `::: ${classes}`, `${classes} container layout`, `::: ${classes}${attrs ? ' {' + attrs + '}' : ''}\n\n${body}\n\n:::`, placeholder);
 
   for (const type of ['info', 'hint', 'success', 'caution', 'danger', 'error', 'bug', 'example', 'quote', 'abstract']) {
-    add(`admonition-${type}`, `${type[0].toUpperCase() + type.slice(1)} box`, `Insert a ${type} admonition.`, `!!! ${type}`, 'callout admonition', `!!! ${type}\n    {{text}}`, 'Write your content here.');
+    add(`admonition-${type}`, `${type[0].toUpperCase() + type.slice(1)} box`, `Insert ${/^[aeiou]/.test(type) ? 'an' : 'a'} ${type} admonition.`, `!!! ${type}`, 'callout admonition', `!!! ${type}\n    {{text}}`, 'Write your content here.');
   }
   add('collapse-open', 'Expanded collapsible note', 'Add a disclosure that starts open.', '???+ note', 'details admonition callout', '???+ note "Details"\n    {{text}}', 'Expanded content.');
   add('vsplit', 'Split content columns', 'Place blocks side by side in a split admonition.', '!!! vsplit', 'columns layout admonition', '!!! vsplit\n    !!! vsplit\n        {{text}}\n\n    !!! vsplit\n        Supporting detail.', 'First column.');

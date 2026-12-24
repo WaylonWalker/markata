@@ -96,7 +96,9 @@ window.addEventListener('message',event=>{
   }
   if (event.data?.type === 'preview-content-ready') {
     markPreviewContentReady();
-    previewFontpack=null;
+    // The initial document already carries the font pack it was rendered
+    // with; fetch preview fonts only when the editor has changed packs since.
+    previewFontpack=previewDocumentFontpack;
     syncAppearance();
   }
   if (event.data?.type === 'preview-features-ready') markPreviewReady();
@@ -950,7 +952,7 @@ let revision = 0, timer, busy = false, ready = false, lastEditAt = null, pending
 let pendingRender = false;
 let activeRenderController = null;
 let previewStarted = false, previewContentReady = false, previewReady = false, pendingPreview = null, activeRender = null;
-let previewFrameStartedAt = null, previewFrameContentReadyMS = null;
+let previewFrameStartedAt = null, previewFrameContentReadyMS = null, previewDocumentFontpack = null;
 function markPreviewContentReady() {
   if (!previewStarted || previewContentReady) return;
   previewContentReady = true;
@@ -1031,30 +1033,62 @@ function saveDraft() {
  if (window.MarkataSiteTree?.save()) return;
   try { localStorage.setItem('markata-workbench-draft', source.value); saved.textContent = 'Draft saved on this device'; } catch { storageWarning(); }
 }
-function updateFrontmatterSummary(markdown) {
+// The preview header uses the server's YAML parser, so flow lists such as
+// `tags: [a, b]`, quoting and block scalars read the same as in the site build.
+let frontmatterSummarySource = null, frontmatterSummaryRequest = 0, frontmatterSummaryTimer = null;
+function frontmatterSummaryText(value) {
+  if (Array.isArray(value)) return value.map(frontmatterSummaryText).filter(Boolean).join(', ');
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'object') return '';
+  return String(value).trim();
+}
+function showFrontmatterSummary(fields, problem = '') {
   const panel = document.querySelector('#preview-meta');
-  const match = markdown.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
-  if (!match) {panel.hidden = true;return;}
-  const lines = match[1].split(/\r?\n/), fields = new Map();
-  for (let i=0;i<lines.length;i++) {
-    const field = lines[i].match(/^([A-Za-z][\w-]*):\s*(.*)$/);
-    if (!field) continue;
-    const key = field[1], value = field[2].trim();
-    if (key === 'tags' && !value) {
-      const tags=[];
-      for (let j=i+1;j<lines.length && /^\s+-\s+/.test(lines[j]);j++) tags.push(lines[j].replace(/^\s+-\s+/,''));
-      fields.set(key,tags.join(', '));
-    } else fields.set(key,value.replace(/^(?:"([^"]*)"|'([^']*)')$/,'$1$2'));
-  }
-  const title = fields.get('title') || fields.get('templateKey') || 'Untitled document';
+  const title = frontmatterSummaryText(fields.title) || frontmatterSummaryText(fields.templateKey) || 'Untitled document';
   const details = [];
-  if (fields.has('date')) details.push(fields.get('date'));
-  if (fields.get('published') === 'true') details.push('Published');
-  else if (fields.get('draft') === 'true' || fields.get('published') === 'false') details.push('Draft');
-  if (fields.has('tags')) details.push(`Tags: ${fields.get('tags')}`);
+  const flag = value => value === true || String(value).toLowerCase() === 'true';
+  const unset = value => value === false || String(value).toLowerCase() === 'false';
+  if (frontmatterSummaryText(fields.date)) details.push(frontmatterSummaryText(fields.date));
+  // Frontmatter decides whether the site lists the post; Git publication is
+  // reported separately in the status bar.
+  if (flag(fields.draft) || unset(fields.published)) details.push('Draft');
+  else if (flag(fields.published)) details.push('Public');
+  const tags = frontmatterSummaryText(fields.tags);
+  if (tags) details.push(`Tags: ${tags}`);
+  if (problem) details.push(problem);
   document.querySelector('#preview-title').textContent = title;
   document.querySelector('#preview-details').textContent = details.join(' · ');
   panel.hidden = false;
+}
+function updateFrontmatterSummary(markdown) {
+  const panel = document.querySelector('#preview-meta');
+  const match = markdown.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  if (!match) {
+    frontmatterSummarySource = null;
+    frontmatterSummaryRequest++;
+    clearTimeout(frontmatterSummaryTimer);
+    panel.hidden = true;
+    return;
+  }
+  if (match[0] === frontmatterSummarySource) return;
+  frontmatterSummarySource = match[0];
+  const request = ++frontmatterSummaryRequest;
+  clearTimeout(frontmatterSummaryTimer);
+  // Typing in the body never reaches here; frontmatter edits are debounced.
+  frontmatterSummaryTimer = setTimeout(async () => {
+    try {
+      const response = await fetch('/workspace/frontmatter/inspect', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({source:match[0]}), cache:'no-store'
+      });
+      const data = await response.json();
+      if (request !== frontmatterSummaryRequest) return;
+      if (!response.ok) { showFrontmatterSummary({}, 'Frontmatter needs attention'); return; }
+      showFrontmatterSummary(Object.fromEntries((data.fields || []).map(field => [field.name, field.value])));
+    } catch {
+      if (request === frontmatterSummaryRequest) frontmatterSummarySource = null;
+    }
+  }, frontmatterSummaryTimer === null ? 0 : 200);
 }
 function previewDelay() {
   const now = performance.now();
@@ -1256,11 +1290,13 @@ async function render() {
       }
     }
     if (!data) {
+      const appearance = Object.fromEntries(Object.entries(attributes()).filter(([,v])=>v));
       const response = await fetch('/render', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({markdown, kubernetes_labs:kubernetesLabs.value, frontmatter_source:frontmatter?.[0] || '', source_path:sourcePath, include_document:!previewStarted, appearance:Object.fromEntries(Object.entries(attributes()).filter(([,v])=>v))}),
+        body:JSON.stringify({markdown, kubernetes_labs:kubernetesLabs.value, frontmatter_source:frontmatter?.[0] || '', source_path:sourcePath, include_document:!previewStarted, appearance}),
         signal:controller.signal
       });
+      if (!previewStarted) previewDocumentFontpack = appearance['data-fontpack'] || null;
       const payload = await response.json();
       responseAt = performance.now();
       if (version !== revision) return;
@@ -1346,6 +1382,8 @@ let previewFontpack = null, previewFontRequest = 0;
 function syncAppearance() {
   const values=attributes();
   frame.contentWindow?.postMessage({type:'appearance',attributes:values}, '*');
+  // Before the initial document is ready there is no frame to update.
+  if(!previewContentReady)return;
   const fontpack=values['data-fontpack'];
   if(!fontpack||fontpack===previewFontpack)return;
   previewFontpack=fontpack;
@@ -1386,6 +1424,10 @@ requestAnimationFrame(() => {
 const workspaceReady = window.MarkataSiteTree.attach(editor, storageWarning, {saveToSite:true});
 window.addEventListener('markata-site-index-ready', () => {
   if (!ready) return;
+  // The site index only changes wikilink and embed rendering. Re-rendering
+  // plain Markdown would abort and repeat the first full-document render.
+  const text = editor.getValue();
+  if (!text.includes('[[') && !text.includes('![embed](')) return;
   wasmParity = null;
   lastGoPreview = null;
   revision++;

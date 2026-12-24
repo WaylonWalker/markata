@@ -23,6 +23,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -214,7 +215,7 @@ func buildPresentation(root string, workspace workspaceSource, config lsp.Browse
 	wasmVersion := wasmBundleVersion()
 	previewFingerprint := wasmPreviewFingerprint(wasmVersion, siteConfig)
 	h := &Handler{root: root, renderer: plugins.NewStandaloneRenderer(plugins.StandaloneOptions{Config: siteConfig, Unsafe: true, AssetBase: "/appearance", MermaidMode: "client"}), siteConfig: siteConfig, workspace: workspace, language: language, languageConfig: config, appearance: a, assets: a.Assets, gate: make(chan struct{}, 1), wasmVersion: wasmVersion, previewFingerprint: previewFingerprint, choices: map[string][]string{workbenchThemeAttribute: {workbenchLightMode, workbenchDarkMode}, workbenchTextSizeAttribute: {"small", "medium", "large", "x-large"}}}
-	h.assets["css/fonts.css"] = bytes.ReplaceAll(h.assets["css/fonts.css"], []byte("/assets/fonts/"), []byte("/appearance/assets/fonts/"))
+	h.assets["css/fonts.css"] = versionFontURLs(bytes.ReplaceAll(h.assets["css/fonts.css"], []byte("/assets/fonts/"), []byte("/appearance/assets/fonts/")), a)
 	for _, name := range []string{"palette", "aesthetic", "fonts"} {
 		match := manifestPattern.FindSubmatch(h.assets["css/"+name+".css"])
 		if len(match) != 3 {
@@ -247,9 +248,11 @@ func buildPresentation(root string, workspace workspaceSource, config lsp.Browse
 	// Only Docker (or another packaging step) supplies the version-matched
 	// WASM bytes. Bare Go builds must remain fully functional without them.
 	// Editor CSS precedes theme overrides. Site article layout belongs in the iframe.
-	editorHead := fmt.Sprintf(`<script>window.MARKATA_EXCALIDRAW_RENDERER_VERSION=%q;window.MARKATA_EXCALIDRAW_EXPORT_THEME=%q;window.MARKATA_WASM_VERSION=%q;window.MARKATA_PREVIEW_FINGERPRINT=%q;</script><link rel="stylesheet" href="/editor/codemirror/lib/codemirror.css"><link rel="stylesheet" href="/editor/codemirror/addon/hint/show-hint.css"><link rel="stylesheet" href="/editor/codemirror/addon/dialog/dialog.css"><link rel="stylesheet" href="/editor/lsp.css"><script src="/editor/lsp.js"></script>`, excalidrawVersion, excalidrawTheme, wasmVersion, previewFingerprint)
+	editorHead := fmt.Sprintf(`<script>window.MARKATA_EXCALIDRAW_RENDERER_VERSION=%q;window.MARKATA_EXCALIDRAW_EXPORT_THEME=%q;window.MARKATA_WASM_VERSION=%q;window.MARKATA_PREVIEW_FINGERPRINT=%q;</script><link rel="stylesheet" href="/editor/codemirror/lib/codemirror.css"><link rel="stylesheet" href="/editor/codemirror/addon/hint/show-hint.css"><link rel="stylesheet" href="/editor/codemirror/addon/dialog/dialog.css"><link rel="stylesheet" href="/editor/lsp.css"><script src="/editor/lsp.js" defer></script>`, excalidrawVersion, excalidrawTheme, wasmVersion, previewFingerprint)
 	for _, name := range []string{"lib/codemirror", "mode/xml/xml", "mode/markdown/markdown", "mode/gfm/gfm", "mode/javascript/javascript", "mode/python/python", "mode/css/css", "mode/htmlmixed/htmlmixed", "addon/mode/overlay", "addon/edit/matchbrackets", "addon/hint/show-hint", "addon/search/searchcursor", "addon/dialog/dialog", "keymap/vim", "keymap/emacs", "keymap/sublime"} {
-		editorHead += `<script src="/editor/codemirror/` + name + `.js"></script>`
+		// Deferred scripts keep document order, so CodeMirror and its addons
+		// still run before the deferred editor scripts in <body>.
+		editorHead += `<script src="/editor/codemirror/` + name + `.js" defer></script>`
 	}
 	controls := ""
 	for _, name := range a.Styles {
@@ -303,6 +306,12 @@ func styleLink(name string) string { return `<link rel="stylesheet" href="/appea
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if r.URL.Path != "/lsp" {
+		// The language service upgrades to a WebSocket and must stay unwrapped.
+		compressed := newCompressWriter(w, r)
+		defer compressed.Close()
+		w = compressed
+	}
 	if h.hostedAuth != nil {
 		w.Header().Set("Cache-Control", "private, no-store")
 		w = &privateNoStoreResponseWriter{ResponseWriter: w}
@@ -388,7 +397,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		serve(w, r, name, data)
 	case strings.HasPrefix(r.URL.Path, "/appearance/"):
-		w.Header().Set("Cache-Control", "no-cache")
 		// The only mutation occurs under the render gate. Copy the slice header while
 		// holding it, then let concurrent asset requests proceed independently.
 		select {
@@ -410,9 +418,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if h.hostedAuth == nil {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 		}
-		serve(w, r, r.URL.Path, data)
+		serveVersioned(w, r, r.URL.Path, data)
 	case strings.HasPrefix(r.URL.Path, "/editor/"):
-		w.Header().Set("Cache-Control", "no-cache")
 		name := strings.TrimPrefix(r.URL.Path, "/editor/")
 		data, err := web.ReadFile("web/" + name)
 		if err != nil && (name == "excalidraw-editor.js" || name == "excalidraw-editor.css" || strings.HasPrefix(name, "excalidraw-fonts/") || strings.HasPrefix(name, "excalidraw-editor-chunks/")) {
@@ -437,12 +444,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 				if compressed, err := web.ReadFile("web/wasm/markata.wasm.gz"); err == nil {
 					w.Header().Set("Content-Encoding", "gzip")
+					setVersionedCacheControl(w, r, data)
 					serve(w, r, name, compressed)
 					return
 				}
 			}
 		}
-		serve(w, r, name, data)
+		serveVersioned(w, r, name, data)
 	default:
 		http.NotFound(w, r)
 	}
@@ -465,6 +473,27 @@ func (h *Handler) serveIndex(w http.ResponseWriter, r *http.Request) {
 }
 
 func serve(w http.ResponseWriter, r *http.Request, name string, data []byte) {
+	serveSum(w, r, name, data, sha256.Sum256(data))
+}
+
+// serveVersioned serves an embedded or appearance asset. A ?v= token that
+// matches the content is immutable; any other request revalidates.
+func serveVersioned(w http.ResponseWriter, r *http.Request, name string, data []byte) {
+	sum := setVersionedCacheControl(w, r, data)
+	serveSum(w, r, name, data, sum)
+}
+
+func setVersionedCacheControl(w http.ResponseWriter, r *http.Request, data []byte) [32]byte {
+	sum := sha256.Sum256(data)
+	if version := r.URL.Query().Get("v"); version != "" && version == assetVersionFromSum(sum) {
+		w.Header().Set("Cache-Control", immutableAssetCacheControl)
+	} else {
+		w.Header().Set("Cache-Control", revalidateCacheControl)
+	}
+	return sum
+}
+
+func serveSum(w http.ResponseWriter, r *http.Request, name string, data []byte, sum [32]byte) {
 	if w.Header().Get("Cache-Control") == "" {
 		w.Header().Set("Cache-Control", "public, max-age=3600, must-revalidate")
 	}
@@ -475,7 +504,21 @@ func serve(w http.ResponseWriter, r *http.Request, name string, data []byte) {
 		contentType = "application/wasm"
 	}
 	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("ETag", fmt.Sprintf(`"%x"`, sha256.Sum256(data)))
+	etag := fmt.Sprintf(`"%x"`, sum)
+	// Static text assets are compressed once and served with their own
+	// validator. Range requests receive the identity representation.
+	if w.Header().Get("Content-Encoding") == "" && compressibleContentType(contentType) {
+		addVary(w.Header(), "Accept-Encoding")
+		if len(data) >= minCompressBytes && r.Header.Get("Range") == "" && acceptsGzip(r) {
+			if compressed := gzipAsset(sum, data); compressed != nil {
+				w.Header().Set("Content-Encoding", "gzip")
+				w.Header().Set("ETag", fmt.Sprintf(`"%x-gzip"`, sum))
+				http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(compressed))
+				return
+			}
+		}
+	}
+	w.Header().Set("ETag", etag)
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 }
 
@@ -674,8 +717,30 @@ func (h *Handler) inlinePreviewStylesheetMarkup(markup, fontpack string) string 
 	})
 }
 
+// versionFontURLs appends content versions to font URLs so the parent editor
+// and the preview frame can cache font files as immutable assets.
+func versionFontURLs(css []byte, appearance *plugins.StandaloneAppearance) []byte {
+	urls := make([]string, 0, len(appearance.FontAssetSources))
+	for assetURL := range appearance.FontAssetSources {
+		urls = append(urls, assetURL)
+	}
+	sort.Strings(urls)
+	for _, assetURL := range urls {
+		data, ok := appearance.Assets[strings.TrimPrefix(assetURL, "/")]
+		if !ok {
+			continue
+		}
+		previewURL := "/appearance" + assetURL
+		css = bytes.ReplaceAll(css, []byte(previewURL), []byte(previewURL+"?v="+assetVersion(data)))
+	}
+	return css
+}
+
+// inlinePreviewCSS carries selected font files into the opaque-origin preview
+// only in hosted mode, where the frame cannot make authenticated requests.
+// Local previews reference the versioned font URLs, which allow any origin.
 func (h *Handler) inlinePreviewCSS(name string, css []byte, fontpack string) []byte {
-	if name != "css/fonts.css" || h.appearance == nil {
+	if name != "css/fonts.css" || h.appearance == nil || h.hostedAuth == nil {
 		return css
 	}
 	fontSources := make(map[string]bool)
@@ -694,7 +759,7 @@ func (h *Handler) inlinePreviewCSS(name string, css []byte, fontpack string) []b
 		if !ok {
 			continue
 		}
-		previewURL := "/appearance" + assetURL
+		previewURL := "/appearance" + assetURL + "?v=" + assetVersion(asset)
 		dataURL := "data:font/woff2;base64," + base64.StdEncoding.EncodeToString(asset)
 		result = bytes.ReplaceAll(result, []byte(previewURL), []byte(dataURL))
 	}

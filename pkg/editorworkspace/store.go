@@ -191,8 +191,8 @@ func (s *Store) Paths() ([]File, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	files := make([]File, 0, len(s.paths))
-	for path := range s.paths {
-		files = append(files, File{Path: path})
+	for path, stamp := range s.paths {
+		files = append(files, File{Path: path, Modified: stampModified(stamp)})
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 	return files, nil
@@ -517,10 +517,20 @@ func sIndexPhase(err error) string {
 	return indexPhaseReady
 }
 
+func stampModified(stamp sourceStamp) string {
+	if stamp.Modified == 0 {
+		return ""
+	}
+	return time.Unix(0, stamp.Modified).UTC().Format(time.RFC3339Nano)
+}
+
 func (s *Store) filesLocked() []File {
 	files := make([]File, 0, len(s.entries))
 	for _, entry := range s.entries {
 		file := entry.file
+		if stamp, ok := s.paths[file.Path]; ok {
+			file.Modified = stampModified(stamp)
+		}
 		file.Tags = append([]string(nil), file.Tags...)
 		if file.Title != nil {
 			title := *file.Title

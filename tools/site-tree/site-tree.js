@@ -86,6 +86,8 @@ function saveToSite(path, source, retry = false) {
       if (active === path && currentEditor.getValue() === source) {
         document.querySelector('#saved').textContent = 'Saved to site';
       }
+      // Publish state and the Changes panel listen for this to refresh.
+      window.dispatchEvent(new CustomEvent('markata-workspace-file-saved', {detail:{path}}));
     }).catch(error => {
       if (epoch !== (saveEpochs[path] || 0)) return;
       const attempt = saveRetries[path] || 0;
@@ -116,7 +118,33 @@ function syncSelection(tree, path) {
   for (const previous of tree.getSelectedPaths()) if (previous !== path) tree.getItem(previous)?.deselect();
   if (!tree.getSelectedPaths().includes(path)) tree.getItem(path)?.select();
 }
+// @pierre/trees middle-truncates file names around the extension with a
+// container-query marker. In the sidebar the marker never appeared and the
+// clip fell on the dot ("ownershipmd"). Render labels as one inline run and
+// let the row clip with a native ellipsis: "builddag-plugin-owne…".
+const treeLabelCSS = `
+[data-item-section="content"]{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+[data-item-section="content"] div,[data-item-section="content"] span{display:inline;direction:ltr;unicode-bidi:normal;height:auto;margin:0;overflow:visible}
+[data-item-section="content"] [data-truncate-content="overflow"],
+[data-item-section="content"] [data-truncate-marker-cell],
+[data-item-section="content"] [data-truncate-fill]{display:none}`;
 const editable = path => /\.(md|markdown|mdown|mkd)$/i.test(path);
+// First run (no remembered file) opens the most recently modified Markdown
+// post, falling back to a landing page (index/README) and then the first
+// Markdown file. Alphabetical order alone opened unrelated reference pages.
+function firstRunFile(entries) {
+  const markdown = entries.filter(file => editable(file.path));
+  if (!markdown.length) return null;
+  const modified = file => {
+    const time = Date.parse(file.modified || file.mod_time || file.mtime || '');
+    return Number.isFinite(time) ? time : null;
+  };
+  const dated = markdown.filter(file => modified(file) !== null);
+  if (dated.length) return dated.reduce((best, file) => modified(file) > modified(best) ? file : best).path;
+  const landing = markdown.find(file => /^(?:index|readme)\.(?:md|markdown)$/i.test(file.path))
+    || markdown.find(file => /(?:^|\/)(?:index|readme)\.(?:md|markdown)$/i.test(file.path));
+  return (landing || markdown[0]).path;
+}
 function readDraft(path, fallback) {
   delete restored[path];
   let cached = localStorage.getItem(storageKey(path));
@@ -304,12 +332,16 @@ window.MarkataSiteTree = {
     if (!currentEditor) return false;
     if (!editable(active)) return true;
     drafts[active] = currentEditor.getValue();
+    // Site files report one state: the recovery copy on this device is an
+    // implementation detail of "Saving to site…", not a separate status.
+    const savesToSite = siteAutosave && Object.hasOwn(baselines, active);
     try { writeDraft(active, drafts[active]);
       document.querySelector('#saved').textContent = saveConflicts[active]
         ? 'Site save failed · file changed on disk; browser recovery copy kept'
-        : 'Draft saved on this device'; }
+        : savesToSite ? (drafts[active] === baselines[active] ? 'Saved to site' : 'Saving to site…')
+          : 'Draft saved on this device'; }
     catch { warning(); }
-    if (siteAutosave && Object.hasOwn(baselines, active) && drafts[active] !== baselines[active]) saveToSite(active, drafts[active]);
+    if (savesToSite && drafts[active] !== baselines[active]) saveToSite(active, drafts[active]);
     return true;
   },
   filename: () => active === scratchPath ? 'draft.md' : active.split('/').pop(),
@@ -374,7 +406,7 @@ window.MarkataSiteTree = {
     picker = attachFilePicker(editor, open);
     picker.update([{path:scratchPath}, ...metadata]);
     active = scratchPath;
-    let selected = Object.keys(files)[0] || scratchPath;
+    let selected = firstRunFile(metadata) || scratchPath;
     try {
       selected = localStorage.getItem('markata-workspace-active-v1:' + workspaceKey) || selected;
       drafts[scratchPath] = readDraft(scratchPath, editor.getValue());
@@ -382,7 +414,7 @@ window.MarkataSiteTree = {
     editor.setValue(drafts[scratchPath]);
     label = document.querySelector('#active-file');
     label.textContent = scratchPath;
-    fileTree = new FileTree({paths:[scratchPath, ...Object.keys(files)], initialExpansion:'open',
+    fileTree = new FileTree({paths:[scratchPath, ...Object.keys(files)], initialExpansion:'open', unsafeCSS:treeLabelCSS,
       search:true,
       onSelectionChange(paths) { if (paths.length) open(paths[paths.length - 1]); }});
     fileTree.render({containerWrapper:document.querySelector('#site-files')});
@@ -395,7 +427,7 @@ window.MarkataSiteTree = {
       for (const file of metadata) {
         for (const tag of file.tags || []) aliases[`${tag}/${file.path}`] = file.path;
       }
-      tagTree = new FileTree({paths:Object.keys(aliases),initialExpansion:'open',search:true,
+      tagTree = new FileTree({paths:Object.keys(aliases),initialExpansion:'open',search:true,unsafeCSS:treeLabelCSS,
         onSelectionChange(paths) {const path=aliases[paths[paths.length-1]];if(path)open(path);}});
       tagTree.render({containerWrapper:document.querySelector('#site-tags')});
       syncing = true;
@@ -418,7 +450,7 @@ window.MarkataSiteTree = {
         for (let suffix=2; Object.hasOwn(feedAliases,`${root}/${leaf}`); suffix++) leaf = `${base} (${suffix})`;
         feedAliases[`${root}/${leaf}`] = displayPath;
       }
-      feedTree = new FileTree({paths:Object.keys(feedAliases),initialExpansion:0,search:true,
+      feedTree = new FileTree({paths:Object.keys(feedAliases),initialExpansion:0,search:true,unsafeCSS:treeLabelCSS,
         onSelectionChange(paths) {const path=feedAliases[paths[paths.length-1]];if(path)open(path);}});
       feedTree.render({containerWrapper:document.querySelector('#site-feeds')});
       syncing = true;
@@ -429,10 +461,10 @@ window.MarkataSiteTree = {
       const context = document.querySelector('#site-context');
       const count = workspaceCounts[view] || 0;
       context.textContent = view === 'recent' ? 'Recently opened workspace files.'
-        : view === 'files' ? `${count} source files in this site.`
-        : view === 'feeds' ? `${count} configured feeds · select a post to open it.`
+        : view === 'files' ? `${count} source ${count === 1 ? 'file' : 'files'} in this site.`
+        : view === 'feeds' ? `${count} configured ${count === 1 ? 'feed' : 'feeds'} · select a post to open it.`
         : view === 'changes' ? 'Working tree changes since the last commit.'
-        : `${count} tags from loaded frontmatter.`;
+        : `${count} ${count === 1 ? 'tag' : 'tags'} from loaded frontmatter.`;
     };
     document.querySelector('#site-view').addEventListener('change', event => {
       if (event.target.value === 'feeds') buildFeeds(window.MarkataSiteTree.feeds || []);
@@ -445,7 +477,7 @@ window.MarkataSiteTree = {
     });
     document.querySelector('#site-view').dispatchEvent(new Event('change'));
     // Start with a real site post. The previous standalone draft stays in the tree.
-    await open(Object.hasOwn(files, selected) || selected === scratchPath ? selected : (Object.keys(files)[0] || scratchPath));
+    await open(Object.hasOwn(files, selected) || selected === scratchPath ? selected : (firstRunFile(metadata) || scratchPath));
     // Yield to the initial preview; metadata is never part of attach's promise.
     setTimeout(async () => {
       try {

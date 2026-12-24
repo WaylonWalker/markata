@@ -289,6 +289,27 @@ there is no automatic upload of timing data. If it exposes a slow stage on
 a large site, the next step is to profile that stage rather than guess at a
 percentage-complete bar. Related: #1987.
 
+### Load size and caching
+
+The editor is built to open quickly on a phone or a slow connection:
+
+- Text responses (HTML, JavaScript, CSS, JSON) are gzip-compressed when the
+  browser accepts gzip. Check it with
+  `curl -sI -H 'Accept-Encoding: gzip' http://127.0.0.1:8766/editor/app.js`.
+- Editor and appearance files are linked with a `?v=` content hash. Those
+  URLs are cached for a year (`immutable`), so a reload downloads only what
+  changed. Requests without the hash revalidate with an ETag. Hosted mode
+  keeps every response `private, no-store`.
+- Scripts in the page head are deferred, so the page paints before
+  CodeMirror finishes loading.
+- The preview loads font files from versioned URLs instead of embedding them
+  in the first `/render` response. Hosted mode still embeds the selected font
+  pack because the isolated preview cannot send your login.
+- Opening the editor sends one `/render` request and one publish review for
+  the opened post.
+- Test files and unfinished offline modules under `pkg/workbench/web/` are
+  not part of the binary; `/editor/<name>.test.mjs` returns 404.
+
 Use the appearance picker to select a palette, color mode, style, font, or text size.
 Open [Editor settings](./editor-workspace/) to choose line wrapping, keymap, and layout. Drag the
 divider between the source and preview panes to resize them. Choose **Editor
@@ -351,6 +372,20 @@ access, and excludes unsaved scratch drafts. Select a recent entry to reopen it;
 files no longer in the workspace are omitted. **Feeds** and **Tags** browse
 posts by feed or tag. Feed names are shown as roots with folders relative to the
 workspace.
+
+The first time you open a workspace in a browser, the editor opens the most
+recently modified post. After that it reopens the file you last had open.
+
+The header above the preview shows the post title, date, **Draft** or
+**Public** (from `draft` and `published`), and tags. It reads frontmatter with
+the same YAML parser as the site build, so `tags: [a, b]` shows as `a, b`.
+
+The status bar has one save state and one publish state. **Saving to site…**
+and **Saved to site** report the file on disk; **Draft saved on this device**
+appears only for unsaved scratch drafts. Beside it, **Unpublished changes** or
+**No unpublished changes** compares the post with its last publish, a publish
+result such as **Sent to site** stays until you edit again, and hosted
+editors show **Origin sync paused** when origin changes overlap this post.
 
 Edits to selected site files save back to the workspace after a short pause.
 Unsaved scratch documents stay in browser storage. The browser also keeps a
