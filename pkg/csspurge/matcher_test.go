@@ -265,6 +265,34 @@ func TestDefaultPurgePreservesRuntimeCodeChrome(t *testing.T) {
 	}
 }
 
+// code-chrome.js adds the Copy button to the server-rendered code-block
+// header after load. Purging must keep its rules, including the copied state.
+func TestDefaultPurgePreservesCodeBlockCopyButton(t *testing.T) {
+	used := NewUsedSelectors()
+	used.Classes["post-content"] = true
+	used.Classes["code-block"] = true
+	used.Classes["code-block__header"] = true
+	css := `.post-content .code-block__header { display: flex; }
+.post-content .code-block__copy { display: inline-flex; min-height: 2rem; }
+.post-content .code-block__copy:focus-visible { outline: 2px solid blue; }
+.post-content .code-block__copy--done { color: green; }
+.post-content .code-block__unused-test-only { color: red; }`
+	out, _ := PurgeCSS(css, used, PurgeOptions{Preserve: DefaultPreservePatterns()})
+	for _, want := range []string{
+		".code-block__header { display: flex; }",
+		".code-block__copy { display: inline-flex;",
+		".code-block__copy:focus-visible",
+		".code-block__copy--done",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("purge removed code-block copy rule %q: %s", want, out)
+		}
+	}
+	if strings.Contains(out, "code-block__unused-test-only") {
+		t.Errorf("purge preserved an unrelated code-block selector: %s", out)
+	}
+}
+
 // The bleve search dropdown is built by bleve-search.js after load, so its
 // classes are absent from build-time HTML. Purging must keep their rules.
 func TestDefaultPurgePreservesBleveSearchDropdown(t *testing.T) {
@@ -345,7 +373,8 @@ func TestDefaultPreservePatterns(t *testing.T) {
 		"dark", "light", "dark-mode", "light-mode",
 		"theme-*", "palette-*", // Theme class patterns
 		"sidebar--pinned", "sidebar--no-motion", "feed-sidebar--expanded",
-		"md-code-*", // Runtime article code-copy enhancement
+		"md-code-*",         // Runtime article code-copy enhancement
+		"code-block__copy*", // Copy button code-chrome.js adds to code-block headers
 	}
 	patternSet := make(map[string]bool)
 	for _, p := range patterns {

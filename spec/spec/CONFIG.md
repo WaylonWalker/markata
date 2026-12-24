@@ -874,12 +874,16 @@ warning_threshold = 0
 
 CSS purge removes unused rules by scanning generated HTML and keeping only selectors
 that are actually present.
-CSS purge MUST preserve the default theme's `md-code-*` classes even when
-absent from generated HTML, because the code-copy enhancement adds them at
-browser runtime. The generated `code.css` MUST retain positioning and keyboard
-focus rules for `.md-code-copy` and `pre.md-code-enhanced`. This protection
+CSS purge MUST preserve the default theme's `md-code-*` and
+`code-block__copy*` classes even when absent from generated HTML, because the
+code-copy enhancement (`code-chrome.js`) adds them at browser runtime: it
+inserts a `button.code-block__copy` (and `code-block__copy--done` after a
+copy) into the server-rendered `.code-block__header`. The generated `code.css`
+MUST retain the layout and keyboard focus rules for `.code-block__copy`, plus
+the legacy `.md-code-copy` and `pre.md-code-enhanced` rules. This protection
 MUST NOT turn off purging for unrelated selectors. Sites overriding
-`preserve` should include `md-code-*` in their custom list.
+`preserve` should include `md-code-*` and `code-block__copy*` in their custom
+list.
 CSS purge MUST also preserve the `bleve-search*` classes even when they are
 absent from generated HTML, because `bleve-search.js` renders the search
 dropdown after page load. Sites overriding `preserve` MUST include

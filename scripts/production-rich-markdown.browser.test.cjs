@@ -54,7 +54,7 @@ async function snapshot(page) {
       arrows:all('.mermaid svg path[marker-end], .mermaid svg path[marker-start]').length,
       clusters:all('.mermaid svg .cluster').length,
       glossary, emoji:['😂','🚀','👍','😀','🔥'].map(e=>text.includes(e)),
-      copyButtons:all('button.md-code-copy').length,
+      copyButtons:all('button.code-block__copy').length,
       nested:all('.sample-nested').length,
       tables:all('article table').length,
       edge:edge ? resolveColor(getComputedStyle(edge).stroke) : null,
@@ -96,19 +96,19 @@ async function main() {
     check(state.nested>=1 && state.tables>=2,'Nested containers and semantic tables are present');
     check(state.copyButtons>=1,'Code-copy controls are present');
 
-    const button=page.locator('button.md-code-copy').first();
+    const button=page.locator('button.code-block__copy').first();
     await button.focus();
     report.copyGeometry=await page.evaluate(()=>{
-      const button=document.querySelector('button.md-code-copy');
-      const pre=button?.closest('pre');
+      // code-chrome.js puts the copy control in a header row above the code,
+      // inside the .code-block wrapper.
+      const button=document.querySelector('button.code-block__copy');
+      const block=button?.closest('.code-block');
       const box=button?.getBoundingClientRect();
-      const parent=pre?.getBoundingClientRect();
-      const style=button&&getComputedStyle(button);
+      const parent=block?.getBoundingClientRect();
       return {
-        position:style?.position, insetInlineEnd:style?.insetInlineEnd,
-        insetBlockStart:style?.insetBlockStart,
-        prePosition:pre&&getComputedStyle(pre).position,
-        preClass:pre?.className,
+        inHeader:Boolean(button?.closest('.code-block__header')),
+        beforeCode:Boolean(block?.querySelector('pre') && (button.compareDocumentPosition(block.querySelector('pre')) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        blockClass:block?.className,
         rect:box&&{top:box.top,right:box.right,left:box.left,bottom:box.bottom},
         parent:parent&&{top:parent.top,right:parent.right,left:parent.left,bottom:parent.bottom},
         codeCSSLinks:[...document.querySelectorAll('link[rel="stylesheet"]')].map(l=>l.href).filter(h=>/code\.|chroma\./.test(h)),
@@ -121,16 +121,16 @@ async function main() {
         const response=await fetch(link.href,{cache:'no-cache'});
         const css=await response.text();
         return {url:link.href,status:response.status,bytes:css.length,
-          hasCopySelector:css.includes('md-code-copy'),
-          hasPositionRule:css.includes('position: absolute')||css.includes('position:absolute'),
+          hasCopySelector:css.includes('code-block__copy'),
+          hasHeaderRule:css.includes('code-block__header'),
           finalCSS:css.slice(-1200)};
       }));
     });
     await page.screenshot({path:path.join(output,'code-copy-placement.png')});
-    check(report.codeCSS.some(asset => asset.status===200 && asset.hasCopySelector && asset.hasPositionRule),
-      'Published code stylesheet must retain code-copy positioning rules after CSS purge: '+JSON.stringify(report.codeCSS));
-    check(report.copyGeometry.position==='absolute',
-      'Copy button must be anchored above code, not flow after it: '+JSON.stringify(report.copyGeometry));
+    check(report.codeCSS.some(asset => asset.status===200 && asset.hasCopySelector && asset.hasHeaderRule),
+      'Published code stylesheet must retain code-copy header rules after CSS purge: '+JSON.stringify(report.codeCSS));
+    check(report.copyGeometry.inHeader && report.copyGeometry.beforeCode,
+      'Copy button must sit in the code block header above the code: '+JSON.stringify(report.copyGeometry));
     check(report.copyGeometry.rect.top<report.copyGeometry.parent.top+80 &&
       report.copyGeometry.rect.right>report.copyGeometry.parent.right-40,
       'Copy button must sit at the top-right of its code block: '+JSON.stringify(report.copyGeometry));
