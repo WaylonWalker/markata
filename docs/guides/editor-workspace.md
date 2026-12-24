@@ -18,6 +18,7 @@ Personalize the Markata editor—appearance, keymaps, preview layout, and custom
 | Section | What it covers | Jump to |
 |---|---|---|
 | Navigation & Diagnostics | CMS navigation & mobile workflow, finding files & commands, diagnostics | [CMS navigation and mobile workflow](#cms-navigation-and-mobile-workflow) · [Find files and commands](#find-files-and-commands) · [Diagnostics without sidebar clutter](#diagnostics-without-sidebar-clutter) |
+| Android share | Install the editor on Android and share photos, links, text and Markdown into it | [Android share](#android-share) · [Install the editor on Android](#install-the-editor-on-android) · [Offline, signed out, or closed](#offline-signed-out-or-closed) |
 
 :::
 
@@ -84,6 +85,84 @@ See the [Go workbench guide](go-workbench.md) for publishing, Changes review, an
 comparing unsynced copies.
 
 
-### Share photos from Android
+## Android share
 
-Install the editor PWA from an HTTPS origin and choose **Markata** from Android's Share menu. The share target accepts text, URLs, and up to eight PNG/JPEG/GIF/WebP photos (15 MiB per image, 48 MiB total). Shared photos are staged only in this browser until you review and save them in **Quick Note**. They are written to the workspace via the existing new-post image upload route, using local storage for multi-photo captures, or the site's configured Dropper provider for a single photo (multi-photo Dropper is rejected until rollback/cleanup is supported); the first photo becomes the cover and all photos are added to the Markdown body. Canceling or reloading before saving preserves the staged share for up to 24 hours as long as the share URL is retained. Daily-note append does not support photo attachments. Actual publishing remains an explicit action.
+Install the editor as an app on Android, then send photos, links and text to it
+from any app's **Share** menu. Every share opens the **Quick Note** dialog as an
+unsaved draft. Nothing is written to your site until you select **Save**, and
+nothing is published unless you also check **Mark public & publish**.
+
+### Install the editor on Android
+
+1. Serve the editor from an HTTPS origin, for example a
+   [hosted editor](go-workbench.md) behind your sign-in proxy. Android Chrome
+   only installs apps from HTTPS (or from `localhost`).
+2. Open the editor URL in Chrome on the phone and sign in.
+3. Open the Chrome menu (**⋮**) and select **Add to Home screen → Install**.
+4. Open the editor once from the new home-screen icon. This starts the share
+   helper (a service worker) that receives shared files.
+
+After the install, **Markata** (or your site title) is listed in Android's share
+sheet. If you installed the editor before this feature, Chrome refreshes the app
+within a day or two. To refresh it at once, uninstall the app and install it
+again.
+
+### Share to the editor
+
+1. In Photos, Chrome, a notes app or a file manager, select **Share**.
+2. Select the editor in the share sheet. The editor opens with **Quick Note**
+   filled in.
+3. Check the title, text and tags, then select **Save**.
+
+| You share | The editor creates |
+|---|---|
+| 1 to 8 photos (PNG, JPEG, GIF or WebP) | A draft photo post with `template: photo` and tag `photo`. The first photo is the cover; all photos are in the body. |
+| A web page or URL | A draft link post with `template: link`, `link:` set to the URL, and tag `link`, like `markata new link`. |
+| Text without a URL | A draft quick note. |
+| A Markdown (`.md`) or text (`.txt`) file | A draft quick note with the file's text. The file's `title`, first `#` heading or file name becomes the title. |
+
+Drafts have `draft: true` and `published: false`. Photo posts go to the first
+existing folder of `photo/`, `pages/photo/`, `photos/` or `pages/photos/`. Link
+posts go to `thoughts/` or `link/` (or the same folders under `pages/`). When no
+such folder exists, drafts use your notes, posts or pages folder, else `notes/`.
+
+Limits: up to 8 photos, 15 MiB each and 48 MiB in total; one Markdown or text
+file of up to 200,000 bytes. HEIC photos are not supported. Most gallery apps
+convert to JPEG when they share. Photos use the site's
+`content_templates.image_upload` provider: local storage, or Dropper for a
+single photo. A photo share cannot be appended to the daily note.
+
+To add a photo to a post you are already editing, select **Image** in the source
+toolbar instead. Android opens its photo picker and the editor inserts the image
+at the cursor.
+
+### Offline, signed out, or closed
+
+The share helper keeps each share in the phone's browser storage for 24 hours
+before anything is sent to the editor server.
+
+- **Offline:** the phone shows **Share saved on this device**. Open the editor
+  when you are online again; it reopens the share.
+- **Signed out:** sign in, then open the editor. If the sign-in page lost the
+  share link, the editor still reopens the newest unsaved share.
+- **Reloaded or closed by Android before Save:** the editor reopens the share
+  the next time it starts.
+- **Closed with ✕ or Cancel:** the editor does not reopen the share on its own.
+  It stays on the phone for 24 hours, and its `?share_id=` link (for example,
+  the browser's back history) still opens it. Select **Discard share** to delete
+  it at once.
+
+If the share helper is not running (for example, after you cleared Chrome's
+site data), the editor still receives shared titles, text and URLs. It cannot
+receive the files in that case and tells you to open the editor once and share
+again.
+
+### Troubleshooting
+
+- **The editor is not in the share sheet:** make sure you installed it with
+  **Install** (not only a bookmark), and that the editor URL uses HTTPS. The
+  share sheet lists the app only for supported file types.
+- **"Share failed: Only PNG, JPEG, GIF, and WebP photos…":** the shared file has
+  another type, such as HEIC or a video.
+- **Photos are missing after a share:** open the editor from its icon once, then
+  share again so the share helper can receive files.

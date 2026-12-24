@@ -221,10 +221,19 @@ does not make the image bytes available, the workbench shows an error in the
 editor toolbar. Try copying the image again or drop the image file into the
 editor.
 
-With the Vim keymap, press `p` or `P` in normal or visual mode to upload an image
-from the system clipboard. If the clipboard has no image, those keys keep their
-usual Vim register-paste behavior. `Ctrl+V` remains Vim's blockwise selection
-command.
+With the Vim keymap, yank, delete and change copy the text to the system
+clipboard, like Neovim's `unnamedplus`. Press `p` or `P` in normal or visual mode
+to paste the system clipboard. When the clipboard holds an image, the workbench
+uploads it to Dropper and inserts the image link. When the browser denies
+clipboard access, `p` and `P` paste Vim's own register. Named registers such as
+`"ay` stay private to the editor. To keep all Vim registers private, turn off
+**Vim system clipboard** in **Editor settings → Writing**. `Ctrl+V` remains
+Vim's blockwise selection command.
+
+To insert an image without the clipboard, select **Image** in the source toolbar
+or run **Insert Image via Dropper** from the command palette. On a phone, this
+opens the system photo picker. The workbench uploads the image and inserts the
+link at the cursor.
 
 If an upload fails, the workbench restores the selected text when the marker is
 still present. If you remove the marker while an upload is running, the editor
