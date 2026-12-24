@@ -19,6 +19,12 @@ Lighthouse scores. It is a deterministic, fast signal for agents and authors.
   32 KiB embedded JSON, 24 KiB inline JS, and 16 KiB sidebar JSON.
 - Regular builds do **not** fail when a page exceeds its budget. Console output
   caps example warnings but the JSON report includes every detected page.
+- Inline JS on a default site comes mostly from built-in theme scripts that the
+  author cannot act on. The console therefore does not print one line per
+  `INLINE_JS_OVER_BUDGET` finding. It prints one informational line with the
+  number of pages over the inline JS budget, and the "over budget" count in the
+  console headline excludes pages whose only finding is inline JS. The JSON
+  report still lists every `INLINE_JS_OVER_BUDGET` finding.
   `--page-weight=false` disables scanning; `--page-weight-html-kb` overrides
   the post-HTML warning threshold.
 - Missing/unreadable output or report paths surface actionable build errors when

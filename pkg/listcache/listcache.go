@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -118,10 +119,11 @@ func LoadOrRefresh(ctx context.Context, m *lifecycle.Manager, opts Options) erro
 		return err
 	}
 
-	postsByPath, err := buildPostsFromCache(contentDir, files, changedFiles, cache.Posts, m.Config(), m.Concurrency())
+	postsByPath, skipped, err := buildPostsFromCache(contentDir, files, changedFiles, cache.Posts, m.Config(), m.Concurrency())
 	if err != nil {
 		return err
 	}
+	m.Cache().Set(skippedFilesCacheKey, skipped)
 
 	posts := orderedPosts(files, postsByPath)
 	markPrivateTags(m.Config(), posts)
@@ -163,29 +165,66 @@ func buildPostsFromCache(
 	cached map[string]CachedPost,
 	cfg *lifecycle.Config,
 	concurrency int,
-) (map[string]*models.Post, error) {
+) (map[string]*models.Post, []FileError, error) {
 	postsByPath := make(map[string]*models.Post, len(files))
+	toLoad := make(map[string]bool, len(changed))
 	for _, file := range files {
 		if cachedPost, ok := cached[file]; ok && !changed[file] {
 			postsByPath[file] = cachedPostToModel(cachedPost)
+			continue
 		}
+		// Changed files, and unchanged files that could not be listed last
+		// time (they have no cached post), are parsed again so their error
+		// is reported on every run.
+		toLoad[file] = true
 	}
 
-	if len(changed) == 0 {
-		return postsByPath, nil
+	if len(toLoad) == 0 {
+		return postsByPath, nil, nil
 	}
 
-	updated, err := loadChangedPosts(contentDir, changed, cfg, concurrency)
-	if err != nil {
-		return nil, err
-	}
+	updated, skipped := loadChangedPosts(contentDir, toLoad, cfg, concurrency)
 	if err := applyTransforms(cfg, updated); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, post := range updated {
 		postsByPath[post.Path] = post
 	}
-	return postsByPath, nil
+	return postsByPath, skipped, nil
+}
+
+// FileError describes a content file that `list` skipped because it could
+// not be read or parsed.
+type FileError struct {
+	Path string
+	Err  error
+}
+
+func (e FileError) Error() string {
+	return e.Path + ": " + e.Err.Error()
+}
+
+func (e FileError) Unwrap() error {
+	return e.Err
+}
+
+const skippedFilesCacheKey = "list_cache_skipped_files"
+
+// SkippedFiles returns the files the last LoadOrRefresh call skipped, sorted
+// by path.
+func SkippedFiles(m *lifecycle.Manager) []FileError {
+	if m == nil {
+		return nil
+	}
+	cached, ok := m.Cache().Get(skippedFilesCacheKey)
+	if !ok {
+		return nil
+	}
+	skipped, ok := cached.([]FileError)
+	if !ok {
+		return nil
+	}
+	return append([]FileError(nil), skipped...)
 }
 
 func orderedPosts(files []string, postsByPath map[string]*models.Post) []*models.Post {
@@ -316,7 +355,10 @@ func diffFiles(files []string, modTimes map[string]plugins.GlobFileInfo, content
 	return current, changed, nil
 }
 
-func loadChangedPosts(contentDir string, changed map[string]bool, cfg *lifecycle.Config, concurrency int) ([]*models.Post, error) {
+// loadChangedPosts parses the changed files. A file that cannot be read or
+// parsed is skipped and returned as a FileError; skipped files are sorted by
+// path so the report does not depend on worker scheduling.
+func loadChangedPosts(contentDir string, changed map[string]bool, cfg *lifecycle.Config, concurrency int) ([]*models.Post, []FileError) {
 	paths := make([]string, 0, len(changed))
 	for path := range changed {
 		paths = append(paths, path)
@@ -324,6 +366,7 @@ func loadChangedPosts(contentDir string, changed map[string]bool, cfg *lifecycle
 	if len(paths) == 0 {
 		return nil, nil
 	}
+	sort.Strings(paths)
 	if concurrency < 1 {
 		concurrency = 1
 	}
@@ -346,12 +389,12 @@ func loadChangedPosts(contentDir string, changed map[string]bool, cfg *lifecycle
 				fullPath := filepath.Join(contentDir, path)
 				content, err := os.ReadFile(fullPath)
 				if err != nil {
-					results <- result{index: index, err: fmt.Errorf("read %s: %w", path, err)}
+					results <- result{index: index, err: fmt.Errorf("read: %w", err)}
 					continue
 				}
 				post, err := plugins.ParsePostFromContentWithConfig(path, string(content), modelsConfig)
 				if err != nil {
-					results <- result{index: index, err: fmt.Errorf("parse %s: %w", path, err)}
+					results <- result{index: index, err: err}
 					continue
 				}
 				results <- result{index: index, post: post}
@@ -366,28 +409,47 @@ func loadChangedPosts(contentDir string, changed map[string]bool, cfg *lifecycle
 	}()
 
 	posts := make([]*models.Post, len(paths))
-	var firstErr error
+	errs := make([]error, len(paths))
 	for range paths {
 		result := <-results
 		if result.err != nil {
-			if firstErr == nil {
-				firstErr = result.err
-			}
+			errs[result.index] = result.err
 			continue
 		}
 		posts[result.index] = result.post
 	}
-	if firstErr != nil {
-		return nil, firstErr
-	}
 	ordered := make([]*models.Post, 0, len(posts))
-	for _, post := range posts {
+	var skipped []FileError
+	for index, post := range posts {
+		if errs[index] != nil {
+			skipped = append(skipped, FileError{Path: paths[index], Err: cleanParseError(errs[index])})
+			continue
+		}
 		if post != nil {
 			ordered = append(ordered, post)
 		}
 	}
-	return ordered, nil
+	return ordered, skipped
 }
+
+// cleanParseError drops the internal "recoverable content error" marker from
+// a parse error message while keeping the wrapped chain for errors.Is.
+func cleanParseError(err error) error {
+	message := strings.Replace(err.Error(), plugins.ErrRecoverableContent.Error()+": ", "", 1)
+	if message == err.Error() {
+		return err
+	}
+	return &cleanedError{message: message, err: err}
+}
+
+type cleanedError struct {
+	message string
+	err     error
+}
+
+func (e *cleanedError) Error() string { return e.message }
+
+func (e *cleanedError) Unwrap() error { return e.err }
 
 func modelsConfigFromLifecycleConfig(cfg *lifecycle.Config) *models.Config {
 	if cfg == nil {

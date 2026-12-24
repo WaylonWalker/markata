@@ -66,7 +66,7 @@ jobs:
           cache: true
 
       - name: Install markata-go
-        run: go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+        run: go install github.com/WaylonWalker/markata/cmd/markata-go@latest
 
       - name: Build site
         run: markata-go build --clean
@@ -212,7 +212,7 @@ Ensure Go is set up correctly in your workflow:
 
 - name: Install markata-go
   run: |
-    go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+    go install github.com/WaylonWalker/markata/cmd/markata-go@latest
     echo "$(go env GOPATH)/bin" >> $GITHUB_PATH
 ```
 
@@ -263,7 +263,7 @@ Add caching for the markata-go binary:
 - name: Install markata-go
   run: |
     if [ ! -f ~/go/bin/markata-go ]; then
-      go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+      go install github.com/WaylonWalker/markata/cmd/markata-go@latest
     fi
 ```
 
@@ -294,7 +294,7 @@ jobs:
 
       - name: Build
         run: |
-          go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+          go install github.com/WaylonWalker/markata/cmd/markata-go@latest
           markata-go build --clean
         env:
           MARKATA_GO_URL: https://username.github.io/repo/pr-${{ github.event.number }}

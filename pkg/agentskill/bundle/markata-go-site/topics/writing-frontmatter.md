@@ -218,6 +218,12 @@ Use `markata-go new` when possible because it knows current built-in content tem
 - `contact`
 - `author`
 
+Every built-in template writes the title as a double-quoted YAML string. The
+`link` template creates `published: false` for review; pass `--draft=false` to
+publish at once. The `docs` template writes to `docs/`; if the site's
+`glob.patterns` do not match the new file, `new` warns and names the pattern to
+add (`docs/**/*.md`), because the build would skip the file.
+
 Ping is a separate type from Note and defaults to `pages/ping/`; Note defaults
 to `pages/note/`. Shot and Photo use the same `pages/photo/` folder. A site can
 set its defaults for `markata-go new` and the editor in TOML:

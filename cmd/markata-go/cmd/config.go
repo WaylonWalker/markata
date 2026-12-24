@@ -904,7 +904,9 @@ func copyFile(src, dst string) error {
 
 // Default configuration templates
 const defaultConfigTOML = `# Markata-go configuration file
+# All settings live under the [markata-go] namespace.
 
+[markata-go]
 # Site metadata
 title = "My Site"
 url = "https://example.com"
@@ -917,23 +919,23 @@ templates_dir = "templates"
 assets_dir = "static"
 
 # File discovery
-[glob]
-patterns = ["pages/**/*.md", "posts/**/*.md"]
+[markata-go.glob]
+patterns = ["*.md", "pages/**/*.md", "posts/**/*.md", "docs/**/*.md"]
 use_gitignore = true
 
 # Post output formats
-[post_formats]
+[markata-go.post_formats]
 html = true
 markdown = true
 text = true
 og = true
 
 # Feed defaults
-[feed_defaults]
+[markata-go.feed_defaults]
 items_per_page = 10
 orphan_threshold = 3
 
-[feed_defaults.formats]
+[markata-go.feed_defaults.formats]
 html = true
 simple_html = true
 rss = true
@@ -942,7 +944,7 @@ json = true
 sitemap = true
 
 # Default feed
-[[feeds]]
+[[markata-go.feeds]]
 slug = "archive"
 title = "Archive"
 description = "All posts"
@@ -952,93 +954,98 @@ reverse = true
 `
 
 const defaultConfigYAML = `# Markata-go configuration file
+# All settings live under the markata-go namespace.
+markata-go:
+  # Site metadata
+  title: My Site
+  url: https://example.com
+  description: A site built with markata-go
+  author: Your Name
 
-# Site metadata
-title: My Site
-url: https://example.com
-description: A site built with markata-go
-author: Your Name
+  # Output settings
+  output_dir: output
+  templates_dir: templates
+  assets_dir: static
 
-# Output settings
-output_dir: output
-templates_dir: templates
-assets_dir: static
+  # File discovery
+  glob:
+    patterns:
+      - "*.md"
+      - "pages/**/*.md"
+      - "posts/**/*.md"
+      - "docs/**/*.md"
+    use_gitignore: true
 
-# File discovery
-glob:
-  patterns:
-    - "pages/**/*.md"
-    - "posts/**/*.md"
-  use_gitignore: true
-
-# Post output formats
-post_formats:
-  html: true
-  markdown: true
-  text: true
-  og: true
-
-# Feed defaults
-feed_defaults:
-  items_per_page: 10
-  orphan_threshold: 3
-  formats:
+  # Post output formats
+  post_formats:
     html: true
-    simple_html: true
-    rss: true
-    atom: true
-    json: true
-    sitemap: true
+    markdown: true
+    text: true
+    og: true
 
-# Default feed
-feeds:
-  - slug: archive
-    title: Archive
-    description: All posts
-    filter: "published == true"
-    sort: date
-    reverse: true
+  # Feed defaults
+  feed_defaults:
+    items_per_page: 10
+    orphan_threshold: 3
+    formats:
+      html: true
+      simple_html: true
+      rss: true
+      atom: true
+      json: true
+      sitemap: true
+
+  # Default feed
+  feeds:
+    - slug: archive
+      title: Archive
+      description: All posts
+      filter: "published == true"
+      sort: date
+      reverse: true
 `
 
 const defaultConfigJSON = `{
-  "title": "My Site",
-  "url": "https://example.com",
-  "description": "A site built with markata-go",
-  "author": "Your Name",
-  "output_dir": "output",
-  "templates_dir": "templates",
-  "assets_dir": "static",
-  "glob": {
-    "patterns": ["pages/**/*.md", "posts/**/*.md"],
-    "use_gitignore": true
-  },
-  "post_formats": {
-    "html": true,
-    "markdown": true,
-    "text": true,
-    "og": true
-  },
-  "feed_defaults": {
-    "items_per_page": 10,
-    "orphan_threshold": 3,
-    "formats": {
+  "markata-go": {
+    "title": "My Site",
+    "url": "https://example.com",
+    "description": "A site built with markata-go",
+    "author": "Your Name",
+    "output_dir": "output",
+    "templates_dir": "templates",
+    "assets_dir": "static",
+    "glob": {
+      "patterns": ["*.md", "pages/**/*.md", "posts/**/*.md", "docs/**/*.md"],
+      "use_gitignore": true
+    },
+    "post_formats": {
       "html": true,
-      "simple_html": true,
-      "rss": true,
-      "atom": true,
-      "json": true,
-      "sitemap": true
-    }
-  },
-  "feeds": [
-    {
-      "slug": "archive",
-      "title": "Archive",
-      "description": "All posts",
-      "filter": "published == true",
-      "sort": "date",
-      "reverse": true
-    }
-  ]
+      "markdown": true,
+      "text": true,
+      "og": true
+    },
+    "feed_defaults": {
+      "items_per_page": 10,
+      "orphan_threshold": 3,
+      "formats": {
+        "html": true,
+        "simple_html": true,
+        "rss": true,
+        "atom": true,
+        "json": true,
+        "sitemap": true
+      }
+    },
+    "feeds": [
+      {
+        "slug": "archive",
+        "title": "Archive",
+        "description": "All posts",
+        "filter": "published == true",
+        "sort": "date",
+        "reverse": true
+      }
+    ]
+  }
 }
 `

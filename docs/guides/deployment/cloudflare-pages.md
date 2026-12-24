@@ -47,7 +47,7 @@ The free tier offers unlimited bandwidth, making it ideal for high-traffic sites
 
 **Build Command:**
 ```bash
-curl -sSL https://go.dev/dl/go1.22.0.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest && ~/go/bin/markata-go build --clean
+curl -sSL https://go.dev/dl/go1.22.0.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata/cmd/markata-go@latest && ~/go/bin/markata-go build --clean
 ```
 
 ### Step 3: Set Environment Variables
@@ -243,7 +243,7 @@ export async function onRequest(context) {
 The build environment doesn't have Go pre-installed. Use the build command that installs Go:
 
 ```bash
-curl -sSL https://go.dev/dl/go1.22.0.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest && ~/go/bin/markata-go build --clean
+curl -sSL https://go.dev/dl/go1.22.0.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata/cmd/markata-go@latest && ~/go/bin/markata-go build --clean
 ```
 
 ### Build Timeout
