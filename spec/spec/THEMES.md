@@ -187,7 +187,8 @@ Built-in theme CSS MUST follow these rules:
   sidebar toggles and feed cycle buttons, the docs menu toggle, adaptive
   loading, tag sort buttons) MUST carry `data-requires-js`. Core CSS hides
   them for `html:not(.js)` and in print, together with code copy buttons.
-  CSS purge MUST preserve the `js` class.
+  CSS purge MUST preserve the `js` class, and `view-transitions.js` MUST keep
+  it (with `dark`) when it syncs `<html class>` to the next page.
 - A stylesheet loaded after first paint (`media="print"` swapped on load) MUST
   NOT size or position anything visible at first paint. `search.css` holds only
   the Pagefind result UI; the header, the closed search trigger and its
@@ -203,7 +204,8 @@ Built-in theme CSS MUST follow these rules:
   `aria-label` from
   the caption or first header for tables, which keep their table role. It
   marks what it changed with `data-markata-scroll-region` and undoes exactly
-  that when the element stops scrolling. Elements that fit get no tab stop.
+  that when the element stops scrolling. Numbers are assigned once per scan in
+  page order, and blocks removed by a view-transition swap are unobserved. Elements that fit get no tab stop.
   Focus is visible through `[data-markata-scroll-region]:focus-visible`.
 - Hover-card triggers (`[data-hover-title]`, `[data-hover-description]`),
   wikilinks and `.glossary-term` links MUST show a 2px focus outline; a tint
@@ -217,6 +219,7 @@ Built-in theme CSS MUST follow these rules:
 - Default theme text in compact UI surfaces such as home metadata, card metadata, and admonition titles MUST use text tokens that maintain WCAG 2.1 AA contrast at their rendered size.
 - Generic container classes such as `warning`, `note`, `info`, `success`, `error`, and `danger` MUST NOT override the palette-specific surface or foreground styles of `.admonition` elements that share those class names. Admonition body text and titles MUST maintain WCAG 2.1 AA contrast against their rendered palette surface.
 - Built-in palette regression tests MUST validate the default theme's concrete foreground/background combinations, not only abstract palette token pairs, so regressions in selector usage are caught across every shipped palette.
+- Every generated palette block MUST also define `--color-on-primary-dark` for the hover fill (`--color-primary-dark`), used by `.btn--primary:hover`. When `[theme.variables]` overrides `--color-primary` or `--color-primary-dark` with a hex color and does not set the matching `--color-on-*`, the override block MUST derive it the same way. Tests MUST check the rendered label against the painted fill for every shipped palette, at rest and on hover.
 - Every generated palette block MUST define `--color-on-primary`, the label color for text on a `--color-primary` fill. It is the palette background or text color with the higher contrast when that reaches 4.5:1, otherwise black or white, whichever contrasts more (`palettes.ReadableOn`). `.btn--primary` MUST use it instead of a fixed white, which measured 1.9:1 on light accents.
 - Muted text MUST NOT be faded with `opacity`. `--color-text-muted` is contrast-checked at full opacity; tag counts at 0.7 opacity measured 3.12:1 and sidebar labels and byline roles at 0.85 measured 4.0 to 4.1:1.
 - The pressed feed view switch button MUST keep its label at 4.5:1; its fill mixes 10% accent into `--color-background` (the color `--color-text` is checked against), with `--color-text` as the label color.
@@ -1104,6 +1107,7 @@ palettes/
 If no palette is specified in configuration:
 - **Default palette:** `default-light` is used
 - **Mode order:** A stored visitor choice wins. Without one, the operating system preference (`prefers-color-scheme: light` or `dark`) applies. `theme.fallback_mode` (default: `"dark"`) is used only when neither is available
+- **Single-palette sites:** When the effective light and dark palettes are the same, the system preference is not consulted; the stored choice or `fallback_mode` decides, so `data-theme` always agrees with the palette
 
 ```toml
 [markata-go.theme]
@@ -1706,7 +1710,8 @@ A blocking inline script in `<head>`, before any stylesheet, reads
 `window.__markataPageFontpack` first). Without a stored mode, the script checks
 `matchMedia('(prefers-color-scheme: light)')`, then `(prefers-color-scheme:
 dark)`, and uses the site's `fallback_mode` (default `dark`) only when neither
-matches. It resolves the mode before reading the per-mode palette pick, so a
+matches. It consults the system preference only when the effective light and
+dark palettes differ; a single-palette site uses `fallback_mode`. It resolves the mode before reading the per-mode palette pick, so a
 visitor never sees the other mode first. It exposes the check as
 `window.__markataSystemColorMode()`. Runtime scripts (`layout.js`,
 `palette-switcher.js`) MUST start from the resolved `data-theme` and MUST NOT

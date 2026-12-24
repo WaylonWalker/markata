@@ -616,6 +616,7 @@
 .btn--primary:hover {
   background-color: var(--color-primary-dark);
   border-color: var(--color-primary-dark);
+  color: var(--color-on-primary-dark, var(--color-on-primary, white));
   text-decoration: none;
 }
 

@@ -341,6 +341,9 @@ markata-go picks the color mode before the page paints, in this order:
 2. The visitor's system preference (`prefers-color-scheme: light` or `dark`).
 3. `theme.fallback_mode` (default `"dark"`), when the system reports neither.
 
+A site whose light and dark palettes are the same skips step 2: it opens in
+`fallback_mode`, so the mode always matches the colors on screen.
+
 There is no flash of the other mode: a small script in `<head>` sets
 `data-theme` and the matching palette before any stylesheet loads.
 

@@ -165,8 +165,9 @@ have them click Bake in `serve`, then review the diff of the named file. The
 default fontpack is the zero-download `system` pack (native system-ui
 body/headings and native monospace code). `brush` and `brush-poster` remain
 explicit opt-ins for branded poster headings. A first visit follows the
-visitor's system `prefers-color-scheme`; `fallback_mode` (default `"dark"`)
-applies only when the system reports neither, and a toggled choice wins.
+visitor's system `prefers-color-scheme` when the light and dark palettes
+differ; `fallback_mode` (default `"dark"`) applies when the system reports
+neither or the site has one palette, and a toggled choice wins.
 Builds with no config file (such as `markata-go build post.md`) use the
 contract defaults (`ayu-dark`, `minimal`). The motif is off by default; set
 `[markata-go.theme.motif] kind = "block-w"` only when the site wants it.

@@ -689,7 +689,7 @@ When enabled, markata-go generates JSON-LD structured data for:
 | `name` | string | `"default"` | Theme name |
 | `palette` | string | `"ayu-dark"` | Color palette to use |
 | `palette_dark` | string | `""` | Dark mode palette |
-| `fallback_mode` | string | `"dark"` | Mode (`"dark"` or `"light"`) for a visitor who has not toggled it and whose system has no light or dark preference. A stored choice wins first, then the system `prefers-color-scheme` |
+| `fallback_mode` | string | `"dark"` | Mode (`"dark"` or `"light"`) for a visitor who has not toggled it and whose system has no light or dark preference. A stored choice wins first, then the system `prefers-color-scheme` (only when the light and dark palettes differ) |
 | `seasonal` | boolean | `false` | Default visitors to the seasonal palette (northern hemisphere seasons plus world holidays). Needs the theme switcher; `palette` stays the fallback. See [Themes: Seasonal](/docs/guides/themes/#seasonal) |
 | `text_size` | string | `"large"` | Default reading-size preset: `"small"`, `"medium"`, `"large"`, or `"x-large"`. Article text additionally scales up on viewports ≥1800px. |
 | `show_text_size_control` | bool | `true` | Show the visitor-facing reading-size selector |

@@ -74,7 +74,9 @@ func taskCheckBoxLabel(box *extast.TaskCheckBox, source []byte) string {
 	for sibling := box.NextSibling(); sibling != nil; sibling = sibling.NextSibling() {
 		writeInlineText(&b, sibling, source)
 	}
-	label := strings.Join(strings.Fields(b.String()), " ")
+	// Source text keeps Markdown's entities ("&amp;", typographer "&rsquo;"),
+	// so decode them once; render() escapes the label again for the attribute.
+	label := strings.Join(strings.Fields(html.UnescapeString(b.String())), " ")
 	if runes := []rune(label); len(runes) > taskCheckBoxLabelLimit {
 		label = strings.TrimSpace(string(runes[:taskCheckBoxLabelLimit]))
 	}

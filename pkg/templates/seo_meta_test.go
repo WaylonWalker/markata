@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -240,3 +241,38 @@ func TestTemplates_JavaScriptOnlyControlsAreMarked(t *testing.T) {
 }
 
 func boolPtrForTest(value bool) *bool { return &value }
+
+// TestFeed_JSONLDStringsStayValidJSON checks feed and homepage JSON-LD with
+// emoji and markup in the title. escapejs turned emoji into escapes JSON
+// parsers reject; the json_string filter keeps it valid and script-safe.
+func TestFeed_JSONLDStringsStayValidJSON(t *testing.T) {
+	title := "Launch 🚀 & <b>notes</b> \u2028end"
+	feed := &models.FeedConfig{Slug: "blog", Title: title, Description: "Ship </script> safely", Formats: models.FeedFormats{HTML: true}}
+	for _, dir := range []string{"../themes/default/templates", "../../templates"} {
+		engine, err := NewEngine(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := &models.FeedPage{Number: 2, TotalPages: 2, PaginationType: models.PaginationManual}
+		rendered, err := engine.Render("feed.html", NewFeedContext(feed, page, &models.Config{Title: "Site", URL: "https://example.com"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := strings.Index(rendered, `<script type="application/ld+json">`)
+		end := strings.Index(rendered[start:], "</script>")
+		if start < 0 || end < 0 {
+			t.Fatalf("%s: JSON-LD missing", dir)
+		}
+		raw := rendered[start+len(`<script type="application/ld+json">`) : start+end]
+		var data map[string]interface{}
+		if err := json.Unmarshal([]byte(raw), &data); err != nil {
+			t.Fatalf("%s: JSON-LD is not valid JSON: %v\n%s", dir, err, raw)
+		}
+		if data["name"] != title+" – Page 2" || data["description"] != "Ship </script> safely (Page 2)" {
+			t.Errorf("%s: JSON-LD strings = %q / %q", dir, data["name"], data["description"])
+		}
+		if strings.Contains(raw, "</script") || strings.Contains(raw, "<b>") || strings.Contains(raw, "\u2028") {
+			t.Errorf("%s: JSON-LD must escape <, > and U+2028 for script safety:\n%s", dir, raw)
+		}
+	}
+}

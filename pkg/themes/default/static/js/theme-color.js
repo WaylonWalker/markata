@@ -40,8 +40,11 @@
     if (mode !== 'light' && mode !== 'dark') return false;
     var defaults = window.__markataThemeDefaults || {};
     if (defaults[mode] && root.dataset.palette && root.dataset.palette !== defaults[mode]) return false;
-    var system = typeof window.__markataSystemColorMode === 'function' ? window.__markataSystemColorMode() : '';
     var fallback = window.__markataThemeFallbackMode === 'light' ? 'light' : 'dark';
+    // Mirrors theme-bootstrap.html: one palette for both modes ignores the
+    // system scheme.
+    var system = defaults.light !== defaults.dark && typeof window.__markataSystemColorMode === 'function'
+      ? window.__markataSystemColorMode() : '';
     return mode === (system || fallback);
   }
 

@@ -44,12 +44,12 @@
 {
   "@context": "https://schema.org",
   "@type": "WebSite",
-  "name": "{{ config.title | escapejs }}",
+  "name": {{ config.title | json_string }},
   "url": "{{ config.url }}/"{% if home_desc %},
-  "description": "{{ home_desc | escapejs }}"{% endif %}{% if config.author %},
+  "description": {{ home_desc | json_string }}{% endif %}{% if config.author %},
   "author": {
     "@type": "Person",
-    "name": "{{ config.author | escapejs }}",
+    "name": {{ config.author | json_string }},
     "url": "{{ config.url }}/"
   }{% endif %}
 }

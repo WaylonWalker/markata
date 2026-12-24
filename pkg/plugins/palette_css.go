@@ -1060,6 +1060,10 @@ func (p *PaletteCSSPlugin) writePaletteVariablesIndented(buf *bytes.Buffer, pale
 	if accentHover := palette.Resolve("accent-hover"); accentHover != "" {
 		fmt.Fprintf(buf, "%s--color-primary-light: %s;\n", indent, accentHover)
 		fmt.Fprintf(buf, "%s--color-primary-dark: %s;\n", indent, accentHover)
+		// Hover fills (.btn--primary:hover) need their own readable label.
+		if onHover := palettes.ReadableOn(accentHover, palette.Resolve("bg-primary"), palette.Resolve("text-primary")); onHover != "" {
+			fmt.Fprintf(buf, "%s--color-on-primary-dark: %s;\n", indent, onHover)
+		}
 	}
 
 	fmt.Fprintf(buf, "\n%s/* Semantic colors */\n", indent)
@@ -1410,11 +1414,49 @@ func normalizeThemeVariables(vars map[string]string) map[string]string {
 	return normalized
 }
 
+// withReadableOnOverrides keeps label colors in step with [theme.variables].
+// When a site overrides --color-primary or --color-primary-dark with a hex
+// color and does not set the matching --color-on-* itself, the palette's
+// generated label color no longer matches the fill, so a readable one is
+// derived from the override (against the overridden background and text when
+// those are hex too). Non-hex values such as var() or color-mix() are left
+// alone because they cannot be resolved at build time. The input map is not
+// modified.
+func withReadableOnOverrides(overrides map[string]string) map[string]string {
+	pairs := [][2]string{{"--color-primary", "--color-on-primary"}, {"--color-primary-dark", "--color-on-primary-dark"}}
+	var result map[string]string
+	for _, pair := range pairs {
+		fill, ok := overrides[pair[0]]
+		if !ok {
+			continue
+		}
+		if _, set := overrides[pair[1]]; set {
+			continue
+		}
+		label := palettes.ReadableOn(strings.TrimSpace(fill), strings.TrimSpace(overrides["--color-background"]), strings.TrimSpace(overrides["--color-text"]))
+		if label == "" {
+			continue
+		}
+		if result == nil {
+			result = make(map[string]string, len(overrides)+len(pairs))
+			for key, value := range overrides {
+				result[key] = value
+			}
+		}
+		result[pair[1]] = label
+	}
+	if result == nil {
+		return overrides
+	}
+	return result
+}
+
 func (p *PaletteCSSPlugin) writeThemeOverrides(buf *bytes.Buffer, overrides map[string]string) {
 	if len(overrides) == 0 {
 		return
 	}
 
+	overrides = withReadableOnOverrides(overrides)
 	keys := make([]string, 0, len(overrides))
 	for key := range overrides {
 		keys = append(keys, key)

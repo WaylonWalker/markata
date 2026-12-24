@@ -293,7 +293,12 @@ JavaScript the checkboxes MUST stay disabled and readable.
 Every task checkbox, inside or outside `md-checklist`, MUST have an accessible
 name. `render_markdown` renders it with `aria-label` set to the item's plain
 text after the checkbox (inline markup flattened, raw HTML dropped, whitespace
-collapsed, at most 160 characters). The rest of the markup matches Goldmark's.
+collapsed, at most 160 characters). Entities in the source text are decoded
+once before the label is attribute-escaped, so `&amp;` never becomes
+`&amp;amp;`. The rest of the markup matches Goldmark's. The article HTML cache
+key includes a renderer revision (`articleHTMLRendererRevision`), bumped for
+this change, so warm builds re-render cached posts once instead of keeping
+unlabeled checkboxes until each post is edited.
 
 Detection MUST match this rendered markup, not a class the renderer does not
 emit. `render_markdown` sets `needs_md_checklists` when the article HTML has an

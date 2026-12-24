@@ -207,6 +207,17 @@ them too. A template with its own page-level tags overrides the block:
 `home.html` empties it, and feed templates (`feed.html`,
 `feed-photo-grid.html`) include `partials/feed-seo-meta.html`.
 
+A site template that extends `base.html`, prints the per-post canonical link
+(`{{ post.href }}` in a `rel="canonical"` tag) and does not define
+`seo_meta` was copied from the old `post.html` and now emits every tag twice.
+The `templates` plugin MUST warn about each such file at configure time.
+
+JSON-LD string values MUST be built with the `json_string` filter (or its
+`{% filter json_string %}` block form), which uses `encoding/json`: `<`, `>`,
+`&`, U+2028 and U+2029 become `\u` escapes and other text stays UTF-8.
+`escapejs` MUST NOT be used for JSON-LD; it produced escapes JSON parsers
+reject for emoji.
+
 When `structured_data` did not run, the partial falls back to basic Open Graph
 tags. Its `og:image` MUST be an image: `social_image`, `image`, `cover_image`,
 then `seo.default_image`, made absolute with `config.url`; with none of them

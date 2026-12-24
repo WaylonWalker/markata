@@ -517,7 +517,7 @@ func (p *RenderMarkdownPlugin) Render(m *lifecycle.Manager) error {
 
 		// Try to get cached HTML if content hasn't changed
 		if p.cache != nil && !isSourceEncryptedPost(post) {
-			contentHash := buildcache.ContentHash(post.Content)
+			contentHash := articleHTMLCacheKey(post.Content)
 			if cachedHTML := p.cache.GetCachedArticleHTML(post.Path, contentHash); cachedHTML != "" {
 				post.ArticleHTML = cachedHTML
 				canonicalPaths[post.Path] = true
@@ -653,7 +653,7 @@ func (p *RenderMarkdownPlugin) renderPost(post *models.Post) error {
 
 	// Cache the result for future incremental builds
 	if p.cache != nil && !isSourceEncryptedPost(post) {
-		contentHash := buildcache.ContentHash(post.Content)
+		contentHash := articleHTMLCacheKey(post.Content)
 		//nolint:errcheck // caching is best-effort, failures are non-fatal
 		p.cache.CacheArticleHTML(post.Path, contentHash, renderedHTML)
 	}
@@ -1225,6 +1225,18 @@ func hasStickySection(markup string) bool {
 
 // roadMarkupPattern matches a "road" class token or a data-road attribute.
 var roadMarkupPattern = regexp.MustCompile(`class="(?:[^"]*\s)?road(?:\s[^"]*)?"|\sdata-road[\s=>]`)
+
+// articleHTMLRendererRevision names the last change to the Markdown renderer
+// that alters article HTML for unchanged source. It is part of the article
+// HTML cache key, so bumping it re-renders every post once on the next warm
+// build instead of keeping stale cached HTML until each post is edited.
+// Revisions: "task-checkbox-label-1" added aria-label to task checkboxes.
+const articleHTMLRendererRevision = "task-checkbox-label-1"
+
+// articleHTMLCacheKey is the article HTML cache key for Markdown source.
+func articleHTMLCacheKey(content string) string {
+	return buildcache.ContentHash(articleHTMLRendererRevision + "\x00" + content)
+}
 
 // checklistMarkupPattern matches an "md-checklist" class token.
 var checklistMarkupPattern = regexp.MustCompile(`class="(?:[^"]*\s)?md-checklist(?:\s[^"]*)?"`)

@@ -505,6 +505,27 @@ Use `{% block seo_meta %}{% endblock %}` to emit none. Feed templates include
 `partials/feed-seo-meta.html`, which gives page 2 and later pages their own
 URL, a "Page N" title, and a matching JSON-LD `url`.
 
+#### Upgrading a template copied from an older `post.html`
+
+Before this change, `post.html` printed its own canonical link, Open Graph,
+Twitter and JSON-LD tags. If your site's `templates/` has a copy of that file,
+or a layout built from it, those tags now appear twice. The build warns about
+it:
+
+```text
+[templates] templates/post.html prints its own canonical link, and base.html now adds canonical, Open Graph, Twitter and JSON-LD tags too; ...
+```
+
+Fix it in one of two ways:
+
+1. Delete the copied tags from your template's `meta` block and let
+   `base.html` emit them. This is the recommended fix.
+2. Keep your own tags and turn off the shared ones in that template:
+
+   ```html
+   {% block seo_meta %}{% endblock %}
+   ```
+
 ### Controls that need JavaScript
 
 Mark a button that does nothing without JavaScript with `data-requires-js`:

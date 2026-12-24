@@ -53,7 +53,16 @@
     } catch (_) {
       // ignore storage access failures
     }
-    if (!mode) mode = systemMode() || fallbackMode;
+    // Pin data-palette to the variant that matches the resolved mode so the
+    // per-palette CSS block agrees with data-theme on first paint.
+    var palettes = {
+      light: '{{ config.Extra.palette_light_effective | default:config.theme.palette | escapejs }}',
+      dark: '{{ config.Extra.palette_dark_effective | default:config.theme.palette | escapejs }}'
+    };
+    // A site with one palette for both modes has no real light/dark choice:
+    // honoring the system scheme would set data-theme against the palette.
+    // Only consult it when the configured light and dark palettes differ.
+    if (!mode) mode = (palettes.light !== palettes.dark && systemMode()) || fallbackMode;
     try {
       {% if config.theme.switcher.enabled %}
       // Restore the visitor's theme picker choice before any CSS paints.
@@ -68,12 +77,6 @@
     document.documentElement.dataset.theme = mode;
     document.documentElement.classList.toggle('dark', mode === 'dark');
 
-    // Pin data-palette to the variant that matches the resolved mode so the
-    // per-palette CSS block agrees with data-theme on first paint.
-    var palettes = {
-      light: '{{ config.Extra.palette_light_effective | default:config.theme.palette | escapejs }}',
-      dark: '{{ config.Extra.palette_dark_effective | default:config.theme.palette | escapejs }}'
-    };
     window.__markataThemeDefaults = palettes;
     {% if config.theme.switcher.enabled and config.Extra.palette_seasonal_json %}
     // Seasonal palette: northern hemisphere seasons, switching to a holiday

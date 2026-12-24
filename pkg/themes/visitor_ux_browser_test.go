@@ -98,6 +98,12 @@ func (h *visitorUXHarness) url(path string) string { return h.server.URL + path 
 // whose configured palettes are p-light and p-dark.
 func (h *visitorUXHarness) bootstrap() string {
 	h.t.Helper()
+	return h.bootstrapWith("p-light", "p-dark")
+}
+
+// bootstrapWith renders the bootstrap for the given effective palettes.
+func (h *visitorUXHarness) bootstrapWith(light, dark string) string {
+	h.t.Helper()
 	engine, err := templates.NewEngine("")
 	if err != nil {
 		h.t.Fatal(err)
@@ -105,7 +111,7 @@ func (h *visitorUXHarness) bootstrap() string {
 	html, err := engine.RenderToString("partials/theme-bootstrap.html", map[string]interface{}{
 		"config": map[string]interface{}{
 			"theme": map[string]interface{}{"fallback_mode": "dark"},
-			"Extra": map[string]interface{}{"palette_light_effective": "p-light", "palette_dark_effective": "p-dark"},
+			"Extra": map[string]interface{}{"palette_light_effective": light, "palette_dark_effective": dark},
 		},
 	})
 	if err != nil {
@@ -154,8 +160,11 @@ const layoutShiftObserver = `<script>window.__cls = 0; new PerformanceObserver(l
 // paints, so there is no flash of the other mode.
 func TestThemeBootstrap_HonoursSystemColorScheme_Browser(t *testing.T) {
 	h := newVisitorUXHarness(t)
-	h.fixtures["/mode"] = `<!doctype html><html data-palette="p-dark"><head>` + h.bootstrap() +
-		`<script>window.__first = { theme: document.documentElement.dataset.theme, palette: document.documentElement.dataset.palette, js: document.documentElement.classList.contains("js") };</script></head><body><p>Page</p></body></html>`
+	probe := `<script>window.__first = { theme: document.documentElement.dataset.theme, palette: document.documentElement.dataset.palette, js: document.documentElement.classList.contains("js") };</script></head><body><p>Page</p></body></html>`
+	h.fixtures["/mode"] = `<!doctype html><html data-palette="p-dark"><head>` + h.bootstrap() + probe
+	// A dark-only site: one palette serves both modes, so a light system
+	// must not flip data-theme against the palette.
+	h.fixtures["/single"] = `<!doctype html><html data-palette="solo-dark"><head>` + h.bootstrapWith("solo-dark", "solo-dark") + probe
 
 	type first struct {
 		Theme   string `json:"theme"`
@@ -163,12 +172,13 @@ func TestThemeBootstrap_HonoursSystemColorScheme_Browser(t *testing.T) {
 		JS      bool   `json:"js"`
 	}
 	for _, tc := range []struct {
-		name, system, stored, wantTheme, wantPalette string
+		name, path, system, stored, wantTheme, wantPalette string
 	}{
-		{"light system, no choice", "light", "", "light", "p-light"},
-		{"dark system, no choice", "dark", "", "dark", "p-dark"},
-		{"stored choice beats system", "light", "dark", "dark", "p-dark"},
-		{"stored light beats dark system", "dark", "light", "light", "p-light"},
+		{"light system, no choice", "/mode", "light", "", "light", "p-light"},
+		{"dark system, no choice", "/mode", "dark", "", "dark", "p-dark"},
+		{"stored choice beats system", "/mode", "light", "dark", "dark", "p-dark"},
+		{"stored light beats dark system", "/mode", "dark", "light", "light", "p-light"},
+		{"single palette ignores light system", "/single", "light", "", "dark", "solo-dark"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store := `localStorage.clear()`
@@ -178,7 +188,7 @@ func TestThemeBootstrap_HonoursSystemColorScheme_Browser(t *testing.T) {
 			var got first
 			if err := chromedp.Do(h.browser,
 				emulateMedia("", colorScheme(tc.system)),
-				chromedp.Navigate(h.url("/mode")),
+				chromedp.Navigate(h.url(tc.path)),
 				evaluateVoid(store),
 				chromedp.Reload(),
 				evaluateInto(`window.__first`, &got),
@@ -365,6 +375,20 @@ func TestScrollRegions_FocusableOnlyWhenScrolling_Browser(t *testing.T) {
 	if after.Wide.Role != nil || after.Wide.Label != nil {
 		t.Errorf("when the block stops scrolling the script must undo its own attributes: %+v", after.Wide)
 	}
+
+	// A view-transition swap replaces the article; the new page's blocks are
+	// numbered from 1 again and enhanced.
+	var swapped string
+	if err := chromedp.Do(h.browser,
+		evaluateVoid(`document.querySelector(".post-content").outerHTML = '<div class="post-content" style="width:320px"><pre id="swapped"><code>`+long+`</code></pre></div>'; window.dispatchEvent(new Event("view-transition-complete"))`),
+		pollVoid(`document.getElementById("swapped")?.hasAttribute("tabindex")`),
+		evaluateInto(`document.getElementById("swapped").getAttribute("aria-label")`, &swapped),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if swapped != "Code block 1" {
+		t.Errorf("swapped page block label = %q, want Code block 1", swapped)
+	}
 }
 
 // TestJavaScriptOnlyControls_HiddenWithoutJS_Browser checks data-requires-js:
@@ -476,5 +500,58 @@ func TestThemeColor_StaticTagsWithoutStyleReads_Browser(t *testing.T) {
 	}
 	if got := strings.Join(read("light"), ","); got != "rgb(250, 250, 250),rgb(250, 250, 250),rgb(250, 250, 250)" {
 		t.Errorf("stored light on a dark system: theme-color = %s, want the painted light background", got)
+	}
+}
+
+// TestJavaScriptOnlyControls_SurviveViewTransition_Browser navigates in-site
+// with view transitions on. view-transitions.js copies the new document's
+// <html class> and kept only "dark", so html.js was lost and every
+// [data-requires-js] control (theme picker, docs menu, sidebar toggles,
+// copy and share buttons) vanished until a full reload.
+func TestJavaScriptOnlyControls_SurviveViewTransition_Browser(t *testing.T) {
+	h := newVisitorUXHarness(t)
+	page := func(name, next string) string {
+		return `<!doctype html><html lang="en"><head><meta charset="utf-8">` + h.bootstrap() + `
+<link rel="stylesheet" href="/css/main.css">
+<script>window.VIEW_TRANSITIONS_CONFIG = { enabled: true, transitionDuration: 0 };</script>
+<script src="/js/view-transitions.js" defer></script></head><body>
+<header class="site-header"><button type="button" id="header-control" data-requires-js>Appearance</button></header>
+<div id="view-transition-page"><main id="main-content"><h1 id="page-name">` + name + `</h1>
+<button type="button" id="page-control" data-requires-js>Copy</button>
+<a id="next" href="` + next + `">Next</a></main></div></body></html>`
+	}
+	h.fixtures["/a/"] = page("Page A", "/b/")
+	h.fixtures["/b/"] = page("Page B", "/a/")
+
+	type state struct {
+		Name   string `json:"name"`
+		JS     bool   `json:"js"`
+		Header string `json:"header"`
+		Page   string `json:"page"`
+		Loads  int    `json:"loads"`
+	}
+	var got state
+	if err := chromedp.Do(h.browser,
+		emulateMedia(""),
+		chromedp.Navigate(h.url("/a/")),
+		evaluateVoid(`window.__sameDocument = true`),
+		pollVoid(`!!window.VIEW_TRANSITIONS_CONFIG && document.readyState === "complete"`),
+		sleepFor(300*time.Millisecond),
+		evaluateVoid(`document.getElementById("next").click()`),
+		pollVoid(`document.getElementById("page-name")?.textContent === "Page B"`),
+		sleepFor(400*time.Millisecond),
+		evaluateInto(`({ name: document.getElementById("page-name").textContent,
+			js: document.documentElement.classList.contains("js"),
+			header: getComputedStyle(document.getElementById("header-control")).display,
+			page: getComputedStyle(document.getElementById("page-control")).display,
+			loads: window.__sameDocument ? 0 : 1 })`, &got),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if got.Loads != 0 {
+		t.Skip("navigation reloaded the document; view transitions are unavailable in this browser")
+	}
+	if !got.JS || got.Header == "none" || got.Page == "none" {
+		t.Fatalf("after an in-site navigation JavaScript-only controls must stay visible: %+v", got)
 	}
 }

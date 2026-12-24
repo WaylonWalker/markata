@@ -24,15 +24,18 @@
     '.card-content table',
   ].join(', ');
   const MARK = 'data-markata-scroll-region';
-  const observed = new WeakSet();
+  // Observed elements and their page-order number, assigned once per init
+  // pass (O(n)); region landmarks need distinct names.
+  const observed = new Set();
+  const numbers = new WeakMap();
   const observer = typeof ResizeObserver === 'function'
     ? new ResizeObserver((entries) => entries.forEach((entry) => update(entry.target)))
     : null;
 
-  // Region landmarks need unique names, and many blocks share a title such
-  // as "Terminal", so every name carries the block's number on the page.
+  // Many blocks share a title such as "Terminal", so every name carries the
+  // block's number on the page.
   function regionNumber(el) {
-    return Array.prototype.indexOf.call(document.querySelectorAll(SELECTOR), el) + 1;
+    return numbers.get(el) || 0;
   }
 
   function codeLabel(el) {
@@ -97,8 +100,16 @@
   }
 
   function initScrollRegions() {
-    document.querySelectorAll(SELECTOR).forEach((el) => {
+    // A view-transition swap removes the previous page's blocks; stop
+    // observing them so they can be garbage collected.
+    observed.forEach((el) => {
+      if (el.isConnected) return;
+      if (observer) observer.unobserve(el);
+      observed.delete(el);
+    });
+    document.querySelectorAll(SELECTOR).forEach((el, index) => {
       if (observed.has(el)) return;
+      numbers.set(el, index + 1);
       observed.add(el);
       if (observer) observer.observe(el);
       else update(el);
