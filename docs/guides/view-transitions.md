@@ -40,7 +40,7 @@ enabled = true
 debug = false
 ```
 
-See [[view-transitions-config|Configuration Reference]] for all options.
+See [[docs/reference/view-transitions-config|Configuration Reference]] for all options.
 
 ## What It Does
 
@@ -169,7 +169,7 @@ The default transition is a **fade + slide-up** effect:
 
 ## Customization
 
-See [[view-transitions-config|Configuration Reference]] for complete customization options.
+See [[docs/reference/view-transitions-config|Configuration Reference]] for complete customization options.
 
 ### Quick Examples
 
@@ -459,10 +459,10 @@ document.addEventListener('htmx:beforeRequest', () => {
 
 ## Related Documentation
 
-- [[view-transitions-config|Configuration Reference]] - All configuration options
-- [[performance|Performance]] - Performance optimization guide
-- [[keyboard-navigation|Keyboard Navigation]] - Accessibility features
-- [[themes|Themes]] - Customizing appearance
+- [[docs/reference/view-transitions-config|Configuration Reference]] - All configuration options
+- [[docs/guides/performance|Performance]] - Performance optimization guide
+- [[docs/guides/keyboard-navigation|Keyboard Navigation]] - Accessibility features
+- [[docs/guides/themes|Themes]] - Customizing appearance
 
 ## Resources
 

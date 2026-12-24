@@ -297,6 +297,7 @@ changing the code.
 | `content.write_error` | An output write failed. |
 | `feed.offset` | The post matched the feed's privacy and filter selection, but was removed by the configured offset. |
 | `feed.limit` | The post matched the feed's privacy and filter selection and offset window, but was removed by the configured limit. |
+| `diagnostic.broken_wikilink` | The `wikilinks` plugin found a `[[slug]]` whose target post does not exist. The page is still emitted with the literal wikilink; the matching `broken-wikilink` diagnostic is a warning. |
 
 The implementation MAY add codes in a namespace, but existing codes MUST retain
 their meaning.

@@ -33,7 +33,7 @@ which now lives at [WaylonWalker/markata-py](https://github.com/WaylonWalker/mar
 - **Using the CLI or builder containers:** you can keep the
   `markata-go` binary alias, `markata-go.toml`, `[markata-go]`,
   `MARKATA_GO_*` and legacy GHCR names for now. See the
-  [naming migration guide](name-migration.md).
+  [naming migration guide](/docs/guides/name-migration/).
 - **Importing Go packages:** replace imports starting with
   `github.com/WaylonWalker/markata-go/` with
   `github.com/WaylonWalker/markata/`, and run `go mod tidy`.

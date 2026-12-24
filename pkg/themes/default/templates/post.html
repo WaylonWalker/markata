@@ -4,83 +4,12 @@
 {% block description %}{{ post.description | default:'' }}{% endblock %}
 
 {% block meta %}
-{% if post.Extra.has_kubernetes_lab and body and '<markata-k8s-' in body %}
-<link rel="stylesheet" href="/assets/kubernetes-lab/article.css">
-<script type="module" src="/assets/kubernetes-lab/article.mjs"></script>
-{% endif %}
-{% if post.private %}
-<script src="{{ 'js/sortable-tables.js'|theme_asset_hashed }}" defer></script>
-{% elif body and '<table' in body and '<thead' in body %}
-<script src="{{ 'js/sortable-tables.js'|theme_asset_hashed }}" defer></script>
-{% endif %}
+{% include "partials/content-assets.html" %}
 {% if post.editorial_history_view %}
 <link rel="stylesheet" href="{{ 'css/editorial-history.css'|theme_asset_hashed }}">
 <script src="{{ 'js/editorial-history.js'|theme_asset_hashed }}" defer></script>
 {% endif %}
-{% if body and ('data-markata-model' in body or 'data-markata-stl-model' in body) %}
-<script src="{{ 'js/md-3d-model.js'|theme_asset_hashed }}" defer></script>
-{% endif %}
 {{ block.Super() }}
-{# Canonical URL for SEO #}
-<link rel="canonical" href="{{ config.url }}{{ post.href }}">
-
-{# Alternate format links #}
-{% if config.post_formats.markdown %}
-<link rel="alternate" type="text/markdown" title="Markdown Source" href="/{{ post.slug|default:"index" }}.md">
-{% endif %}
-{% if config.post_formats.text %}
-<link rel="alternate" type="text/plain" title="Plain Text" href="/{{ post.slug|default:"index" }}.txt">
-{% endif %}
-{% if config.post_formats.og %}
-<link rel="alternate" type="text/html" title="Social Card" href="{{ post.href }}og/">
-{% endif %}
-
-{# Structured Data: JSON-LD #}
-{% if post.structured_data.jsonld %}
-<script type="application/ld+json">
-{{ post.structured_data.jsonld | safe }}
-</script>
-{% endif %}
-
-{# Structured Data: OpenGraph meta tags #}
-{% if post.structured_data.opengraph %}
-{% for meta in post.structured_data.opengraph %}
-<meta property="{{ meta.property }}" content="{{ meta.content }}">
-{% endfor %}
-{% else %}
-{# Fallback to basic OG tags if no structured data #}
-<meta property="og:title" content="{{ post.title_text }}">
-<meta property="og:type" content="article">
-<meta property="og:url" content="{{ config.url }}{{ post.href }}">
-{% if post.description %}
-<meta property="og:description" content="{{ post.description }}">
-{% endif %}
-{% if post.date %}
-<meta property="article:published_time" content="{{ post.date | atom_date }}">
-{% endif %}
-{% if config.post_formats.og %}
-<meta property="og:image" content="{{ config.url }}{{ post.href }}og/">
-{% endif %}
-{% endif %}
-
-{# Structured Data: Twitter Card meta tags #}
-{% if post.structured_data.twitter %}
-{% for meta in post.structured_data.twitter %}
-<meta name="{{ meta.name }}" content="{{ meta.content }}">
-{% endfor %}
-{% endif %}
-{# Pagefind reads metadata in <head> even when the article uses data-pagefind-body. #}
-{% if not canonical_rendering_fixture %}
-{% if post.cover_image %}
-<meta name="pagefind:image" data-pagefind-meta="image[content]" content="{{ post.cover_image | media_url }}">
-{% elif post.Extra.image %}
-<meta name="pagefind:image" data-pagefind-meta="image[content]" content="{{ post.Extra.image | media_url }}">
-{% elif post.Extra.thumbnail %}
-<meta name="pagefind:image" data-pagefind-meta="image[content]" content="{{ post.Extra.thumbnail | media_url }}">
-{% elif config.seo.default_image %}
-<meta name="pagefind:image" data-pagefind-meta="image[content]" content="{{ config.seo.default_image | media_url }}">
-{% endif %}
-{% endif %}
 {% endblock %}
 
 {% block progress %}

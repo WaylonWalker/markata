@@ -12,7 +12,7 @@
             <span class="share-button__hint" aria-live="polite"></span>
         </a>
         {% else %}
-        <button type="button" class="share-button" data-share-action="copy" data-share-copy="{{ platform.CopyText }}" data-share-label="{{ platform.AriaLabel }}" data-share-feedback="{{ platform.CopyFeedback }}" aria-label="{{ platform.AriaLabel }}" title="{{ platform.AriaLabel }}">
+        <button type="button" class="share-button" data-share-action="copy" data-requires-js data-share-copy="{{ platform.CopyText }}" data-share-label="{{ platform.AriaLabel }}" data-share-feedback="{{ platform.CopyFeedback }}" aria-label="{{ platform.AriaLabel }}" title="{{ platform.AriaLabel }}">
             <span class="share-button__icon" aria-hidden="true" {% if platform.IconIsThemeAsset %}style="--share-icon: url('{{ platform.Icon | theme_asset_hashed }}');"{% else %}style="--share-icon: url('{{ platform.Icon }}');"{% endif %}></span>
             <span class="share-button__name">{{ platform.Name }}</span>
             <span class="share-button__hint" aria-live="polite"></span>

@@ -29,6 +29,34 @@ post sets `has_kubernetes_lab`, the content container is the one scope root,
 and the head loads the lab stylesheet and module. A layout that overrides the
 `meta` block MUST keep the base title and description.
 
+Every layout template that renders a post body MUST also load the same
+body-dependent component scripts as `post.html`. Each template tree keeps these
+rules in one shared partial, `partials/content-assets.html`, which `post.html`,
+every `layouts/*.html` template, and `home.html` include in their `meta` block,
+so the layouts cannot drift apart. The partial loads:
+
+| Asset | Condition |
+| --- | --- |
+| Kubernetes lab stylesheet and module | `has_kubernetes_lab` is set, and the body contains a `<markata-k8s-` element or the post is private |
+| `js/sortable-tables.js` (sorting, and the `md-table` search box) | the body contains a `<table>` with a `<thead>`, or the post is private (decrypted content can contain tables) |
+| `js/md-3d-model.js` (the "Load interactive 3D view" button) | the body contains `data-markata-model` or `data-markata-stl-model`, or the post is private |
+
+A private post's body is ciphertext until the browser decrypts it, so the
+template cannot see its markers. Private posts therefore load the table and 3D
+model enhancers, and the lab assets when `has_kubernetes_lab` is set. These
+scripts bind through delegated or decryption-event handlers (or custom element
+upgrades), so they work on content inserted after decryption.
+
+`slides.html` deliberately does not include the partial. It renders the body
+through `slides_reveal` into a reveal.js deck, disables the page runtime, and
+has no `.post-content` scope root. Table controls and the lazy 3D viewer would
+break reveal.js slide fitting, and labs need a scope root that slides do not
+provide.
+
+Scripts whose need is detected by `render_markdown` (such as `md-tabs.js`,
+`roads.js`, `code-chrome.js`, and `markdown-checklists.js`) load from
+`base.html`, so every layout gets them without a layout-specific include.
+
 Markdown tables that are direct children of `.post-content` break out to the
 viewport width (at most 1200px) when nothing shares the row. Above 1024px,
 when a layout sidebar or TOC shares the row, tables MUST stay inside the
@@ -953,11 +981,20 @@ Layout system uses CSS custom properties for easy theming:
   position: sticky;
 }
 
+/* Transparent is the backing only. The header stays in normal flow: an
+   absolute header covered the hero on phones, and search.css used to force
+   it back into flow after first paint (a 52px layout shift). A transparent
+   header that is also sticky sticks, with a translucent backing. */
 .layout-header--transparent {
   background: transparent;
   border-bottom: none;
-  position: absolute;
-  width: 100%;
+  position: relative;
+}
+
+.layout-header--transparent.layout-header--sticky {
+  position: sticky;
+  background: color-mix(in srgb, var(--color-background) 90%, transparent);
+  backdrop-filter: blur(8px);
 }
 
 /* Sidebar */

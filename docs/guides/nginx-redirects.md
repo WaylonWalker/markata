@@ -19,7 +19,7 @@ Generate **Nginx-native redirect rules** (`redirects.conf`) automatically from t
 
 | Area | Topics covered | Jump to |
 |---|---|---|
-| Setup & Config | Default behavior, `[markata-go.redirects]` config, keeping `redirects.conf` current | [Default behavior](#default-behavior) · [Configuration](#configuration) · [Keeping `redirects.conf` current](#keeping-redirectsconf-current) |
+| Setup & Config | Default behavior, `[markata-go.redirects]` config, keeping `redirects.conf` current | [Default behavior](#default-behavior) · [Configuration](#configuration) · [Keeping `redirects.conf` current](#keeping-redirects-conf-current) |
 | Nginx & Rules | Including from Nginx, supported redirect rules, fast builds | [Include from nginx](#include-from-nginx) · [Supported rules](#supported-rules) · [Fast builds](#fast-builds) |
 
 :::

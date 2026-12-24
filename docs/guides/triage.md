@@ -154,4 +154,4 @@ The prompt asks the agent to first understand your symptoms, intended behavior, 
 
 If you already have a clear problem statement, add `--issue` and the agent should not make you repeat it.
 
-For common manual troubleshooting, see the [Troubleshooting guide](../troubleshooting.md) and the [CLI reference](../reference/cli.md). The [source repository](https://github.com/WaylonWalker/markata) and [issue tracker](https://github.com/WaylonWalker/markata/issues) are available when a fix belongs upstream.
+For common manual troubleshooting, see the [Troubleshooting guide](/docs/troubleshooting/) and the [CLI reference](/docs/reference/cli/). The [source repository](https://github.com/WaylonWalker/markata) and [issue tracker](https://github.com/WaylonWalker/markata/issues) are available when a fix belongs upstream.

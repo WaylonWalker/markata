@@ -165,7 +165,7 @@ Configure linting rules for your specific needs:
 - Project-specific style guides
 - Rule inheritance and overrides
 
-### [Troubleshooting](troubleshooting/)
+### [Troubleshooting](/qa-troubleshooting/)
 
 Common issues and solutions:
 

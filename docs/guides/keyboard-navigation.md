@@ -204,4 +204,4 @@ The clipboard API (`yy` to copy URL) requires a secure context (HTTPS or localho
 
 - [Themes Guide](/docs/guides/themes/) - Theme customization including keyboard shortcuts
 - [Configuration Guide](/docs/guides/configuration/) - Site configuration options
-- [Accessibility](/docs/guides/accessibility/) - Accessibility features and best practices
+- [Accessibility features](#accessibility-features) - Reduced motion and typing-focus behavior for shortcuts

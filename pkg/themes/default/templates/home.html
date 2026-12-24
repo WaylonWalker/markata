@@ -7,8 +7,12 @@
 {% block title %}{{ config.title | default:'My Site' }}{% endblock %}
 {% block description %}{{ post.description | default:config.description | default:'' }}{% endblock %}
 
+{# The homepage emits its own WebSite tags below instead of the per-post ones. #}
+{% block seo_meta %}{% endblock %}
+
 {% block meta %}
 {{ block.Super() }}
+{% include "partials/content-assets.html" %}
 <link rel="canonical" href="{{ config.url }}/">
 <meta property="og:site_name" content="{{ config.title }}">
 <meta property="og:title" content="{{ config.title }}">
@@ -40,12 +44,12 @@
 {
   "@context": "https://schema.org",
   "@type": "WebSite",
-  "name": "{{ config.title | escapejs }}",
+  "name": {{ config.title | json_string }},
   "url": "{{ config.url }}/"{% if home_desc %},
-  "description": "{{ home_desc | escapejs }}"{% endif %}{% if config.author %},
+  "description": {{ home_desc | json_string }}{% endif %}{% if config.author %},
   "author": {
     "@type": "Person",
-    "name": "{{ config.author | escapejs }}",
+    "name": {{ config.author | json_string }},
     "url": "{{ config.url }}/"
   }{% endif %}
 }

@@ -1,0 +1,69 @@
+{# SEO and social metadata for one rendered post. #}
+{# base.html includes this partial in its seo_meta block for post.html and every #}
+{# layouts/*.html template, so docs, landing, blog and bare pages get the same #}
+{# tags as post pages, exactly once (spec/spec/TEMPLATES.md). #}
+<link rel="canonical" href="{{ config.url }}{{ post.href }}">
+
+{# Alternate format links #}
+{% if config.post_formats.markdown %}
+<link rel="alternate" type="text/markdown" title="Markdown Source" href="/{{ post.slug|default:"index" }}.md">
+{% endif %}
+{% if config.post_formats.text %}
+<link rel="alternate" type="text/plain" title="Plain Text" href="/{{ post.slug|default:"index" }}.txt">
+{% endif %}
+{% if config.post_formats.og %}
+<link rel="alternate" type="text/html" title="Social Card" href="{{ post.href }}og/">
+{% endif %}
+
+{# Structured Data: JSON-LD #}
+{% if post.structured_data.jsonld %}
+<script type="application/ld+json">
+{{ post.structured_data.jsonld | safe }}
+</script>
+{% endif %}
+
+{# Structured Data: OpenGraph meta tags #}
+{% if post.structured_data.opengraph %}
+{% for meta in post.structured_data.opengraph %}
+<meta property="{{ meta.property }}" content="{{ meta.content }}">
+{% endfor %}
+{% else %}
+{# Fallback when the structured_data plugin did not run. og:image must be an #}
+{# image, so use the post or site image and omit the tag when there is none. #}
+{% with post.Extra.social_image | default:post.Extra.image | default:post.cover_image | default:config.seo.default_image as og_image %}
+<meta property="og:title" content="{{ post.title_text }}">
+<meta property="og:type" content="article">
+<meta property="og:url" content="{{ config.url }}{{ post.href }}">
+{% if post.description %}
+<meta property="og:description" content="{{ post.description }}">
+{% endif %}
+{% if post.date %}
+<meta property="article:published_time" content="{{ post.date | atom_date }}">
+{% endif %}
+{% if og_image %}
+<meta property="og:image" content="{% if og_image | startswith:'http' %}{{ og_image }}{% else %}{{ config.url }}{% if not og_image | startswith:'/' %}/{% endif %}{{ og_image }}{% endif %}">
+{% endif %}
+{% if not post.structured_data.twitter %}
+<meta name="twitter:card" content="{% if og_image %}summary_large_image{% else %}summary{% endif %}">
+{% endif %}
+{% endwith %}
+{% endif %}
+
+{# Structured Data: Twitter Card meta tags #}
+{% if post.structured_data.twitter %}
+{% for meta in post.structured_data.twitter %}
+<meta name="{{ meta.name }}" content="{{ meta.content }}">
+{% endfor %}
+{% endif %}
+{# Pagefind reads metadata in <head> even when the article uses data-pagefind-body. #}
+{% if not canonical_rendering_fixture %}
+{% if post.cover_image %}
+<meta name="pagefind:image" data-pagefind-meta="image[content]" content="{{ post.cover_image | media_url }}">
+{% elif post.Extra.image %}
+<meta name="pagefind:image" data-pagefind-meta="image[content]" content="{{ post.Extra.image | media_url }}">
+{% elif post.Extra.thumbnail %}
+<meta name="pagefind:image" data-pagefind-meta="image[content]" content="{{ post.Extra.thumbnail | media_url }}">
+{% elif config.seo.default_image %}
+<meta name="pagefind:image" data-pagefind-meta="image[content]" content="{{ config.seo.default_image | media_url }}">
+{% endif %}
+{% endif %}
