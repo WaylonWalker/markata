@@ -40,7 +40,7 @@ model_navigation = "auto"
 Valid layouts are `auto`, `slicer`, `trackpad`, `solidworks`, `fusion`,
 `onshape`, `blender`, `tinkercad`, and `three`. Another config value stops the
 build; an unknown frontmatter value is ignored. The wheel scrolls the page
-until the reader clicks, taps, or focuses the viewer; Ctrl+scroll always
+until the reader clicks or taps the viewer (keyboard focus enables keys only); Ctrl+scroll always
 zooms. Keys: arrows rotate, Shift+arrows pan, **0**–**6** standard views,
 **F** fits, **?** opens Help, **Esc** releases the viewer.
 

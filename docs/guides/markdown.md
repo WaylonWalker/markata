@@ -302,8 +302,8 @@ model_navigation: slicer
 ---
 ```
 
-The wheel scrolls the page until the reader clicks, taps, or focuses the
-viewer; Ctrl+scroll zooms at any time. **Esc**, moving the pointer away for a
+The wheel scrolls the page until the reader clicks or taps the
+viewer (keyboard focus enables keys only); Ctrl+scroll zooms at any time. **Esc**, moving the pointer away for a
 second, or scrolling past releases the viewer again. Shift+arrow keys pan.
 A short tip may appear once per visit when the chosen layout does not match
 the reader's mouse or trackpad.

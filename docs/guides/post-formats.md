@@ -218,7 +218,7 @@ Web / Three.js), then expand **Help** to see its mouse chords and the active
 chord. Set an author default with `model_navigation` frontmatter. Use **Home** to restore the isometric view.
 The stage overlay provides **Fit**, **Full screen**, and **Close**; press **F**
 to frame the model. Scroll or press **+**/**−** to zoom; press **0**–**6** for
-standard views. The wheel scrolls the page until the reader clicks or focuses
+standard views. The wheel scrolls the page until the reader clicks or taps
 the viewer. See [Markdown features](/docs/guides/markdown/) for layouts,
 trackpads, and touch. The viewer uses
 orthographic projection by default. The `projection=perspective` and `rx`,
