@@ -5,6 +5,7 @@ import (
 	"bytes"
 	stdhtml "html"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -520,6 +521,7 @@ func (p *RenderMarkdownPlugin) Render(m *lifecycle.Manager) error {
 				canonicalPaths[post.Path] = true
 				// Detect CSS requirements from cached HTML
 				p.detectCSSRequirements(post)
+				warnMathFallbacks(post)
 				m.ContentLedger().MarkRendered(post.Path)
 				if p.needsHeadingHighlightMigration(post) {
 					migrationPosts = append(migrationPosts, post)
@@ -645,6 +647,7 @@ func (p *RenderMarkdownPlugin) renderPost(post *models.Post) error {
 		return err
 	}
 	post.ArticleHTML = renderedHTML
+	warnMathFallbacks(post)
 
 	// Cache the result for future incremental builds
 	if p.cache != nil && !isSourceEncryptedPost(post) {
@@ -1177,10 +1180,38 @@ func (p *RenderMarkdownPlugin) detectCSSRequirements(post *models.Post) {
 		post.Extra["has_anchor_links"] = true
 	}
 
+	// Scrollytelling: only pages with an md-scrolly load its CSS and runtime.
+	if strings.Contains(post.ArticleHTML, "md-scrolly") && scrollyMarkupPattern.MatchString(post.ArticleHTML) {
+		post.Extra["needs_md_scrolly"] = true
+	}
+	// Sticky section bands load the runtime in site builds only so it can
+	// measure whether the site header really sticks (no CSS needed).
+	if strings.Contains(post.ArticleHTML, "md-section") && hasStickySection(post.ArticleHTML) {
+		post.Extra["needs_md_sticky_section"] = true
+	}
+
 	// Detect roads - `::: road STYLE` containers or elements with data-road.
 	if strings.Contains(post.ArticleHTML, "road") && roadMarkupPattern.MatchString(post.ArticleHTML) {
 		post.Extra["needs_roads"] = true
 	}
+}
+
+// scrollyMarkupPattern matches an "md-scrolly" class token.
+var scrollyMarkupPattern = regexp.MustCompile(`class="(?:[^"]*\s)?md-scrolly(?:\s[^"]*)?"`)
+
+// sectionClassPattern captures class attributes that contain md-section.
+var sectionClassPattern = regexp.MustCompile(`class="([^"]*\bmd-section\b[^"]*)"`)
+
+// hasStickySection reports a class attribute with both the md-section and
+// sticky tokens, in any order.
+func hasStickySection(markup string) bool {
+	for _, match := range sectionClassPattern.FindAllStringSubmatch(markup, -1) {
+		tokens := strings.Fields(match[1])
+		if slices.Contains(tokens, "md-section") && slices.Contains(tokens, "sticky") {
+			return true
+		}
+	}
+	return false
 }
 
 // roadMarkupPattern matches a "road" class token or a data-road attribute.

@@ -2,6 +2,7 @@
 package plugins
 
 import (
+	"fmt"
 	"html"
 	"net/url"
 	"path/filepath"
@@ -94,6 +95,13 @@ func (p *MDVideoPlugin) Configure(m *lifecycle.Manager) error {
 		}
 		if preload, ok := cfgMap["preload"].(string); ok && preload != "" {
 			p.config.Preload = preload
+		}
+		if raw, present := cfgMap["model_navigation"]; present {
+			layout, err := parseModelNavigation(raw)
+			if err != nil {
+				return err
+			}
+			p.config.ModelNavigation = layout
 		}
 
 		// Handle video_extensions as []interface{} or []string
@@ -202,7 +210,7 @@ func (p *MDVideoPlugin) processPost(post *models.Post) error {
 	}
 
 	// Replace Dropper-hosted STL images before checking for video extensions.
-	post.ArticleHTML = replaceDropperSTLImages(post.ArticleHTML)
+	post.ArticleHTML = replaceModelImages(post.ArticleHTML, modelWidgetOptions{navigation: p.modelNavigation(post)})
 
 	// Replace img tags that have video extensions
 	result := imgTagRegex.ReplaceAllStringFunc(post.ArticleHTML, func(match string) string {
@@ -233,15 +241,80 @@ func (p *MDVideoPlugin) processPost(post *models.Post) error {
 	return nil
 }
 
+// modelNavigation resolves the author default for 3D viewer navigation:
+// valid post frontmatter first, then site configuration, then "auto".
+// A reader's saved browser choice still overrides both.
+func (p *MDVideoPlugin) modelNavigation(post *models.Post) string {
+	if post != nil && post.Extra != nil {
+		if raw, ok := post.Extra["model_navigation"].(string); ok {
+			if layout, valid := models.NormalizeModelNavigation(raw); valid {
+				return layout
+			}
+		}
+	}
+	if layout, valid := models.NormalizeModelNavigation(p.config.ModelNavigation); valid {
+		return layout
+	}
+	return models.ModelNavigationAuto
+}
+
+// parseModelNavigation validates a configured md_video.model_navigation
+// value. Non-strings and unknown layouts are configuration errors.
+func parseModelNavigation(raw interface{}) (string, error) {
+	navigation, ok := raw.(string)
+	if !ok {
+		return "", fmt.Errorf("md_video.model_navigation must be a string, got %T; use one of %s", raw, strings.Join(models.ModelNavigationLayouts, ", "))
+	}
+	layout, valid := models.NormalizeModelNavigation(navigation)
+	if !valid {
+		return "", fmt.Errorf("md_video.model_navigation %q is not one of %s", navigation, strings.Join(models.ModelNavigationLayouts, ", "))
+	}
+	return layout, nil
+}
+
+// mdVideoModelNavigation mirrors MDVideoPlugin's configured navigation for
+// standalone renders, which have no post frontmatter. It reports the same
+// configuration errors as the build.
+func mdVideoModelNavigation(config *models.Config) (string, error) {
+	if config != nil && config.Extra != nil {
+		if mdVideoConfig, ok := config.Extra["md_video"].(map[string]interface{}); ok {
+			if raw, present := mdVideoConfig["model_navigation"]; present {
+				return parseModelNavigation(raw)
+			}
+		}
+	}
+	return models.ModelNavigationAuto, nil
+}
+
+// modelWidgetOptions carries per-render settings for 3D model widgets.
+type modelWidgetOptions struct {
+	navigation     string
+	trustedDomains []string
+	customTrust    bool
+}
+
 // replaceDropperSTLImages turns trusted Dropper STL images into lightweight
 // posters that load an interactive browser viewer when selected.
 func replaceDropperSTLImages(articleHTML string, trustedDomains ...[]string) string {
+	options := modelWidgetOptions{}
+	if len(trustedDomains) > 0 {
+		options.trustedDomains = trustedDomains[0]
+		options.customTrust = true
+	}
+	return replaceModelImages(articleHTML, options)
+}
+
+// replaceModelImages converts model images to viewer widgets with options.
+func replaceModelImages(articleHTML string, options modelWidgetOptions) string {
 	if !strings.Contains(articleHTML, "<img") {
 		return articleHTML
 	}
+	if options.navigation == "" {
+		options.navigation = models.ModelNavigationAuto
+	}
 	previewURLs := dropperSTLPreviewURLs
-	if len(trustedDomains) > 0 {
-		domains := trustedDomains[0]
+	if options.customTrust {
+		domains := options.trustedDomains
 		previewURLs = func(raw string) (string, string, bool) {
 			return dropperSTLPreviewURLsWithTrust(raw, func(candidate string) bool {
 				return templates.IsTrustedMediaURLForDomains(candidate, domains)
@@ -284,9 +357,9 @@ func replaceDropperSTLImages(articleHTML string, trustedDomains ...[]string) str
 			poster = "3D model"
 		}
 		if strings.Contains(parts[1], `glightbox-link`) {
-			return dropperSTLModelHTML(modelURL, posterURL, alt)
+			return dropperSTLModelHTML(modelURL, posterURL, alt, options.navigation)
 		}
-		return `<span class="md-3d-model-linked"><a` + parts[1] + `>` + poster + `</a>` + dropperSTLModelHTML(modelURL, "", alt, posterURL != "") + `</span>`
+		return `<span class="md-3d-model-linked"><a` + parts[1] + `>` + poster + `</a>` + dropperSTLModelHTML(modelURL, "", alt, options.navigation, posterURL != "") + `</span>`
 	})
 
 	return imgTagRegex.ReplaceAllStringFunc(articleHTML, func(match string) string {
@@ -304,7 +377,7 @@ func replaceDropperSTLImages(articleHTML string, trustedDomains ...[]string) str
 		if altMatch := altAttrRegex.FindStringSubmatch(match); len(altMatch) >= 2 {
 			alt = html.UnescapeString(altMatch[1])
 		}
-		return dropperSTLModelHTML(modelURL, posterURL, alt)
+		return dropperSTLModelHTML(modelURL, posterURL, alt, options.navigation)
 	})
 }
 
@@ -345,7 +418,20 @@ func dropperSTLViewCubeHTML() string {
 		`</div></div>`
 }
 
-func dropperSTLModelHTML(modelURL, posterURL, alt string, linkedDropper ...bool) string {
+// modelNavigationOptions lists the reader-selectable layouts in menu order.
+const modelNavigationOptions = `<option value="auto">Auto (detect)</option>` +
+	`<option value="slicer">Slicer (Prusa, Bambu, Orca)</option>` +
+	`<option value="trackpad">Trackpad / Touch</option>` +
+	`<option value="solidworks">SolidWorks</option>` +
+	`<option value="fusion">Fusion</option>` +
+	`<option value="onshape">Onshape</option>` +
+	`<option value="blender">Blender</option>` +
+	`<option value="tinkercad">Tinkercad</option>` +
+	`<option value="three">Web / Three.js</option>`
+
+const modelBadgeIcon = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg>`
+
+func dropperSTLModelHTML(modelURL, posterURL, alt, navigation string, linkedDropper ...bool) string {
 	accessibleLabel := "Load interactive 3D view"
 	if alt != "" {
 		accessibleLabel += " of " + alt
@@ -358,19 +444,30 @@ func dropperSTLModelHTML(modelURL, posterURL, alt string, linkedDropper ...bool)
 	if posterURL != "" || (len(linkedDropper) > 0 && linkedDropper[0]) {
 		modelSource = "dropper"
 	}
-	fallback := ""
-	if modelSource == "direct" && len(linkedDropper) == 0 {
-		fallback = `<noscript><a href="` + html.EscapeString(modelURL) + `">Open original 3D model</a></noscript>`
+	if layout, ok := models.NormalizeModelNavigation(navigation); ok {
+		navigation = layout
+	} else {
+		navigation = models.ModelNavigationAuto
+	}
+	escapedURL := html.EscapeString(modelURL)
+	// Readers without JavaScript get the file. A linked image keeps its
+	// authored destination as the only link instead.
+	fallback, download := "", ""
+	if len(linkedDropper) == 0 {
+		fallback = `<noscript><a href="` + escapedURL + `">Open original 3D model</a></noscript>`
+		download = `<a class="md-3d-model-download" href="` + escapedURL + `" download>Download STL</a>`
 	}
 	modelLabel := "Interactive 3D model"
 	if alt != "" {
 		modelLabel += " of " + alt
 	}
-	return `<div class="md-3d-model" data-markata-stl-model data-markata-model data-model-format="stl" data-model-source="` + modelSource + `" data-model-url="` + html.EscapeString(modelURL) + `">` +
-		`<button class="md-3d-model-trigger" type="button" aria-expanded="false" aria-label="` + html.EscapeString(accessibleLabel) + `">` + poster + `<span>Load interactive 3D view</span></button>` +
+	return `<div class="md-3d-model" data-markata-stl-model data-markata-model data-model-format="stl" data-model-source="` + modelSource + `" data-model-url="` + escapedURL + `" data-model-navigation="` + navigation + `">` +
+		`<button class="md-3d-model-trigger" type="button" aria-expanded="false" aria-label="` + html.EscapeString(accessibleLabel) + `">` + poster +
+		`<span class="md-3d-model-badge" aria-hidden="true">` + modelBadgeIcon + `<span>3D &middot; STL</span><span data-markata-model-size></span></span>` +
+		`<span class="md-3d-model-trigger-label">Load interactive 3D view</span></button>` +
 		fallback +
-		`<div class="md-3d-model-viewer" hidden><div class="md-3d-model-stage"><div class="md-3d-model-canvas" role="group" tabindex="0" aria-label="` + html.EscapeString(modelLabel+". Use the selected mouse layout to orbit, pan, and zoom. Click a view cube face or corner to snap. Use arrow keys to rotate, F to fit, plus and minus to zoom, and 0 through 3 to snap views.") + `"></div>` + dropperSTLViewCubeHTML() + `<div class="md-3d-model-actions" role="group" aria-label="Viewport actions"><button class="md-3d-model-home" type="button" data-markata-camera-view="iso" aria-label="Home view" title="Home view"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10h-6v-7H9v7H3z"/></svg><span>Home</span></button><button class="md-3d-model-fit" type="button" aria-label="Fit view" title="Fit view" disabled><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6M9 9h6v6H9z"/></svg><span>Fit</span></button><button class="md-3d-model-fullscreen" type="button" aria-label="Full screen" title="Full screen" aria-pressed="false"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5"/></svg><span>Full screen</span></button><button class="md-3d-model-close" type="button" aria-label="Close 3D view" title="Close 3D view"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg><span>Close</span></button></div></div>` +
-		`<div class="md-3d-model-toolbar"><div class="md-3d-model-navigation" role="group" aria-label="Mouse navigation layout"><label class="md-3d-model-nav-picker"><span>Navigation</span><select data-markata-nav-layout aria-label="Mouse navigation layout"><option value="solidworks">SolidWorks</option><option value="fusion">Fusion</option><option value="blender">Blender</option><option value="tinkercad">Tinkercad</option><option value="three">Web / Three.js</option></select></label></div><details class="md-3d-model-help"><summary aria-label="Navigation help">Help</summary><div class="md-3d-model-bindings" data-markata-nav-bindings role="list" aria-label="Mouse navigation shortcuts"></div><p>Hold the selected mouse chord and drag to orbit, pan, or zoom. Use the view cube or keys 0–3 for standard views, arrow keys to rotate, F to fit, and +/− to zoom.</p></details></div><p class="md-3d-model-status" role="status" aria-live="polite"></p></div></div>`
+		`<div class="md-3d-model-viewer" hidden><div class="md-3d-model-stage"><div class="md-3d-model-canvas" role="group" tabindex="0" aria-label="` + html.EscapeString(modelLabel+". Use the selected mouse layout to orbit, pan, and zoom. Click a view cube face or corner to snap. Use arrow keys to rotate, Shift plus arrow keys to pan, F to fit, plus and minus to zoom, 0 through 6 to snap views, Escape to release the viewer, and question mark for help.") + `"></div>` + dropperSTLViewCubeHTML() + `<div class="md-3d-model-actions" role="group" aria-label="Viewport actions"><button class="md-3d-model-home" type="button" data-markata-camera-view="iso" aria-label="Home view" title="Home view"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10h-6v-7H9v7H3z"/></svg><span>Home</span></button><button class="md-3d-model-fit" type="button" aria-label="Fit view" title="Fit view" disabled><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6M9 9h6v6H9z"/></svg><span>Fit</span></button><button class="md-3d-model-fullscreen" type="button" aria-label="Full screen" title="Full screen" aria-pressed="false"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5"/></svg><span>Full screen</span></button><button class="md-3d-model-close" type="button" aria-label="Close 3D view" title="Close 3D view"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg><span>Close</span></button></div></div>` +
+		`<div class="md-3d-model-toolbar"><div class="md-3d-model-navigation" role="group" aria-label="Mouse navigation layout"><label class="md-3d-model-nav-picker"><span>Navigation</span><select data-markata-nav-layout aria-label="Mouse navigation layout">` + modelNavigationOptions + `</select></label></div>` + download + `<details class="md-3d-model-help"><summary aria-label="Navigation help">Help</summary><div class="md-3d-model-bindings" data-markata-nav-bindings role="list" aria-label="Mouse navigation shortcuts"></div><p>Hold the selected mouse chord and drag to orbit, pan, or zoom. Keyboard: arrows rotate, Shift+arrows pan, +/− zoom, 0–6 standard views, F fits, Esc releases the viewer so the page scrolls, ? opens this help. Until you click or tap the viewer, the wheel scrolls the page; Ctrl+scroll zooms. Keyboard focus enables the keys only.</p></details></div><p class="md-3d-model-status" role="status" aria-live="polite"></p></div></div>`
 }
 
 // directModelURL recognizes ordinary published model assets. It does not read

@@ -76,6 +76,45 @@ markata-go build pages/sample.md
 markata-go serve pages/sample.md
 ```
 
+## Inspect the installed CLI
+
+Generate a machine-readable inventory from the actual command tree of your
+installed release. This requires no site configuration or network access.
+
+```bash
+markata cli inventory > commands.json
+```
+
+The JSON includes nested command paths, aliases, hidden and deprecated
+commands, registered argument validators, examples and declared flags
+(including inherited flags). It also lists the `--help` flag, and `--version`
+on the root command, which the CLI adds when a command runs. Usage lines match
+what `--help` prints. This is an inventory, not a certification
+that every runtime behavior or error has been audited.
+
+### Manage external subscriptions
+
+The blogroll is a list of external subscriptions, distinct from the feeds
+generated from your own posts.
+
+| Command | Purpose |
+| --- | --- |
+| `markata blogroll add [url]` | Subscribe to a website or feed; prompts when omitted |
+| `markata blogroll list --json` | Inspect configured subscriptions |
+| `markata blogroll discover <url>` | Find advertised public feeds |
+| `markata blogroll check <handle-or-url>` | Validate a public feed |
+| `markata blogroll edit <handle-or-url> --title "Title"` | Change selected metadata |
+| `markata blogroll enable <handle-or-url>` | Resume a subscription |
+| `markata blogroll disable <handle-or-url>` | Pause a subscription |
+| `markata blogroll remove <handle-or-url> --yes` | Confirm removal |
+| `markata blogroll import subscriptions.opml --dry-run` | Preview an OPML import |
+| `markata blogroll export subscriptions.opml` | Export OPML |
+| `markata blogroll update` | Refresh feed metadata |
+
+Use `markata blogroll <command> --help` for flags and
+[the blogroll guide](/docs/guides/blogroll/) for examples and limitations.
+Add, edit, pause/resume, remove and import support dry runs.
+
 ## Agent-first setup: `--skill`
 
 `markata --skill` prints a self-contained setup guide **from the installed
@@ -156,6 +195,33 @@ markata triage --to stdout > triage-prompt.md
 | `--to` | `auto`, `stdout`, `clipboard`, `opencode`, `claude`, `codex`, `gemini`, or `cursor` | `auto` |
 | `--agent` | Convenience alias for an installed agent name; cannot be combined with `--to` | none |
 | `--issue` | Optional brief user-provided problem description (up to 4000 bytes) | none |
+
+Task-specific subcommands and flags:
+
+```sh
+markata triage lint --scope site
+markata triage lint --scope post --post posts/story.md
+markata triage post --post posts/story.md --action debug --feature mermaid --issue "Parse error"
+markata triage post --post posts/story.md --action enhance --feature road --goal "Add project milestones"
+```
+
+| Intake flag | Description |
+| --- | --- |
+| `--category` | `general`, `lint`, or `post`; usually implied by a subcommand |
+| `--scope` | `site` or `post` for `triage lint` |
+| `--post` | Relative Markdown post path; metadata only (512-byte limit) |
+| `--action` | `debug`, `enhance`, or `review` for `triage post` |
+| `--feature` | `chart`, `road`, `mermaid`, `markdown`, or `other` |
+| `--goal` | Desired enhancement (4000-byte limit) |
+
+Interactive missing values are asked **in a deterministic order** before the
+destination picker. Category, scope, action, and feature use a searchable fuzzy
+picker. Missing `--post` values show a fuzzy list of local Markdown paths from
+common content folders, with manual entry as a fallback. Only filenames are
+scanned; Markata does not parse the post contents. Escape cancels safely.
+Noninteractive use never reads stdin for answers: missing
+questions become an ordered section of the emitted prompt, with clean
+prompt-only stdout preserved. Supplied answers are not asked again.
 
 Only supported agent executables found on PATH are offered. An explicit agent launch needs a terminal so the agent can ask follow-up questions. For pipelines use stdout and the selected agent's own noninteractive mode. Clipboard uses local platform helpers and fails clearly if unavailable. No agent is launched automatically in a noninteractive session.
 
@@ -604,7 +670,7 @@ markata-go build [flags]
 | `--clean-all` | | Also remove external plugin caches before building | `false` |
 | `--dry-run` | | Show what would be built without writing files | `false` |
 | `--fast` | | Skip minification, CSS purge, Tailwind rebuilds, and Pagefind indexing | `false` |
-| `--dag` | | Use the experimental serial DAG executor | `false` |
+| `--dag` | | Deprecated no-op; the DAG executor was retired in v0.17.0 | `false` |
 | `--benchmark-json` | | Write benchmark details as JSON; use `-` for stdout | `""` |
 | `--benchmark-summary-json` | | Write compact benchmark JSON without content entries; use `-` for stdout | `""` |
 | `--benchmark-detailed` | | Print per-stage benchmark resource summaries | `false` |
@@ -630,9 +696,6 @@ markata-go build --dry-run
 
 # Fast dev build
 markata-go build --fast
-
-# Experimental serial task graph
-markata-go build --dag
 
 # Build with verbose output
 markata-go build -v
@@ -830,14 +893,10 @@ When requests are present, the footer prints the 10 slowest network waits with s
 
 The resource profile is approximate. It is intended for local hotspot hunting, not precise system profiling.
 
-The experimental `--dag` flag is available on `build`, `serve`, and
-`builder-admin`. It retains serial plugin ordering and is not a parallel-build
-switch. `MARKATA_GO_DAG=true` also opts in; an explicit `--dag=false` overrides
-the environment, including queued Builder Admin child builds. Invalid
-environment boolean values report an error unless an explicit flag overrides
-them. `build --dry-run` still uses the legacy partial lifecycle and does not
-claim a DAG build ran. Benchmark JSON records the executor that actually ran.
-See [[dag-builds|Experimental DAG builds]] for comparison guidance.
+`--dag` on `build`, `serve`, and `builder-admin`, and the `MARKATA_GO_DAG`
+environment variable, are deprecated no-ops: the DAG executor was retired in
+v0.17.0. They print one warning to stderr and do not change the build. See
+[[dag-builds|the deprecation notice]].
 
 ---
 
