@@ -32,15 +32,16 @@ import (
 )
 
 const (
-	defaultLogDirName   = "logs"
-	defaultStateName    = "state.json"
-	defaultOverrideName = "overrides"
-	defaultLeaderName   = "leader.json"
-	defaultLockName     = "leader.lock"
-	defaultListenHost   = "127.0.0.1"
-	defaultListenPort   = 8080
-	defaultReleaseKeep  = 25
-	maxWebhookBodyBytes = 1 << 20
+	defaultLogDirName            = "logs"
+	defaultStateName             = "state.json"
+	defaultOverrideName          = "overrides"
+	defaultLeaderName            = "leader.json"
+	defaultLockName              = "leader.lock"
+	defaultListenHost            = "127.0.0.1"
+	defaultListenPort            = 8080
+	defaultReleaseKeep           = 25
+	maxWebhookBodyBytes          = 1 << 20
+	defaultSourceCatchUpInterval = 2 * time.Minute
 )
 
 const pageWeightReportPath = ".markata/page-weight.json"
@@ -77,6 +78,9 @@ type Config struct {
 	PreviewOrigin         string
 	Webhook               WebhookConfig
 	SyncSourceBeforeBuild bool
+	// SourceCatchUpInterval periodically fast-forwards the webhook branch and
+	// publishes when the live release is behind. Zero disables the poller.
+	SourceCatchUpInterval time.Duration
 }
 
 // WebhookConfig configures a signed GitHub or Forgejo push webhook.
@@ -330,6 +334,12 @@ func New(cfg Config) (*Service, error) {
 	if cfg.Webhook.Branch == "" {
 		cfg.Webhook.Branch = "main"
 	}
+	if cfg.SourceCatchUpInterval == 0 && cfg.Webhook.Enabled && cfg.SyncSourceBeforeBuild {
+		cfg.SourceCatchUpInterval = defaultSourceCatchUpInterval
+	}
+	if cfg.SourceCatchUpInterval < 0 {
+		cfg.SourceCatchUpInterval = 0
+	}
 	for i := range cfg.RefreshTasks {
 		if cfg.RefreshTasks[i].Name == "" {
 			return nil, fmt.Errorf("refresh task name is required")
@@ -467,6 +477,9 @@ func (s *Service) tryBecomeLeader(ctx context.Context) {
 	if s.cfg.WatchEnabled {
 		go s.watchSource(leaderCtx)
 	}
+	if s.cfg.SourceCatchUpInterval > 0 && s.cfg.Webhook.Enabled && s.cfg.SyncSourceBeforeBuild {
+		go s.runSourceCatchUp(leaderCtx)
+	}
 }
 
 func (s *Service) releaseLeadership() {
@@ -540,6 +553,7 @@ func (s *Service) resumeLeaderSession() {
 		}
 	}
 	s.enqueueStartupRevisionBuild()
+	s.enqueueStartupSourceCatchUp()
 }
 
 // Called only after taking leadership. An already-queued ordinary build uses
@@ -1071,7 +1085,7 @@ func (s *Service) process(ctx context.Context, req queueRequest) {
 				s.finishWebhookSyncFailure(req, err)
 				return
 			}
-			if req.SyncSource && !changed {
+			if req.SyncSource && !changed && !s.publishedSourceBehindCheckout() {
 				return
 			}
 		}
@@ -1116,11 +1130,15 @@ func (s *Service) enqueueBuildAsForce(triggerType, detail string, changed []stri
 }
 
 func (s *Service) enqueueWebhookBuild(detail string) error {
+	return s.enqueueSyncBuild("webhook", detail)
+}
+
+func (s *Service) enqueueSyncBuild(triggerType, detail string) error {
 	queued := QueuedOperation{
 		ID:          nextID("build"),
 		Kind:        "build",
 		Label:       "Build",
-		TriggerType: "webhook",
+		TriggerType: triggerType,
 		Detail:      detail,
 		EnqueuedAt:  time.Now().UTC(),
 		SyncSource:  true,
