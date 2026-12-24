@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"errors"
 	"log"
 	"net/url"
 	"os"
@@ -185,69 +186,25 @@ func (idx *Index) Build(rootPath string) error {
 	return nil
 }
 
-// workspaceConfigFiles are the site configuration files the LSP reads, in
-// priority order.
-var workspaceConfigFiles = []string{"markata-go.toml", "markata.toml", "markata-go.yaml", "markata.yaml"}
-
 // workspaceGlobPatterns returns the content glob patterns of the site at
-// rootPath. A site config without glob patterns uses the build's default
-// patterns. It returns nil when the workspace has no site config, which
-// indexes every non-hidden Markdown file.
+// rootPath. It uses the build's config discovery and parsing, so the index
+// matches the files the build reads, including the default patterns when the
+// config sets none. It returns nil when the workspace has no site config (or
+// the config cannot be loaded), which indexes every non-hidden Markdown file.
 func (idx *Index) workspaceGlobPatterns(rootPath string) []string {
-	for _, name := range workspaceConfigFiles {
-		content, err := os.ReadFile(filepath.Join(rootPath, name))
-		if err != nil {
-			continue
+	cfg, path, err := siteconfig.LoadSiteConfig(rootPath)
+	if err != nil {
+		if !errors.Is(err, siteconfig.ErrConfigNotFound) {
+			idx.logger.Printf("Failed to load site config %s: %v", path, err)
 		}
-		var patterns []string
-		if strings.HasSuffix(name, ".toml") {
-			patterns = parseGlobPatternsTOML(content)
-		} else {
-			patterns = parseGlobPatternsYAML(content)
-		}
-		if len(patterns) == 0 {
-			patterns = siteconfig.DefaultConfig().GlobConfig.Patterns
-		}
-		idx.logger.Printf("Indexing files matching %v from %s", patterns, name)
-		return patterns
-	}
-	return nil
-}
-
-type globPatternsConfig struct {
-	Patterns []string `toml:"patterns" yaml:"patterns"`
-}
-
-func parseGlobPatternsTOML(content []byte) []string {
-	var cfg struct {
-		MarkataGo struct {
-			Glob globPatternsConfig `toml:"glob"`
-		} `toml:"markata-go"`
-		Glob globPatternsConfig `toml:"glob"`
-	}
-	if err := toml.Unmarshal(content, &cfg); err != nil {
 		return nil
 	}
-	if len(cfg.MarkataGo.Glob.Patterns) > 0 {
-		return cfg.MarkataGo.Glob.Patterns
+	patterns := cfg.GlobConfig.Patterns
+	if len(patterns) == 0 {
+		patterns = siteconfig.DefaultConfig().GlobConfig.Patterns
 	}
-	return cfg.Glob.Patterns
-}
-
-func parseGlobPatternsYAML(content []byte) []string {
-	var cfg struct {
-		MarkataGo struct {
-			Glob globPatternsConfig `yaml:"glob"`
-		} `yaml:"markata-go"`
-		Glob globPatternsConfig `yaml:"glob"`
-	}
-	if err := yaml.Unmarshal(content, &cfg); err != nil {
-		return nil
-	}
-	if len(cfg.MarkataGo.Glob.Patterns) > 0 {
-		return cfg.MarkataGo.Glob.Patterns
-	}
-	return cfg.Glob.Patterns
+	idx.logger.Printf("Indexing files matching %v from %s", patterns, filepath.Base(path))
+	return patterns
 }
 
 func matchesWorkspaceGlob(rootPath, path string, patterns []string) bool {

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/WaylonWalker/markata/pkg/config"
+	"github.com/WaylonWalker/markata/pkg/lifecycle"
+	"github.com/WaylonWalker/markata/pkg/plugins"
 
 	"gopkg.in/yaml.v3"
 )
@@ -105,7 +107,8 @@ func TestDefaultConfigTemplates_LoadAndIncludeDocsStarter(t *testing.T) {
 		"markata-go.json": defaultConfigJSON,
 	} {
 		t.Run(name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), name)
+			root := t.TempDir()
+			path := filepath.Join(root, name)
 			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -120,6 +123,56 @@ func TestDefaultConfigTemplates_LoadAndIncludeDocsStarter(t *testing.T) {
 			if !globPatternsMatch(cfg.GlobConfig.Patterns, docsFile) {
 				t.Errorf("glob %v does not match the docs starter file %q", cfg.GlobConfig.Patterns, docsFile)
 			}
+
+			// A folder of root-level Markdown (as `setup` creates for an existing
+			// notes folder) must still be discovered by the build's glob stage.
+			for _, file := range []string{"about.md", "posts/hello.md", docsFile} {
+				full := filepath.Join(root, filepath.FromSlash(file))
+				if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(full, []byte("---\ntitle: x\n---\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			m := lifecycle.NewManager()
+			lc := lifecycle.NewConfig()
+			lc.ContentDir = root
+			lc.GlobPatterns = cfg.GlobConfig.Patterns
+			m.SetConfig(lc)
+			glob := plugins.NewGlobPlugin()
+			if err := glob.Configure(m); err != nil {
+				t.Fatal(err)
+			}
+			if err := glob.Glob(m); err != nil {
+				t.Fatal(err)
+			}
+			found := map[string]bool{}
+			for _, file := range m.Files() {
+				found[filepath.ToSlash(file)] = true
+			}
+			for _, want := range []string{"about.md", "posts/hello.md", docsFile} {
+				if !found[want] {
+					t.Errorf("glob stage did not discover %s; files = %v", want, m.Files())
+				}
+			}
 		})
+	}
+}
+
+func TestGeneratePostContentWithTags_EscapesTitle(t *testing.T) {
+	date := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	for _, title := range []string{`Ben's "Big": Day #1`, `back\slash`, "yes", "2026"} {
+		content := generatePostContentWithTags(title, generateSlug(title), date, false, []string{`say "hi"`})
+		fm := generatedFrontmatter(t, content)
+		if fm["title"] != title {
+			t.Errorf("title = %#v, want %q:\n%s", fm["title"], title, content)
+		}
+		if tags, ok := fm["tags"].([]interface{}); !ok || len(tags) != 1 || tags[0] != `say "hi"` {
+			t.Errorf("tags = %#v:\n%s", fm["tags"], content)
+		}
+		if !strings.Contains(content, "\ntitle: \"") {
+			t.Errorf("title is not double-quoted:\n%s", content)
+		}
 	}
 }

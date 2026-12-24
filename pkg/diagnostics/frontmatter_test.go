@@ -285,6 +285,26 @@ func TestAnalyzeFrontmatter_ExcludingProblemsAreErrors(t *testing.T) {
 			code: "invalid-date", wantSeverity: SeverityError, wantMessage: "unable to parse date: someday",
 		},
 		{
+			name: "unparseable alias shadowed by a valid date", frontmatter: "date: 2026-01-01\npubdate: someday",
+			code: "invalid-date", wantSeverity: SeverityWarning, wantMessage: "unable to parse date: someday",
+		},
+		{
+			name: "unparseable alias that the loader reads first", frontmatter: "date: 2026-01-01\npublishdate: someday",
+			code: "invalid-date", wantSeverity: SeverityError, wantMessage: "unable to parse date: someday",
+		},
+		{
+			name: "list-valued alias shadowed by a valid modified date", frontmatter: "lastmod: 2026-01-01\nupdated: [a]",
+			code: ReasonFrontmatterInvalidType, wantSeverity: SeverityWarning, wantMessage: "must be a supported date",
+		},
+		{
+			name: "list-valued active date", frontmatter: "date: [a]",
+			code: ReasonFrontmatterInvalidType, wantSeverity: SeverityError, wantMessage: "excluded from the build",
+		},
+		{
+			name: "capitalized published is not read by the loader", frontmatter: "Published: yes please",
+			code: ReasonFrontmatterInvalidType, wantSeverity: SeverityWarning, wantMessage: `"yes please"`,
+		},
+		{
 			name: "unparseable date in a field the loader ignores", frontmatter: "created: someday",
 			code: "invalid-date", wantSeverity: SeverityWarning, wantMessage: "unable to parse date: someday",
 		},

@@ -2,12 +2,15 @@ package templates
 
 import (
 	"bytes"
+	"encoding/xml"
+	"errors"
 	htmltemplate "html/template"
+	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
-	"strings"
 	"testing"
 
 	"github.com/WaylonWalker/markata/pkg/themes"
@@ -29,14 +32,14 @@ func TestBuiltinTemplates_AllParse(t *testing.T) {
 	t.Run("repository templates tree", func(t *testing.T) {
 		root := filepath.Join("..", "..", "templates")
 		var names []string
-		err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		err := filepath.WalkDir(root, func(file string, entry fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
 				return walkErr
 			}
 			if entry.IsDir() {
 				return nil
 			}
-			relative, relErr := filepath.Rel(root, path)
+			relative, relErr := filepath.Rel(root, file)
 			if relErr != nil {
 				return relErr
 			}
@@ -60,21 +63,67 @@ var goTemplateFiles = map[string]bool{
 	"redirect.html": true, // redirects plugin redirect_template
 }
 
+// pongo2TemplateExtensions are rendered through the pongo2 engine: HTML pages,
+// text and ANSI post formats, and the well-known JSON/text files.
+var pongo2TemplateExtensions = map[string]bool{".html": true, ".txt": true, ".ansi": true, ".json": true}
+
 func htmlTemplates(names []string) []string {
-	var html []string
+	var templates []string
 	for _, name := range names {
-		if strings.HasSuffix(name, ".html") && !goTemplateFiles[name] {
-			html = append(html, name)
+		if pongo2TemplateExtensions[path.Ext(name)] && !goTemplateFiles[name] {
+			templates = append(templates, name)
 		}
 	}
-	sort.Strings(html)
-	return html
+	sort.Strings(templates)
+	return templates
+}
+
+// TestBuiltinTemplates_XSLIsWellFormed checks the feed stylesheets, which are
+// copied verbatim rather than rendered, as well-formed XML in both trees.
+func TestBuiltinTemplates_XSLIsWellFormed(t *testing.T) {
+	names, err := themes.ListTemplates()
+	if err != nil {
+		t.Fatalf("ListTemplates() error = %v", err)
+	}
+	checked := 0
+	for _, name := range names {
+		if path.Ext(name) != ".xsl" {
+			continue
+		}
+		embedded, readErr := themes.ReadTemplate(name)
+		if readErr != nil {
+			t.Fatalf("read embedded %s: %v", name, readErr)
+		}
+		assertWellFormedXML(t, "embedded "+name, embedded)
+		checked++
+		if repo, repoErr := os.ReadFile(filepath.Join("..", "..", "templates", name)); repoErr == nil {
+			assertWellFormedXML(t, "templates/"+name, repo)
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no XSL templates found")
+	}
+}
+
+func assertWellFormedXML(t *testing.T, label string, content []byte) {
+	t.Helper()
+	decoder := xml.NewDecoder(bytes.NewReader(content))
+	for {
+		_, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			return
+		}
+		if err != nil {
+			t.Errorf("%s is not well-formed XML: %v", label, err)
+			return
+		}
+	}
 }
 
 func assertTemplatesParse(t *testing.T, engine *Engine, names []string) {
 	t.Helper()
 	if len(names) == 0 {
-		t.Fatal("no HTML templates found")
+		t.Fatal("no templates found")
 	}
 	for _, name := range names {
 		if _, err := engine.LoadTemplate(name); err != nil {
@@ -85,11 +134,11 @@ func assertTemplatesParse(t *testing.T, engine *Engine, names []string) {
 
 func TestBuiltinTemplates_GoTemplatesParse(t *testing.T) {
 	for name := range goTemplateFiles {
-		path := filepath.Join("..", "..", "templates", name)
-		if _, err := os.Stat(path); err != nil {
+		file := filepath.Join("..", "..", "templates", name)
+		if _, err := os.Stat(file); err != nil {
 			continue
 		}
-		if _, err := htmltemplate.ParseFiles(path); err != nil {
+		if _, err := htmltemplate.ParseFiles(file); err != nil {
 			t.Errorf("Go template %s does not parse: %v", name, err)
 		}
 	}

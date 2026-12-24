@@ -858,7 +858,7 @@ func postStatus(post *models.Post, now time.Time) string {
 	case post.Skip:
 		return "skipped"
 	case post.Draft:
-		return "draft"
+		return frontmatterDraftField
 	case !post.Published:
 		return "unpublished"
 	case post.Date != nil && post.Date.After(now):

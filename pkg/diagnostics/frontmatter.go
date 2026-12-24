@@ -386,6 +386,14 @@ func checkMetadataTypes(filePath string, inspection FrontmatterInspection, docum
 		return nil
 	}
 
+	present := make(map[string]bool, len(mapping.Content)/2)
+	for index := 0; index+1 < len(mapping.Content); index += 2 {
+		if !isNullNode(mapping.Content[index+1]) {
+			present[mapping.Content[index].Value] = true
+		}
+	}
+	active := activeLoaderDateFields(present)
+
 	var issues []Issue
 	for index := 0; index+1 < len(mapping.Content); index += 2 {
 		key := mapping.Content[index]
@@ -394,6 +402,10 @@ func checkMetadataTypes(filePath string, inspection FrontmatterInspection, docum
 		expected, ok := frontmatterFieldType(field)
 		if ok && !frontmatterFieldHasType(field, value) {
 			issue := invalidTypeIssue(filePath, inspection, key, value, field, expected)
+			if consequence, excludes := invalidTypeExclusion(key.Value, active); excludes {
+				issue.Severity = SeverityError
+				issue.Message += "; " + consequence
+			}
 			if field == frontmatterTagsField && value.Kind == yaml.ScalarNode && value.Tag == yamlStringTag {
 				issue.Message = `frontmatter field "tags" uses scalar shorthand; use a list of strings`
 			}
@@ -443,14 +455,9 @@ func invalidTypeIssue(filePath string, inspection FrontmatterInspection, key, va
 	if startCol < 0 {
 		startCol = 0
 	}
-	severity := SeverityWarning
 	message := fmt.Sprintf("frontmatter field %q must be %s", field, expected)
 	if value != nil && value.Kind == yaml.ScalarNode && !isNullNode(value) {
 		message += fmt.Sprintf(", got %q", value.Value)
-	}
-	if consequence, excludes := invalidTypeExclusion(field); excludes {
-		severity = SeverityError
-		message += "; " + consequence
 	}
 	return Issue{
 		File: filePath,
@@ -461,21 +468,22 @@ func invalidTypeIssue(filePath string, inspection FrontmatterInspection, key, va
 			EndCol:    startCol + len(key.Value),
 		},
 		Code:     ReasonFrontmatterInvalidType,
-		Severity: severity,
+		Severity: SeverityWarning,
 		Message:  message,
 	}
 }
 
 // invalidTypeExclusion reports whether the loader drops or unpublishes a page
-// when field has an invalid type. Such problems are errors, because the author
-// loses output; other type problems are warnings.
-func invalidTypeExclusion(field string) (string, bool) {
+// when the exact key has an invalid type. Such problems are errors, because the
+// author loses output; other type problems are warnings. The loader's lookups
+// are case-sensitive and read only the active date alias.
+func invalidTypeExclusion(key string, activeDates map[string]bool) (string, bool) {
 	switch {
-	case field == "published":
+	case key == "published":
 		return "the page is treated as unpublished and left out of feeds", true
-	case field == "private":
+	case key == "private":
 		return "the page is excluded from the build", true
-	case loaderDateFields[field]:
+	case activeDates[key]:
 		return "the page is excluded from the build", true
 	default:
 		return "", false

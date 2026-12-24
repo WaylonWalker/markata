@@ -132,17 +132,43 @@ func checkDuplicateKeys(filePath, frontmatter string) []Issue {
 	return issues
 }
 
-// loaderDateFields lists the frontmatter keys whose values the loader parses
-// as the post date or modified date. These keys are case-sensitive, matching
-// the loader's lookup.
-var loaderDateFields = map[string]bool{
-	"date": true, "publishdate": true, "pubdate": true,
-	"lastmod": true, "modified": true, "updated": true, "updated_at": true, "last_modified": true,
+// loaderDateAliases list, in precedence order, the frontmatter keys the
+// loader reads for the post date and the modified date. The loader parses
+// only the first key of each list that is present with a non-null value, and
+// its lookup is case-sensitive.
+var loaderDateAliases = [][]string{
+	{"publishdate", "date", "pubdate"},
+	{"lastmod", "modified", "updated", "updated_at", "last_modified"},
+}
+
+// activeLoaderDateFields returns the date keys the loader will actually parse,
+// given the top-level keys present with non-null values. An unparseable value
+// in one of these keys removes the page; other date keys are only metadata.
+func activeLoaderDateFields(present map[string]bool) map[string]bool {
+	active := make(map[string]bool, len(loaderDateAliases))
+	for _, aliases := range loaderDateAliases {
+		for _, key := range aliases {
+			if present[key] {
+				active[key] = true
+				break
+			}
+		}
+	}
+	return active
 }
 
 // checkDateFormats validates date formats in frontmatter.
 func checkDateFormats(filePath, frontmatter string) []Issue {
 	var issues []Issue
+	present := make(map[string]bool)
+	presence := bufio.NewScanner(strings.NewReader(frontmatter))
+	for presence.Scan() {
+		if match := frontmatterDateLineRegex.FindStringSubmatch(presence.Text()); len(match) == 3 && !isNullDateValue(match[2]) {
+			present[match[1]] = true
+		}
+	}
+	active := activeLoaderDateFields(present)
+
 	scanner := bufio.NewScanner(strings.NewReader(frontmatter))
 	lineNum := 1
 
@@ -161,10 +187,10 @@ func checkDateFormats(filePath, frontmatter string) []Issue {
 			}
 			// The loader rejects a post whose date or modified date cannot be
 			// parsed, so the page is missing from output: report an error.
-			// Other date-like fields are informational metadata.
+			// Shadowed aliases and other date-like fields are only metadata.
 			severity := SeverityWarning
 			consequence := ""
-			if loaderDateFields[match[1]] {
+			if active[match[1]] {
 				severity = SeverityError
 				consequence = "; the page is excluded from the build"
 			}

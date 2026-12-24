@@ -114,6 +114,9 @@ const (
 	frontmatterTitleField     = "title"
 	frontmatterPublishedField = "published"
 	frontmatterURLField       = "url"
+	frontmatterDateField      = "date"
+	frontmatterDraftField     = "draft"
+	frontmatterTagsField      = "tags"
 	frontmatterTemplateField  = "template"
 	frontmatterImageField     = "image"
 	frontmatterNameField      = "name"
@@ -956,7 +959,7 @@ func runNewCommand(cmd *cobra.Command, args []string) error {
 }
 
 func starterDraftDefault(template ContentTemplate) bool {
-	if draft, ok := template.Frontmatter["draft"].(bool); ok {
+	if draft, ok := template.Frontmatter[frontmatterDraftField].(bool); ok {
 		return draft
 	}
 	if published, ok := template.Frontmatter[frontmatterPublishedField].(bool); ok {
@@ -1027,7 +1030,7 @@ func generateTemplatedContent(title, slug string, date time.Time, draft, draftSe
 	}
 	if draftSet {
 		fm[frontmatterPublishedField] = !draft
-		fm["draft"] = draft
+		fm[frontmatterDraftField] = draft
 	}
 	if tags != nil {
 		fm["tags"] = tags
@@ -1124,31 +1127,40 @@ func generatePostContent(title, slug string, date time.Time, draft bool) string 
 }
 
 // generatePostContentWithTags creates the markdown content with frontmatter and optional tags.
+// Strings are written as double-quoted, YAML-escaped scalars, so any title
+// stays a valid string.
 func generatePostContentWithTags(title, slug string, date time.Time, draft bool, tags []string) string {
-	published := !draft
-
-	// Format tags as YAML array
-	tagsYAML := "[]"
-	if len(tags) > 0 {
-		var quotedTags []string
-		for _, tag := range tags {
-			quotedTags = append(quotedTags, fmt.Sprintf("%q", tag))
-		}
-		tagsYAML = "[" + strings.Join(quotedTags, ", ") + "]"
+	quoted := func(value string) *yaml.Node {
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value, Style: yaml.DoubleQuotedStyle}
 	}
-
-	return fmt.Sprintf(`---
-title: "%s"
-slug: "%s"
-date: %s
-published: %t
-draft: %t
-tags: %s
-description: ""
----
-
-Write your content here...
-`, title, slug, date.Format("2006-01-02"), published, draft, tagsYAML)
+	plain := func(tag, value string) *yaml.Node {
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: value}
+	}
+	tagList := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Style: yaml.FlowStyle}
+	for _, tag := range tags {
+		tagList.Content = append(tagList.Content, quoted(tag))
+	}
+	fields := []struct {
+		key   string
+		value *yaml.Node
+	}{
+		{frontmatterTitleField, quoted(title)},
+		{"slug", quoted(slug)},
+		{frontmatterDateField, plain("!!timestamp", date.Format("2006-01-02"))},
+		{frontmatterPublishedField, plain("!!bool", strconv.FormatBool(!draft))},
+		{frontmatterDraftField, plain("!!bool", strconv.FormatBool(draft))},
+		{frontmatterTagsField, tagList},
+		{"description", quoted("")},
+	}
+	mapping := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	for _, field := range fields {
+		mapping.Content = append(mapping.Content, plain("!!str", field.key), field.value)
+	}
+	fmBytes, err := yaml.Marshal(mapping)
+	if err != nil {
+		fmBytes = []byte("title: " + strconv.Quote(title) + "\n")
+	}
+	return "---\n" + string(fmBytes) + "---\n\nWrite your content here...\n"
 }
 
 // promptNew displays a question and returns the user's response or a default value.

@@ -1921,7 +1921,7 @@ The linter checks for these common problems:
 | Issue | Severity | Auto-fixable | Description |
 |-------|----------|--------------|-------------|
 | `duplicate-key` | Error | Yes | Duplicate YAML keys in frontmatter |
-| `invalid-date` | Error for `date` and modified-date fields; warning for other date fields | Yes | Dates the build cannot parse. An unparseable `date` excludes the page. |
+| `invalid-date` | Error for the date or modified-date field the build reads; warning for shadowed aliases and other date fields | Yes | Dates the build cannot parse. An unparseable `date` excludes the page, so `lint` exits 1. |
 | `missing-alt-text` | Warning | Yes | Image links without alt text `![]()` |
 | `protocol-less-url` | Warning | Yes | URLs starting with `//` instead of `https://` |
 | `encryption-key-policy` | Error | No | Missing or weak encryption keys that a private post needs. A site without private posts is not checked. |
@@ -2190,7 +2190,7 @@ markata-go config init --force
 
 The generated file puts every setting under the `[markata-go]` namespace
 (`markata-go:` in YAML and JSON) and sets `glob.patterns` to
-`["pages/**/*.md", "posts/**/*.md", "docs/**/*.md"]`. Files written by older
+`["*.md", "pages/**/*.md", "posts/**/*.md", "docs/**/*.md"]`. Files written by older
 versions used top-level tables such as `[glob]`, which the loader ignores; move
 those settings under `[markata-go]` and `[markata-go.glob]`.
 

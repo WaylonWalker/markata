@@ -51,14 +51,29 @@ func TestIndexBuild_RespectsGlobPatternsAndSkipsDotDirectories(t *testing.T) {
 			want:   []string{"pages/about.md", "posts/hello.md"},
 		},
 		{
-			name:   "top-level glob table",
+			name:   "unprefixed glob table is ignored like the build ignores it",
 			config: map[string]string{"markata-go.toml": "[glob]\npatterns = [\"posts/**/*.md\"]\n"},
-			want:   []string{"posts/hello.md"},
+			want:   []string{"README.md", "pages/about.md", "posts/hello.md"},
 		},
 		{
 			name:   "yaml glob",
-			config: map[string]string{"markata-go.yaml": "glob:\n  patterns:\n    - notes/**/*.md\n"},
+			config: map[string]string{"markata-go.yaml": "markata-go:\n  glob:\n    patterns:\n      - notes/**/*.md\n"},
 			want:   []string{"notes/idea.md"},
+		},
+		{
+			name:   "yml glob",
+			config: map[string]string{"markata-go.yml": "markata-go:\n  glob:\n    patterns:\n      - notes/**/*.md\n"},
+			want:   []string{"notes/idea.md"},
+		},
+		{
+			name:   "json glob",
+			config: map[string]string{"markata-go.json": `{"markata-go": {"glob": {"patterns": ["notes/**/*.md"]}}}`},
+			want:   []string{"notes/idea.md"},
+		},
+		{
+			name:   "markata.toml is not a site config",
+			config: map[string]string{"markata.toml": "[markata-go.glob]\npatterns = [\"notes/**/*.md\"]\n"},
+			want:   []string{"README.md", "notes/idea.md", "pages/about.md", "posts/hello.md"},
 		},
 		{
 			name:   "config without glob uses the build defaults",

@@ -920,7 +920,7 @@ assets_dir = "static"
 
 # File discovery
 [markata-go.glob]
-patterns = ["pages/**/*.md", "posts/**/*.md", "docs/**/*.md"]
+patterns = ["*.md", "pages/**/*.md", "posts/**/*.md", "docs/**/*.md"]
 use_gitignore = true
 
 # Post output formats
@@ -970,6 +970,7 @@ markata-go:
   # File discovery
   glob:
     patterns:
+      - "*.md"
       - "pages/**/*.md"
       - "posts/**/*.md"
       - "docs/**/*.md"
@@ -1014,7 +1015,7 @@ const defaultConfigJSON = `{
     "templates_dir": "templates",
     "assets_dir": "static",
     "glob": {
-      "patterns": ["pages/**/*.md", "posts/**/*.md", "docs/**/*.md"],
+      "patterns": ["*.md", "pages/**/*.md", "posts/**/*.md", "docs/**/*.md"],
       "use_gitignore": true
     },
     "post_formats": {

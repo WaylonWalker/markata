@@ -67,10 +67,11 @@ The workspace index supplies `[[` wiki-link completion, hover, and
 go-to-definition targets. It MUST contain the same content files the build
 reads, so editor tooling never offers a file the site does not publish:
 
-- The index reads `glob.patterns` from the workspace configuration
-  (`markata-go.toml`, `markata.toml`, `markata-go.yaml`, or `markata.yaml`, in
-  that order), under either the `[markata-go.glob]` or the top-level `[glob]`
-  table. Patterns match paths relative to the workspace root.
+- The index finds and parses the workspace configuration with the build's
+  config loader (`markata-go.toml`, `.yaml`, `.yml`, or `.json` in the
+  workspace root, in that order), so it reads `[markata-go.glob]` patterns and
+  ignores settings the build ignores. It does not read `.env` files or apply
+  environment overrides. Patterns match paths relative to the workspace root.
 - A configuration without glob patterns uses the build's default patterns
   (`*.md`, `pages/**/*.md`, `posts/**/*.md`).
 - A workspace without a configuration indexes every Markdown file.

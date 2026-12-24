@@ -680,7 +680,7 @@ The generated file MUST place every setting under the tool namespace
 key in YAML and JSON), so loading it yields the generated values rather than
 the built-in defaults. A test loads each generated format and checks the
 title and glob patterns. The default `glob.patterns` are
-`["pages/**/*.md", "posts/**/*.md", "docs/**/*.md"]`, matching the directories
+`["*.md", "pages/**/*.md", "posts/**/*.md", "docs/**/*.md"]`: the built-in default root pattern plus the directories
 of the built-in `new` starters.
 
 ### `config validate`

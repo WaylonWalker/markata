@@ -358,10 +358,16 @@ from public listings. The author loses content, so a warning is not enough:
 | Problem | Severity | Effect |
 | --- | --- | --- |
 | Invalid YAML or malformed delimiters | error | The file is not loaded. |
-| Unparseable `date`, `publishdate`, `pubdate`, `lastmod`, `modified`, `updated`, `updated_at`, or `last_modified` | error | The loader rejects the post. |
-| Unparseable value in another date-like field, such as `created` | warning | Metadata only. |
+| Unparseable or non-date value in the date field the loader reads | error | The loader rejects the post. |
+| Unparseable value in a shadowed date alias or another date-like field, such as `created` | warning | Metadata only. |
 | Non-boolean `published` (for example `published: yes please`) | error | The post is treated as unpublished and left out of feeds. |
 | Non-boolean `private` | error | The loader rejects the post. |
+
+The loader reads the first present, non-null key of `publishdate`, `date`,
+`pubdate` for the post date, and of `lastmod`, `modified`, `updated`,
+`updated_at`, `last_modified` for the modified date. Its key lookups are
+case-sensitive, so `Published: yes please` is a warning: the loader never
+reads it. Because these are errors, `lint` exits `1` on them.
 | Other invalid types (`title`, `draft`, `skip`, `tags`, `templates`, ...) | warning | The page is still built. |
 
 Invalid date messages keep the parser detail, for example
