@@ -76,7 +76,7 @@ Filter this table to jump to any Markdown feature:
 |---|---|---|
 | Core & GFM | Headings, lists, links, images, tables, searchable tables, task lists, autolinks | [Basic Markdown](#basic-markdown) · [Extended Markdown (GFM)](#extended-markdown-gfm) |
 | Typography & Blocks | Smart quotes, definition lists, CJK line breaks, figures, blockquote attribution | [Smart Quotes](#smart-quotes-typographer) · [Definition Lists](#definition-lists) · [Figures](#figures) · [Blockquote Attribution](#blockquote-attribution) |
-| Code & Attributes | Syntax highlighting, copy controls, terminal transcripts, `{.class #id}` syntax | [Code Blocks](#code-blocks) · [Attribute Syntax](#attribute-syntax) |
+| Code & Attributes | Syntax highlighting, copy controls, terminal transcripts, display math, `{.class #id}` syntax | [Code Blocks](#code-blocks) · [Display Math](#native-display-mathematics) · [Attribute Syntax](#attribute-syntax) |
 | Callouts & Links | `!!!`/`???` admonitions, marginal asides, `[[wikilinks]]`, hover cards | [Admonitions](#admonitions) · [Wikilinks](#wikilinks) · [Hover Cards](#hover-cards) |
 | Navigation & Notes | Automatic TOC, heading anchor IDs, footnotes & inline footnotes | [Table of Contents](#table-of-contents-1) · [Heading Anchors](#heading-anchors) · [Footnotes](#footnotes) |
 | Media | GLightbox zoom, per-image/post/site toggles, galleries, keyboard & touch | [Image Zoom / Lightbox](#image-zoom-lightbox) |
@@ -1166,6 +1166,20 @@ exit status 1
 ```
 
 :::
+~~~~
+
+### Native display mathematics
+
+Use a `math` fence for a display equation written in the supported LaTeX math subset. Markata converts it to native MathML during Markdown rendering, with no math JavaScript or external service. The subset includes fractions, roots, scripts, matrices, `cases`, `align`, `aligned`, `split`, `alignat`, `array` rules, `\boxed`, `\overline`, `\cancel`, negative spaces such as `\!`, and `\color`/`\textcolor` with standard xcolor names. Ordinary dollar amounts, inline code and other code languages are unchanged. Inline delimiters and equation references are not yet supported.
+
+Unsupported commands, oversized formulas (over 4096 bytes of source) and invalid input stay visible as an escaped code block. The build prints one warning for each such fence, naming the post and the reason, for example `[math] warning: posts/calculus.md: math fence shown as source (unsupported or invalid LaTeX: unknown-command)`. Readers can focus a wide equation with the keyboard and scroll it sideways.
+
+Existing posts that already contained `math` fences keep their cached plain code block until the post is edited or the build cache is cleared, because the article cache is keyed on the post's content.
+
+~~~~markdown
+```math
+\frac{-b\pm\sqrt{b^2-4ac}}{2a}
+```
 ~~~~
 
 ### Syntax Highlighting
