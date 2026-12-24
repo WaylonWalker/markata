@@ -38,6 +38,7 @@ type EmbedsPlugin struct {
 	oembed     *oembedResolver
 	pageHTML   sync.Map
 	retry      remoteRetryPolicy
+	guard      *remoteDialGuard
 
 	// memo holds per-URL metadata resolutions for the running Transform.
 	// It is nil outside Transform so long-lived callers (the workbench,
@@ -48,14 +49,14 @@ type EmbedsPlugin struct {
 // NewEmbedsPlugin creates a new EmbedsPlugin with default settings.
 func NewEmbedsPlugin() *EmbedsPlugin {
 	config := models.NewEmbedsConfig()
-	client := &http.Client{
-		Timeout: time.Duration(config.Timeout) * time.Second,
-	}
+	guard := &remoteDialGuard{}
+	client := newGuardedHTTPClient(time.Duration(config.Timeout)*time.Second, guard)
 	buildstats.InstrumentHTTPClient(client)
 	plugin := &EmbedsPlugin{
 		config:     config,
 		httpClient: client,
 		retry:      defaultRemoteRetryPolicy,
+		guard:      guard,
 	}
 	plugin.oembed = newOEmbedResolver(config, client)
 	plugin.oembed.setHTMLFetcher(plugin.fetchPageHTML)
@@ -132,6 +133,9 @@ func (p *EmbedsPlugin) applyEmbedsConfig(cfgMap map[string]interface{}) {
 	applyInt(cfgMap, "negative_cache_ttl", &p.config.NegativeCacheTTL)
 	applyInt(cfgMap, "fetch_concurrency", &p.config.FetchConcurrency)
 	applyInt(cfgMap, "fetch_per_host", &p.config.FetchPerHost)
+	applyInt(cfgMap, "transient_negative_cache_ttl", &p.config.TransientNegativeCacheTTL)
+	applyBool(cfgMap, "allow_private_hosts", &p.config.AllowPrivateHosts)
+	p.guard.SetAllowPrivate(p.config.AllowPrivateHosts)
 
 	if p.config.Timeout > 0 {
 		p.httpClient.Timeout = time.Duration(p.config.Timeout) * time.Second
@@ -324,7 +328,9 @@ func embedsCacheSignature(config models.EmbedsConfig, extra map[string]interface
 	config.FetchConcurrency = 0
 	config.FetchPerHost = 0
 	config.NegativeCacheTTL = 0
+	config.TransientNegativeCacheTTL = 0
 	config.ProvidersCacheTTL = 0
+	config.AllowPrivateHosts = false
 	cacheSignature := struct {
 		Version              string              `json:"version"`
 		Config               models.EmbedsConfig `json:"config"`
@@ -1020,10 +1026,13 @@ type OGMetadata struct {
 	// and is not retried until negative_cache_ttl has passed.
 	Failed bool `json:"failed,omitempty"`
 
-	// RefreshFailedAt is when refreshing this expired entry last failed.
-	// The expired entry is served without a request until
-	// negative_cache_ttl has passed since then.
-	RefreshFailedAt int64 `json:"refresh_failed_at,omitempty"`
+	// RetryAt (unix seconds) is set after a failed lookup or a failed
+	// refresh of an expired entry. Until then the entry is used without a
+	// request: a failure entry as a fallback card, an expired entry as is.
+	// It is now + negative_cache_ttl for permanent failures (4xx) and
+	// now + transient_negative_cache_ttl for transient ones (timeouts,
+	// transport errors, 408, 429, 5xx).
+	RetryAt int64 `json:"retry_at,omitempty"`
 
 	// Provider info for mode selection
 	ProviderName string `json:"provider_name"`
@@ -1413,9 +1422,14 @@ func (p *EmbedsPlugin) loadCachedMetadata(rawURL, suffix string) (*OGMetadata, m
 	}
 	normalizeOGMetadata(&metadata)
 
-	age := time.Now().Unix() - metadata.FetchedAt
+	now := time.Now().Unix()
+	age := now - metadata.FetchedAt
 	if metadata.Failed || p.isLegacyFailedMetadata(&metadata) {
-		if age <= int64(p.negativeCacheTTL()) {
+		retryAt := metadata.RetryAt
+		if retryAt == 0 {
+			retryAt = metadata.FetchedAt + int64(p.negativeCacheTTL())
+		}
+		if now < retryAt {
 			return nil, metadataCacheNegative
 		}
 		return nil, metadataCacheMiss
@@ -1426,7 +1440,7 @@ func (p *EmbedsPlugin) loadCachedMetadata(rawURL, suffix string) (*OGMetadata, m
 		cacheTTL = 7 * 24 * 60 * 60
 	}
 	if age > int64(cacheTTL) {
-		if metadata.RefreshFailedAt > 0 && time.Now().Unix()-metadata.RefreshFailedAt <= int64(p.negativeCacheTTL()) {
+		if now < metadata.RetryAt {
 			// A refresh failed recently: serve the expired entry without
 			// paying for the same failure again.
 			return &metadata, metadataCacheFresh
@@ -1443,26 +1457,43 @@ func (p *EmbedsPlugin) negativeCacheTTL() int {
 	return defaultNegativeCacheTTLSeconds
 }
 
+func (p *EmbedsPlugin) transientNegativeCacheTTL() int {
+	if p.config.TransientNegativeCacheTTL > 0 {
+		return p.config.TransientNegativeCacheTTL
+	}
+	return defaultTransientNegativeCacheTTLSeconds
+}
+
+// retryAt returns when a lookup that failed with err may be tried again.
+func (p *EmbedsPlugin) retryAt(err error) int64 {
+	ttl := p.negativeCacheTTL()
+	if isTransientRemoteError(err) {
+		ttl = p.transientNegativeCacheTTL()
+	}
+	return time.Now().Unix() + int64(ttl)
+}
+
 // markRefreshFailed records that refreshing an expired entry failed, keeping
 // its metadata and fetch time, so the next builds serve it without a request
-// until negative_cache_ttl has passed.
+// until RetryAt.
 func (p *EmbedsPlugin) markRefreshFailed(rawURL, suffix string, stale *OGMetadata, err error) {
 	if stale == nil || errors.Is(err, errPlaceholderHost) {
 		return
 	}
 	marked := *stale
-	marked.RefreshFailedAt = time.Now().Unix()
+	marked.RetryAt = p.retryAt(err)
 	p.writeCachedMetadata(rawURL, suffix, &marked)
 }
 
 // cacheMetadataFailure records a failed lookup so it is not retried until
-// negative_cache_ttl has passed. Placeholder hosts never reach the network,
-// so they are not recorded.
+// RetryAt. Placeholder hosts never reach the network, so they are not
+// recorded.
 func (p *EmbedsPlugin) cacheMetadataFailure(rawURL, suffix string, err error) {
 	if errors.Is(err, errPlaceholderHost) {
 		return
 	}
-	p.cacheMetadata(rawURL, suffix, &OGMetadata{Title: p.config.FallbackTitle, Failed: true})
+	failure := &OGMetadata{Title: p.config.FallbackTitle, Failed: true, FetchedAt: time.Now().Unix(), RetryAt: p.retryAt(err)}
+	p.writeCachedMetadata(rawURL, suffix, failure)
 }
 
 // isLegacyFailedMetadata reports whether an entry written before failure
@@ -1479,11 +1510,13 @@ func (p *EmbedsPlugin) cacheMetadata(rawURL, suffix string, metadata *OGMetadata
 	}
 
 	metadata.FetchedAt = time.Now().Unix()
-	metadata.RefreshFailedAt = 0
+	metadata.RetryAt = 0
 	p.writeCachedMetadata(rawURL, suffix, metadata)
 }
 
-// writeCachedMetadata stores metadata as is, keeping its timestamps.
+// writeCachedMetadata stores metadata as is, keeping its timestamps. The
+// file is replaced atomically so concurrent builds never read a partial
+// entry.
 func (p *EmbedsPlugin) writeCachedMetadata(rawURL, suffix string, metadata *OGMetadata) {
 	if p.config.CacheDir == "" {
 		return
@@ -1491,18 +1524,15 @@ func (p *EmbedsPlugin) writeCachedMetadata(rawURL, suffix string, metadata *OGMe
 	normalizeOGMetadata(metadata)
 
 	cacheFile := p.getCacheFilePath(rawURL, suffix)
-	cacheDir := filepath.Dir(cacheFile)
-
-	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(cacheFile), 0o755); err != nil {
 		return
 	}
-
 	data, err := json.MarshalIndent(metadata, "", "  ")
 	if err != nil {
 		return
 	}
-
-	_ = os.WriteFile(cacheFile, data, 0o600) //nolint:errcheck // Best effort cache write
+	//nolint:errcheck // best-effort cache write
+	_ = writeFileAtomicMode(cacheFile, data, 0o600)
 }
 
 // getCacheFilePath returns the cache file path for a URL.
@@ -1580,7 +1610,7 @@ func (p *EmbedsPlugin) fetchPageHTML(rawURL string) (string, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("page fetch failed: %s", resp.Status)
+		return "", fmt.Errorf("page fetch failed: %w", &remoteStatusError{Status: resp.StatusCode})
 	}
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1024*1024))
@@ -2067,6 +2097,7 @@ func isExternalEmbedURL(value string) bool {
 // SetConfig sets the plugin configuration directly.
 func (p *EmbedsPlugin) SetConfig(config models.EmbedsConfig) {
 	p.config = config
+	p.guard.SetAllowPrivate(config.AllowPrivateHosts)
 	p.httpClient.Timeout = time.Duration(config.Timeout) * time.Second
 	if p.oembed == nil {
 		p.oembed = newOEmbedResolver(config, p.httpClient)

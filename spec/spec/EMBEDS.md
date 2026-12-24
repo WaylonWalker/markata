@@ -67,7 +67,9 @@ oembed_providers_url = "https://oembed.com/providers.json" # Providers list URL 
 resolution_strategy = "oembed_first"             # oembed_first | og_first | oembed_only
 cache_dir = ".cache/embeds"                      # Cache directory for external metadata
 cache_ttl = 604800                               # Cache TTL in seconds
-negative_cache_ttl = 86400                       # Seconds a failed lookup is remembered
+negative_cache_ttl = 86400                       # Seconds a permanent failure (4xx) is remembered
+transient_negative_cache_ttl = 3600              # Seconds a transient failure (timeout, 429, 5xx) is remembered
+allow_private_hosts = false                      # Allow fetches to loopback/private/link-local addresses
 providers_cache_ttl = 604800                     # Seconds providers.json stays fresh in cache_dir
 fetch_concurrency = 32                           # Max metadata lookups in flight
 fetch_per_host = 8                               # Max concurrent lookups for one host
@@ -222,10 +224,16 @@ Each lookup follows these rules:
 | Cache entry | Behavior |
 |-------------|----------|
 | Positive, younger than `cache_ttl` | Used, no request |
-| Positive, older than `cache_ttl` | Refreshed. If the refresh fails, the expired entry is used (stale-if-error) and `refresh_failed_at` is recorded in it |
-| Positive, older than `cache_ttl`, `refresh_failed_at` younger than `negative_cache_ttl` | Expired entry used, no request |
-| Failure, younger than `negative_cache_ttl` (default 1 day) | Fallback card, no request |
-| None, or expired failure | Fetched. A failure writes a failure entry (`"failed": true`) |
+| Positive, older than `cache_ttl` | Refreshed. If the refresh fails, the expired entry is used (stale-if-error) and `retry_at` is recorded in it |
+| Positive, older than `cache_ttl`, `retry_at` in the future | Expired entry used, no request |
+| Failure, `retry_at` in the future | Fallback card, no request |
+| None, or failure past `retry_at` | Fetched. A failure writes a failure entry (`"failed": true`) |
+
+`retry_at` is the failure time plus `transient_negative_cache_ttl` (default
+1 hour) for transient failures (transport errors, timeouts, HTTP 408, 429,
+and 5xx), or plus `negative_cache_ttl` (default 1 day) for other failures
+(4xx, malformed responses, refused private addresses). Cache files are
+replaced atomically (write to a temporary file, then rename).
 
 A failure is a transport error, a timeout, or a non-200 status after
 retries. An oEmbed provider failure and an Open Graph failure are cached
@@ -267,6 +275,18 @@ URL once:
 
 `fetch_concurrency` and `fetch_per_host` do not change output and are not
 part of the transform cache key.
+
+#### Private addresses
+
+Metadata requests connect only to public addresses. After DNS resolution,
+every connection (including those opened for redirects) to a loopback,
+private (RFC 1918), IPv6 unique-local, link-local, multicast, or
+unspecified address is refused, so a hostname that resolves or rebinds to
+an internal service cannot be reached. A refused URL gets the fallback card
+and a failure entry with `negative_cache_ttl`. Connections to a proxy set in
+`HTTP_PROXY`/`HTTPS_PROXY` are allowed; the proxy resolves the target.
+`allow_private_hosts = true` turns the check off, for example for a site
+that embeds an intranet page.
 
 #### Placeholder hosts
 
@@ -330,11 +350,17 @@ is not processed, and never causes a request. This applies to internal,
 attachment, and external embeds.
 
 - **Fenced code blocks**: a line of three or more backticks or tildes,
-  optionally indented, after blockquote markers (`>`), or after a list
-  marker. A backtick fence's info string cannot contain backticks. The block
-  ends at a line with a run of the same character at least as long, and
-  only whitespace after it. An unclosed fence runs to the end of the post.
-  Backticks inside the block do not end it.
+  indented at most 3 spaces relative to its container: the document, the
+  content column of the enclosing list item, or after blockquote markers
+  (`>`). A fence may follow a list marker. A more indented fence-like line
+  belongs to an indented code block or paragraph and does not open a fence.
+  A backtick fence's info string cannot contain backticks. The block ends
+  at a line with a run of the same character at least as long, indented at
+  most 3 spaces relative to the container, with only whitespace after it.
+  An unclosed fence ends where its container ends: at a non-blank line
+  indented less than the list item's content column, or at a line with
+  fewer blockquote markers. Only an unclosed fence at document level runs
+  to the end of the post. Backticks inside the block do not end it.
 - **Inline code spans**: a run of N backticks up to the next run of exactly
   N backticks. A span does not cross a blank line. A backslash-escaped
   backtick does not open a span. A backtick run without a match is text.

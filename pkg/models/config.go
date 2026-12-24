@@ -2718,6 +2718,15 @@ type EmbedsConfig struct {
 	// one host (default: 8)
 	FetchPerHost int `json:"fetch_per_host" yaml:"fetch_per_host" toml:"fetch_per_host"`
 
+	// TransientNegativeCacheTTL is how long, in seconds, a transient lookup
+	// failure (timeout, transport error, 408, 429, 5xx) is remembered
+	// (default: 3600)
+	TransientNegativeCacheTTL int `json:"transient_negative_cache_ttl" yaml:"transient_negative_cache_ttl" toml:"transient_negative_cache_ttl"`
+
+	// AllowPrivateHosts lets metadata fetches connect to loopback, private,
+	// link-local, and unique-local addresses (default: false)
+	AllowPrivateHosts bool `json:"allow_private_hosts" yaml:"allow_private_hosts" toml:"allow_private_hosts"`
+
 	// FallbackTitle is used when OG title cannot be fetched (default: "External Link")
 	FallbackTitle string `json:"fallback_title" yaml:"fallback_title" toml:"fallback_title"`
 
@@ -2758,19 +2767,20 @@ func NewEmbedsConfig() EmbedsConfig {
 			"tiktok":  {Enabled: true, Mode: "card"},
 			"youtube": {Enabled: true, Mode: "rich"},
 		},
-		OEmbedAutoDiscover: false,
-		DefaultEmbedMode:   "card",
-		OEmbedProvidersURL: "https://oembed.com/providers.json",
-		CacheDir:           ".cache/embeds",
-		Timeout:            10,
-		CacheTTL:           7 * 24 * 60 * 60,
-		NegativeCacheTTL:   24 * 60 * 60,
-		ProvidersCacheTTL:  7 * 24 * 60 * 60,
-		FetchConcurrency:   32,
-		FetchPerHost:       8,
-		FallbackTitle:      "External Link",
-		ShowImage:          true,
-		AttachmentsPrefix:  "/static/",
+		OEmbedAutoDiscover:        false,
+		DefaultEmbedMode:          "card",
+		OEmbedProvidersURL:        "https://oembed.com/providers.json",
+		CacheDir:                  ".cache/embeds",
+		Timeout:                   10,
+		CacheTTL:                  7 * 24 * 60 * 60,
+		NegativeCacheTTL:          24 * 60 * 60,
+		ProvidersCacheTTL:         7 * 24 * 60 * 60,
+		FetchConcurrency:          32,
+		FetchPerHost:              8,
+		TransientNegativeCacheTTL: 60 * 60,
+		FallbackTitle:             "External Link",
+		ShowImage:                 true,
+		AttachmentsPrefix:         "/static/",
 	}
 }
 

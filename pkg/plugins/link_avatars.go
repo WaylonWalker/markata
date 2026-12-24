@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -23,6 +22,7 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/andybalholm/cascadia"
+	"golang.org/x/net/idna"
 )
 
 // LinkAvatarsConfig holds configuration for the link_avatars plugin.
@@ -92,8 +92,18 @@ type LinkAvatarsConfig struct {
 	FetchConcurrency int
 
 	// FetchPerHost is the maximum number of concurrent downloads from one
-	// favicon service host. Default: 8
+	// favicon service host. With a single service host (the default), this
+	// also caps FetchConcurrency. Default: 8
 	FetchPerHost int
+
+	// TransientNegativeCacheTTL is how long, in seconds, a transient
+	// download failure (timeout, transport error, 408, 429, 5xx, non-image
+	// body) is remembered. Default: 3600 (1 hour)
+	TransientNegativeCacheTTL int
+
+	// AllowPrivateHosts lets icon downloads connect to loopback, private,
+	// link-local, and unique-local addresses. Default: false
+	AllowPrivateHosts bool
 }
 
 const (
@@ -101,9 +111,10 @@ const (
 	linkAvatarModeLocal  = "local"
 	linkAvatarModeHosted = "hosted"
 
-	linkAvatarIconExtICO = ".ico"
-	linkAvatarIconExtSVG = ".svg"
-	linkAvatarMissExt    = ".missing"
+	linkAvatarIconExtICO  = ".ico"
+	linkAvatarIconExtGIF  = ".gif"
+	linkAvatarIconExtWEBP = ".webp"
+	linkAvatarMissExt     = ".missing"
 
 	localhostHostname = "localhost"
 )
@@ -130,6 +141,8 @@ func defaultLinkAvatarsConfig() LinkAvatarsConfig {
 		NegativeCacheTTL: defaultNegativeCacheTTLSeconds,
 		FetchConcurrency: defaultLinkAvatarsFetchConcurrency,
 		FetchPerHost:     defaultLinkAvatarsFetchPerHost,
+
+		TransientNegativeCacheTTL: defaultTransientNegativeCacheTTLSeconds,
 	}
 }
 
@@ -141,6 +154,7 @@ type LinkAvatarsPlugin struct {
 	siteOrigin  string
 	siteURLPath string
 	client      *http.Client
+	guard       *remoteDialGuard
 	retry       remoteRetryPolicy
 	cssHash     string
 	jsHash      string
@@ -148,12 +162,14 @@ type LinkAvatarsPlugin struct {
 
 // NewLinkAvatarsPlugin creates a new LinkAvatarsPlugin.
 func NewLinkAvatarsPlugin() *LinkAvatarsPlugin {
-	client := &http.Client{Timeout: 10 * time.Second}
+	guard := &remoteDialGuard{}
+	client := newGuardedHTTPClient(10*time.Second, guard)
 	buildstats.InstrumentHTTPClient(client)
 
 	return &LinkAvatarsPlugin{
 		config: defaultLinkAvatarsConfig(),
 		client: client,
+		guard:  guard,
 		retry:  defaultRemoteRetryPolicy,
 	}
 }
@@ -169,6 +185,7 @@ func (p *LinkAvatarsPlugin) Configure(m *lifecycle.Manager) error {
 	if err := p.validateConfig(); err != nil {
 		return err
 	}
+	p.guard.SetAllowPrivate(p.config.AllowPrivateHosts)
 
 	p.siteOrigin = getSiteOrigin(m.Config())
 	p.siteURLPath = getSiteURLPath(m.Config())
@@ -726,11 +743,15 @@ func applyLinkAvatarsFetchFields(dst *LinkAvatarsConfig, m map[string]any) {
 	if v, ok := m["cache_dir"].(string); ok && strings.TrimSpace(v) != "" {
 		dst.CacheDir = strings.TrimSpace(v)
 	}
+	if v, ok := m["allow_private_hosts"].(bool); ok {
+		dst.AllowPrivateHosts = v
+	}
 	for key, target := range map[string]*int{
-		"cache_ttl":          &dst.CacheTTL,
-		"negative_cache_ttl": &dst.NegativeCacheTTL,
-		"fetch_concurrency":  &dst.FetchConcurrency,
-		"fetch_per_host":     &dst.FetchPerHost,
+		"cache_ttl":                    &dst.CacheTTL,
+		"negative_cache_ttl":           &dst.NegativeCacheTTL,
+		"fetch_concurrency":            &dst.FetchConcurrency,
+		"fetch_per_host":               &dst.FetchPerHost,
+		"transient_negative_cache_ttl": &dst.TransientNegativeCacheTTL,
 	} {
 		if v, ok := parseIntFromInterface(m[key]); ok && v > 0 {
 			*target = v
@@ -1102,39 +1123,16 @@ func replaceTemplatePlaceholders(template, host, origin string) string {
 	).Replace(template)
 }
 
-func iconExtension(contentType, faviconURL string) string {
-	if contentType != "" {
-		mediaType, _, err := mime.ParseMediaType(contentType)
-		if err == nil {
-			switch mediaType {
-			case "image/png":
-				return ".png"
-			case "image/jpeg":
-				return ".jpg"
-			case "image/svg+xml":
-				return linkAvatarIconExtSVG
-			case "image/x-icon", "image/vnd.microsoft.icon":
-				return linkAvatarIconExtICO
-			}
-		}
-	}
-
-	parsed, err := url.Parse(faviconURL)
-	if err == nil {
-		ext := strings.ToLower(path.Ext(parsed.Path))
-		switch ext {
-		case ".png", ".jpg", ".jpeg", linkAvatarIconExtSVG, linkAvatarIconExtICO:
-			return ext
-		}
-	}
-
-	return linkAvatarIconExtICO
-}
-
+// sanitizeHost returns the icon file name stem for host: the ASCII
+// (punycode) form of the host, lower-cased, with characters other than
+// letters, digits, dots, and hyphens replaced by hyphens.
 func sanitizeHost(host string) string {
-	value := strings.ToLower(strings.TrimSpace(host))
+	value := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
 	if value == "" {
 		return ""
+	}
+	if ascii, err := idna.ToASCII(value); err == nil && ascii != "" {
+		value = strings.ToLower(ascii)
 	}
 	return strings.Map(func(r rune) rune {
 		switch {

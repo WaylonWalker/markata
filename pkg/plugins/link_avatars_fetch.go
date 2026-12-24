@@ -28,8 +28,63 @@ const (
 	defaultLinkAvatarsFetchPerHost     = 8
 )
 
-// linkAvatarIconExts lists the icon file extensions in lookup order.
-var linkAvatarIconExts = []string{linkAvatarIconExtICO, extPNG, extJPG, extJPEG, linkAvatarIconExtSVG}
+// linkAvatarIconExts lists the icon file extensions in lookup order. SVG is
+// not accepted: an SVG served from the site origin can run script when its
+// URL is opened directly.
+var linkAvatarIconExts = []string{linkAvatarIconExtICO, extPNG, linkAvatarIconExtGIF, extJPG, linkAvatarIconExtWEBP}
+
+// linkAvatarMaxIconBytes is the largest icon accepted. A larger response
+// is rejected, not truncated.
+const linkAvatarMaxIconBytes = 1 << 20
+
+// Permanent icon response failures.
+var (
+	errLinkAvatarNotImage = errors.New("favicon response is not an ICO, PNG, GIF, JPEG, or WebP image")
+	errLinkAvatarTooLarge = errors.New("favicon response exceeds 1 MiB")
+)
+
+// sniffIconExtension returns the file extension for icon bytes whose
+// content, not their declared type, is a supported raster image.
+func sniffIconExtension(data []byte) (string, bool) {
+	if len(data) == 0 {
+		return "", false
+	}
+	switch http.DetectContentType(data) {
+	case "image/x-icon", "image/vnd.microsoft.icon":
+		return linkAvatarIconExtICO, true
+	case "image/png":
+		return extPNG, true
+	case "image/gif":
+		return linkAvatarIconExtGIF, true
+	case "image/jpeg":
+		return extJPG, true
+	case "image/webp":
+		return linkAvatarIconExtWEBP, true
+	default:
+		return "", false
+	}
+}
+
+// isAcceptedIconFile reports whether fileName has a supported extension and
+// its bytes are an image of that type.
+func isAcceptedIconFile(path string) bool {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	ext, ok := sniffIconExtension(data)
+	return ok && strings.EqualFold(ext, filepath.Ext(path))
+}
+
+func hasAcceptedIconExt(fileName string) bool {
+	ext := filepath.Ext(fileName)
+	for _, accepted := range linkAvatarIconExts {
+		if ext == accepted {
+			return true
+		}
+	}
+	return false
+}
 
 // Icon lookup failures. A permanent failure (the favicon service answered
 // 4xx: it has no icon for the host) lets the rewritten post HTML be cached
@@ -53,18 +108,6 @@ const linkAvatarCircuitThreshold = 3
 // on a later build.
 func isTransientIconError(err error) bool {
 	return errors.Is(err, errLinkAvatarTransient) || errors.Is(err, errLinkAvatarCircuitOpen)
-}
-
-// iconHTTPStatusError is a non-2xx favicon response.
-type iconHTTPStatusError struct{ status int }
-
-func (e *iconHTTPStatusError) Error() string {
-	return fmt.Sprintf("favicon request failed: %d %s", e.status, http.StatusText(e.status))
-}
-
-// transient reports whether the status may change on retry.
-func (e *iconHTTPStatusError) transient() bool {
-	return e.status >= http.StatusInternalServerError || e.status == http.StatusRequestTimeout || e.status == http.StatusTooManyRequests
 }
 
 // iconCircuits tracks consecutive transport failures per favicon service
@@ -153,7 +196,7 @@ func (i *linkAvatarIcons) restoreReferencedIcons(htmlContent, publicBase string)
 			continue
 		}
 		fileName := value[len(prefix):]
-		if fileName == "" || strings.ContainsAny(fileName, "/\\") || fileName == "." || fileName == ".." {
+		if fileName == "" || strings.ContainsAny(fileName, "/\\") || !hasAcceptedIconExt(fileName) {
 			return false
 		}
 		available, seen := i.published[fileName]
@@ -170,7 +213,7 @@ func (i *linkAvatarIcons) restoreReferencedIcons(htmlContent, publicBase string)
 // ensurePublished reports whether fileName is in the output, copying it
 // from the cache directory if needed.
 func (i *linkAvatarIcons) ensurePublished(fileName string) bool {
-	if info, err := os.Stat(filepath.Join(i.assetsDir, fileName)); err == nil && info.Mode().IsRegular() {
+	if isAcceptedIconFile(filepath.Join(i.assetsDir, fileName)) {
 		return true
 	}
 	return publishIcon(i.plugin.cacheDir(), i.assetsDir, fileName) == nil
@@ -182,7 +225,13 @@ const linkAvatarFaviconAttr = `data-favicon="`
 // ensure returns the icon file name for host, downloading it at most once
 // per Render. The first origin seen for a host is used for the request.
 func (i *linkAvatarIcons) ensure(host, origin string) (string, error) {
-	value, _ := i.entries.LoadOrStore(host, &linkAvatarIconEntry{})
+	// Key by the sanitized file name stem, so hosts that differ only in
+	// case or map to the same name never write the same file concurrently.
+	key := sanitizeHost(host)
+	if key == "" {
+		return "", fmt.Errorf("invalid host %q", host)
+	}
+	value, _ := i.entries.LoadOrStore(key, &linkAvatarIconEntry{})
 	entry, ok := value.(*linkAvatarIconEntry)
 	if !ok {
 		return "", fmt.Errorf("invalid icon cache entry for %s", host)
@@ -373,6 +422,13 @@ func (p *LinkAvatarsPlugin) negativeCacheTTL() time.Duration {
 	return defaultNegativeCacheTTLSeconds * time.Second
 }
 
+func (p *LinkAvatarsPlugin) transientNegativeCacheTTL() time.Duration {
+	if p.config.TransientNegativeCacheTTL > 0 {
+		return time.Duration(p.config.TransientNegativeCacheTTL) * time.Second
+	}
+	return defaultTransientNegativeCacheTTLSeconds * time.Second
+}
+
 func (p *LinkAvatarsPlugin) fetchConcurrency() int {
 	if p.config.FetchConcurrency > 0 {
 		return p.config.FetchConcurrency
@@ -406,25 +462,40 @@ func (p *LinkAvatarsPlugin) ensureIconForHost(assetsDir, host, origin string, ci
 	cacheDir := p.cacheDir()
 
 	cachedName, cachedAge, haveCached := findIconWithAge(cacheDir, safeHost)
+	if haveCached && !isAcceptedIconFile(filepath.Join(cacheDir, cachedName)) {
+		// Not an image of its declared type (for example HTML cached by an
+		// older version): drop it and download again.
+		_ = os.Remove(filepath.Join(cacheDir, cachedName))
+		haveCached = false
+	}
 	if haveCached && cachedAge < p.cacheTTL() {
 		return cachedName, publishIcon(cacheDir, assetsDir, cachedName)
 	}
 	if !haveCached {
-		if outputName, outputAge, ok := findIconWithAge(assetsDir, safeHost); ok && outputAge < p.cacheTTL() {
+		if outputName, outputAge, ok := findIconWithAge(assetsDir, safeHost); ok && outputAge < p.cacheTTL() &&
+			isAcceptedIconFile(filepath.Join(assetsDir, outputName)) {
 			adoptIcon(assetsDir, cacheDir, outputName)
 			return outputName, nil
 		}
 	}
 	missPath := filepath.Join(cacheDir, safeHost+linkAvatarMissExt)
-	if missAge, ok := fileAge(missPath); ok && missAge < p.negativeCacheTTL() {
-		if haveCached {
-			// A refresh failed recently; keep serving the expired icon.
-			return cachedName, publishIcon(cacheDir, assetsDir, cachedName)
+	if missAge, ok := fileAge(missPath); ok {
+		marker, _ := os.ReadFile(missPath) //nolint:errcheck // an unreadable marker counts as permanent
+		transient := bytes.Equal(marker, linkAvatarTransientMarker)
+		ttl := p.negativeCacheTTL()
+		if transient {
+			ttl = p.transientNegativeCacheTTL()
 		}
-		if marker, err := os.ReadFile(missPath); err == nil && bytes.Equal(marker, linkAvatarTransientMarker) {
-			return "", fmt.Errorf("%w: %w", errLinkAvatarTransient, errLinkAvatarCachedMiss)
+		if missAge < ttl {
+			if haveCached {
+				// A refresh failed recently; keep serving the expired icon.
+				return cachedName, publishIcon(cacheDir, assetsDir, cachedName)
+			}
+			if transient {
+				return "", fmt.Errorf("%w: %w", errLinkAvatarTransient, errLinkAvatarCachedMiss)
+			}
+			return "", errLinkAvatarCachedMiss
 		}
-		return "", errLinkAvatarCachedMiss
 	}
 
 	data, ext, err := p.downloadIcon(host, origin, circuits)
@@ -471,25 +542,48 @@ func (p *LinkAvatarsPlugin) downloadIcon(host, origin string, circuits *iconCirc
 	if retry.Attempts == 0 {
 		retry = defaultRemoteRetryPolicy
 	}
+	data, ext, err = p.fetchIcon(faviconURL, retry)
+	// Transport failures, 429/5xx, and non-image bodies (for example a
+	// captive portal page) count toward the circuit; a 4xx answer or a
+	// refused private address does not.
+	circuits.record(serviceHost, err == nil || !isTransientIconError(err))
+	return data, ext, err
+}
+
+// fetchIcon downloads and validates one icon. Only a 2xx response whose
+// bytes are an ICO, PNG, GIF, JPEG, or WebP image, at most 1 MiB, is
+// accepted. The declared Content-Type is ignored.
+func (p *LinkAvatarsPlugin) fetchIcon(faviconURL string, retry remoteRetryPolicy) (data []byte, ext string, err error) {
 	resp, err := doRemoteGET(p.client, faviconURL, nil, retry)
-	circuits.record(serviceHost, err == nil)
 	if err != nil {
+		if errors.Is(err, errPrivateAddress) {
+			return nil, "", err
+		}
 		return nil, "", fmt.Errorf("%w: %w", errLinkAvatarTransient, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		statusErr := &iconHTTPStatusError{status: resp.StatusCode}
-		if statusErr.transient() {
+		statusErr := &remoteStatusError{Status: resp.StatusCode}
+		if isTransientStatus(resp.StatusCode) {
 			return nil, "", fmt.Errorf("%w: %w", errLinkAvatarTransient, statusErr)
 		}
 		return nil, "", statusErr
 	}
-	data, err = io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	data, err = io.ReadAll(io.LimitReader(resp.Body, linkAvatarMaxIconBytes+1))
 	if err != nil {
 		return nil, "", fmt.Errorf("%w: %w", errLinkAvatarTransient, err)
 	}
-	return data, iconExtension(resp.Header.Get("Content-Type"), faviconURL), nil
+	if len(data) > linkAvatarMaxIconBytes {
+		return nil, "", errLinkAvatarTooLarge
+	}
+	ext, ok := sniffIconExtension(data)
+	if !ok {
+		// Treated as transient: a captive portal or proxy page now does not
+		// mean the service has no icon.
+		return nil, "", fmt.Errorf("%w: %w", errLinkAvatarTransient, errLinkAvatarNotImage)
+	}
+	return data, ext, nil
 }
 
 // findIconWithAge returns the first icon file for safeHost in dir and the
@@ -541,6 +635,9 @@ func publishIcon(cacheDir, assetsDir, fileName string) error {
 	if err != nil {
 		return err
 	}
+	if ext, ok := sniffIconExtension(data); !ok || ext != filepath.Ext(fileName) {
+		return errLinkAvatarNotImage
+	}
 	return writeFileIfChanged(filepath.Join(assetsDir, fileName), data)
 }
 
@@ -588,9 +685,15 @@ func writeFileIfChanged(path string, data []byte) error {
 	return os.WriteFile(path, data, 0o644) //nolint:gosec // static assets need world-readable permissions
 }
 
-// writeFileAtomic writes data to a temporary file in the same directory and
-// renames it over path, so concurrent readers never see a partial file.
+// writeFileAtomic writes a world-readable file atomically (see
+// writeFileAtomicMode).
 func writeFileAtomic(path string, data []byte) error {
+	return writeFileAtomicMode(path, data, 0o644)
+}
+
+// writeFileAtomicMode writes data to a temporary file in the same directory
+// and renames it over path, so concurrent readers never see a partial file.
+func writeFileAtomicMode(path string, data []byte, mode os.FileMode) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return err
@@ -605,7 +708,7 @@ func writeFileAtomic(path string, data []byte) error {
 		_ = os.Remove(tmpName)
 		return err
 	}
-	if err := os.Chmod(tmpName, 0o644); err != nil {
+	if err := os.Chmod(tmpName, mode); err != nil {
 		_ = os.Remove(tmpName)
 		return err
 	}

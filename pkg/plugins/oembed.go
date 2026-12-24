@@ -430,7 +430,7 @@ func (r *oembedResolver) downloadProvidersJSON(providersURL string) ([]oembedPro
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("providers.json returned status %s", resp.Status)
+		return nil, fmt.Errorf("providers.json: %w", &remoteStatusError{Status: resp.StatusCode})
 	}
 
 	var jsonProviders []oembedProviderJSON
@@ -670,7 +670,7 @@ func (r *oembedResolver) fetchOEmbedResponse(endpoint string) (*OEmbedResponse, 
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("oembed request failed: %s", resp.Status)
+		return nil, fmt.Errorf("oembed request failed: %w", &remoteStatusError{Status: resp.StatusCode})
 	}
 
 	var payload OEmbedResponse
@@ -724,7 +724,7 @@ func (r *oembedResolver) fetchPageHTML(rawURL string) (string, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("oembed discovery failed: %s", resp.Status)
+		return "", fmt.Errorf("oembed discovery failed: %w", &remoteStatusError{Status: resp.StatusCode})
 	}
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 512*1024))

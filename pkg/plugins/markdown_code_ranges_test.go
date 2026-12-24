@@ -58,3 +58,28 @@ func TestTransformOutsideMarkdownCode_LeavesCodeUnchanged(t *testing.T) {
 		t.Fatalf("transformOutsideMarkdownCode = %q, want %q", got, want)
 	}
 }
+
+func TestMarkdownCodeRanges_ContainersBoundFences(t *testing.T) {
+	tests := []struct {
+		name      string
+		src       string
+		wantEmbed bool
+	}{
+		{"indented code block is not a fence", "    ```\n    code\n\nThen ![embed](https://a.io/x)", true},
+		{"deeply indented fence-like line", "Para\n\n        ```\n\nThen ![embed](https://a.io/x)", true},
+		{"unclosed fence in list ends with the item", "- item\n  ```\n  code\nThen ![embed](https://a.io/x)", true},
+		{"unclosed fence in blockquote ends with the quote", "> ```\n> code\n\nThen ![embed](https://a.io/x)", true},
+		{"fence in list keeps blank lines", "- item\n  ```\n\n  ![embed](https://a.io/x)\n  ```\n", false},
+		{"nested list fence", "- a\n  - b\n    ```\n    ![embed](https://a.io/x)\n    ```\n", false},
+		{"top-level unclosed fence runs to end", "```\ncode\n\n![embed](https://a.io/x)", false},
+		{"fence with three spaces", "   ```\n![embed](https://a.io/x)\n   ```\n", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := strings.Contains(stripMarkdownCode(tt.src), "![embed](https://a.io/x)")
+			if got != tt.wantEmbed {
+				t.Fatalf("embed outside code = %t, want %t; ranges %q", got, tt.wantEmbed, codeTexts(tt.src))
+			}
+		})
+	}
+}

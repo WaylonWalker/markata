@@ -64,7 +64,9 @@ position = "before"
 # Icon cache and download limits (local/hosted modes)
 cache_dir = ".cache/link-avatars"   # Persistent icon cache, outside output
 cache_ttl = 2592000                 # Seconds a downloaded icon is reused (30 days)
-negative_cache_ttl = 86400          # Seconds a failed download is remembered (1 day)
+negative_cache_ttl = 86400          # Seconds a permanent failure (4xx, too large) is remembered (1 day)
+transient_negative_cache_ttl = 3600 # Seconds a transient failure (timeout, 429, 5xx, non-image) is remembered (1 hour)
+allow_private_hosts = false         # Allow downloads from loopback/private/link-local addresses
 fetch_concurrency = 16              # Max icon downloads in flight
 fetch_per_host = 8                  # Max concurrent downloads from one favicon service host
 ```
@@ -88,9 +90,11 @@ fetch_per_host = 8                  # Max concurrent downloads from one favicon 
 | `hosted_base_url` | string | `""` | Base URL for hosted mode assets |
 | `cache_dir` | string | `".cache/link-avatars"` | Persistent icon cache (local/hosted modes) |
 | `cache_ttl` | int | `2592000` | Seconds a downloaded icon is reused before it is downloaded again |
-| `negative_cache_ttl` | int | `86400` | Seconds a failed download is remembered |
+| `negative_cache_ttl` | int | `86400` | Seconds a permanent download failure is remembered |
+| `transient_negative_cache_ttl` | int | `3600` | Seconds a transient download failure is remembered |
+| `allow_private_hosts` | bool | `false` | Allow downloads from loopback, private, link-local, and unique-local addresses |
 | `fetch_concurrency` | int | `16` | Maximum icon downloads in flight |
-| `fetch_per_host` | int | `8` | Maximum concurrent downloads from one favicon service host |
+| `fetch_per_host` | int | `8` | Maximum concurrent downloads from one favicon service host. With one service host (the default), this also caps `fetch_concurrency` |
 
 ### Service Templates
 
@@ -130,8 +134,16 @@ fetch_per_host = 8                  # Max concurrent downloads from one favicon 
 7. **Build-Time Caching** (local/hosted): Favicons are downloaded at most once per link host per build and stored in `cache_dir` (default `.cache/link-avatars/`), outside the output directory, so a build with an empty output directory does not download them again. Used icons are copied to `assets/markata/link-avatars/`; an output file that already holds the same bytes is not rewritten. Lookup order for each host:
    1. An icon in `cache_dir` younger than `cache_ttl` (by file modification time) is used.
    2. An icon already in the output from a build before `cache_dir` existed is copied into `cache_dir` with its modification time, and used.
-   3. A failure marker (`{host}.missing` in `cache_dir`) younger than `negative_cache_ttl` skips the request. An expired icon from `cache_dir` is used if there is one; otherwise the link gets no avatar.
-   4. Otherwise the icon is downloaded. On failure, a failure marker is written, and an expired icon from `cache_dir` is still used (stale-if-error). A failure is a transport error, a timeout, or a non-2xx status after retries. A successful download removes the marker.
+   3. A failure marker (`{host}.missing` in `cache_dir`) skips the request while it is younger than `transient_negative_cache_ttl` (transient marker) or `negative_cache_ttl` (permanent marker). An expired icon from `cache_dir` is used if there is one; otherwise the link gets no avatar.
+   4. Otherwise the icon is downloaded. On failure, a failure marker is written, and an expired icon from `cache_dir` is still used (stale-if-error). A successful download removes the marker.
+
+   `{host}` is the file name stem: the host in ASCII (punycode) form, lower-cased, with characters other than letters, digits, dots, and hyphens replaced by hyphens. Lookups are keyed by this stem, so hosts that differ only in case share one download.
+
+   **Accepted icons:** only a 2xx response of at most 1 MiB whose bytes are an ICO, PNG, GIF, JPEG, or WebP image (detected from the content, not the `Content-Type` header) is stored and published, with the extension of the detected type. SVG is never accepted, because an SVG served from the site origin can run script when its URL is opened. A larger body is a permanent failure. A body that is not a supported image (for example a captive portal page) is a transient failure. A cached or previously published file whose bytes do not match its extension is discarded and downloaded again.
+
+   **Failure kinds:** transient failures are transport errors, timeouts, HTTP 408, 429, 5xx, and non-image bodies; they write a transient marker. Permanent failures are other 4xx responses, oversized bodies, and refused private addresses; they write a permanent marker.
+
+   **Private addresses:** downloads connect only to public addresses. After DNS resolution, every connection (including redirects) to a loopback, private, unique-local, link-local, multicast, or unspecified address is refused. This matters for `service = "custom"` templates such as `https://{host}/favicon.ico`, which would otherwise request every authored host. Connections to an environment proxy are allowed. `allow_private_hosts = true` turns the check off.
 
    Failure markers are never written to the output directory.
 
@@ -143,7 +155,7 @@ fetch_per_host = 8                  # Max concurrent downloads from one favicon 
 
 11. **Restoring Icons** (local/hosted): Before reusing a post's cached HTML, the plugin checks that every icon it references (its `data-favicon` URLs under the icon base URL) exists in `assets/markata/link-avatars/`, copying missing files from `cache_dir`. If an icon is in neither place, the post is decorated again instead of restoring links to missing files.
 
-12. **Offline Builds**: After 3 consecutive downloads from one favicon service host fail without any HTTP response, the remaining downloads from that host are skipped for the rest of the build. Skipped hosts get no failure marker and their posts are not cached as final, so the next build tries again. A build without network access therefore makes only a few requests and finishes without waiting for one timeout per link host.
+12. **Offline Builds**: After 3 consecutive transient download failures from one favicon service host (no HTTP response, 408, 429, 5xx, or a non-image body), the remaining downloads from that host are skipped for the rest of the build. Skipped hosts get no failure marker and their posts are not cached as final, so the next build tries again. A build without network access therefore makes only a few requests and finishes without waiting for one timeout per link host.
 
 ## Generated Output
 

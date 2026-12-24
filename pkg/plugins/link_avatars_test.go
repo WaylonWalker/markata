@@ -37,7 +37,7 @@ func TestLinkAvatarsRequiresBuildTimeRender(t *testing.T) {
 func TestLinkAvatars_Render_LocalModeInjectsAndCaches(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
-		if _, err := w.Write([]byte("fake-png")); err != nil {
+		if _, err := w.Write([]byte(testPNGIcon)); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 	}))
@@ -49,12 +49,13 @@ func TestLinkAvatars_Render_LocalModeInjectsAndCaches(t *testing.T) {
 		Extra: map[string]interface{}{
 			"models_config": &models.Config{URL: "https://mysite.test"},
 			"link_avatars": map[string]any{
-				"enabled":   true,
-				"mode":      "local",
-				"cache_dir": t.TempDir(),
-				"service":   "custom",
-				"template":  server.URL + "/favicon/{host}.png",
-				"size":      16,
+				"enabled":             true,
+				"mode":                "local",
+				"cache_dir":           t.TempDir(),
+				"allow_private_hosts": true, // httptest serves on 127.0.0.1
+				"service":             "custom",
+				"template":            server.URL + "/favicon/{host}.png",
+				"size":                16,
 			},
 		},
 	}
@@ -93,7 +94,7 @@ func TestLinkAvatars_Render_CachesEmptyArticleResult(t *testing.T) {
 		OutputDir: outputDir,
 		Extra: map[string]interface{}{
 			"models_config": &models.Config{URL: "https://mysite.test"},
-			"link_avatars":  map[string]any{"enabled": true, "mode": "local", "cache_dir": t.TempDir()},
+			"link_avatars":  map[string]any{"enabled": true, "mode": "local", "cache_dir": t.TempDir(), "allow_private_hosts": true},
 		},
 	}
 
@@ -143,12 +144,13 @@ func TestLinkAvatars_Render_LocalModeCachesHTTP404Misses(t *testing.T) {
 		Extra: map[string]interface{}{
 			"models_config": &models.Config{URL: "https://mysite.test"},
 			"link_avatars": map[string]any{
-				"enabled":   true,
-				"mode":      "local",
-				"cache_dir": cacheDir,
-				"service":   "custom",
-				"template":  server.URL + "/favicon/{host}.png",
-				"size":      16,
+				"enabled":             true,
+				"mode":                "local",
+				"cache_dir":           cacheDir,
+				"allow_private_hosts": true, // httptest serves on 127.0.0.1
+				"service":             "custom",
+				"template":            server.URL + "/favicon/{host}.png",
+				"size":                16,
 			},
 		},
 	}
@@ -215,7 +217,7 @@ func TestLinkAvatars_ConfigureHostedRequiresBaseURL(t *testing.T) {
 func TestLinkAvatars_LocalMode_WithURLPathPrefix(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
-		if _, err := w.Write([]byte("fake-png")); err != nil {
+		if _, err := w.Write([]byte(testPNGIcon)); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 	}))
@@ -227,12 +229,13 @@ func TestLinkAvatars_LocalMode_WithURLPathPrefix(t *testing.T) {
 		Extra: map[string]interface{}{
 			"models_config": &models.Config{URL: "https://mysite.test/blog"},
 			"link_avatars": map[string]any{
-				"enabled":   true,
-				"mode":      "local",
-				"cache_dir": t.TempDir(),
-				"service":   "custom",
-				"template":  server.URL + "/favicon/{host}.png",
-				"size":      16,
+				"enabled":             true,
+				"mode":                "local",
+				"cache_dir":           t.TempDir(),
+				"allow_private_hosts": true, // httptest serves on 127.0.0.1
+				"service":             "custom",
+				"template":            server.URL + "/favicon/{host}.png",
+				"size":                16,
 			},
 		},
 	}

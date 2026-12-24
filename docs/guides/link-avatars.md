@@ -53,7 +53,9 @@ In `js` mode every reader's browser sends the host of every external link on the
 Local mode is built for slow or missing networks:
 
 - Icons are cached in `.cache/link-avatars/` (`cache_dir`) and reused for 30 days, even after `output/` is deleted.
-- A failed download is remembered for 1 day (`negative_cache_ttl`), so a dead site does not cost a timeout on every build.
+- A failed download is remembered, so a dead site does not cost a timeout on every build: 1 hour after a timeout or server error (`transient_negative_cache_ttl`), 1 day when the service has no icon (`negative_cache_ttl`).
+- Only real ICO, PNG, GIF, JPEG, or WebP images up to 1 MiB are kept. SVG icons and pages such as a captive portal login are rejected.
+- Downloads only connect to public addresses. This keeps a `service = "custom"` template such as `https://{host}/favicon.ico` from reaching hosts on your own network. Set `allow_private_hosts = true` to allow it.
 - When the favicon service is unreachable, the build stops trying after a few failures and finishes quickly. Pages render without the missing icons and get them on a later build.
 
 ### Opting out
@@ -66,6 +68,11 @@ mode = "js"
 ```
 
 To turn avatars off completely, set `enabled = false`.
+
+### Upgrading from browser mode
+
+- Rendered pages now point icons at your own site (`/assets/markata/link-avatars/<host>.<ext>`) instead of the favicon service. Deploy the `assets/markata/link-avatars/` directory with the rest of `output/`.
+- In CI, cache `.cache/link-avatars/` (or all of `.cache/`) between builds. Without it, every CI build downloads every icon again. If your CI has no network access, set `mode = "js"`.
 
 In all modes, the plugin applies the same ignore rules and uses the same CSS for sizing and positioning.
 
@@ -95,9 +102,11 @@ mode = "local"
 # Icon cache and download limits (local/hosted modes)
 cache_dir = ".cache/link-avatars"  # Kept between builds, outside output/
 cache_ttl = 2592000                # Re-download icons after 30 days
-negative_cache_ttl = 86400         # Retry failed downloads after 1 day
+negative_cache_ttl = 86400         # Retry "no icon" answers after 1 day
 fetch_concurrency = 16             # Downloads in flight
-fetch_per_host = 8                 # Downloads in flight against the favicon service
+fetch_per_host = 8                 # Downloads in flight against the favicon service (also caps fetch_concurrency)
+transient_negative_cache_ttl = 3600 # Retry timeouts and server errors after 1 hour
+allow_private_hosts = false        # Refuse loopback and private-network addresses
 ```
 
 ### Service Selection

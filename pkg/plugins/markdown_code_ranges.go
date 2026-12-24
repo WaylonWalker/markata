@@ -72,89 +72,179 @@ func stripMarkdownCode(content string) string {
 	return sb.String()
 }
 
+// fencedCodeRanges finds fenced code blocks, tracking the list items and
+// blockquotes that contain them so indentation is measured relative to the
+// container, as in CommonMark:
+//   - a fence opens only with at most 3 spaces of indentation beyond the
+//     content column of the enclosing list item (or the document), so a
+//     fence-like line inside an indented code block is not a fence;
+//   - a fence closes at a matching closing line, or where its container
+//     ends: a non-blank line indented less than the list item's content
+//     column, or a line with fewer blockquote markers. Only a fence at
+//     document level runs to the end of an unterminated document.
 func fencedCodeRanges(src string) [][2]int {
 	var ranges [][2]int
-	inFence := false
-	var fenceChar byte
-	fenceLen := 0
-	fenceStart := 0
+	var lists []int // content columns of open list items, innermost last
+	var fence *openFence
 
 	for lineStart := 0; lineStart < len(src); {
 		lineEnd := len(src)
 		if idx := strings.IndexByte(src[lineStart:], '\n'); idx >= 0 {
 			lineEnd = lineStart + idx + 1
 		}
-		line := src[lineStart:lineEnd]
-		if inFence {
-			if isClosingCodeFence(line, fenceChar, fenceLen) {
-				ranges = append(ranges, [2]int{fenceStart, lineEnd})
-				inFence = false
+		line := mdLineOf(src[lineStart:lineEnd])
+
+		if fence != nil {
+			if line.quotes < fence.quotes || (!line.blank && line.indent < fence.container) {
+				// The container ended; the fence ends with it.
+				ranges = append(ranges, [2]int{fence.start, lineStart})
+				fence = nil
+			} else {
+				if line.indent-fence.container <= 3 && isClosingFenceRun(line.rest, fence.char, fence.length) {
+					ranges = append(ranges, [2]int{fence.start, lineEnd})
+					fence = nil
+				}
+				lineStart = lineEnd
+				continue
 			}
-		} else if ch, n, ok := openingCodeFence(line); ok {
-			inFence = true
-			fenceChar = ch
-			fenceLen = n
-			fenceStart = lineStart
+		}
+
+		if line.blank {
+			lineStart = lineEnd
+			continue
+		}
+		for len(lists) > 0 && line.indent < lists[len(lists)-1] {
+			lists = lists[:len(lists)-1]
+		}
+		container := 0
+		if len(lists) > 0 {
+			container = lists[len(lists)-1]
+		}
+		if line.indent-container > 3 {
+			// Indented code (or a lazy continuation): no block starts here.
+			lineStart = lineEnd
+			continue
+		}
+		rest, column := line.rest, line.indent
+		if width, ok := listMarkerWidth(rest); ok {
+			contentColumn := column + width
+			lists = append(lists, contentColumn)
+			container = contentColumn
+			rest = strings.TrimLeft(rest[width:], " \t")
+		}
+		if ch, n, ok := openingFenceRun(rest); ok {
+			fence = &openFence{start: lineStart, char: ch, length: n, container: container, quotes: line.quotes}
 		}
 		lineStart = lineEnd
 	}
-	if inFence {
-		ranges = append(ranges, [2]int{fenceStart, len(src)})
+	if fence != nil {
+		ranges = append(ranges, [2]int{fence.start, len(src)})
 	}
 	return ranges
 }
 
-// trimFencePrefix removes indentation and blockquote markers.
-func trimFencePrefix(line string) string {
-	return strings.TrimLeft(line, " \t>")
+type openFence struct {
+	start     int
+	char      byte
+	length    int
+	container int // content column of the enclosing list item, or 0
+	quotes    int // blockquote depth
 }
 
-// trimListMarker removes one leading list marker ("- ", "* ", "+ ", "1. ",
-// "1) ") so a fence that opens a list item is still recognized.
-func trimListMarker(line string) string {
-	if len(line) >= 2 && (line[0] == '-' || line[0] == '*' || line[0] == '+') && (line[1] == ' ' || line[1] == '\t') {
-		return strings.TrimLeft(line[2:], " \t")
+// mdLine is one line after removing blockquote markers.
+type mdLine struct {
+	quotes int    // number of leading blockquote markers
+	indent int    // columns of indentation after them (tabs to 4)
+	rest   string // text after the indentation, without the newline
+	blank  bool
+}
+
+func mdLineOf(raw string) mdLine {
+	text := strings.TrimRight(raw, "\r\n")
+	var line mdLine
+	for {
+		trimmed := strings.TrimLeft(text, " ")
+		if len(text)-len(trimmed) > 3 || !strings.HasPrefix(trimmed, ">") {
+			break
+		}
+		line.quotes++
+		text = strings.TrimPrefix(trimmed[1:], " ")
 	}
+	column := 0
 	i := 0
-	for i < len(line) && i < 9 && line[i] >= '0' && line[i] <= '9' {
+	for i < len(text) && (text[i] == ' ' || text[i] == '\t') {
+		if text[i] == '\t' {
+			column += 4 - column%4
+		} else {
+			column++
+		}
 		i++
 	}
-	if i > 0 && i+1 < len(line) && (line[i] == '.' || line[i] == ')') && (line[i+1] == ' ' || line[i+1] == '\t') {
-		return strings.TrimLeft(line[i+2:], " \t")
-	}
+	line.indent = column
+	line.rest = text[i:]
+	line.blank = strings.TrimSpace(line.rest) == ""
 	return line
 }
 
-func openingCodeFence(line string) (fenceChar byte, fenceLen int, ok bool) {
-	trimmed := trimListMarker(trimFencePrefix(line))
-	if trimmed == "" || (trimmed[0] != '`' && trimmed[0] != '~') {
+// listMarkerWidth returns the width of a list marker and the spaces after
+// it ("- ", "* ", "+ ", "1. ", "1) "), or false if rest is not a list item.
+func listMarkerWidth(rest string) (int, bool) {
+	n := 0
+	switch {
+	case len(rest) >= 1 && (rest[0] == '-' || rest[0] == '*' || rest[0] == '+'):
+		n = 1
+	default:
+		for n < len(rest) && n < 9 && rest[n] >= '0' && rest[n] <= '9' {
+			n++
+		}
+		if n == 0 || n >= len(rest) || (rest[n] != '.' && rest[n] != ')') {
+			return 0, false
+		}
+		n++
+	}
+	if n >= len(rest) {
+		return 0, false
+	}
+	if rest[n] != ' ' && rest[n] != '\t' {
+		return 0, false
+	}
+	spaces := 0
+	for n+spaces < len(rest) && rest[n+spaces] == ' ' {
+		spaces++
+	}
+	if spaces > 4 {
+		// Indented code inside the item: the content starts one space in.
+		spaces = 1
+	}
+	return n + spaces, true
+}
+
+// openingFenceRun reports a fence opener at the start of rest.
+func openingFenceRun(rest string) (fenceChar byte, fenceLen int, ok bool) {
+	if rest == "" || (rest[0] != '`' && rest[0] != '~') {
 		return 0, 0, false
 	}
-	ch := trimmed[0]
+	ch := rest[0]
 	n := 0
-	for n < len(trimmed) && trimmed[n] == ch {
+	for n < len(rest) && rest[n] == ch {
 		n++
 	}
 	if n < 3 {
 		return 0, 0, false
 	}
-	if ch == '`' && strings.IndexByte(trimmed[n:], '`') >= 0 {
+	if ch == '`' && strings.IndexByte(rest[n:], '`') >= 0 {
 		// "```code```" on one line is an inline code span, not a fence.
 		return 0, 0, false
 	}
 	return ch, n, true
 }
 
-func isClosingCodeFence(line string, fenceChar byte, fenceLen int) bool {
-	trimmed := trimFencePrefix(line)
+func isClosingFenceRun(rest string, fenceChar byte, fenceLen int) bool {
 	n := 0
-	for n < len(trimmed) && trimmed[n] == fenceChar {
+	for n < len(rest) && rest[n] == fenceChar {
 		n++
 	}
-	if n < fenceLen {
-		return false
-	}
-	return strings.TrimSpace(trimmed[n:]) == ""
+	return n >= fenceLen && strings.TrimSpace(rest[n:]) == ""
 }
 
 func appendInlineCodeRanges(ranges [][2]int, src string, start, end int) [][2]int {

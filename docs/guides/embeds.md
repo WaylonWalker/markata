@@ -158,8 +158,8 @@ original gist.
 
 Metadata is cached for 7 days by default (configurable) to avoid repeated HTTP requests. Cache files are stored in `.cache/embeds/` by default. Deleting `output/` or `.markata-cache/` does not clear this cache.
 
-- **Failed lookups** are remembered for `negative_cache_ttl` (default 1 day), so a dead link does not cost a timeout on every build.
-- **Expired metadata** is refreshed. If the refresh fails (for example, you are offline), the expired metadata is used instead of the fallback card, and the refresh is not tried again for `negative_cache_ttl`.
+- **Failed lookups** are remembered, so a dead link does not cost a timeout on every build: for 1 hour (`transient_negative_cache_ttl`) after a timeout or server error, and for 1 day (`negative_cache_ttl`) after a 404 or other client error.
+- **Expired metadata** is refreshed. If the refresh fails (for example, you are offline), the expired metadata is used instead of the fallback card, and the refresh is not tried again for the same period.
 - **The oEmbed provider list** (`providers.json`) is downloaded at most once every `providers_cache_ttl` (default 7 days) and stored in the same directory. Offline builds use the stored copy.
 
 To force a refresh, delete `.cache/embeds/`.
@@ -167,6 +167,8 @@ To force a refresh, delete `.cache/embeds/`.
 ### Fetching
 
 markata-go collects every external embed URL in the build and fetches each one once. Up to `fetch_concurrency` (default 32) lookups run at the same time, and up to `fetch_per_host` (default 8) for one site, so a page with many YouTube embeds does not flood YouTube. Busy-server responses (HTTP 429, 502, 503, 504) and dropped connections are retried twice with a short backoff. Timeouts are not retried.
+
+Embeds only connect to public addresses: a URL that resolves to `localhost`, a private network, or a link-local address gets the fallback card. Set `allow_private_hosts = true` to embed intranet pages.
 
 URLs with placeholder hosts are never fetched and get the fallback card: `https://url/`, `example.com`, `example.org`, `example.net`, and names that end in `.example`, `.invalid`, or `.test`.
 
@@ -198,7 +200,8 @@ oembed_providers_url = "https://oembed.com/providers.json" # Providers list URL 
 resolution_strategy = "oembed_first"  # oembed_first | og_first | oembed_only
 cache_dir = ".cache/embeds"  # Where to store cached metadata
 cache_ttl = 604800           # Cache TTL in seconds (default 7 days)
-negative_cache_ttl = 86400   # Remember failed lookups for 1 day
+negative_cache_ttl = 86400   # Remember 404s and other client errors for 1 day
+transient_negative_cache_ttl = 3600 # Remember timeouts and server errors for 1 hour
 providers_cache_ttl = 604800 # Re-download providers.json every 7 days
 fetch_concurrency = 32       # Lookups in flight
 fetch_per_host = 8           # Lookups in flight for one site

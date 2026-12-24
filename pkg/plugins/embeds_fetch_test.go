@@ -36,6 +36,7 @@ func newTestEmbedsPlugin(t *testing.T, cacheDir string, change func(*models.Embe
 	config := models.NewEmbedsConfig()
 	config.CacheDir = cacheDir
 	config.OEmbedProvidersURL = ""
+	config.AllowPrivateHosts = true // tests serve from httptest on 127.0.0.1
 	if change != nil {
 		change(&config)
 	}
@@ -53,6 +54,14 @@ func runEmbedsTransform(t *testing.T, p *EmbedsPlugin, posts ...*models.Post) {
 	if err := p.Transform(m); err != nil {
 		t.Fatalf("Transform failed: %v", err)
 	}
+}
+
+// allowPrivateHostsForTest sets the allow_private_hosts flag so the plugin
+// can reach httptest servers on 127.0.0.1.
+func allowPrivateHostsForTest(p *EmbedsPlugin) {
+	config := p.config
+	config.AllowPrivateHosts = true
+	p.SetConfig(config)
 }
 
 // failingTransport records requests and fails each one.
@@ -355,7 +364,8 @@ func TestEmbedsCacheSignatureIgnoresFetchKnobs(t *testing.T) {
 	}
 }
 
-// ageCacheEntry rewrites fetched_at in a metadata cache file to age ago.
+// ageCacheEntry moves a metadata cache entry's fetched_at to age ago and
+// shifts its retry_at by the same amount.
 func ageCacheEntry(t *testing.T, path string, age time.Duration) {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -366,7 +376,11 @@ func ageCacheEntry(t *testing.T, path string, age time.Duration) {
 	if err := json.Unmarshal(data, &metadata); err != nil {
 		t.Fatalf("parse cache entry: %v", err)
 	}
-	metadata.FetchedAt = time.Now().Add(-age).Unix()
+	newFetchedAt := time.Now().Add(-age).Unix()
+	if metadata.RetryAt != 0 {
+		metadata.RetryAt -= metadata.FetchedAt - newFetchedAt
+	}
+	metadata.FetchedAt = newFetchedAt
 	data, err = json.Marshal(metadata)
 	if err != nil {
 		t.Fatal(err)

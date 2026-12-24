@@ -8,10 +8,13 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"net/url"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -24,6 +27,10 @@ const (
 	// remembered before the build tries the network again (1 day).
 	defaultNegativeCacheTTLSeconds = 24 * 60 * 60
 
+	// defaultTransientNegativeCacheTTLSeconds is how long a transient
+	// failure (timeout, transport error, 408, 429, 5xx) is remembered (1 hour).
+	defaultTransientNegativeCacheTTLSeconds = 60 * 60
+
 	// headerAccept is the HTTP Accept header name.
 	headerAccept = "Accept"
 
@@ -34,6 +41,136 @@ const (
 // errPlaceholderHost reports a URL whose host can never be a real server,
 // such as "https://url/" or example.com. No request is made for it.
 var errPlaceholderHost = errors.New("placeholder host is not fetched")
+
+// errPrivateAddress reports a connection refused by the remote dial guard:
+// the resolved address is loopback, private, link-local, unique-local, or
+// unspecified. It is a permanent failure and is never retried.
+var errPrivateAddress = errors.New("remote fetch to a private or local address is not allowed")
+
+// remoteDialGuard rejects connections to non-public addresses after DNS
+// resolution, so a hostname that resolves (or rebinds) to an internal
+// address cannot be reached. Every new connection is checked, including
+// those opened while following redirects. The zero value blocks private
+// addresses; AllowPrivate is set only from an explicit config flag.
+type remoteDialGuard struct {
+	allowPrivate atomic.Bool
+}
+
+// SetAllowPrivate turns the private-address check off (true) or on.
+func (g *remoteDialGuard) SetAllowPrivate(allow bool) {
+	if g != nil {
+		g.allowPrivate.Store(allow)
+	}
+}
+
+// control is a net.Dialer Control hook. address is the resolved ip:port.
+func (g *remoteDialGuard) control(_, address string, _ syscall.RawConn) error {
+	if g != nil && g.allowPrivate.Load() {
+		return nil
+	}
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return fmt.Errorf("%w: %s", errPrivateAddress, address)
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || isNonPublicIP(ip) {
+		return fmt.Errorf("%w: %s", errPrivateAddress, address)
+	}
+	return nil
+}
+
+// isNonPublicIP reports loopback, private (RFC 1918 and IPv6 unique local),
+// link-local, multicast, and unspecified addresses.
+func isNonPublicIP(ip net.IP) bool {
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified()
+}
+
+// newGuardedHTTPClient returns a client for build-time remote fetches whose
+// direct connections pass through guard. Connections to a configured
+// HTTP(S) proxy are allowed; the proxy then resolves the target itself.
+func newGuardedHTTPClient(timeout time.Duration, guard *remoteDialGuard) *http.Client {
+	base, ok := http.DefaultTransport.(*http.Transport)
+	var transport *http.Transport
+	if ok {
+		transport = base.Clone()
+	} else {
+		transport = &http.Transport{Proxy: http.ProxyFromEnvironment}
+	}
+	guarded := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: guard.control}
+	direct := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+	proxies := proxyDialAddresses()
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if proxies[address] {
+			return direct.DialContext(ctx, network, address)
+		}
+		return guarded.DialContext(ctx, network, address)
+	}
+	return &http.Client{Timeout: timeout, Transport: transport}
+}
+
+// proxyDialAddresses returns the host:port of HTTP(S) proxies configured in
+// the environment.
+func proxyDialAddresses() map[string]bool {
+	addresses := map[string]bool{}
+	for _, key := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"} {
+		raw := strings.TrimSpace(os.Getenv(key))
+		if raw == "" {
+			continue
+		}
+		if !strings.Contains(raw, "://") {
+			raw = "http://" + raw
+		}
+		parsed, err := url.Parse(raw)
+		if err != nil || parsed.Hostname() == "" {
+			continue
+		}
+		port := parsed.Port()
+		if port == "" {
+			port = "80"
+			if parsed.Scheme == schemeHTTPS {
+				port = "443"
+			}
+		}
+		addresses[net.JoinHostPort(parsed.Hostname(), port)] = true
+	}
+	return addresses
+}
+
+// remoteStatusError is a non-success HTTP status from a remote fetch.
+type remoteStatusError struct {
+	Status int
+}
+
+func (e *remoteStatusError) Error() string {
+	return fmt.Sprintf("remote request failed: %d %s", e.Status, http.StatusText(e.Status))
+}
+
+// isTransientStatus reports whether a status may change on a later build:
+// 408, 429, and 5xx.
+func isTransientStatus(status int) bool {
+	return status >= http.StatusInternalServerError || status == http.StatusRequestTimeout || status == http.StatusTooManyRequests
+}
+
+// isTransientRemoteError reports whether a failed fetch may succeed on a
+// later build: transport errors, timeouts, and 408/429/5xx statuses. A
+// 4xx status, the private-address guard, a placeholder host, and malformed
+// responses are permanent.
+func isTransientRemoteError(err error) bool {
+	if err == nil || errors.Is(err, errPrivateAddress) || errors.Is(err, errPlaceholderHost) {
+		return false
+	}
+	var statusErr *remoteStatusError
+	if errors.As(err, &statusErr) {
+		return isTransientStatus(statusErr.Status)
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr)
+}
 
 // remoteRetryPolicy controls retries for transient remote failures.
 // Attempts counts the first request, so Attempts=3 means up to two retries.

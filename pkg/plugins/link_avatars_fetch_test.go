@@ -42,13 +42,18 @@ func renderLinkAvatars(t *testing.T, outputDir string, settings map[string]any, 
 	}
 }
 
+// testPNGIcon is the smallest byte sequence http.DetectContentType reports
+// as image/png.
+const testPNGIcon = "\x89PNG\r\n\x1a\nfake-png"
+
 func localAvatarSettings(serverURL, cacheDir string) map[string]any {
 	return map[string]any{
-		"enabled":   true,
-		"mode":      "local",
-		"cache_dir": cacheDir,
-		"service":   "custom",
-		"template":  serverURL + "/favicon/{host}.png",
+		"enabled":             true,
+		"mode":                "local",
+		"cache_dir":           cacheDir,
+		"allow_private_hosts": true, // httptest serves on 127.0.0.1
+		"service":             "custom",
+		"template":            serverURL + "/favicon/{host}.png",
 	}
 }
 
@@ -65,7 +70,7 @@ func TestLinkAvatars_IconCacheSurvivesEmptyOutput(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		requests.Add(1)
 		w.Header().Set("Content-Type", "image/png")
-		fmt.Fprint(w, "fake-png")
+		fmt.Fprint(w, testPNGIcon)
 	}))
 	defer server.Close()
 
@@ -132,7 +137,7 @@ func TestLinkAvatars_StaleIconUsedWhenRefreshFails(t *testing.T) {
 
 	cacheDir := t.TempDir()
 	iconPath := filepath.Join(cacheDir, "old.dev.png")
-	if err := os.WriteFile(iconPath, []byte("old-png"), 0o600); err != nil {
+	if err := os.WriteFile(iconPath, []byte(testPNGIcon+"old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	old := time.Now().Add(-31 * 24 * time.Hour)
@@ -147,7 +152,7 @@ func TestLinkAvatars_StaleIconUsedWhenRefreshFails(t *testing.T) {
 		t.Fatalf("expected stale icon to be used, got %s", post.ArticleHTML)
 	}
 	data, err := os.ReadFile(filepath.Join(outputDir, "assets", "markata", "link-avatars", "old.dev.png"))
-	if err != nil || string(data) != "old-png" {
+	if err != nil || string(data) != testPNGIcon+"old" {
 		t.Fatalf("stale icon not published: %q, %v", data, err)
 	}
 	if got := int(requests.Load()); got != fastRetryPolicy.Attempts {
@@ -175,7 +180,7 @@ func TestLinkAvatars_PrefetchBoundsServiceConcurrency(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 		tracker.leave("service")
 		w.Header().Set("Content-Type", "image/png")
-		fmt.Fprint(w, "fake-png")
+		fmt.Fprint(w, testPNGIcon)
 	}))
 	defer server.Close()
 
@@ -211,7 +216,7 @@ func TestLinkAvatars_PrefetchBoundsServiceConcurrency(t *testing.T) {
 func TestLinkAvatars_PublishSkipsUnchangedIcon(t *testing.T) {
 	cacheDir := t.TempDir()
 	assetsDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(cacheDir, "a.dev.png"), []byte("icon"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(cacheDir, "a.dev.png"), []byte(testPNGIcon), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := publishIcon(cacheDir, assetsDir, "a.dev.png"); err != nil {
@@ -301,13 +306,13 @@ func TestLinkAvatars_TransientFailureIsNotCachedAsFinal(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "image/png")
-		fmt.Fprint(w, "fake-png")
+		fmt.Fprint(w, testPNGIcon)
 	}))
 	defer server.Close()
 
 	cache := buildcache.New(t.TempDir())
 	settings := localAvatarSettings(server.URL, t.TempDir())
-	settings["negative_cache_ttl"] = 1
+	settings["transient_negative_cache_ttl"] = 1
 	article := avatarPost("flaky.dev").ArticleHTML
 	articleHash := buildcache.ContentHash(article)
 
@@ -349,7 +354,7 @@ func TestLinkAvatars_RestoresIconsWhenOutputDeleted(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		requests.Add(1)
 		w.Header().Set("Content-Type", "image/png")
-		fmt.Fprint(w, "fake-png")
+		fmt.Fprint(w, testPNGIcon)
 	}))
 	defer server.Close()
 
