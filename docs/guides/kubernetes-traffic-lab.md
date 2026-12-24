@@ -9,6 +9,11 @@ tags:
   - markdown
 ---
 
+Attach a bounded, **identity-aware request transcript** to any fixed Kubernetes lab article so readers can see which Pod UIDs answer simulated Service requests.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to pair a `k8s-cluster` definition and start-capable view with a traffic fence that logs request routing in real time.
+
 Use the optional `experimental_kubernetes_labs` hook. Define a fixed cluster,
 place a start-capable view, topology, workspace, or readiness comparison, and
 reference the same cluster from a traffic fence:

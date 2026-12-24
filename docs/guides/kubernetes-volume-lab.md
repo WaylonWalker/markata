@@ -9,6 +9,21 @@ tags:
   - teaching
 ---
 
+Observe how **Markata teaching volumes** bind claims, retain bytes across Pod UID replacement, and refuse a second concurrent writer on `ReadWriteOnce` claims.
+
+!!! abstract "What you'll do & what you get"
+    Use this lab guide to walk through Pending claims (`ClassMissing`), Pod replacement retaining written bytes, `ReadWriteOnce` contention, and embedding limits.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Interactive Questions | Pending claims, byte survival across Pod UIDs, `ReadWriteOnce` contention, limits & embedding | [Why is the claim still Pending?](#why-is-the-claim-still-pending) · [Do the bytes survive a new Pod UID?](#do-the-bytes-survive-a-new-pod-uid) · [Can a second Pod attach to ReadWriteOnce?](#can-a-second-pod-attach-to-readwriteonce) · [Limits and embedding](#limits-and-embedding) |
+
+:::
+
 These are **Markata teaching volumes**, not native PVCs, disks or filesystem
 mounts. Webernetes 0.6.1 has none of those. A trusted finite image running in
 an actual engine Pod reads and writes a bounded in-memory teaching store.

@@ -8,6 +8,11 @@ tags:
   - kubernetes
 ---
 
+Maintainer reference for Markata's bounded **experimental Kubernetes teaching models** (`job-v1`, `cronjob-v1`, `volume-v1`, and the marker profile), kept separate from native engine support.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to understand which teaching profiles back the Job, CronJob, and Volume lessons, how the marker fixture works, and why ordinary Kubernetes lab fences do not activate this seam.
+
 # Experimental teaching models
 
 This experimental seam is not a released site-author feature. The marker
