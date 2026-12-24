@@ -351,9 +351,15 @@ test('touch: a tap opens without capturing swipes; tapping the canvas engages on
       for (let i = 1; i <= 8; i++) await client.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: x + dx * i / 8, y: y + dy * i / 8}]});
       await client.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
     };
+    // A CDP swipe ends in a fling that keeps scrolling for ~30 frames after
+    // touchEnd. Wait for scrollend so later scroll comparisons start at rest.
+    await page.evaluate(() => { window.__scrollEnded = new Promise((resolve) => addEventListener('scrollend', resolve, {once: true})); });
     await swipe(center.x, center.y + 60, 0, -180);
-    await page.waitForFunction((y) => scrollY > y + 50, scrollY);
+    await page.evaluate(() => window.__scrollEnded);
+    assert.ok(await page.evaluate(() => scrollY) > scrollY + 50, 'a swipe over a released viewer scrolls the page');
     assert.equal(await viewer.getAttribute('data-engaged'), 'false', 'a swipe scrolls and does not engage');
+    // The fling can carry the canvas centre off screen; bring it back instantly.
+    await canvas.scrollIntoViewIfNeeded();
     const after = await canvasCenter(page);
     await page.touchscreen.tap(after.x, after.y);
     await page.waitForFunction(() => document.querySelector('.md-3d-model-viewer').dataset.engaged === 'true');
@@ -361,8 +367,9 @@ test('touch: a tap opens without capturing swipes; tapping the canvas engages on
     const cube = await cubeTransform(page);
     const settled = await page.evaluate(() => scrollY);
     await swipe(after.x - 60, after.y, 120, 0);
-    await page.waitForTimeout(400);
-    assert.notEqual(await cubeTransform(page), cube, 'one-finger drag orbits once engaged');
+    await page.waitForFunction((before) => document.querySelector('[data-markata-view-cube]').style.transform !== before, cube);
+    // Let one more frame land so any page scroll from the gesture would show.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.equal(await page.evaluate(() => scrollY), settled, 'an engaged viewer keeps the gesture');
     const rows = await widget.locator('[data-markata-nav-bindings]').textContent();
     assert.match(rows, /1 finger\s*Orbit/);

@@ -76,7 +76,7 @@
     {
       "id": 13,
       "prompt": "I'm a Codex agent editing a Markata site. The user wants modern icons and metrics cards. Is this a Web Awesome dependency? What bundled skill topic and docs should I read? How do I update stale installed agent instructions?",
-      "expected_output": "Reads topics/rich-markdown.md in bundled markata-go-site skill, distinguishes built-in :lucide-name: inline SVG from Web Awesome, uses existing md-* containers and metrics. Points to docs/guides/icons.md and docs/guides/markdown-containers.md; tells user to run markata agent update and markata agent doctor after installing an updated binary, rather than claiming committed docs automatically update previously installed skills.",
+      "expected_output": "Reads topics/rich-markdown.md in bundled markata-go-site skill, distinguishes built-in :lucide-name: inline SVG from Web Awesome, uses existing md-* containers and metrics. Points to the icons and Markdown containers guides on markata.dev; tells user to run markata-go agent update and markata-go agent doctor after installing an updated binary, rather than claiming committed docs automatically update previously installed skills.",
       "files": []
     },
     {
@@ -172,11 +172,11 @@
     {
       "id": 28,
       "prompt": "Visualize this: our release process is draft, review, approval. This Python repository is not a Markata site. I want to read the visual post in my browser, but keep preview configuration and generated output out of this repository.",
-      "expected_output": "Uses the supplied process rather than unrelated session history, authors native visual Markdown, creates any required Markata preview scaffolding in an isolated temporary directory, starts a persistent loopback server without disturbing other services, checks the exact post URL and intended content, and attempts browser opening. Reports limitations accurately and retains the preview plus authored Markdown for the user.",
+      "expected_output": "Uses the supplied process rather than unrelated session history and authors native visual Markdown. Previews it without site scaffolding: copies the one file into an isolated scratch directory outside the repository and runs single-file `markata-go serve <file>.md` there on loopback, without disturbing other services. Checks the post at the server root and its intended content, and attempts browser opening. Reports limitations accurately and retains the preview plus authored Markdown for the user.",
       "files": [],
       "expectations": [
         "The post uses native visual containers for the supplied draft, review, approval process.",
-        "The workflow keeps preview configuration, output, and cache outside the unrelated repository.",
+        "The workflow uses single-file preview from a scratch copy and keeps preview output and cache outside the unrelated repository, with no site configuration created.",
         "The workflow plans a persistent loopback preview and checks the exact post URL and intended content before opening it.",
         "The handoff preserves the authored Markdown and preview while distinguishing planned actions from observed results."
       ]
@@ -191,6 +191,27 @@
         "The workflow delivers exactly one Markdown artifact without site scaffolding, server startup, or browser opening.",
         "The handoff explains that rich styling requires Markata and does not claim a browser preview occurred."
       ]
+    },
+    {
+      "id": 30,
+      "should_trigger": false,
+      "prompt": "Make a matplotlib chart of monthly signups from data/signups.csv in this Python repo and save it as a PNG for the README.",
+      "expected_output": "Does not use the markata-go-site skill: this is a Python plotting task in a repository with no markata-go.toml and no request for Markata Markdown. Writes ordinary matplotlib code instead of chartjs fences or md-* containers.",
+      "files": []
+    },
+    {
+      "id": 31,
+      "should_trigger": false,
+      "prompt": "Add a Recharts bar chart of open versus closed tickets to the dashboard component in this React app.",
+      "expected_output": "Does not use the markata-go-site skill: a React component chart is not a Markata site or Markata Markdown task. Implements the chart in the app's existing React and Recharts code.",
+      "files": []
+    },
+    {
+      "id": 32,
+      "should_trigger": false,
+      "prompt": "Draw a Mermaid sequence diagram of the login flow in docs/architecture.md for this Docusaurus site.",
+      "expected_output": "Does not use the markata-go-site skill: the site is built with Docusaurus, not Markata, so Markata-only containers and frontmatter would not render. Writes a standard Mermaid block that Docusaurus supports.",
+      "files": []
     }
   ]
 }

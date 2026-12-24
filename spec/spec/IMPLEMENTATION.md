@@ -491,7 +491,7 @@ reverse = true
 items_per_page = 10
 template = "feed.html"
 
-[markata-go.feeds.blog.formats]
+[markata-go.feeds.formats]
 html = true
 rss = true
 atom = false
