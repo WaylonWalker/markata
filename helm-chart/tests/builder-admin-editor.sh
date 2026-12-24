@@ -57,6 +57,9 @@ publisher_container="$(sed -n '/^[[:space:]]*- name: "editor-test-notes-editor-g
 editor_container="$(sed -n '/^[[:space:]]*- name: "editor-test-notes-editor"$/,/readinessProbe:/p' "$tmp_dir/all.yaml")"
 key_initializer="$(sed -n '/^[[:space:]]*- name: prepare-editor-git-key$/,/^[[:space:]]*- name: editor-git-publish-key$/p' "$tmp_dir/all.yaml")"
 checkout_initializer="$(sed -n '/^[[:space:]]*- name: prepare-editor-git-checkout$/,/^[[:space:]]*- name: prepare-editor-git-key$/p' "$tmp_dir/all.yaml")"
+grep -Fq 'git -c "safe.directory=$legacy_backup" -C "$legacy_backup"' \
+  "$chart/files/initialize-editor-checkout.sh" ||
+  fail "legacy Git operations must allow the preserved checkout owner"
 grep -q 'core.sharedRepository group' <<<"$checkout_initializer" || fail "checkout init must share new Git objects"
 grep -Fq 'find "$objects" "$sync_refs" -xdev -type d -exec chmod g+rwxs {} +' <<<"$checkout_initializer" || fail "checkout init must repair existing Git directories"
 grep -q 'mountPath: /data/source' <<<"$checkout_initializer" || fail "checkout init does not mount the shared source"
