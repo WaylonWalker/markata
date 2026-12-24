@@ -77,7 +77,7 @@ Bare `markata-go config` behaves like `markata-go config show`.
 ### Search
 
 - `markata-go search <query>` (BM25-ranked full-text search with synonym expansion)
-- Search flags need the explicit `query` subcommand: `markata-go search query <query> --format path`. The short form `markata-go search <query>` accepts no flags.
+- `markata-go search <query>` and `markata-go search query <query>` accept the same flags, for example `--format path`.
 - `markata-go search query <query> --format json` (machine-readable output)
 - `markata-go search query <query> --filter "published == True"` (combine with filter)
 - `markata-go search query <query> --fields title,tags` (restrict fields)
@@ -368,6 +368,8 @@ on all network interfaces during local preview, run
 `markata-go serve --bind 0.0.0.0`; `--bind` and `--host` mean the same thing.
 
 Unknown commands, flags, and close config key typos report possible matches.
+A top-level table such as `[icons]` or `[seo]` is ignored and warns; put
+every site setting under `[markata-go.<section>]`.
 Treat each suggestion as a hint and use the fully spelled command or key.
 Run the specific command's `--help` when no suggestion fits. A bare Markdown
 path such as `markata-go post.md` still runs a one-file build.

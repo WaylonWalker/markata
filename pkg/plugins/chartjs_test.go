@@ -2,8 +2,10 @@ package plugins
 
 import (
 	"encoding/json"
+	"fmt"
 	"html"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -329,6 +331,7 @@ func TestChartJSPlugin_FigureFromMarkdown(t *testing.T) {
 				`<details class="chartjs-data" open>`,
 				`document.querySelector('#chartjs-1-data > details')`,
 			} {
+				want = strings.ReplaceAll(want, "chartjs-1", postScopedElementID("chartjs", post, 1))
 				if !strings.Contains(post.ArticleHTML, want) {
 					t.Errorf("missing %q in %s", want, post.ArticleHTML)
 				}
@@ -463,6 +466,7 @@ if (document.readyState === 'loading') {
 }
 })();
 </script>`
+	want = strings.ReplaceAll(want, "chartjs-1", postScopedElementID("chartjs", post, 1))
 	if post.ArticleHTML != want {
 		t.Fatalf("legacy output changed:\ngot: %s\nwant: %s", post.ArticleHTML, want)
 	}
@@ -549,15 +553,90 @@ func TestChartJSPlugin_CanvasHasItsOwnSizingBox(t *testing.T) {
 			}
 			box := got[start:]
 			box = box[:strings.Index(box, "</div>")+len("</div>")]
-			if !strings.HasPrefix(box, `<div class="chartjs-canvas"><canvas id="chartjs-1"`) || !strings.HasSuffix(box, `</canvas></div>`) {
+			id := postScopedElementID("chartjs", post, 1)
+			if !strings.HasPrefix(box, `<div class="chartjs-canvas"><canvas id="`+id+`"`) || !strings.HasSuffix(box, `</canvas></div>`) {
 				t.Fatalf("sizing box must hold only the canvas: %s", box)
 			}
 			if strings.Contains(box, "chartjs-data") || strings.Contains(box, "<table") {
 				t.Fatalf("data fallback is inside the canvas box: %s", box)
 			}
-			if !strings.Contains(got, `<div id="chartjs-1-data">`) {
+			if !strings.Contains(got, `<div id="`+id+`-data">`) {
 				t.Fatalf("data fallback missing: %s", got)
 			}
 		})
+	}
+}
+
+// chartIDPattern extracts canvas IDs emitted by the chartjs plugin.
+var chartIDPattern = regexp.MustCompile(`<canvas id="([^"]+)"`)
+
+func newChartIDTestPosts() []*models.Post {
+	chart := `<pre><code class="language-chartjs">{"type":"pie","data":{"labels":["a"],"datasets":[{"data":[1]}]}}</code></pre>`
+	posts := make([]*models.Post, 0, 8)
+	for i := 0; i < 8; i++ {
+		posts = append(posts, &models.Post{
+			Slug:        fmt.Sprintf("post-%d", i),
+			ArticleHTML: chart + "\n" + chart,
+		})
+	}
+	return posts
+}
+
+func TestChartJSPlugin_ChartIDsDeterministicAcrossRenderOrder(t *testing.T) {
+	forward := newChartIDTestPosts()
+	p1 := NewChartJSPlugin()
+	for _, post := range forward {
+		if err := p1.processPost(post); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reverse := newChartIDTestPosts()
+	p2 := NewChartJSPlugin()
+	for i := len(reverse) - 1; i >= 0; i-- {
+		if err := p2.processPost(reverse[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range forward {
+		if forward[i].ArticleHTML != reverse[i].ArticleHTML {
+			t.Fatalf("post %s rendered differently depending on render order", forward[i].Slug)
+		}
+	}
+}
+
+func TestChartJSPlugin_ChartIDsStableUnderConcurrentRender(t *testing.T) {
+	render := func() []*models.Post {
+		m := lifecycle.NewManager()
+		m.SetConcurrency(8)
+		posts := newChartIDTestPosts()
+		m.SetPosts(posts)
+		if err := NewChartJSPlugin().Render(m); err != nil {
+			t.Fatal(err)
+		}
+		return posts
+	}
+	first := render()
+	for run := 0; run < 5; run++ {
+		again := render()
+		for i := range first {
+			if first[i].ArticleHTML != again[i].ArticleHTML {
+				t.Fatalf("run %d: post %s output differs between concurrent builds", run, first[i].Slug)
+			}
+		}
+	}
+	// IDs must be unique within a post and across posts, because feeds and
+	// archives can place several posts' full content on one page.
+	seen := map[string]string{}
+	for _, post := range first {
+		ids := chartIDPattern.FindAllStringSubmatch(post.ArticleHTML, -1)
+		if len(ids) != 2 {
+			t.Fatalf("post %s: got %d charts, want 2", post.Slug, len(ids))
+		}
+		for _, id := range ids {
+			if other, dup := seen[id[1]]; dup {
+				t.Fatalf("chart ID %q used by %s and %s", id[1], other, post.Slug)
+			}
+			seen[id[1]] = post.Slug
+		}
 	}
 }

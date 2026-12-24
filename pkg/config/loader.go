@@ -215,6 +215,7 @@ func LoadWithMergeOptions(options LoadOptions, basePath string, overridePaths ..
 	}
 
 	warnings := normalizeRenderingTheme(mergedRaw)
+	userRaw := mergedRaw
 	defaultRaw, err := rawWrapperFromDefaultConfig()
 	if err != nil {
 		return nil, fmt.Errorf("failed to encode default config: %w", err)
@@ -239,6 +240,7 @@ func LoadWithMergeOptions(options LoadOptions, basePath string, overridePaths ..
 	if len(warnings) > 0 {
 		baseConfig.Extra["theme_migration_warnings"] = warnings
 	}
+	recordIgnoredSections(baseConfig, userRaw)
 	return baseConfig, nil
 }
 
@@ -279,6 +281,7 @@ func LoadSingleConfig(configPath string) (*models.Config, error) {
 	if len(warnings) > 0 {
 		config.Extra["theme_migration_warnings"] = warnings
 	}
+	recordIgnoredSections(config, resolvedRaw)
 	return config, nil
 }
 
@@ -320,6 +323,7 @@ func LoadFromString(data string, format Format) (*models.Config, error) {
 	if len(warnings) > 0 {
 		config.Extra["theme_migration_warnings"] = warnings
 	}
+	recordIgnoredSections(config, resolvedRaw)
 	return config, nil
 }
 

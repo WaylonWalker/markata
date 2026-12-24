@@ -334,7 +334,9 @@ auto_detect = false
 # Option 1: Auto-detect only
 [markata-go.resource_hints]
 auto_detect = true
+```
 
+```toml
 # Option 2: Manual only
 [markata-go.resource_hints]
 auto_detect = false

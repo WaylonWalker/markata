@@ -58,7 +58,7 @@ func createManagerWithPlugins(cfgPath string, pluginSet func() []lifecycle.Plugi
 				JobID: jobID, SuggestedFix: "Review this setting in markata-go.toml, then rebuild.",
 			})
 		}
-		if verbose || isLicenseWarning(w) {
+		if verbose || isLicenseWarning(w) || isIgnoredSectionWarning(w) {
 			warnf("%v", w)
 		}
 	}
@@ -405,6 +405,13 @@ func isLicenseWarning(err error) bool {
 		return false
 	}
 	return vErr.IsWarn && vErr.Field == "license"
+}
+
+// isIgnoredSectionWarning reports a misplaced top-level config table. It is
+// always shown because the setting silently has no effect otherwise.
+func isIgnoredSectionWarning(err error) bool {
+	var vErr config.ValidationError
+	return errors.As(err, &vErr) && vErr.IsWarn && vErr.Code == config.CodeIgnoredConfigSection
 }
 
 // applyFastMode sets the fast_mode flag in the manager's config Extra map,

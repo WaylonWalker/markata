@@ -751,6 +751,9 @@ author = "Your Name"
 Ensure the format is enabled:
 
 ```toml
+[[markata-go.feeds]]
+slug = "blog"
+
 [markata-go.feeds.formats]
 rss = true     # Must be explicitly true
 ```

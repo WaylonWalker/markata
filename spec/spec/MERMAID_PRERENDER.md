@@ -135,6 +135,21 @@ mmdc --version
 
 Native Mermaid generation runs inside the Go process without a browser, Node, or mmdc. Unsupported syntax produces an explicit error; select `client` or `chromium` explicitly to use Mermaid.js.
 
+As in Mermaid.js, a double-quoted flowchart label may contain shape delimiters
+(`[`, `]`, `(`, `)`, `{`, `}`), for example `A["[[markata-go.feeds]]"]` or
+`B("f(x)")`. go-mermaid v0.1.6 ends a shape at the first closing delimiter,
+so markata replaces delimiters inside quotes with private-use placeholders
+before parsing and restores them in the SVG. Sources that already contain
+those placeholder runes are passed through unchanged.
+
+### Render Errors
+
+A diagram that fails to pre-render in any pre-rendering mode MUST be recorded
+as a `mermaid.render_error` content diagnostic with error severity, so the
+build summary counts it (`Errors: N`) and prints its file and line. The post
+is still emitted with the failed diagram left as a code block, and the build
+does not fail.
+
 ### Chromium Mode (chromedp)
 
 **Rendering:** Build-time via Chrome DevTools Protocol  

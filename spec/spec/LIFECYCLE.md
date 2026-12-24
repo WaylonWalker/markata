@@ -937,6 +937,19 @@ The system detects changes using multiple signals:
 | Template modified | Template mtime | Rebuild all posts using that template |
 | Config modified | Config file mtime or hash | Full rebuild |
 | Plugin changed | Plugin file mtime | Full rebuild |
+| Hashed JS/CSS asset changed | Asset registry fingerprint at Validate | Full rebuild |
+
+Cached page HTML embeds hashed asset URLs such as `/js/app.1a2b3c4d.js`. The
+build cache fingerprints the asset registry once, at Validate, so every plugin
+that emits a hashed URL for a generated asset into shared page markup (head
+tags, base templates) MUST register that asset's hash during Configure. An
+asset registered later cannot invalidate cached pages, which would then keep
+the previous hash while only the new hashed file is written. A site-wide page
+invalidation (config, templates, assets, fontpack or shared nav) MUST also
+clear the cached output hashes of the tags, garden and feeds index pages,
+because they use the same base template. Final CSS
+fingerprints that change after purge and minification are instead reconciled
+in Cleanup by rewriting the stylesheet links in every output HTML file.
 
 ### Serve Incremental Rebuilds
 

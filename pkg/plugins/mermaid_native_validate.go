@@ -18,7 +18,7 @@ const maxNativeMermaidSVGBytes = 16 << 20
 
 const (
 	nativeSVGSourceAttribute = "src"
-	nativeSVGStyleElement = "style"
+	nativeSVGStyleElement    = "style"
 )
 
 var svgLocalURL = regexp.MustCompile(`(?i)url\(\s*#[a-z0-9_.:-]+\s*\)`)

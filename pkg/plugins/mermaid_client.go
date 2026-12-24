@@ -144,4 +144,7 @@ func (r *clientRenderer) close() error {
 }
 
 const mermaidJSVersion = "10.9.5"
-const nativeMermaidVersion = "go-mermaid/v0.1.6"
+
+// nativeMermaidVersion keys cached SVG. The suffix names markata's own
+// source adjustments, such as protectQuotedMermaidLabels.
+const nativeMermaidVersion = "go-mermaid/v0.1.6+quoted-labels"

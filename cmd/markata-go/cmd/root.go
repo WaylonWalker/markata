@@ -6,7 +6,10 @@ import (
 	"os"
 	"runtime/pprof"
 	"strings"
+	"sync"
 
+	"github.com/WaylonWalker/markata/pkg/config"
+	"github.com/WaylonWalker/markata/pkg/plugins"
 	"github.com/WaylonWalker/markata/pkg/suggest"
 	"github.com/spf13/cobra"
 )
@@ -235,9 +238,16 @@ func Execute() error {
 	// profiles valid for failed Build Lab/product runs as well as successful
 	// commands.
 	defer stopCPUProfile()
+	registerPluginConfigSections.Do(func() {
+		// Plugin settings live under [markata-go.<plugin>]; let config
+		// loading flag a top-level table with a plugin's name as misplaced.
+		config.RegisterSectionNameSource(plugins.RegisteredPlugins)
+	})
 	prepareCommandGroups(rootCmd)
 	return rootCmd.Execute()
 }
+
+var registerPluginConfigSections sync.Once
 
 // Cobra otherwise shows help and exits successfully for a mistyped child of a
 // non-runnable command group. Give those groups a help action and argument

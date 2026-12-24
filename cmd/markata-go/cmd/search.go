@@ -19,22 +19,23 @@ func init() {
 	rootCmd.AddCommand(searchCmd())
 }
 
+// searchCmd is both the query command and the parent of its subcommands, so
+// `markata-go search <query> --format path` accepts the same flags as
+// `markata-go search query <query>`.
 func searchCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "search",
-		Short: "Search posts and manage bleve indexes",
-		Args:  cobra.ArbitraryArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return searchRunCmd().RunE(cmd, args)
-		},
-	}
-
+	cmd := newSearchQueryCmd("search <query>")
+	cmd.Short = "Search posts and manage bleve indexes"
+	cmd.Aliases = nil
 	cmd.AddCommand(searchRunCmd())
 	cmd.AddCommand(searchBuildIndexCmd())
 	return cmd
 }
 
 func searchRunCmd() *cobra.Command {
+	return newSearchQueryCmd("run <query>")
+}
+
+func newSearchQueryCmd(use string) *cobra.Command {
 	var (
 		format string
 		sortBy string
@@ -46,7 +47,7 @@ func searchRunCmd() *cobra.Command {
 	)
 
 	cmd := &cobra.Command{
-		Use:     "run <query>",
+		Use:     use,
 		Short:   "Full-text search across posts",
 		Aliases: []string{"query"},
 		Long: `Search post content, titles, descriptions, and tags.

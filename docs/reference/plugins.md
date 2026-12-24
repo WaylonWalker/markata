@@ -1107,6 +1107,7 @@ Custom types can be styled with site CSS.
 
 **Configuration (TOML):**
 
+<!-- config-check: skip (markdown.extensions toggles do not load as a table yet) -->
 ```toml
 [markata-go.markdown.extensions]
 typographer = true       # Smart quotes, dashes, ellipses (default: true)
@@ -1197,11 +1198,9 @@ footnote = false
 ```toml
 [markata-go]
 templates_dir = "templates"  # Templates directory (default: "templates")
-theme = "default"            # Theme name (default: "default")
 
-# Or with theme options:
 [markata-go.theme]
-name = "default"
+name = "default"             # Theme name (default: "default")
 ```
 
 **Behavior:**
@@ -3186,8 +3185,8 @@ single-page builds.
 
 **Configuration (TOML):**
 ```toml
-[markata-go]
-theme = "default"  # Theme name for theme static files
+[markata-go.theme]
+name = "default"  # Theme name for theme static files
 ```
 
 **Behavior:**

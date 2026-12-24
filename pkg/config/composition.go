@@ -25,6 +25,7 @@ func loadResolvedConfig(configPath string) (*models.Config, error) {
 	}
 
 	warnings := normalizeRenderingTheme(rawWrapper)
+	userRaw := rawWrapper
 	defaultRaw, err := rawWrapperFromDefaultConfig()
 	if err != nil {
 		return nil, fmt.Errorf("failed to encode default config: %w", err)
@@ -41,6 +42,7 @@ func loadResolvedConfig(configPath string) (*models.Config, error) {
 	if len(warnings) > 0 {
 		config.Extra["theme_migration_warnings"] = warnings
 	}
+	recordIgnoredSections(config, userRaw)
 	return config, nil
 }
 

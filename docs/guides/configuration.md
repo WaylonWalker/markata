@@ -221,6 +221,18 @@ spelling. For example, `output_dr` suggests `output_dir`, and
 the command; markata-go never changes the file for you. Custom plugin sections
 remain supported.
 
+A table outside the `markata-go` namespace is ignored. When its name matches a
+markata-go section or plugin, such as `[icons]`, `[seo]`, `[search]` or
+`[view_transitions]`, the build and `config validate` print a warning that
+suggests the prefixed form:
+
+```text
+config warning: icons: top-level [icons] table is ignored; markata-go reads it only as [markata-go.icons] (YAML/JSON: under the markata-go key)
+```
+
+Move the table under the namespace (`[markata-go.icons]`). Tables for other
+tools, such as `[tool.ruff]`, do not warn.
+
 `markata-go config get <key>` also suggests close key names. If the key is
 valid but absent from the file, use `markata-go config show` to see its resolved
 value, including defaults. For a theme choice with a fixed list of values,
@@ -385,8 +397,8 @@ patterns = ["pages/**/*.md", "posts/**/*.md"]
 [markata-go.markdown]
 extensions = ["tables"]
 
-[markata-go.feeds]
-# Feed-specific config
+[[markata-go.feeds]]
+slug = "blog"  # Feed-specific config
 ```
 
 ## Configuration Options Reference
@@ -2768,6 +2780,7 @@ flowchart LR
 
 **Objects:** Deep merge
 
+<!-- config-check: skip (shows two config files side by side) -->
 ```toml
 # User config:
 [markata-go.feed_defaults.formats]

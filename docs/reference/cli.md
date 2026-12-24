@@ -1228,6 +1228,10 @@ Full-text search across post content, titles, descriptions, and tags. Uses a ble
 markata-go search <query> [flags]
 ```
 
+`markata-go search query <query>` (alias `search run`) is the same command and
+accepts the same flags. Use it when the query is also a subcommand name, such
+as `build-index`.
+
 #### Flags
 
 | Flag | Description | Default |
