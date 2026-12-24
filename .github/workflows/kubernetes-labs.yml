@@ -41,7 +41,7 @@ jobs:
           cache: npm
           cache-dependency-path: tools/kubernetes-labs/package-lock.json
       - id: chrome
-        uses: browser-actions/setup-chrome@v1
+        uses: browser-actions/setup-chrome@v2
       - name: Install locked dependencies
         working-directory: tools/kubernetes-labs
         run: npm ci

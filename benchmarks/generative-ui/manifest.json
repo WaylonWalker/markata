@@ -58,6 +58,19 @@
         "<details",
         "backoff"
       ]
+    },
+    {
+      "file": "searchable-inventory.md",
+      "required_features": [
+        "tables"
+      ],
+      "markers": [
+        "md-table",
+        "<table",
+        "Worker",
+        "Passing",
+        "Failing"
+      ]
     }
   ],
   "unimplemented_tasks": [
@@ -74,7 +87,7 @@
     {
       "id": "interactive-table",
       "issue": 2324,
-      "reason": "Add fixture after native search is released."
+      "reason": "Static markup is now covered by searchable-inventory.md; browser search, sorting, reset, keyboard and no-JS behavior require browser benchmark assertions."
     },
     {
       "id": "rich-diff",
