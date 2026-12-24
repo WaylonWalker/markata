@@ -9,9 +9,11 @@ type BuildExecutor string
 // identity keeps the value "legacy" so machine-readable consumers do not break.
 const BuildExecutorLegacy BuildExecutor = "legacy"
 
-// Valid reports whether the executor is a supported build engine identity.
+// Valid reports whether the executor is an accepted build engine identity.
+// The retired BuildExecutorDAG is still accepted for compatibility; builds map
+// it to BuildExecutorLegacy.
 func (executor BuildExecutor) Valid() bool {
-	return executor == BuildExecutorLegacy
+	return executor == BuildExecutorLegacy || executor == BuildExecutorDAG
 }
 
 // BuildExecutor returns the executor that runs this manager's builds, which is

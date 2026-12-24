@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/WaylonWalker/markata/pkg/buildlab"
+	"github.com/WaylonWalker/markata/pkg/diagnostics"
 )
 
 // retiredDAGFastConfig turns off the plugins that dominate a fixture build but
@@ -35,11 +36,33 @@ var retiredDAGVolatileOutputs = map[string]buildlab.OutputClass{
 	".well-known/time":          buildlab.ClassVolatile,
 }
 
+// retiredDAGBuildTimeout bounds one CLI build. It uses the time left before
+// the test binary's deadline, so `go test -timeout` governs slow runners, and
+// falls back to a fixed limit when no deadline is set.
+func retiredDAGBuildTimeout(t *testing.T) time.Duration {
+	t.Helper()
+	const fallback = 5 * time.Minute
+	deadline, ok := t.Deadline()
+	if !ok {
+		return fallback
+	}
+	// Leave a margin so a timed-out build is reported before the test binary
+	// panics on its own deadline.
+	remaining := time.Until(deadline) - 30*time.Second
+	if remaining < 30*time.Second {
+		return 30 * time.Second
+	}
+	return min(remaining, fallback)
+}
+
 type retiredDAGBuild struct {
 	stdout   string
 	stderr   string
 	manifest buildlab.Manifest
-	executor string
+	// executor and artifactExecutor are the raw JSON "executor" values from
+	// the benchmark report and from .markata/diagnostics.json.
+	executor         string
+	artifactExecutor string
 }
 
 func runRetiredDAGBuild(t *testing.T, binary, env string, flags ...string) retiredDAGBuild {
@@ -67,7 +90,8 @@ func runRetiredDAGBuild(t *testing.T, binary, env string, flags ...string) retir
 		"--benchmark-json=" + benchmark,
 	}, flags...)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	timeout := retiredDAGBuildTimeout(t)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	command := exec.CommandContext(ctx, binary, args...)
 	command.Dir = workspace.SiteDir
@@ -77,7 +101,7 @@ func runRetiredDAGBuild(t *testing.T, binary, env string, flags ...string) retir
 	command.Stderr = &stderr
 	err = command.Run()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		t.Fatalf("build timed out:\nstdout:\n%s\nstderr:\n%s", stdout.String(), stderr.String())
+		t.Fatalf("build timed out after %s (killed, not a build failure):\nstdout:\n%s\nstderr:\n%s", timeout, stdout.String(), stderr.String())
 	}
 	if err != nil {
 		t.Fatalf("build %v with %s=%q failed: %v\nstdout:\n%s\nstderr:\n%s", flags, dagBuildEnv, env, err, stdout.String(), stderr.String())
@@ -87,20 +111,26 @@ func runRetiredDAGBuild(t *testing.T, binary, env string, flags ...string) retir
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(benchmark)
+	return retiredDAGBuild{
+		stdout:           stdout.String(),
+		stderr:           stderr.String(),
+		manifest:         manifest,
+		executor:         readJSONExecutor(t, benchmark),
+		artifactExecutor: readJSONExecutor(t, filepath.Join(workspace.SiteDir, "output", diagnostics.DefaultArtifactPath)),
+	}
+}
+
+func readJSONExecutor(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var report map[string]json.RawMessage
 	if err := json.Unmarshal(data, &report); err != nil {
-		t.Fatal(err)
+		t.Fatalf("decode %s: %v", path, err)
 	}
-	return retiredDAGBuild{
-		stdout:   stdout.String(),
-		stderr:   stderr.String(),
-		manifest: manifest,
-		executor: string(report["executor"]),
-	}
+	return string(report["executor"])
 }
 
 // TestRetiredDAGOptInsAreNoOps checks the v0.17.0 compatibility contract with
@@ -114,6 +144,9 @@ func TestRetiredDAGOptInsAreNoOps(t *testing.T) {
 	}
 	if len(baseline.manifest.Records) == 0 {
 		t.Fatal("baseline build produced no output")
+	}
+	if baseline.executor != `"legacy"` || baseline.artifactExecutor != `"legacy"` {
+		t.Fatalf("baseline executor: benchmark = %s, diagnostics.json = %s, want \"legacy\"", baseline.executor, baseline.artifactExecutor)
 	}
 
 	for _, test := range []struct {
@@ -135,8 +168,8 @@ func TestRetiredDAGOptInsAreNoOps(t *testing.T) {
 			if strings.Contains(got.stdout, "DAG build executor was retired") {
 				t.Fatalf("deprecation warning reached stdout:\n%s", got.stdout)
 			}
-			if got.executor != `"legacy"` {
-				t.Fatalf("benchmark executor = %s, want \"legacy\"", got.executor)
+			if got.executor != `"legacy"` || got.artifactExecutor != `"legacy"` {
+				t.Fatalf("executor: benchmark = %s, diagnostics.json = %s, want \"legacy\"", got.executor, got.artifactExecutor)
 			}
 			if diff := buildlab.CompareManifests(baseline.manifest, got.manifest, nil); !diff.Equal() {
 				t.Fatalf("output differs from a build without the opt-in: %+v", diff)

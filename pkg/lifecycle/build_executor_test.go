@@ -18,7 +18,7 @@ func TestBuildExecutor_Valid(t *testing.T) {
 		want     bool
 	}{
 		{BuildExecutorLegacy, true},
-		{"dag", false},
+		{BuildExecutorDAG, true},
 		{"", false},
 		{"parallel-magic", false},
 	} {

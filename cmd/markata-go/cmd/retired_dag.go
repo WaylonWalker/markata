@@ -31,6 +31,15 @@ var (
 func init() {
 	for _, command := range []*cobra.Command{buildCmd, serveCmd, builderAdminCmd} {
 		command.Flags().BoolVar(&retiredDAGValue, retiredDAGFlag, false, retiredDAGFlagHelp)
+		// --help skips PersistentPreRunE, so warn from the help path too.
+		command.SetHelpFunc(func(cmd *cobra.Command, args []string) {
+			warnRetiredDAGOptIn(cmd)
+			if parent := cmd.Parent(); parent != nil {
+				parent.HelpFunc()(cmd, args)
+				return
+			}
+			renderCommandHelp(cmd)
+		})
 	}
 }
 

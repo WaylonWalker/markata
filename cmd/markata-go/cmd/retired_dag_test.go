@@ -2,6 +2,9 @@ package cmd
 
 import (
 	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -85,6 +88,84 @@ func TestWarnRetiredDAGOptIn(t *testing.T) {
 				if !strings.Contains(got, want) {
 					t.Fatalf("warning %q does not mention %q", got, want)
 				}
+			}
+		})
+	}
+}
+
+const retiredDAGCLIHelperEnv = "MARKATA_RETIRED_DAG_CLI_TEST"
+
+// TestRetiredDAGCLIHelperProcess runs the real root command in a child test
+// process, so flag state set by Execute cannot leak into other tests.
+func TestRetiredDAGCLIHelperProcess(_ *testing.T) {
+	if os.Getenv(retiredDAGCLIHelperEnv) != "1" {
+		return
+	}
+	rootCmd.SetArgs(strings.Split(os.Getenv(retiredDAGCLIHelperEnv+"_ARGS"), "\x1f"))
+	rootCmd.SetOut(os.Stdout)
+	rootCmd.SetErr(os.Stderr)
+	if err := rootCmd.Execute(); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+// TestRetiredDAGFlag_ServeAndBuilderAdminWarnOnce exercises serve and
+// builder-admin through the root command without starting a server: serve
+// stops at --help, and builder-admin stops at an invalid --refresh-task.
+func TestRetiredDAGFlag_ServeAndBuilderAdminWarnOnce(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		env       string
+		args      []string
+		wantWarn  string
+		wantError string
+	}{
+		{name: "serve flag", args: []string{"serve", "--dag", "--help"}, wantWarn: "Warning: --dag is deprecated"},
+		{name: "serve flag and environment", env: "true", args: []string{"serve", "--dag", "--help"}, wantWarn: "Warning: --dag and MARKATA_GO_DAG are deprecated"},
+		{name: "serve without opt-in", args: []string{"serve", "--help"}},
+		{
+			name: "builder-admin flag", args: []string{"builder-admin", "--dag", "--refresh-task", "bad"},
+			wantWarn: "Warning: --dag is deprecated", wantError: `invalid --refresh-task "bad"`,
+		},
+		{
+			name: "builder-admin environment", env: "not-a-bool", args: []string{"builder-admin", "--refresh-task", "bad"},
+			wantWarn: "Warning: MARKATA_GO_DAG is deprecated", wantError: `invalid --refresh-task "bad"`,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			site := t.TempDir()
+			args := append([]string{"--no-color", "--no-input", "--site-dir", site}, test.args...)
+			command := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestRetiredDAGCLIHelperProcess$") //nolint:gosec // Re-runs this test binary with test-controlled arguments.
+			command.Dir = site
+			command.Env = append(os.Environ(),
+				retiredDAGCLIHelperEnv+"=1",
+				retiredDAGCLIHelperEnv+"_ARGS="+strings.Join(args, "\x1f"),
+				dagBuildEnv+"="+test.env,
+			)
+			var stdout, stderr bytes.Buffer
+			command.Stdout = &stdout
+			command.Stderr = &stderr
+			err := command.Run()
+			if (err != nil) != (test.wantError != "") {
+				t.Fatalf("exit error = %v, want error %q\nstderr:\n%s", err, test.wantError, stderr.String())
+			}
+			if test.wantError != "" && !strings.Contains(stderr.String(), test.wantError) {
+				t.Fatalf("stderr does not contain %q:\n%s", test.wantError, stderr.String())
+			}
+			count := strings.Count(stderr.String(), "DAG build executor was retired in v0.17.0")
+			if test.wantWarn == "" {
+				if count != 0 {
+					t.Fatalf("unexpected deprecation warning:\n%s", stderr.String())
+				}
+				return
+			}
+			if count != 1 || !strings.Contains(stderr.String(), test.wantWarn) {
+				t.Fatalf("want exactly one %q warning, got %d:\n%s", test.wantWarn, count, stderr.String())
+			}
+			if strings.Contains(stdout.String(), "DAG build executor was retired") {
+				t.Fatalf("deprecation warning reached stdout:\n%s", stdout.String())
 			}
 		})
 	}

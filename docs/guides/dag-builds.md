@@ -1,6 +1,6 @@
 ---
-title: "Experimental DAG builds"
-description: "Compare the serial DAG executor with normal builds without changing your site's configuration."
+title: "DAG builds (retired)"
+description: "The experimental DAG executor was retired in v0.17.0. The --dag flag and MARKATA_GO_DAG are deprecated no-ops; remove them."
 date: 2026-09-29
 published: true
 tags:
