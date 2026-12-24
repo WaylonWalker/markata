@@ -40,7 +40,7 @@ func TestReportGeneratedPageWeight_CollapsesInlineJSFindings(t *testing.T) {
 	buildPageWeightHTMLKB = 160
 	t.Cleanup(func() { buildPageWeightHTMLKB = previousKB })
 
-	if err := reportGeneratedPageWeight(outputDir); err != nil {
+	if err := reportGeneratedPageWeight(outputDir, t.TempDir()); err != nil {
 		t.Fatalf("reportGeneratedPageWeight() error = %v", err)
 	}
 	output := stderr.String()
