@@ -101,41 +101,6 @@ func (p *SitemapPlugin) buildPagesSitemap(m *lifecycle.Manager, siteURL string) 
 	return sitemap
 }
 
-// buildSitemap is retained for unit tests that verify the public URL set content.
-func (p *SitemapPlugin) buildSitemap(m *lifecycle.Manager, siteURL string) *URLSet {
-	sitemap := &URLSet{
-		XMLNS: "http://www.sitemaps.org/schemas/sitemap/0.9",
-		URLs:  make([]SitemapURL, 0),
-	}
-
-	posts := m.Posts()
-	var latestDate time.Time
-	for _, post := range posts {
-		if post.Published && !post.Draft && !post.Skip && !post.Private && post.Date != nil && post.Date.After(latestDate) {
-			latestDate = *post.Date
-		}
-	}
-
-	homeURL := SitemapURL{Loc: siteURL + "/", ChangeFreq: "daily", Priority: "1.0"}
-	if !latestDate.IsZero() {
-		homeURL.LastMod = latestDate.Format("2006-01-02")
-	}
-	sitemap.URLs = append(sitemap.URLs, homeURL)
-
-	for _, post := range posts {
-		if !post.Published || post.Draft || post.Skip || post.Private {
-			continue
-		}
-		url := SitemapURL{Loc: siteURL + post.Href, ChangeFreq: "weekly", Priority: "0.8"}
-		if post.Date != nil {
-			url.LastMod = post.Date.Format("2006-01-02")
-		}
-		sitemap.URLs = append(sitemap.URLs, url)
-	}
-
-	return sitemap
-}
-
 func (p *SitemapPlugin) generatedIndexPages(m *lifecycle.Manager, siteURL string) []SitemapURL {
 	feedConfigs := getCachedFeedConfigs(m)
 	urls := make([]SitemapURL, 0, len(feedConfigs)+2)

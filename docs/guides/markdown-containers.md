@@ -28,7 +28,7 @@ The closing line must be **colon-only**. A line such as `::: card`, `::: {.card}
 
 ## Nested containers
 
-Use a longer fence for each nested level and close each level with its matching bare fence. This makes the structure predictable and keeps content after an inner close inside its parent container.
+Give each nested level its own colon count and close each level with its matching bare fence. This makes the structure predictable and keeps content after an inner close inside its parent container.
 
 ````markdown
 ::: cards
@@ -55,7 +55,32 @@ A useful rule is:
 | Close nested container | `::::` |
 | Close outer container | `:::` |
 
-Do not rely on a shorter outer closing fence to implicitly close deeper nested containers. Close the innermost container first with the same number of colons it used to open, then close the parent.
+### How a closing fence is matched
+
+A bare closing fence closes the **nearest open container that was opened with the same number of colons**. So the order of the colon counts does not matter. You can also give the outer container more colons than its children, as Pandoc and MyST documents do:
+
+````markdown
+:::: md-scrolly
+::: md-step
+First question.
+:::
+::: md-step
+Second question.
+:::
+::::
+````
+
+This renders one `md-scrolly` with two sibling `md-step` children. Both forms work with or without blank lines around the fences, and nesting can go deeper (for example `::::::`, `:::::`, `::::`).
+
+Other rules:
+
+- **Siblings** at the same level use the same colon count.
+- **Code is code.** A `:::` line inside a fenced code block (```` ``` ```` or `~~~`) in a container never closes the container, so you can show container syntax inside a container.
+- **Empty containers close.** `::: md-chapters {#rail}` followed directly by `:::` renders an empty element.
+- **Unclosed containers** close at the end of the document.
+- **Unwinding.** A fence that matches an outer container closes that container and every container still open inside it. A fence that matches no open container closes the innermost one.
+
+Close the innermost container first, then its parent. This keeps the structure easy to read, and you do not need to rely on unwinding.
 
 ## Classes and attributes
 

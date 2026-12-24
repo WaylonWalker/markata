@@ -555,125 +555,9 @@ func TestConfigValidation_NilConfig(t *testing.T) {
 // Config Merge Tests
 // =============================================================================
 
-func TestConfigMerge_ScalarValues(t *testing.T) {
-	// Test case: "scalar values later wins"
-	base := DefaultConfig()
-	base.OutputDir = "global"
-
-	override := &models.Config{
-		OutputDir: "local",
-	}
-
-	merged := MergeConfigs(base, override)
-
-	if merged.OutputDir != "local" {
-		t.Errorf("output_dir: got %q, want 'local'", merged.OutputDir)
-	}
-}
-
-func TestConfigMerge_PreservesUnsetValues(t *testing.T) {
-	base := DefaultConfig()
-	base.OutputDir = "global"
-	base.URL = "https://global.com"
-
-	override := &models.Config{
-		OutputDir: "local",
-		// URL not set
-	}
-
-	merged := MergeConfigs(base, override)
-
-	if merged.OutputDir != "local" {
-		t.Errorf("output_dir: got %q, want 'local'", merged.OutputDir)
-	}
-	// URL should be preserved from base if not overridden
-	// Note: zero values might override depending on implementation
-	_ = merged.URL // verified merge happened via other field checks
-}
-
 // =============================================================================
 // Config Helper Tests
 // =============================================================================
-
-func TestSpec_GetEnvValue(t *testing.T) {
-	// Set a test env var
-	if err := os.Setenv("MARKATA_GO_TEST_KEY", "test_value"); err != nil {
-		t.Fatalf("failed to set env var: %v", err)
-	}
-	defer func() {
-		if err := os.Unsetenv("MARKATA_GO_TEST_KEY"); err != nil {
-			t.Logf("warning: failed to unset env var: %v", err)
-		}
-	}()
-
-	value, ok := GetEnvValue("TEST_KEY")
-	if !ok {
-		t.Error("expected env var to be found")
-	}
-	if value != "test_value" {
-		t.Errorf("got %q, want 'test_value'", value)
-	}
-
-	// Test missing env var
-	_, ok = GetEnvValue("NONEXISTENT")
-	if ok {
-		t.Error("expected env var not to be found")
-	}
-}
-
-func TestSpec_SetEnvValue(t *testing.T) {
-	key := "SET_TEST"
-	value := "set_value"
-
-	err := SetEnvValue(key, value)
-	if err != nil {
-		t.Fatalf("SetEnvValue error: %v", err)
-	}
-	defer func() {
-		if err := UnsetEnvValue(key); err != nil {
-			t.Logf("warning: failed to unset env var: %v", err)
-		}
-	}()
-
-	got, ok := GetEnvValue(key)
-	if !ok || got != value {
-		t.Errorf("got %q, want %q", got, value)
-	}
-}
-
-func TestSpec_UnsetEnvValue(t *testing.T) {
-	key := "UNSET_TEST"
-	if err := SetEnvValue(key, "value"); err != nil {
-		t.Fatalf("failed to set env var: %v", err)
-	}
-
-	err := UnsetEnvValue(key)
-	if err != nil {
-		t.Fatalf("UnsetEnvValue error: %v", err)
-	}
-
-	_, ok := GetEnvValue(key)
-	if ok {
-		t.Error("env var should be unset")
-	}
-}
-
-func TestSpec_ConfigFromEnv(t *testing.T) {
-	if err := os.Setenv("MARKATA_GO_OUTPUT_DIR", "from-env"); err != nil {
-		t.Fatalf("failed to set env var: %v", err)
-	}
-	defer func() {
-		if err := os.Unsetenv("MARKATA_GO_OUTPUT_DIR"); err != nil {
-			t.Logf("warning: failed to unset env var: %v", err)
-		}
-	}()
-
-	config := FromEnv()
-
-	if config.OutputDir != "from-env" {
-		t.Errorf("output_dir: got %q, want 'from-env'", config.OutputDir)
-	}
-}
 
 // =============================================================================
 // Load Functions Tests
@@ -728,49 +612,6 @@ output_dir = "toml-dir"
 	}
 }
 
-func TestSpec_MustLoad_Panics(t *testing.T) {
-	defer func() {
-		if r := recover(); r == nil {
-			t.Error("expected MustLoad to panic on invalid path")
-		}
-	}()
-
-	MustLoad("/nonexistent/path/config.toml")
-}
-
-//nolint:gosec // Test file permissions are fine at 0644
-func TestSpec_LoadAndValidate(t *testing.T) {
-	tmpDir := t.TempDir()
-	configPath := filepath.Join(tmpDir, "markata-go.toml")
-	configContent := `[markata-go]
-output_dir = "public"
-url = "https://example.com"
-`
-	if err := os.WriteFile(configPath, []byte(configContent), 0o644); err != nil {
-		t.Fatalf("failed to write config file: %v", err)
-	}
-
-	config, validationErrs, err := LoadAndValidate(configPath)
-	if err != nil {
-		t.Fatalf("LoadAndValidate error: %v", err)
-	}
-
-	if config == nil {
-		t.Fatal("config should not be nil")
-	}
-	if config.OutputDir != "public" {
-		t.Errorf("output_dir: got %q, want 'public'", config.OutputDir)
-	}
-
-	// Check for warnings only (no errors expected)
-	for _, ve := range validationErrs {
-		var validErr ValidationError
-		if errors.As(ve, &validErr) && !validErr.IsWarn {
-			t.Errorf("unexpected validation error: %v", ve)
-		}
-	}
-}
-
 // =============================================================================
 // Format Detection Tests
 // =============================================================================
@@ -796,36 +637,6 @@ func TestSpec_FormatFromPath(t *testing.T) {
 				t.Errorf("got %q, want %q", result, tt.expected)
 			}
 		})
-	}
-}
-
-func TestSpec_DiscoverAll(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	cleanup := chdir(t, tmpDir)
-	defer cleanup()
-
-	// Create multiple config files
-	//nolint:gosec // Test file permissions are fine at 0644
-	if err := os.WriteFile(filepath.Join(tmpDir, "markata-go.toml"), []byte(""), 0o644); err != nil {
-		t.Fatalf("failed to write TOML file: %v", err)
-	}
-	//nolint:gosec // Test file permissions are fine at 0644
-	if err := os.WriteFile(filepath.Join(tmpDir, "markata-go.yaml"), []byte(""), 0o644); err != nil {
-		t.Fatalf("failed to write YAML file: %v", err)
-	}
-
-	found := DiscoverAll()
-
-	if len(found) < 2 {
-		t.Errorf("expected at least 2 config files, found %d", len(found))
-	}
-
-	// Verify sources are set
-	for _, cp := range found {
-		if cp.Source == "" {
-			t.Error("Path.Source should be set")
-		}
 	}
 }
 

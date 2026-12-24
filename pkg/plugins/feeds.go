@@ -146,28 +146,6 @@ func hasFeedLimitOffset(fc *models.FeedConfig) bool {
 	return fc != nil && (fc.Offset > 0 || fc.Limit > 0)
 }
 
-func recordFeedSelection(m *lifecycle.Manager, feedName string, selected []*models.Post, filterExpr string, includePrivate bool) {
-	if m == nil {
-		return
-	}
-	recordFeedSelectionForPosts(m, feedName, m.Posts(), selected, selected, filterExpr, includePrivate, 0, 0)
-}
-
-func recordFeedSelectionForPosts(
-	m *lifecycle.Manager,
-	feedName string,
-	considered, matched, selected []*models.Post,
-	filterExpr string,
-	includePrivate bool,
-	offset, limit int,
-) {
-	if m == nil || m.ContentLedger() == nil {
-		return
-	}
-	recorder := newFeedSelectionRecorder(m.ContentLedger(), considered)
-	recorder.record(feedName, recorder.sources, matched, selected, filterExpr, includePrivate, offset, limit)
-}
-
 // Prepared per occurrence, not per pointer or path. These flags are valid only
 // during the synchronous Collect hook; every invocation refreshes them.
 type feedSelectionSource struct {
@@ -496,36 +474,6 @@ func getFeedDefaults(config *lifecycle.Config) models.FeedDefaults {
 	}
 
 	return models.NewFeedDefaults()
-}
-
-// filterPosts applies a filter expression to posts.
-// If includePrivate is false, private posts are excluded before filtering.
-func filterPosts(posts []*models.Post, filterExpr string, includePrivate bool) ([]*models.Post, error) {
-	// First, filter out private posts if includePrivate is false
-	var candidatePosts []*models.Post
-	if includePrivate {
-		candidatePosts = posts
-	} else {
-		for _, post := range posts {
-			if !post.Private {
-				candidatePosts = append(candidatePosts, post)
-			}
-		}
-	}
-
-	if filterExpr == "" {
-		// Return a copy of all candidate posts
-		result := make([]*models.Post, len(candidatePosts))
-		copy(result, candidatePosts)
-		return result, nil
-	}
-
-	f, err := filter.Parse(filterExpr)
-	if err != nil {
-		return nil, fmt.Errorf("invalid filter expression: %w", err)
-	}
-
-	return f.MatchAll(candidatePosts), nil
 }
 
 func cloneFeedPosts(posts []*models.Post) []*models.Post {

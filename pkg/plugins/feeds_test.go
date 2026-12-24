@@ -1002,7 +1002,7 @@ func TestFilterPosts(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result, err := filterPosts(posts, tt.filter, false)
+			result, err := newFeedFilterCache(posts).FilterPosts(tt.filter, false)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("error = %v, wantErr = %v", err, tt.wantErr)
 				return
@@ -1066,7 +1066,7 @@ func TestFilterPosts_IncludePrivate(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result, err := filterPosts(posts, tt.filter, tt.includePrivate)
+			result, err := newFeedFilterCache(posts).FilterPosts(tt.filter, tt.includePrivate)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}

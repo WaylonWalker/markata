@@ -13,7 +13,6 @@ import (
 	"io"
 	"math"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -508,118 +507,11 @@ func digest(domain, data []byte) string {
 }
 
 func canonicalJSON(value any) ([]byte, error) {
-	_ = writeCanonical
 	b, err := json.Marshal(value)
 	if err != nil {
 		return nil, err
 	}
 	return jsoncanonicalizer.Transform(b)
-}
-
-//nolint:gocyclo // Compatibility encoder mirrors JSON's type dispatch.
-func writeCanonical(out *bytes.Buffer, value any) error { // retained for compatibility with package tests
-	switch value := value.(type) {
-	case nil:
-		out.WriteString("null")
-	case string:
-		if !utf8.ValidString(value) {
-			return errors.New("invalid UTF-8 string")
-		}
-		b, err := json.Marshal(value)
-		if err != nil {
-			return err
-		}
-		out.Write(b)
-	case bool:
-		if value {
-			out.WriteString("true")
-		} else {
-			out.WriteString("false")
-		}
-	case int:
-		out.WriteString(strconv.Itoa(value))
-	case int64:
-		out.WriteString(strconv.FormatInt(value, 10))
-	case float64:
-		if !math.IsNaN(value) && !math.IsInf(value, 0) {
-			out.WriteString(strconv.FormatFloat(value, 'f', -1, 64))
-		} else {
-			return errors.New("non-finite number")
-		}
-	case []string:
-		out.WriteByte('[')
-		for i, item := range value {
-			if i > 0 {
-				out.WriteByte(',')
-			}
-			if err := writeCanonical(out, item); err != nil {
-				return err
-			}
-		}
-		out.WriteByte(']')
-	case []Asset:
-		return writeStruct(out, value)
-	case []Pass:
-		return writeStruct(out, value)
-	case []FontAsset:
-		return writeStruct(out, value)
-	case []any:
-		out.WriteByte('[')
-		for i, item := range value {
-			if i > 0 {
-				out.WriteByte(',')
-			}
-			if err := writeCanonical(out, item); err != nil {
-				return err
-			}
-		}
-		out.WriteByte(']')
-	case map[string]any:
-		keys := make([]string, 0, len(value))
-		for key := range value {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		out.WriteByte('{')
-		for i, key := range keys {
-			if i > 0 {
-				out.WriteByte(',')
-			}
-			b, err := json.Marshal(key)
-			if err != nil {
-				return err
-			}
-			out.Write(b)
-			out.WriteByte(':')
-			if err := writeCanonical(out, value[key]); err != nil {
-				return err
-			}
-		}
-		out.WriteByte('}')
-	default:
-		b, err := json.Marshal(value)
-		if err != nil {
-			return err
-		}
-		var generic any
-		if err := json.Unmarshal(b, &generic); err != nil {
-			return err
-		}
-		return writeCanonical(out, generic)
-	}
-	return nil
-}
-
-func writeStruct(out *bytes.Buffer, value any) error {
-	b, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	var generic any
-	if err := decodeStrict(b, &generic); err != nil {
-		return err
-	}
-	return writeCanonical(out, generic)
 }
 
 func decodeStrict(data []byte, target any) error {

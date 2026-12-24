@@ -158,6 +158,31 @@ Each release includes:
 | `checksums.txt.sig` | Cosign signature |
 | `markata-go_*_{os}_{arch}.tar.gz.sbom.json` | SBOM in SPDX format |
 
+### Packed Embedded Assets
+
+Release binaries MUST be built with `-trimpath`, `-ldflags "-s -w ..."`, and
+the `markata_packedassets` build tag. Before building, the release pipeline
+MUST run `go run ./internal/assetpack/cmd/assetpack`, which writes one
+compressed `*.assetpack.zip` archive per large embedded asset tree (default
+theme, Excalidraw, workbench web, Pierre diffs, Kubernetes lab assets,
+standalone icons, bundled agent skill, built-in palettes).
+
+- Archives are generated and gitignored. Their file lists come from the
+  untagged build's `go list` EmbedFiles, so a packed build embeds exactly the
+  files the plain `//go:embed` directives would.
+- Archives are deterministic: identical sources produce identical bytes.
+- Builds without the tag (`go build`, `go test`, `go install`) embed the trees
+  directly and need no generated files.
+- Packed and plain builds MUST be behaviorally identical. The packed file system
+  (`internal/assetpack`) mirrors `embed.FS`: the same paths, sorted directory
+  listings, file mode 0444, directory mode `fs.ModeDir|0555`, zero modification
+  times, and seekable files for `net/http`. Files decompress on first read and
+  stay cached in memory.
+- `go run ./internal/assetpack/cmd/assetpack -check` MUST fail when an archive
+  is missing or stale. The package tests fail when an archive on disk is stale.
+
+Packing reduces the linux/amd64 release binary by about 17 MB (about 20%).
+
 ## Installation Methods
 
 ### Supported Installers
@@ -192,6 +217,9 @@ go build -ldflags "-s -w \
   -X github.com/WaylonWalker/markata/cmd/markata-go/cmd.Commit=$(git rev-parse --short HEAD) \
   -X github.com/WaylonWalker/markata/cmd/markata-go/cmd.Date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   -o markata-go ./cmd/markata-go
+
+# Release-sized binary (packed assets, -trimpath), as GoReleaser builds it
+just build-release
 ```
 
 ### Snapshot Builds

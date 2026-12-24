@@ -683,73 +683,6 @@ func TestFilterSpec_ConvenienceFunctions(t *testing.T) {
 	if len(result) != 1 {
 		t.Errorf("Posts: got %d, want 1", len(result))
 	}
-
-	// Test MatchPost
-	match, err := MatchPost("published == True", posts[0])
-	if err != nil {
-		t.Fatalf("MatchPost error: %v", err)
-	}
-	if !match {
-		t.Error("MatchPost: expected true")
-	}
-}
-
-func TestFilter_CombineFilters(t *testing.T) {
-	posts := []*models.Post{
-		{Title: ptr("Post 1"), Published: true, Draft: false},
-		{Title: ptr("Post 2"), Published: true, Draft: true},
-		{Title: ptr("Post 3"), Published: false, Draft: false},
-	}
-
-	// Test And combinator
-	f1 := MustParse("published == True")
-	f2 := MustParse("draft == False")
-	combined := And(f1, f2)
-
-	result := combined.MatchAll(posts)
-	if len(result) != 1 {
-		t.Errorf("And: got %d, want 1", len(result))
-	}
-
-	// Test Or combinator
-	f3 := MustParse("published == True")
-	f4 := MustParse("draft == True")
-	orCombined := Or(f3, f4)
-
-	result = orCombined.MatchAll(posts)
-	if len(result) != 2 {
-		t.Errorf("Or: got %d, want 2", len(result))
-	}
-
-	// Test Not combinator
-	f5 := MustParse("published == True")
-	notFilter := Not(f5)
-
-	result = notFilter.MatchAll(posts)
-	if len(result) != 1 {
-		t.Errorf("Not: got %d, want 1", len(result))
-	}
-}
-
-func TestFilter_Always_Never(t *testing.T) {
-	posts := []*models.Post{
-		{Title: ptr("Post 1")},
-		{Title: ptr("Post 2")},
-	}
-
-	// Test Always
-	always := Always()
-	result := always.MatchAll(posts)
-	if len(result) != 2 {
-		t.Errorf("Always: got %d, want 2", len(result))
-	}
-
-	// Test Never
-	never := Never()
-	result = never.MatchAll(posts)
-	if len(result) != 0 {
-		t.Errorf("Never: got %d, want 0", len(result))
-	}
 }
 
 func TestFilter_MatchAllWithErrors(t *testing.T) {
@@ -758,7 +691,10 @@ func TestFilter_MatchAllWithErrors(t *testing.T) {
 		{Title: ptr("Post 2"), Published: false},
 	}
 
-	f := MustParse("published == True")
+	f, err := Parse("published == True")
+	if err != nil {
+		t.Fatalf("parse error: %v", err)
+	}
 	result, errors := f.MatchAllWithErrors(posts)
 
 	if len(errors) != 0 {

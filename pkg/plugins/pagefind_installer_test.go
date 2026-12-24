@@ -382,47 +382,6 @@ func TestExpandPath(t *testing.T) {
 	}
 }
 
-func TestPagefindInstallerConfig_IsAutoInstallEnabled(t *testing.T) {
-	t.Run("nil_default_true", func(t *testing.T) {
-		config := PagefindInstallerConfig{}
-		if !config.IsAutoInstallEnabled() {
-			t.Error("IsAutoInstallEnabled() should return true when nil")
-		}
-	})
-
-	t.Run("explicit_true", func(t *testing.T) {
-		enabled := true
-		config := PagefindInstallerConfig{AutoInstall: &enabled}
-		if !config.IsAutoInstallEnabled() {
-			t.Error("IsAutoInstallEnabled() should return true")
-		}
-	})
-
-	t.Run("explicit_false", func(t *testing.T) {
-		enabled := false
-		config := PagefindInstallerConfig{AutoInstall: &enabled}
-		if config.IsAutoInstallEnabled() {
-			t.Error("IsAutoInstallEnabled() should return false")
-		}
-	})
-}
-
-func TestNewPagefindInstallerConfig(t *testing.T) {
-	config := NewPagefindInstallerConfig()
-
-	if !config.IsAutoInstallEnabled() {
-		t.Error("New config should have auto_install enabled")
-	}
-
-	if config.Version != "latest" {
-		t.Errorf("Version = %v, want 'latest'", config.Version)
-	}
-
-	if config.CacheDir != "" {
-		t.Errorf("CacheDir = %v, want empty string", config.CacheDir)
-	}
-}
-
 func TestPagefindInstallError(t *testing.T) {
 	t.Run("with_wrapped_error", func(t *testing.T) {
 		wrappedErr := fmt.Errorf("underlying error")

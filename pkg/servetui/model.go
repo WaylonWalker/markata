@@ -988,15 +988,6 @@ func truncate(s string, width int) string {
 	return out.String() + "…"
 }
 
-// Run starts the terminal client and stops its runtime subscription on exit.
-func Run(ctx context.Context, runtime interface {
-	Snapshot() servecontrol.Snapshot
-	Subscribe() (<-chan servecontrol.Snapshot, func())
-	Trigger(servecontrol.ActionRequest) error
-}, palette *palettes.Palette, paletteUpdates ...<-chan *palettes.Palette) error {
-	return RunWithSourceRoot(ctx, runtime, palette, "", paletteUpdates...)
-}
-
 // RunWithSourceRoot starts the terminal client with source paths resolved from
 // the configured content directory.
 func RunWithSourceRoot(ctx context.Context, runtime interface {

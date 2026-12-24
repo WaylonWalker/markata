@@ -3,7 +3,6 @@ package config
 import (
 	"bufio"
 	"os"
-	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -358,93 +357,6 @@ func parseStringList(s string) []string {
 		}
 	}
 	return result
-}
-
-// GetEnvValue prefers a canonical MARKATA_* variable over its legacy
-// MARKATA_GO_* alias, retaining the old lookup as a fallback.
-func GetEnvValue(key string) (string, bool) {
-	key = strings.ToUpper(key)
-	if value, ok := os.LookupEnv(canonicalEnvPrefix + key); ok {
-		return value, true
-	}
-	return os.LookupEnv(envPrefix + key)
-}
-
-// SetEnvValue sets an environment variable with the MARKATA_GO_ prefix.
-// This is primarily useful for testing.
-func SetEnvValue(key, value string) error {
-	return os.Setenv(envPrefix+strings.ToUpper(key), value)
-}
-
-// UnsetEnvValue unsets an environment variable with the MARKATA_GO_ prefix.
-// This is primarily useful for testing.
-func UnsetEnvValue(key string) error {
-	return os.Unsetenv(envPrefix + strings.ToUpper(key))
-}
-
-// FromEnv creates a Config entirely from environment variables.
-// This is useful when no config file is available.
-func FromEnv() *models.Config {
-	config := DefaultConfig()
-	_ = ApplyEnvOverrides(config) //nolint:errcheck // Best-effort env override
-	return config
-}
-
-// StructToEnvKeys returns a map of environment variable keys for a struct.
-// This is useful for documentation and debugging.
-func StructToEnvKeys(prefix string, v interface{}) map[string]string {
-	result := make(map[string]string)
-	structToEnvKeysRecursive(prefix, reflect.TypeOf(v), result)
-	return result
-}
-
-func structToEnvKeysRecursive(prefix string, t reflect.Type, result map[string]string) {
-	if t.Kind() == reflect.Ptr {
-		t = t.Elem()
-	}
-	if t.Kind() != reflect.Struct {
-		return
-	}
-
-	for i := 0; i < t.NumField(); i++ {
-		field := t.Field(i)
-
-		// Skip unexported fields
-		if !field.IsExported() {
-			continue
-		}
-
-		// Get the field name for the environment variable
-		name := field.Name
-		if tag := field.Tag.Get("json"); tag != "" {
-			parts := strings.Split(tag, ",")
-			if parts[0] != "" && parts[0] != "-" {
-				name = parts[0]
-			}
-		}
-
-		envKey := prefix + strings.ToUpper(name)
-
-		fieldType := field.Type
-		if fieldType.Kind() == reflect.Ptr {
-			fieldType = fieldType.Elem()
-		}
-
-		switch fieldType.Kind() {
-		case reflect.Struct:
-			structToEnvKeysRecursive(envKey+"_", fieldType, result)
-		case reflect.Slice:
-			result[envKey] = "comma-separated list"
-		case reflect.Bool:
-			result[envKey] = "true/false/1/0/yes/no"
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			result[envKey] = "integer"
-		case reflect.String:
-			result[envKey] = "string"
-		default:
-			// Other types (uint, float, complex, etc.) are not currently supported for env vars
-		}
-	}
 }
 
 // LoadDotEnv loads environment variables from a .env file in the current directory.

@@ -50,6 +50,15 @@ go run ./scripts/rendering-contract --check
 git rev-parse HEAD
 ```
 
+Release binaries embed compressed asset archives. GoReleaser and the Docker
+image run `go run ./internal/assetpack/cmd/assetpack` and then build with
+`-trimpath -tags markata_packedassets`, which makes the binary about 20%
+smaller with identical behavior. To build the same binary locally, run
+`just build-release`. Plain `go build` and `go install` still work without the
+generated `*.assetpack.zip` files. If you generate the archives and then edit
+an embedded asset, rerun the packer: `go test ./internal/assetpack/...` fails
+on stale archives.
+
 After *all* checks pass, an authorized maintainer creates and pushes an **annotated** version tag:
 
 ```bash

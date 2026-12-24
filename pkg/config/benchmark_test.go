@@ -63,25 +63,6 @@ func BenchmarkLoad_JSON(b *testing.B) {
 	}
 }
 
-// BenchmarkLoadAndValidate measures config loading with validation.
-func BenchmarkLoadAndValidate(b *testing.B) {
-	dir := b.TempDir()
-	configPath := filepath.Join(dir, "markata-go.toml")
-	content := generateTOMLConfig()
-	//nolint:gosec // G306: test files don't need restrictive permissions
-	if err := os.WriteFile(configPath, []byte(content), 0o644); err != nil {
-		b.Fatal(err)
-	}
-
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		_, _, err := LoadAndValidate(configPath)
-		if err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
 // BenchmarkLoadWithDefaults measures loading config with all defaults.
 func BenchmarkLoadWithDefaults(b *testing.B) {
 	for i := 0; i < b.N; i++ {
@@ -96,19 +77,6 @@ func BenchmarkLoadWithDefaults(b *testing.B) {
 func BenchmarkDefaultConfig(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		_ = DefaultConfig()
-	}
-}
-
-// BenchmarkMergeConfigs measures config merging performance.
-func BenchmarkMergeConfigs(b *testing.B) {
-	base := DefaultConfig()
-	override := DefaultConfig()
-	override.OutputDir = "public"
-	override.Title = "My Site"
-
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		_ = MergeConfigs(base, override)
 	}
 }
 

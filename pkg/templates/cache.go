@@ -73,13 +73,6 @@ func (c *PostMapCache) Invalidate(p *models.Post) {
 	delete(c.cache, p)
 }
 
-// Size returns the number of cached entries.
-func (c *PostMapCache) Size() int {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return len(c.cache)
-}
-
 // ClearPostMapCache clears the global post map cache.
 // This should be called at the start of each build to ensure fresh data.
 func ClearPostMapCache() {
@@ -89,11 +82,6 @@ func ClearPostMapCache() {
 // InvalidatePost removes a specific post from the global cache.
 func InvalidatePost(p *models.Post) {
 	globalPostMapCache.Invalidate(p)
-}
-
-// PostMapCacheSize returns the size of the global cache.
-func PostMapCacheSize() int {
-	return globalPostMapCache.Size()
 }
 
 // ConfigMapCache provides thread-safe caching for config-to-map conversions.

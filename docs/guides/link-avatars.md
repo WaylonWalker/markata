@@ -109,12 +109,14 @@ Template placeholders:
 
 Exclude specific links from getting avatars. Links that wrap images are always skipped.
 
+Links to your own machine are also always skipped, so you do not need to list them: `localhost` and its subdomains (such as `app.localhost`), loopback addresses (`127.0.0.1`, `::1`), and `0.0.0.0`. Favicon services cannot reach these hosts, so an icon request would always fail and show an error in the browser console. A link such as `[http://localhost:8000](http://localhost:8000)` in a tutorial renders without an avatar.
+
 ```toml
 [markata-go.link_avatars]
 enabled = true
 
 # Skip links to these domains
-ignore_domains = ["localhost", "127.0.0.1", "example.com"]
+ignore_domains = ["example.com"]
 
 # Skip links to these exact origins
 ignore_origins = ["https://internal.example.com"]
@@ -138,7 +140,7 @@ selector = "article a[href^='http']"  # Only article links
 service = "google"
 size = 14
 position = "after"
-ignore_domains = ["localhost", "127.0.0.1"]
+ignore_domains = ["example.com"]
 ignore_classes = ["no-avatar"]
 ignore_selectors = ["nav a", ".sidebar a"]
 ```

@@ -135,8 +135,16 @@ reset to isometric. Use **Home** to restore the isometric view; the stage
 overlay provides **Fit**, **Full screen**, and **Close**. Choose a mouse layout
 below the viewer and expand **Help** to see its chords and the active chord.
 The site build and editor preview use the same rendering. Dropper must allow
-the page origin through CORS. Local STL files and files on untrusted hosts stay
-unchanged.
+the page origin through CORS. For published local models use
+`![Part](/assets/models/part.stl)` with the file under the configured static
+assets directory. Relative URLs follow browser URL resolution. Direct HTTP(S)
+STL links use CORS without cross-origin credentials and do not request a
+Dropper poster. Go workspace preview reads contained STL assets (up to 64 MiB)
+through the authenticated parent editor. Root-relative URLs work without a
+known page slug; page-relative URLs require an active post with a known slug.
+STL is the only enabled model format. Do not use or promise 3MF, G-code, STEP,
+OBJ, or glTF viewers until the viewer adapter registry enables them; those
+images stay ordinary images.
 
 ## Native Markdown tabs
 
@@ -241,7 +249,9 @@ NAS + ZFS
 Other sizes are `data-size="sm"` and the default icon size. These CSS-only
 containers retain readable content without JS, stack on narrow widths and
 inherit the active theme. Markdown container closers must be bare colon lines
-that match their corresponding opening length; use blank lines before closers.
+that match their corresponding opening length. A closer closes the nearest
+open container with the same colon count; blank lines around fences are
+optional, and a `:::` line inside a code fence never closes a container.
 
 ## Distinguish icon shortcodes from component libraries
 
