@@ -14,7 +14,7 @@
 
 {% block head %}
 {{ block.Super() }}
-<link rel="canonical" href="{{ config.url }}{{ post.href }}">
+{# Canonical and social tags come from base.html's seo_meta block. #}
 <link rel="stylesheet" href="{% with reveal_css=config.Extra.asset_urls|getitem:'revealjs-css' %}{% if reveal_css %}{{ reveal_css }}{% else %}https://cdn.jsdelivr.net/npm/reveal.js@5/dist/reveal.css{% endif %}{% endwith %}">
 <style>
   body.slides-page {

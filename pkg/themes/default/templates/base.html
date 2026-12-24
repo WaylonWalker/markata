@@ -5,6 +5,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="view-transition" content="same-origin">
+  {# Static browser chrome color per scheme; js/theme-color.js only corrects it for a visitor's own choice. #}
+  {% if config.Extra.palette_light_background or config.Extra.palette_dark_background %}
+  {% if config.Extra.palette_light_background %}<meta name="theme-color" media="(prefers-color-scheme: light)" content="{{ config.Extra.palette_light_background }}">{% endif %}
+  {% if config.Extra.palette_dark_background %}<meta name="theme-color" media="(prefers-color-scheme: dark)" content="{{ config.Extra.palette_dark_background }}">{% endif %}
+  <meta name="theme-color" content="{% if config.theme.fallback_mode == "light" %}{{ config.Extra.palette_light_background | default:config.Extra.palette_dark_background }}{% else %}{{ config.Extra.palette_dark_background | default:config.Extra.palette_light_background }}{% endif %}">
+  {% endif %}
   {# Optional comparison lane: native full-document navigation with no SPA interception. #}
   {% if config.view_transitions.native and config.view_transitions.enabled | default:true %}
   <style>
@@ -22,6 +28,10 @@
   <title>{% block title %}{{ config.title | default:'My Site' }}{% endblock %}</title>
   <meta name="description" content="{% block description %}{{ config.description | default:'' }}{% endblock %}">
   {% endblock %}
+  {# Canonical, Open Graph, Twitter and JSON-LD tags for every template that #}
+  {# renders one post: post.html and each layouts/*.html template. Templates #}
+  {# with their own page-level tags override this block (spec/spec/TEMPLATES.md). #}
+  {% block seo_meta %}{% if post.href and not feed %}{% include "partials/seo-meta.html" %}{% endif %}{% endblock %}
 
   {% block head %}
   <script>
@@ -109,6 +119,11 @@
 
   <!-- Palette Switcher CSS (when enabled) -->
   {% include "partials/palette-switcher-styles.html" %}
+
+  {# Horizontally scrolling code blocks, tables and diagrams become keyboard-focusable regions. #}
+  {% if needs_code_css or feed or post.private or (body and ('<pre' in body or '<table' in body or 'class="mermaid' in body)) %}
+  <script src="{{ 'js/scroll-regions.js' | theme_asset_hashed }}" defer></script>
+  {% endif %}
 
   <!-- Search CSS: closed interaction surface, do not block initial paint -->
   {% if config.search.enabled %}

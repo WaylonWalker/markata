@@ -7,6 +7,9 @@
 {% block title %}{{ config.title | default:'My Site' }}{% endblock %}
 {% block description %}{{ post.description | default:config.description | default:'' }}{% endblock %}
 
+{# The homepage emits its own WebSite tags below instead of the per-post ones. #}
+{% block seo_meta %}{% endblock %}
+
 {% block meta %}
 {{ block.Super() }}
 {% include "partials/content-assets.html" %}

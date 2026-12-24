@@ -50,6 +50,13 @@ That partial loads the table sorter and `md-table` search, the 3D model viewer,
 and Kubernetes lab assets only when the body uses them. Without it, those
 components render but stay inert.
 
+Do not copy canonical, Open Graph, Twitter or JSON-LD tags into a layout or
+post override: `base.html` emits them once through its `seo_meta` block
+(`partials/seo-meta.html`). Override `{% block seo_meta %}` only for a page
+type that needs different tags. Give any custom button that does nothing
+without JavaScript a `data-requires-js` attribute so the theme hides it for
+no-JS visitors and in print.
+
 ## Go editor companion fragments
 
 For site-aware unsaved post previews, add

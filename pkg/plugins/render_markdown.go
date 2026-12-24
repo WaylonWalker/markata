@@ -165,6 +165,8 @@ func createMarkdownRenderer(chromaTheme string, lineNumbers bool, extConfig Mark
 		extension.Strikethrough,
 		extension.Linkify,
 		extension.TaskList,
+		// Task checkboxes named by their item text (axe "label")
+		&accessibleTaskListExtension{},
 		// Syntax highlighting with chroma
 		highlighting.NewHighlighting(highlightOpts...),
 		// Custom admonition extension

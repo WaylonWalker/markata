@@ -195,6 +195,28 @@ The foundation template that others extend:
 </html>
 ```
 
+### SEO and social metadata
+
+`base.html` has a top-level `seo_meta` block right after `meta`. When the page
+renders one post (`post.href` is set and there is no `feed`), it includes
+`partials/seo-meta.html`: the canonical link, alternate-format links, the
+post's JSON-LD, Open Graph and Twitter tags from `structured_data`, and the
+Pagefind image. `post.html` and every `layouts/*.html` template (docs, landing,
+blog, bare) therefore emit the same tags exactly once, and `slides.html` gets
+them too. A template with its own page-level tags overrides the block:
+`home.html` empties it, and feed templates (`feed.html`,
+`feed-photo-grid.html`) include `partials/feed-seo-meta.html`.
+
+When `structured_data` did not run, the partial falls back to basic Open Graph
+tags. Its `og:image` MUST be an image: `social_image`, `image`, `cover_image`,
+then `seo.default_image`, made absolute with `config.url`; with none of them
+the tag is omitted. It MUST NOT point at the HTML `og/` card page.
+
+Paginated feeds name each page: page N > 1 appends " – Page N" to the title,
+`og:title`, `twitter:title` and the JSON-LD `name`, and " (Page N)" to the
+description tags. The canonical link, `og:url` and the JSON-LD `url` point at
+`/<slug>/page/N/`, never at page 1.
+
 ---
 
 ## Post Template

@@ -485,6 +485,38 @@ the browser decrypts it. The reveal.js `slides.html` template does not use the
 partial. Checklists, tabs, roads, and code controls load from `base.html`, so
 they work in any template that extends it.
 
+### SEO and social tags come from `base.html`
+
+Any template that extends `base.html` and renders one post gets the canonical
+link, Open Graph and Twitter tags, and JSON-LD from the `seo_meta` block. You
+do not need to copy them into a custom layout, and you should not: the tags
+would appear twice. The block uses `partials/seo-meta.html`.
+
+To write your own tags for a page type, override the block:
+
+```html
+{% block seo_meta %}
+<link rel="canonical" href="{{ config.url }}{{ post.href }}">
+<meta property="og:title" content="{{ post.title_text }}">
+{% endblock %}
+```
+
+Use `{% block seo_meta %}{% endblock %}` to emit none. Feed templates include
+`partials/feed-seo-meta.html`, which gives page 2 and later pages their own
+URL, a "Page N" title, and a matching JSON-LD `url`.
+
+### Controls that need JavaScript
+
+Mark a button that does nothing without JavaScript with `data-requires-js`:
+
+```html
+<button type="button" class="copy-button" data-requires-js>Copy</button>
+```
+
+The theme hides it for visitors without JavaScript and when the page is
+printed. Visitors with JavaScript see it from the first frame, with no layout
+shift.
+
 ---
 
 ## Including Partials

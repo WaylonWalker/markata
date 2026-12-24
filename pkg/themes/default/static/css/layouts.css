@@ -417,13 +417,24 @@
   border-bottom: 1px solid var(--color-border);
 }
 
+/* Transparent describes the backing, not the flow. The header stays in
+   normal flow: an absolutely positioned header covered the hero on phones,
+   where the header wraps to three rows, and search.css used to force it
+   back into flow after first paint (a 52px layout shift). */
 .site-header--transparent {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
+  position: relative;
   background: transparent;
   border-bottom: none;
+}
+
+/* A transparent header that is also sticky (the landing default) stays in
+   flow and sticks, as header_sticky documents. A translucent backing keeps
+   scrolled content readable beneath it. */
+.site-header--transparent.site-header--sticky {
+  position: sticky;
+  background: color-mix(in srgb, var(--color-background) 90%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
 }
 
 .site-header--transparent .site-title,
@@ -596,7 +607,9 @@
 
 .btn--primary {
   background-color: var(--color-primary);
-  color: white;
+  /* Palettes publish a readable label color for their accent; white on a
+     light accent fell to 1.9:1 in dark mode. */
+  color: var(--color-on-primary, white);
   border-color: var(--color-primary);
 }
 

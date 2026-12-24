@@ -316,7 +316,6 @@
         if (label) link.dataset.hoverDescription = label;
       }
       link.classList.add("road-point");
-      link.setAttribute("role", "listitem");
       link.textContent = "";
       if (r.git) {
         link.style.setProperty("--branch-color", r.git.lanes[i].color);
@@ -336,14 +335,23 @@
       t.textContent = title;
       card.appendChild(t);
       link.append(dot, card);
-      inner.appendChild(link);
+      // A link may not take role=listitem (ARIA in HTML), so each stop is a
+      // listitem wrapper. It uses display: contents, which keeps the link
+      // positioned against .road-inner.
+      const stop = document.createElement("span");
+      stop.className = "road-stop";
+      stop.setAttribute("role", "listitem");
+      stop.appendChild(link);
+      inner.appendChild(stop);
       return { el: link };
     });
 
     r.fixed = progressMode(root, r.points.length);
     list.remove();
     root.appendChild(inner);
-    root.setAttribute("role", "list");
+    // The list role sits on .road-inner, whose other children (the path and
+    // marker) are aria-hidden, so it owns only listitem children.
+    inner.setAttribute("role", "list");
     return r;
   };
 

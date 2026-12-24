@@ -2,6 +2,9 @@
 <script>
   (function() {
     var root = document.documentElement;
+    // CSS reveals controls that need JavaScript (html.js [data-requires-js]).
+    // Set before first paint so those controls take their space immediately.
+    root.classList.add('js');
     var fallbackSize = root.dataset.textSize || 'large';
     var allowed = { small: true, medium: true, large: true, 'x-large': true };
     var size = allowed[fallbackSize] ? fallbackSize : 'large';
@@ -24,7 +27,21 @@
     var fallbackMode = '{% if config.theme.fallback_mode == "light" %}light{% else %}dark{% endif %}';
     window.__markataThemeFallbackMode = fallbackMode;
 
-    var mode = fallbackMode;
+    // Color mode order: the visitor's stored choice, then the operating
+    // system preference, then theme.fallback_mode (spec/spec/THEMES.md).
+    function systemMode() {
+      try {
+        if (!window.matchMedia) return '';
+        if (window.matchMedia('(prefers-color-scheme: light)').matches) return 'light';
+        if (window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
+      } catch (_) {
+        // matchMedia can be unavailable in embedded or very old browsers.
+      }
+      return '';
+    }
+    window.__markataSystemColorMode = systemMode;
+
+    var mode = '';
     var picked = '';
     var aesthetic = '';
     var fontpack = '';
@@ -33,6 +50,11 @@
       if (stored === 'light' || stored === 'dark') {
         mode = stored;
       }
+    } catch (_) {
+      // ignore storage access failures
+    }
+    if (!mode) mode = systemMode() || fallbackMode;
+    try {
       {% if config.theme.switcher.enabled %}
       // Restore the visitor's theme picker choice before any CSS paints.
       picked = localStorage.getItem('theme-palette-' + mode) || '';

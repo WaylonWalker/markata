@@ -981,11 +981,20 @@ Layout system uses CSS custom properties for easy theming:
   position: sticky;
 }
 
+/* Transparent is the backing only. The header stays in normal flow: an
+   absolute header covered the hero on phones, and search.css used to force
+   it back into flow after first paint (a 52px layout shift). A transparent
+   header that is also sticky sticks, with a translucent backing. */
 .layout-header--transparent {
   background: transparent;
   border-bottom: none;
-  position: absolute;
-  width: 100%;
+  position: relative;
+}
+
+.layout-header--transparent.layout-header--sticky {
+  position: sticky;
+  background: color-mix(in srgb, var(--color-background) 90%, transparent);
+  backdrop-filter: blur(8px);
 }
 
 /* Sidebar */

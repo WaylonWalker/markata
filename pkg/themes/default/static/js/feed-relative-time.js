@@ -40,10 +40,19 @@
           el.removeAttribute('title');
         }
         el.tabIndex = 0;
+        // Keep the exact date as an invisible sizer stacked under the label
+        // (CSS grid in main.css), so a shorter "3d ago" never changes the
+        // box width and nothing on the meta line shifts.
+        const sizer = document.createElement('span');
+        sizer.setAttribute('aria-hidden', 'true');
+        sizer.textContent = el.textContent;
+        const text = document.createElement('span');
+        el.replaceChildren(sizer, text);
       }
       const delta = now - stamp;
       const label = relative(delta, precision, original.get(el));
-      if (el.textContent !== label) el.textContent = label;
+      const text = el.lastElementChild;
+      if (text && text.textContent !== label) text.textContent = label;
       if (delta < 0) next = Math.min(next, -delta);
       else if (delta < 30 * day) {
         const unit = delta < 60000 && precision === 'second' ? 1000 : delta < 3600000 ? 60000 : delta < day ? 3600000 : day;
