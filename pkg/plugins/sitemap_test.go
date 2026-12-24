@@ -68,13 +68,13 @@ func TestSitemapPlugin_ExcludesPrivatePosts(t *testing.T) {
 	})
 
 	siteURL := "https://example.com"
-	sitemap := plugin.buildSitemap(m, siteURL)
+	sitemap := plugin.buildPagesSitemap(m, siteURL)
 
-	// Count post URLs (excluding home page)
+	// Count post URLs (excluding home and generated index pages)
 	postURLCount := 0
 	for _, url := range sitemap.URLs {
-		if url.Loc == siteURL+"/" {
-			continue // Skip home page
+		if !sitemapTestIsPostURL(m, siteURL, url.Loc) {
+			continue
 		}
 		postURLCount++
 		// Verify private post URL is not present
@@ -135,21 +135,30 @@ func TestSitemapPlugin_ExcludesDraftAndSkipPosts(t *testing.T) {
 	})
 
 	siteURL := "https://example.com"
-	sitemap := plugin.buildSitemap(m, siteURL)
+	sitemap := plugin.buildPagesSitemap(m, siteURL)
 
-	// Count post URLs (excluding home page)
+	// Count post URLs (excluding home and generated index pages)
 	postURLCount := 0
 	for _, url := range sitemap.URLs {
-		if url.Loc == siteURL+"/" {
-			continue
+		if sitemapTestIsPostURL(m, siteURL, url.Loc) {
+			postURLCount++
 		}
-		postURLCount++
 	}
 
 	// Should only have 1 published, non-draft, non-skip, non-private post
 	if postURLCount != 1 {
 		t.Errorf("expected 1 post URL in sitemap, got %d", postURLCount)
 	}
+}
+
+// sitemapTestIsPostURL reports whether loc is the URL of one of m's posts.
+func sitemapTestIsPostURL(m *lifecycle.Manager, siteURL, loc string) bool {
+	for _, post := range m.Posts() {
+		if loc == siteURL+post.Href {
+			return true
+		}
+	}
+	return false
 }
 
 func TestSitemapPlugin_Write_GeneratesSitemapIndex(t *testing.T) {

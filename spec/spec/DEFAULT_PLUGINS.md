@@ -28,7 +28,7 @@ This document specifies all built-in plugins that ship with the static site gene
 │                                                                      │
 │  POST-RENDER                                                         │
 │    ├─ heading_anchors    Add anchor links to headings               │
-│    ├─ md_video           Convert videos and Dropper STL images      │
+│    ├─ md_video           Convert videos and 3D model images         │
 │    ├─ toc                Generate table of contents                  │
 │    ├─ link_collector     Track inlinks/outlinks between posts       │
 │    └─ feeds              Generate feed collections                   │
@@ -739,7 +739,7 @@ for post in core.filter("not skip"):
 
 **Stage:** `render` (with late priority, after `render_markdown`)
 
-**Purpose:** Convert Markdown video images to native video elements. Convert trusted Dropper STL images to posters that load an interactive browser viewer.
+**Purpose:** Convert Markdown video images to native video elements. Convert Markdown images of enabled 3D model formats (trusted Dropper URLs, published site assets, and direct HTTP(S) URLs) to widgets that load an interactive browser viewer on demand.
 
 **Configuration:**
 ```toml
@@ -786,7 +786,11 @@ preload = "none"
 13. Reverse vertical mouse drag delta to match CAD navigation conventions
 14. Show a clickable view cube with six orthographic faces and eight isometric corners
 15. Provide browser fullscreen and a viewport fallback
-16. Leave local STL files and STL URLs on untrusted hosts unchanged
+16. Convert published local model assets (root-relative or page-relative URLs)
+    and direct `http`/`https` model URLs of an enabled format to the same
+    widget, without a poster and with a `<noscript>` link to the original file
+17. Leave images of formats with no enabled adapter, and URLs with other
+    schemes, protocol-relative URLs, user info, or control characters, unchanged
 
 The poster uses `/fmt/file/{filename}.stl.webp`. The browser viewer fetches the
 source from `/file/{filename}.stl` after selection. The transform preserves
@@ -809,7 +813,7 @@ a fixed viewport fallback.
 
 **STL example output:**
 ```html
-<div class="md-3d-model" data-markata-stl-model data-model-url="https://dropper.waylonwalker.com/file/part.stl">
+<div class="md-3d-model" data-markata-stl-model data-markata-model data-model-format="stl" data-model-source="dropper" data-model-url="https://dropper.waylonwalker.com/file/part.stl">
   <button class="md-3d-model-trigger" type="button" aria-expanded="false" aria-label="Load interactive 3D view of Part name">
     <img src="https://dropper.waylonwalker.com/fmt/file/part.stl.webp?height=576&amp;width=768" alt="Part name" width="768" height="576" loading="lazy" decoding="async">
     <span>Load interactive 3D view</span>
@@ -839,6 +843,66 @@ a fixed viewport fallback.
   </div>
 </div>
 ```
+
+**Local and direct model syntax:**
+```markdown
+![Bracket](/assets/models/bracket.stl)
+![Bracket](./bracket.stl)
+![Bracket](https://models.example.com/bracket.stl)
+```
+
+A local or direct model renders the same widget with
+`data-model-source="direct"`, a text trigger (the alt text, or `3D model`), and
+`<noscript><a href="…">Open original 3D model</a></noscript>` after the trigger.
+The build does not read, fetch, or validate the file. The file must exist at
+the published URL. Relative URLs keep browser URL semantics, so `./part.stl`
+resolves against the published page URL and site subpaths still work.
+
+**3D model widget contract:**
+
+| Attribute | Values | Meaning |
+|-----------|--------|---------|
+| `data-markata-model` | present | Generic model widget marker used by the viewer and standalone asset selection |
+| `data-markata-stl-model` | present | Legacy STL marker, kept for older templates and standalone consumers |
+| `data-model-format` | `stl` | Registered adapter name; only enabled formats are emitted |
+| `data-model-source` | `dropper`, `direct` | Fetch policy: `dropper` adds the `markata_stl=1` cache key and sends credentials; `direct` uses `same-origin` credentials and no URL changes |
+| `data-model-url` | URL | Source model URL, HTML-escaped |
+
+A widget with `data-markata-stl-model` and no `data-model-source` is treated as
+a Dropper widget.
+
+**3D model format adapters:**
+
+The Go classifier (`modelPreviewFormat`) and the browser registry in
+`md-3d-model.js` MUST list the same enabled formats. STL is the only enabled
+format. A format is enabled only when it has a bundled, offline loader and
+browser tests. Each browser adapter is a fixed registry entry with:
+
+| Field | Contract |
+|-------|----------|
+| `loader` | Bundled script name under `assets/vendor/three-r128/`; never taken from markup |
+| `ready(THREE)` | Returns true when the loader global is available |
+| `createModel(THREE, buffer)` | Parses an `ArrayBuffer` and returns an owned `THREE.Object3D` (mesh, group, or assembly), disposing partial resources on error |
+| `prepareURL(url)` | Applies source-specific URL changes for Dropper sources only |
+
+The viewer loads shared Three.js dependencies once, then the adapter loader
+once per format. An unknown `data-model-format` shows an error status and loads
+no script. The viewer centers the returned object through a wrapper group and
+applies `rx`/`ry`/`rz` query rotations to that wrapper, so adapters keep their
+own transforms and hierarchies. Closing the viewer disposes every geometry,
+material, and texture under the returned object. The standalone renderer adds
+the shared Three.js scripts plus only the loaders for formats present in the
+HTML.
+
+**Editor workspace preview:** in the Go workspace editor, the sandboxed preview
+frame asks the authenticated parent editor for `direct` model bytes through a
+one-shot `MessageChannel`. The parent serves a request only if the model URL
+appears in the current rendered preview HTML, is same-origin, and has an
+enabled extension. It allows at most two concurrent reads. It reads from
+`GET /workspace/model?path=…`, which serves regular files of an enabled format
+inside the configured `assets_dir`, up to 64 MiB, with
+`Cache-Control: private, no-store` and no CORS headers. Root-relative URLs work
+without a saved page; page-relative URLs need the active post's known slug.
 
 **Markdown syntax:**
 ```markdown

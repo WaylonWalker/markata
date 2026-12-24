@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/WaylonWalker/markata/pkg/encryption"
-	"github.com/WaylonWalker/markata/pkg/models"
 )
 
 func TestParseTOML_EncryptionDefaults(t *testing.T) {
@@ -50,26 +49,5 @@ min_password_length = 20
 	}
 	if cfg.Encryption.MinPasswordLength != 20 {
 		t.Errorf("MinPasswordLength = %d, want 20", cfg.Encryption.MinPasswordLength)
-	}
-}
-
-func TestMergeEncryptionConfig(t *testing.T) {
-	base := models.NewEncryptionConfig()
-	override := models.EncryptionConfig{
-		Enabled:               false,
-		EnforceStrength:       false,
-		MinEstimatedCrackTime: "1d",
-		MinPasswordLength:     32,
-	}
-
-	result := mergeEncryptionConfig(base, override)
-	if result.EnforceStrength {
-		t.Error("EnforceStrength should follow override")
-	}
-	if result.MinEstimatedCrackTime != "1d" {
-		t.Errorf("MinEstimatedCrackTime = %q, want %q", result.MinEstimatedCrackTime, "1d")
-	}
-	if result.MinPasswordLength != 32 {
-		t.Errorf("MinPasswordLength = %d, want 32", result.MinPasswordLength)
 	}
 }

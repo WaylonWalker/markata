@@ -224,6 +224,12 @@ parameters on the file URL when the model requires them.
 
 Dropper must allow the page's origin through CORS so the browser can fetch the STL bytes. The same viewer works in editor previews when the editor can reach both the page assets and the Dropper file URL.
 
+STL files in your own site also work. Put the file in `static/assets/models/`
+(or your configured `assets_dir`) and link its published URL, such as
+`![Bracket](/assets/models/bracket.stl)`. These models show the alt text
+instead of a poster. See [Markdown features](/docs/guides/markdown/) for relative
+URLs, remote hosts, and editor preview limits.
+
 ## Standard Web Txt Files
 
 markata-go supports generating standard web txt files at their expected canonical URLs:

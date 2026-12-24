@@ -1351,8 +1351,19 @@ the viewer, then expand **Help** to see its mouse chords and the active chord.
 Use **Home** to restore the isometric view. The stage overlay provides **Fit**,
 **Full screen**, and **Close**; press **F** to frame the model. Scroll or press
 **+**/**−** to zoom. Dropper must allow the
-page origin through CORS. This works in site builds and editor previews. Local
-STL files and files on untrusted hosts stay as ordinary image links.
+page origin through CORS. This works in site builds and editor previews.
+
+Published site assets and direct HTTP(S) URLs use the same viewer without a
+Dropper poster:
+
+```markdown
+![Part name](/assets/models/part.stl)
+![Part name](https://models.example.com/part.stl)
+```
+
+The trigger shows the alt text, and readers without JavaScript get a link to
+the original file. A remote host must allow the page origin through CORS. STL is
+the only enabled format; images of other model formats stay ordinary images.
 
 **Behavior:**
 1. Scans `ArticleHTML` for `<img>` tags after markdown rendering
@@ -1362,6 +1373,7 @@ STL files and files on untrusted hosts stay as ordinary image links.
 5. Automatically detects MIME type from file extension
 6. Derives a `.webp` poster for trusted video URLs on every supported video format
 7. Converts trusted Dropper STL images to WebP posters with a click-to-load browser viewer
+   and converts local or direct STL URLs to a text trigger with a `<noscript>` file link
 8. Provides free CAD-style tumble, a clickable view cube, and fit-to-model controls in the STL viewer
 
 **HTML output:**

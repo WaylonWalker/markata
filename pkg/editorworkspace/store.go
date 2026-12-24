@@ -366,6 +366,18 @@ func (s *Store) ReadImage(name string) ([]byte, error) {
 	return s.workspace.ReadImage(name)
 }
 
+// ReadModel serves a contained static model using the current workspace config.
+func (s *Store) ReadModel(name string) ([]byte, error) {
+	if err := s.ctx.Err(); err != nil {
+		return nil, err
+	}
+	cfg, err := s.Config()
+	if err != nil {
+		return nil, err
+	}
+	return s.workspace.readModel(name, cfg)
+}
+
 // Snapshot shares parsed workspace information, without sharing mutable drafts.
 func (s *Store) Snapshot() (index *lsp.Index, revision uint64) {
 	s.mu.Lock()

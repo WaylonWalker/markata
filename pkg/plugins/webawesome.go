@@ -900,34 +900,6 @@ func (p *WebAwesomePlugin) enableVendorAsset(config *lifecycle.Config) {
 	appendExtraAsset(config, assets.NewWebAwesomeAsset(p.config.Version, p.config.OutputDir))
 }
 
-func (p *WebAwesomePlugin) componentModules(htmlContent string) []string {
-	seen := make(map[string]bool)
-	modules := []string{}
-	for _, match := range webAwesomeElementRegex.FindAllStringSubmatch(htmlContent, -1) {
-		if len(match) != 2 {
-			continue
-		}
-		name := strings.TrimPrefix(match[1], "wa-")
-		if name == "" || seen[name] {
-			continue
-		}
-		seen[name] = true
-		modules = append(modules, p.componentModuleURL(name))
-	}
-	return modules
-}
-
-// componentModuleURL is retained for compatibility and tests; the runtime now
-// uses webawesome.loader.js (autoloader) which discovers components via DOM
-// observation, so per-component module URLs are not embedded in the page.
-func (p *WebAwesomePlugin) componentModuleURL(name string) string {
-	basePath := p.config.CDNBase
-	if p.config.Source == webAwesomeSourceVendor {
-		basePath = "/" + strings.Trim(p.config.OutputDir, "/")
-	}
-	return fmt.Sprintf("%s/components/%s/%s.js", basePath, name, name)
-}
-
 var (
 	_ lifecycle.Plugin          = (*WebAwesomePlugin)(nil)
 	_ lifecycle.ConfigurePlugin = (*WebAwesomePlugin)(nil)

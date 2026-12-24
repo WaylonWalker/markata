@@ -30,6 +30,10 @@ fi
 trap 'rm -f -- "$entrypoint"' EXIT
 cp cmd/markata/main.go "${entrypoint}"
 sha="$(git rev-parse --short=12 HEAD)"
+# Build wheels like GoReleaser release binaries: compressed embedded assets
+# (markata_packedassets) and -trimpath. GOFLAGS reaches go-to-wheel's go build.
+go run ./internal/assetpack/cmd/assetpack
+export GOFLAGS="${GOFLAGS:+${GOFLAGS} }-trimpath -tags=markata_packedassets"
 go-to-wheel . \
   --name markata \
   --entry-point markata \

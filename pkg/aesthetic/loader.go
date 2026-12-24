@@ -361,28 +361,8 @@ func normalizeAestheticName(name string) string {
 	return name
 }
 
-// ListAesthetics returns info for all available aesthetics (built-in and discovered).
-func ListAesthetics() []Info {
-	loader := NewLoader()
-	infos, err := loader.Discover()
-	if err != nil {
-		return nil
-	}
-	return infos
-}
-
 // DefaultLoader is the default aesthetic loader instance.
 var DefaultLoader = NewLoader()
-
-// Load loads an aesthetic using the default loader.
-func Load(name string) (*Aesthetic, error) {
-	return DefaultLoader.Load(name)
-}
-
-// Discover discovers all aesthetics using the default loader.
-func Discover() ([]Info, error) {
-	return DefaultLoader.Discover()
-}
 
 // ClearCache clears the aesthetic cache.
 func (l *Loader) ClearCache() {
