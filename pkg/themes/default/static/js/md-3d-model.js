@@ -8,12 +8,19 @@
     : new URL('/assets/vendor/three-r128/', document.baseURI).href;
   const viewerSelector = '[data-markata-model], [data-markata-stl-model]';
   // Only registered formats may select loaders. Never load a script named by markup.
+  // Loaders are bundled names under assets/vendor/three-r128/, loaded in order.
   const modelAdapters = new Map([
     ['stl', {
-      loader: 'STLLoader.js',
+      loaders: ['STLLoader.js'],
       ready: (three) => !!three.STLLoader,
       createModel: createSTLModel,
       prepareURL: (source) => source.searchParams.set('markata_stl', '1'),
+    }],
+    ['3mf', {
+      loaders: ['markata-3mf-package.js', '3MFLoader.js'],
+      ready: (three) => !!three.ThreeMFLoader && !!window.Markata3MFPackage,
+      createModel: create3MFModel,
+      prepareURL: (source) => source.searchParams.set('markata_3mf', '1'),
     }],
   ]);
   function getModelAdapter(widget) {
@@ -757,7 +764,9 @@
     if (!dependenciesPromises.has(adapter)) {
       const pending = (async () => {
         const three = await ensureSharedThree();
-        if (!adapter.ready(three)) await loadScript(adapter.loader);
+        if (!adapter.ready(three)) {
+          for (const name of adapter.loaders) await loadScript(name);
+        }
         if (!adapter.ready(three)) throw new Error('Model loader did not initialize');
         return three;
       })().catch((error) => {
@@ -855,6 +864,75 @@
       geometry.dispose();
       throw error;
     }
+  }
+
+  // Only the root relationships, model parts, and textures are inflated. A
+  // sliced print job (plate G-code) is rejected before anything is inflated.
+  const threeMFPartPattern = /^(?:_rels\/\.rels|3D\/.+)$/i;
+  const threeMFGCodePattern = /^Metadata\/plate_\d+\.gcode$/i;
+
+  async function create3MFModel(THREE, buffer) {
+    const files = await window.Markata3MFPackage.unpack(buffer, {
+      include(name) {
+        if (threeMFGCodePattern.test(name)) {
+          throw new Error('This 3MF is a sliced print job (G-code), not a model');
+        }
+        return threeMFPartPattern.test(name);
+      },
+    });
+    const object = new THREE.ThreeMFLoader().parse(files);
+    try {
+      return finish3MFModel(THREE, object);
+    } catch (error) {
+      disposeModel(object);
+      throw error;
+    }
+  }
+
+  // Match the STL look: crease-aware normals and the viewer's lit material.
+  // Authored base material, colour group, and per-triangle colours are kept;
+  // only uncoloured parts take the themed --md-model-color.
+  function finish3MFModel(THREE, object) {
+    const geometries = new Map();
+    const materials = new Map();
+    const meshes = [];
+    object.traverse((child) => { if (child.isMesh) meshes.push(child); });
+    if (!meshes.length) throw new Error('3MF package has no printable meshes');
+    for (const mesh of meshes) {
+      if (!geometries.has(mesh.geometry)) geometries.set(mesh.geometry, creaseNormals(THREE, mesh.geometry, Math.PI / 6));
+      mesh.geometry = geometries.get(mesh.geometry);
+      const source = mesh.material;
+      if (!materials.has(source)) {
+        const themed = !!source.userData.markataDefaultMaterial;
+        const material = new THREE.MeshStandardMaterial({
+          color: themed ? defaultModelColor : 0xffffff,
+          metalness: Number.isFinite(source.metalness) ? source.metalness : 0.0,
+          roughness: Number.isFinite(source.roughness) ? source.roughness : 0.62,
+          vertexColors: !!source.vertexColors,
+          map: source.map || null,
+          polygonOffset: true,
+          polygonOffsetFactor: 1,
+          polygonOffsetUnits: 1,
+        });
+        if (themed) {
+          material.color.convertSRGBToLinear();
+          material.userData.markataThemed = true;
+        } else {
+          // 3MFLoader already converted authored sRGB colours to linear.
+          material.color.copy(source.color);
+          material.name = source.name;
+        }
+        if (source.opacity < 1) {
+          material.opacity = source.opacity;
+          material.transparent = true;
+        }
+        materials.set(source, material);
+        source.map = null;
+        source.dispose();
+      }
+      mesh.material = materials.get(source);
+    }
+    return object;
   }
 
   function disposeModel(model) {
@@ -1020,6 +1098,13 @@
     if (!trigger) return;
     const name = describeModel(widget);
     const image = trigger.querySelector('img');
+    // A missing poster (for example a format the host cannot render) falls
+    // back to the text trigger instead of a broken image.
+    if (image) {
+      const dropPoster = () => image.remove();
+      if (image.complete && image.getAttribute('src') && image.naturalWidth === 0) dropPoster();
+      else image.addEventListener('error', dropPoster, { once: true });
+    }
     if (name) {
       trigger.setAttribute('aria-label', 'Load interactive 3D view of ' + name);
       if (image && filenamePattern.test(image.getAttribute('alt') || '')) image.setAttribute('alt', name);

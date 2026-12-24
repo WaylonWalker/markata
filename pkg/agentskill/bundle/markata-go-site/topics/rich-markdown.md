@@ -149,7 +149,9 @@ STL links use CORS without cross-origin credentials and do not request a
 Dropper poster. Go workspace preview reads contained STL assets (up to 64 MiB)
 through the authenticated parent editor. Root-relative URLs work without a
 known page slug; page-relative URLs require an active post with a known slug.
-STL is the only enabled model format. Do not use or promise 3MF, G-code, STEP,
+STL and 3MF (`![Part](/assets/models/part.3mf)`, including Bambu/Orca
+projects) are the enabled model formats; a local 3MF's embedded thumbnail
+becomes the poster. Do not use or promise G-code, sliced `.gcode.3mf`, STEP,
 OBJ, or glTF viewers until the viewer adapter registry enables them; those
 images stay ordinary images.
 

@@ -72,7 +72,7 @@ async function servePreviewModel(event) {
     url = new URL(raw, raw.startsWith('/') ? location.origin : base);
   }
   catch { reject(); return; }
-  if (url.origin !== location.origin || !/\.stl$/i.test(url.pathname)) { reject(); return; }
+  if (url.origin !== location.origin || !/\.(?:stl|3mf)$/i.test(url.pathname) || /\.gcode\.3mf$/i.test(url.pathname)) { reject(); return; }
   pendingPreviewModelReads++;
   try {
     const filename = decodeURIComponent(url.pathname.slice(1));

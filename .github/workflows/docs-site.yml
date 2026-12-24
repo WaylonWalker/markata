@@ -7,6 +7,7 @@ on:
       - 'docs/**'
       - 'docs-site/**'
       - 'scripts/md-3d-model*.test.cjs'
+      - 'scripts/md-3mf-*.cjs'
       - 'markata-docs.toml'
       - 'cmd/markata-go/**'
       - 'pkg/**'
@@ -22,6 +23,7 @@ on:
       - 'docs/**'
       - 'docs-site/**'
       - 'scripts/md-3d-model*.test.cjs'
+      - 'scripts/md-3mf-*.cjs'
       - 'markata-docs.toml'
       - 'cmd/markata-go/**'
       - 'pkg/**'
@@ -93,6 +95,8 @@ jobs:
         run: node --test scripts/md-3d-model-direct.browser.test.cjs
       - name: Verify model viewer input, keymaps, and scroll gate in Chromium
         run: node --test scripts/md-3d-model-input.browser.test.cjs
+      - name: Verify 3MF package reader, loader, colours, assemblies, and lazy loading in Chromium
+        run: node --test scripts/md-3mf-package.test.cjs scripts/md-3mf-loader.browser.test.cjs
       - name: Save documentation screenshots
         if: always()
         uses: actions/upload-artifact@v7
