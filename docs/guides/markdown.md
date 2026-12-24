@@ -1490,6 +1490,12 @@ A short paragraph
 | `{#id .class}` | ID and class | `id="id" class="class"` |
 | `{data-attr=value}` | Custom attribute | `data-attr="value"` |
 
+When raw HTML is off (standalone rendering, `markata-go render` and Python
+`markata.render()`), attribute blocks cannot set `href`, `src`, `srcset`,
+`ping` or `formaction`. Markata drops those names and keeps the rest of the
+block. Give a link or image its URL in the Markdown itself. Site builds allow
+raw HTML, so they keep these attributes.
+
 ### Common Use Cases
 
 **Image galleries:**
@@ -1607,6 +1613,11 @@ Use `!!!` followed by the type and optional title:
   <p>Warning without custom title uses type as title.</p>
 </div>
 ```
+
+A title is plain text when raw HTML is off (standalone rendering,
+`markata-go render` and Python `markata.render()`). Characters such as `<`
+and `&` show as written. Site builds allow raw HTML, so inline HTML in a title
+still renders there.
 
 ### Admonition Types
 
