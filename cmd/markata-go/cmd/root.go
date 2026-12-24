@@ -110,7 +110,7 @@ Profiling:
 		// Triage must still work when a requested site directory is broken.
 		// It reports the inaccessible path rather than failing before diagnostics.
 		// Standalone rendering never depends on the selected site directory.
-		if !isBuildLabCommand(cmd) && cmd != triageCmd && cmd.Name() != "render" {
+		if !isBuildLabCommand(cmd) && !isTriageCommand(cmd) && cmd.Name() != renderCommandName {
 			if err := activateSiteDir(); err != nil {
 				return err
 			}
