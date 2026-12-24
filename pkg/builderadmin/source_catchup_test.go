@@ -72,6 +72,134 @@ func TestWebhookSkipRequiresLiveReleaseToMatchCheckout(t *testing.T) {
 	}
 }
 
+func TestSourceCatchUpDoesNotRetryFailedRevision(t *testing.T) {
+	source, head := initCatchUpSourceRepo(t)
+	site := t.TempDir()
+	svc, err := New(Config{
+		SourceDir:             source,
+		SiteDir:               site,
+		HistoryDir:            filepath.Join(site, ".builder-admin"),
+		SyncSourceBeforeBuild: true,
+		Webhook:               WebhookConfig{Enabled: true, Branch: "main", Secret: "test-secret"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.leaderLock.Close() })
+
+	writeLiveSourceArtifact(t, site, "cccccccccccccccccccccccccccccccccccccccc")
+	svc.finishBuild(BuildRecord{ID: "failed-head", Kind: "build", Status: "failed", TriggerType: sourceCatchUpTrigger, SourceCommit: head})
+	// A later pull failure has no revision and must not hide the failed build.
+	svc.finishBuild(BuildRecord{ID: "pull-failed", Kind: "build", Status: "failed", TriggerType: sourceCatchUpTrigger})
+	catchUp := func(id string) {
+		svc.process(context.Background(), queueRequest{QueuedOperation: QueuedOperation{
+			ID: id, Kind: "build", TriggerType: sourceCatchUpTrigger, SyncSource: true, EnqueuedAt: time.Now().UTC(),
+		}})
+	}
+
+	catchUp("catch-up-same-revision")
+	if builds := svc.snapshotState().Builds; len(builds) != 2 {
+		t.Fatalf("catch-up retried a failed revision: %+v", builds)
+	}
+
+	if err := os.WriteFile(filepath.Join(source, "post.md"), []byte("fixed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGitAt(t, source, "commit", "-am", "fix")
+	catchUp("catch-up-new-revision")
+	builds := svc.snapshotState().Builds
+	if len(builds) != 3 || builds[0].ID != "catch-up-new-revision" {
+		t.Fatalf("catch-up did not build a new revision: %+v", builds)
+	}
+}
+
+func TestSourceCatchUpKeepsRollbackUntilHeadMoves(t *testing.T) {
+	source, _ := initCatchUpSourceRepo(t)
+	site := t.TempDir()
+	svc, err := New(Config{
+		SourceDir:             source,
+		SiteDir:               site,
+		HistoryDir:            filepath.Join(site, ".builder-admin"),
+		SyncSourceBeforeBuild: true,
+		Webhook:               WebhookConfig{Enabled: true, Branch: "main", Secret: "test-secret"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.leaderLock.Close() })
+	run := func(id, kind, trigger string) {
+		req := QueuedOperation{ID: id, Kind: kind, TriggerType: trigger, SyncSource: kind == "build", EnqueuedAt: time.Now().UTC()}
+		if kind == "rollback" {
+			req.ReleaseID = "live"
+		}
+		svc.process(context.Background(), queueRequest{QueuedOperation: req})
+	}
+
+	writeLiveSourceArtifact(t, site, "dddddddddddddddddddddddddddddddddddddddd")
+	if err := os.WriteFile(filepath.Join(site, "releases", "live", "index.html"), []byte("<h1>old</h1>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("rollback", "rollback", "manual")
+	if builds := svc.snapshotState().Builds; len(builds) != 1 || builds[0].Status != "success" {
+		t.Fatalf("rollback did not succeed: %+v", builds)
+	}
+
+	run("catch-up-after-rollback", "build", sourceCatchUpTrigger)
+	if builds := svc.snapshotState().Builds; len(builds) != 1 {
+		t.Fatalf("catch-up replaced a rollback at the same HEAD: %+v", builds)
+	}
+
+	run("webhook-after-rollback", "build", "webhook")
+	if builds := svc.snapshotState().Builds; len(builds) != 2 || builds[0].ID != "webhook-after-rollback" {
+		t.Fatalf("webhook after rollback did not build: %+v", builds)
+	}
+
+	run("rollback-again", "rollback", "manual")
+	if err := os.WriteFile(filepath.Join(source, "post.md"), []byte("newer"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGitAt(t, source, "commit", "-am", "newer")
+	run("catch-up-new-head", "build", sourceCatchUpTrigger)
+	if builds := svc.snapshotState().Builds; len(builds) != 4 || builds[0].ID != "catch-up-new-head" {
+		t.Fatalf("catch-up did not build a revision committed after rollback: %+v", builds)
+	}
+}
+
+func TestSourceCatchUpDoesNotRetryEarlyBuildFailure(t *testing.T) {
+	source, head := initCatchUpSourceRepo(t)
+	site := t.TempDir()
+	svc, err := New(Config{
+		SourceDir:             source,
+		SiteDir:               site,
+		HistoryDir:            filepath.Join(site, ".builder-admin"),
+		SyncSourceBeforeBuild: true,
+		Webhook:               WebhookConfig{Enabled: true, Branch: "main", Secret: "test-secret"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.leaderLock.Close() })
+	// A file where the releases directory belongs makes the prepare step fail.
+	if err := os.WriteFile(filepath.Join(site, "releases"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	catchUp := func(id string) {
+		svc.process(context.Background(), queueRequest{QueuedOperation: QueuedOperation{
+			ID: id, Kind: "build", TriggerType: sourceCatchUpTrigger, SyncSource: true, EnqueuedAt: time.Now().UTC(),
+		}})
+	}
+
+	catchUp("catch-up-prepare-fails")
+	builds := svc.snapshotState().Builds
+	if len(builds) != 1 || builds[0].Status != "failed" || builds[0].SourceCommit != head {
+		t.Fatalf("early failure record = %+v, want failed at %s", builds, head)
+	}
+	catchUp("catch-up-retry")
+	if builds := svc.snapshotState().Builds; len(builds) != 1 {
+		t.Fatalf("catch-up retried an early failure at the same HEAD: %+v", builds)
+	}
+}
+
 func TestStartupSourceCatchUpEnqueuesWhenWebhookSyncEnabled(t *testing.T) {
 	svc, err := New(Config{
 		SourceDir:             t.TempDir(),

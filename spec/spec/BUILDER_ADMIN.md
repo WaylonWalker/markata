@@ -159,7 +159,19 @@ repository, branch, commit, and delivery metadata when supplied.
 When webhook support and source sync before build are both enabled, the active leader MUST enqueue
 the same fast-forward-and-publish check on leadership and at least every two minutes thereafter.
 Catch-up MUST use the serialized queue, MUST leave the current release in place when the build fails,
-and MUST record trigger type `source-catch-up`.
+and MUST record trigger type `source-catch-up`. Every build record MUST carry the checkout revision
+captured before any build step can fail. Every rollback record MUST record the checkout HEAD at
+rollback time as `checkout_commit`, distinct from release source provenance. Catch-up MUST NOT
+rebuild an unchanged checkout when the most recent relevant history record is either:
+
+- a build with a known source revision that ran against that same revision and failed, or
+- a successful rollback whose recorded checkout HEAD equals the current HEAD; a rollback record
+  without a recorded HEAD MUST be treated as matching.
+
+Failed rollbacks and records without a revision, such as pull failures, are not relevant. Catch-up
+MUST resume once HEAD moves to a different revision. This uses persisted build history, so a restart
+does not retry a failed revision or undo a rollback. Webhook deliveries and manual or forced builds
+MUST still build the current revision.
 
 Filesystem changes remain visible to the source watcher while a webhook pull runs. This prioritizes
 local author edits over deduplicating watcher events: a concurrent or delayed filesystem change MAY

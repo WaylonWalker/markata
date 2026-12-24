@@ -171,6 +171,9 @@ type BuildRecord struct {
 	BuilderVersion     string                    `json:"builder_version,omitempty"`
 	BuilderCommit      string                    `json:"builder_commit,omitempty"`
 	SourceCommit       string                    `json:"source_commit,omitempty"`
+	// CheckoutCommit is the source checkout HEAD when a rollback ran. It is not
+	// the rolled-back release's source, which SourceCommit would imply.
+	CheckoutCommit string `json:"checkout_commit,omitempty"`
 }
 
 type RefreshRecord struct {
@@ -1085,7 +1088,7 @@ func (s *Service) process(ctx context.Context, req queueRequest) {
 				s.finishWebhookSyncFailure(req, err)
 				return
 			}
-			if req.SyncSource && !changed && !s.publishedSourceBehindCheckout() {
+			if req.SyncSource && !changed && s.skipUnchangedSyncBuild(req) {
 				return
 			}
 		}
@@ -1241,6 +1244,11 @@ func (s *Service) runBuild(ctx context.Context, req queueRequest) {
 		StartedAt:      started,
 		QueueWaitMS:    started.Sub(req.EnqueuedAt).Milliseconds(),
 	}
+	// Stamp the revision before any step can fail so catch-up can recognize
+	// an early failure at an unchanged HEAD.
+	if sourceCommit, gitErr := sourcegit.Head(ctx, s.cfg.SourceDir); gitErr == nil {
+		record.SourceCommit = reliableBuilderRevision(sourceCommit)
+	}
 	logPath, logFile, err := s.createLogFile(req.ID)
 	if err != nil {
 		record.Status = "failed"
@@ -1277,9 +1285,6 @@ func (s *Service) runBuild(ctx context.Context, req queueRequest) {
 	inputBefore, inputBeforeErr := s.noOpInputSnapshot(ctx)
 	_, _ = fmt.Fprintf(logFile, "no_op_baseline phase=before_snapshot duration_ms=%d source_ms=%d inputs_ms=%d input_entries=%d\n",
 		time.Since(phaseStart).Milliseconds(), inputBefore.SourceMS, inputBefore.InputsMS, inputBefore.InputEntries)
-	if sourceCommit, gitErr := sourcegit.Head(ctx, s.cfg.SourceDir); gitErr == nil {
-		record.SourceCommit = reliableBuilderRevision(sourceCommit)
-	}
 
 	buildWork := s.cfg.WorkDir
 	phaseStart = time.Now()
@@ -1457,6 +1462,9 @@ func (s *Service) runRollback(req queueRequest) {
 		StartedAt:       started,
 		QueueWaitMS:     started.Sub(req.EnqueuedAt).Milliseconds(),
 		RollbackRelease: req.ReleaseID,
+	}
+	if head, err := gitHead(s.cfg.SourceDir); err == nil {
+		record.CheckoutCommit = reliableBuilderRevision(head)
 	}
 	logPath, logFile, err := s.createLogFile(req.ID)
 	if err != nil {

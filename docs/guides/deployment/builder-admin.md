@@ -588,7 +588,10 @@ fails without deleting those files. The webhook continues to use a
 fast-forward-only pull. With source sync enabled, Builder Admin also catches
 up on leadership and every two minutes: it fast-forwards the configured branch
 and publishes when the live release is behind. A failed catch-up build leaves
-the current public release in place.
+the current public release in place. Catch-up does not retry a revision whose
+latest build failed, and it does not replace a release you rolled back to while
+HEAD stays on the same commit. Both hold across restarts. Push a new commit,
+redeliver the webhook, or start a manual build to publish again.
 An existing checkout is fast-forwarded only when it has no local tracked
 changes and no divergent commits. Startup fails instead of resetting it.
 With `sourceGit.enabled`, the chart also passes
