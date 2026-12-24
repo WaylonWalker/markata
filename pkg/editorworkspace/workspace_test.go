@@ -267,3 +267,46 @@ func TestWorkspace_CreateWithImagesRejectsExistingImageWithoutWritingPost(t *tes
 		t.Fatalf("existing image changed: %q, %v", data, err)
 	}
 }
+
+func TestWorkspace_ReadModelConfinesConfiguredAssetRoot(t *testing.T) {
+	root := t.TempDir()
+	modelsDir := filepath.Join(root, "public", "assets", "models")
+	if err := os.MkdirAll(modelsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "markata-go.toml"), []byte("[markata-go]\nassets_dir = \"public\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := []byte("solid part\nendsolid part\n")
+	if err := os.WriteFile(filepath.Join(modelsDir, "part.STL"), want, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	private := filepath.Join(root, "private.stl")
+	if err := os.WriteFile(private, want, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	workspace, err := New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := workspace.ReadModel("assets/models/part.STL")
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("ReadModel() = %q, %v", got, err)
+	}
+	for _, name := range []string{"../private.stl", "/private.stl", "assets/models/part.step", "assets/models/missing.stl"} {
+		if _, err := workspace.ReadModel(name); err == nil {
+			t.Errorf("unexpected access to %q", name)
+		}
+	}
+	if err := os.Symlink(private, filepath.Join(modelsDir, "escape.stl")); err == nil {
+		if _, err := workspace.ReadModel("assets/models/escape.stl"); err == nil {
+			t.Fatal("model reader followed a symlink outside the asset root")
+		}
+	}
+	if err := os.Truncate(filepath.Join(modelsDir, "part.STL"), (64<<20)+1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := workspace.ReadModel("assets/models/part.STL"); err == nil {
+		t.Fatal("model reader accepted oversized asset")
+	}
+}

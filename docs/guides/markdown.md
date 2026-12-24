@@ -267,8 +267,25 @@ viewer, then expand **Help** to see its mouse chords and the active chord. Use
 Scroll or press **+**/**−** to zoom; press **0** for isometric, **1** for front,
 **2** for top, or **3** for right. Dropper must allow the page origin through CORS so
 the browser can fetch the model. The
-site build and editor preview use the same rendering. Local STL files and
-untrusted hosts stay unchanged.
+site build and editor preview use the same rendering for Dropper models.
+
+For ordinary site assets, use the published URL, for example
+`![Bracket](/assets/models/bracket.stl)` for a file in
+`static/assets/models/bracket.stl` (or the configured `assets_dir`). Relative
+URLs such as `./bracket.stl` resolve relative to the published page. Direct
+HTTP(S) model URLs also work when the remote server permits CORS. These
+sources load on click without a Dropper poster or cross-origin credentials.
+The file must be available at the published URL. In the Go workspace editor,
+root-relative model URLs read from the configured asset directory through an
+authenticated, sandbox-preserving bridge (64 MiB maximum per model).
+Page-relative model URLs use the active post's known published slug; use a
+root-relative URL for an unsaved draft with no known slug. Readers without
+JavaScript see a link to the original model file.
+
+STL (`.stl`) is the only enabled model format. Images of other model formats,
+such as `.3mf`, `.obj`, or `.step`, stay ordinary images until a bundled viewer
+adapter supports them. The viewer downloads its Three.js files from your own
+site only when a reader opens a model, so pages without models load no 3D code.
 
 ### Unordered Lists
 
