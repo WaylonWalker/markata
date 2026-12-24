@@ -270,6 +270,11 @@ type PostCache struct {
 	// TailwindTokens stores the extracted Tailwind-relevant tokens for the post.
 	TailwindTokens string `json:"tailwind_tokens,omitempty"`
 
+	// ImageOptimizationNoopHash is the image_optimization input hash (final
+	// HTML plus every setting that decides a rewrite) of the last page that
+	// the Write stage left unchanged. A match means the page needs no rewrite.
+	ImageOptimizationNoopHash string `json:"image_optimization_noop_hash,omitempty"`
+
 	// MentionsHash is a hash of the Content input + mention resolution state.
 	// When either the raw content or resolved mention metadata changes, this hash changes.
 	MentionsHash string `json:"mentions_hash,omitempty"`
@@ -1315,6 +1320,37 @@ func (c *Cache) CacheTailwindTokens(sourcePath, htmlHash, tokens string) {
 			TailwindHTMLHash: htmlHash,
 			TailwindTokens:   tokens,
 		}
+	}
+	c.dirty = true
+}
+
+// IsImageOptimizationNoop reports whether image_optimization left a page with
+// this input hash unchanged in an earlier build.
+func (c *Cache) IsImageOptimizationNoop(sourcePath, inputHash string) bool {
+	if sourcePath == "" || inputHash == "" {
+		return false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	cached, ok := c.Posts[sourcePath]
+	return ok && cached.ImageOptimizationNoopHash == inputHash
+}
+
+// CacheImageOptimizationNoop records that image_optimization left a page with
+// this input hash unchanged.
+func (c *Cache) CacheImageOptimizationNoop(sourcePath, inputHash string) {
+	if sourcePath == "" || inputHash == "" {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if cached, ok := c.Posts[sourcePath]; ok {
+		if cached.ImageOptimizationNoopHash == inputHash {
+			return
+		}
+		cached.ImageOptimizationNoopHash = inputHash
+	} else {
+		c.Posts[sourcePath] = &PostCache{ImageOptimizationNoopHash: inputHash}
 	}
 	c.dirty = true
 }

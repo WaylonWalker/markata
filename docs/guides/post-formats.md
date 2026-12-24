@@ -280,7 +280,12 @@ Dropper must allow the page's origin through CORS so the browser can fetch the S
 STL files in your own site also work. Put the file in `static/assets/models/`
 (or your configured `assets_dir`) and link its published URL, such as
 `![Bracket](/assets/models/bracket.stl)`. These models show the alt text
-instead of a poster. See [Markdown features](/docs/guides/markdown/) for relative
+instead of a poster.
+
+3MF files (`.3mf`), including Bambu Studio and OrcaSlicer projects, use the
+same syntax and viewer. They keep their authored colours and assembly layout,
+and a local 3MF uses its embedded thumbnail as the poster. Sliced
+`.gcode.3mf` files stay ordinary links. See [Markdown features](/docs/guides/markdown/) for relative
 URLs, remote hosts, and editor preview limits.
 
 ## Standard Web Txt Files

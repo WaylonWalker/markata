@@ -244,3 +244,29 @@ test('encoded responses never drive the size badge or a progress percentage', as
   assert.equal(buffer.byteLength, 600);
   assert.deepEqual(plain(totals), [[200, 300], [400, 0], [600, 0]]);
 });
+
+test('a format download cap stops streaming before buffering past the limit', async () => {
+  const f = fixture();
+  let reads = 0, cancelled = false, bodyCancelled = false;
+  const streaming = (headers, size, count) => ({
+    headers: {get: (name) => headers[name.toLowerCase()] ?? null},
+    body: {
+      cancel: async () => { bodyCancelled = true; },
+      getReader: () => ({
+        read: async () => (reads++ < count ? {done: false, value: new Uint8Array(size)} : {done: true}),
+        cancel: async () => { cancelled = true; },
+      }),
+    },
+  });
+  // An advertised length over the cap is refused without reading the body.
+  await assert.rejects(f.readModelResponse(streaming({'content-length': '1000'}, 100, 10), () => {}, 500), /larger than/);
+  assert.equal(reads, 0);
+  assert.ok(bodyCancelled);
+  // A missing or hidden length stops at the first chunk past the cap.
+  await assert.rejects(f.readModelResponse(streaming({}, 100, 1000), () => {}, 500), /larger than/);
+  assert.equal(reads, 6);
+  assert.ok(cancelled);
+  reads = 0;
+  const ok = await f.readModelResponse(streaming({}, 100, 5), () => {}, 500);
+  assert.equal(ok.byteLength, 500);
+});
