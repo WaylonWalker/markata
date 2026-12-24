@@ -97,6 +97,32 @@ func TestScrolly_StickySectionKeepsHeadStructure(t *testing.T) {
 	)
 }
 
+func TestRenderMarkdownPlugin_DetectStickySection(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    bool
+	}{
+		{"sticky section", "::: md-section {.sticky}\n## Title\n\nBody\n:::", true},
+		{"sticky first", "::: sticky md-section\n## Title\n\nBody\n:::", true},
+		{"plain section", "::: md-section\n## Title\n\nBody\n:::", false},
+		{"sticky elsewhere", "::: md-card sticky\nBody\n:::", false},
+		{"in a code fence", "```markdown\n::: md-section {.sticky}\n```", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := NewRenderMarkdownPlugin()
+			post := &models.Post{Content: tt.content}
+			if err := p.renderPost(post); err != nil {
+				t.Fatalf("renderPost error: %v", err)
+			}
+			if got := post.Extra["needs_md_sticky_section"] == true; got != tt.want {
+				t.Errorf("needs_md_sticky_section = %v, want %v\nhtml: %s", got, tt.want, post.ArticleHTML)
+			}
+		})
+	}
+}
+
 func TestRenderMarkdownPlugin_DetectScrolly(t *testing.T) {
 	tests := []struct {
 		name    string

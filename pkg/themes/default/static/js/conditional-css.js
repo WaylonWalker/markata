@@ -32,7 +32,7 @@
     'code-chrome': '.post-content pre > code, .post-content .chroma pre, .post-content .highlight pre',
     'markdown-checklists': '.post-content .md-checklist li.task-list-item > input[type="checkbox"]',
     'roads': '.road, [data-road]',
-    'md-scrolly': '.md-scrolly'
+    'md-scrolly': '.md-scrolly, .md-section.sticky'
   };
 
   var navHoverSuppressed = false;

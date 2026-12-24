@@ -543,3 +543,52 @@ test('a scrolly removed from the page fires no more events', async () => {
     await browser.close();
   }
 });
+
+// Sticky bands sit under the site header only when it really sticks. The
+// docs layout marks its header .site-header--sticky, but search.css (loaded
+// later in base.html) makes it position: relative, so it scrolls away.
+const siteCSS = names => names.map(read).join('\n');
+const docsPage = (styles, script) => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>${styles}</style></head><body><div class="layout layout--docs">
+<header class="site-header site-header--minimal site-header--sticky" style="height:64px"><a href="/">Docs</a></header>
+<main><article class="post-content">${filler('80vh')}
+<section id="band-section" class="md-section sticky"><div class="md-section-head"><h2><span class="md-section-kicker">01</span>
+Band</h2><p>Lede.</p></div><div class="md-section-body">${filler('200vh')}</div></section>${filler('100vh')}
+</article></main></div>${script ? `<script>${js}</script>` : ''}</body></html>`;
+
+for (const [label, files, want] of [
+  ['docs layout, header scrolls away (search.css after layouts.css)', ['css/variables.css', 'css/main.css', 'css/components.css', 'css/layouts.css', 'css/md-scrolly.css', 'css/search.css'], 'flush'],
+  ['header really sticky (no search.css)', ['css/variables.css', 'css/main.css', 'css/components.css', 'css/layouts.css', 'css/md-scrolly.css'], 'under'],
+]) {
+  for (const viewport of [{width: 1280, height: 800}, {width: 390, height: 844}]) {
+    test(`sticky band, ${label}, ${viewport.width}px`, async () => {
+      const browser = await launch();
+      try {
+        const page = await browser.newPage({viewport});
+        await page.setContent(docsPage(siteCSS(files), true));
+        await frames(page);
+        const box = await page.evaluate(async () => {
+          const section = document.getElementById('band-section');
+          scrollTo(0, section.getBoundingClientRect().top + scrollY + 600);
+          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const header = document.querySelector('.site-header');
+          return {
+            position: getComputedStyle(header).position,
+            headerBottom: header.getBoundingClientRect().bottom,
+            band: document.querySelector('#band-section h2').getBoundingClientRect().top,
+          };
+        });
+        if (want === 'flush') {
+          assert.notEqual(box.position, 'sticky');
+          assert.ok(box.headerBottom < 0, 'the header has scrolled away');
+          assert.ok(Math.abs(box.band) <= 1, `band flush at the top, got ${box.band}`);
+        } else {
+          assert.equal(box.position, 'sticky');
+          assert.ok(Math.abs(box.band - box.headerBottom) <= 1, `band ${box.band} under the header bottom ${box.headerBottom}`);
+        }
+      } finally {
+        await browser.close();
+      }
+    });
+  }
+}

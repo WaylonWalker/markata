@@ -203,7 +203,8 @@ makes its head title sticky:
   lede paragraph scrolls normally. The kicker is shown inline before the
   title, at the title size, in the sticky band.
 - A section without a leading H2 has nothing to stick and renders unchanged.
-- No JavaScript is required. Print shows a static heading.
+- No JavaScript is required (the runtime only adds a really sticky site
+  header's height in site builds). Print shows a static heading.
 - A live `md-scrolly` inside a sticky section offsets its sticky stage by the
   band's measured height (the runtime sets the internal custom property
   `--md-scrolly-head` on the scrolly; it is not part of the theme contract,
@@ -225,14 +226,21 @@ cascade layer (`css/variables.css`). Hosts override them with their own
 | `--md-step-active-border` | `var(--md-accent)` | active step left border |
 | `--md-stage-bg` | `var(--color-background)` | stage background (opaque on phones) |
 | `--md-sticky-bg` | `var(--color-background)` | sticky section band background (opaque) |
-| `--md-sticky-top` | `0px` | top offset for sticky section bands (set to a sticky site header's height) |
+| `--md-sticky-top` | `var(--md-header-offset, 0px)` | top offset for sticky section bands (a really sticky site header's height, else `0px`) |
 | `--md-stage-top` | `calc(var(--md-sticky-top) + 1rem)` | top offset of the sticky stage on wide screens |
 | `--md-stage-height-phone` | `45vh` | stage height on phones |
 
-When the page has a sticky site header (`.site-header--sticky`, from
-`header.sticky = true`), the default theme sets `--md-sticky-top` to
-`var(--layout-header-height)` in the `components` layer, so bands and stages
-sit below the header. A host's unlayered `:root` value still wins.
+Bands and stages sit under the site header only while it really sticks.
+The `.site-header--sticky` class (from `header.sticky = true`) is NOT a
+reliable signal: a later stylesheet can override its position (in the default
+theme `search.css` sets `.site-header { position: relative }`, so the docs
+layout header scrolls away). Instead, in site builds the runtime reads the
+computed `position` of `.site-header`. Only when it is `sticky` or `fixed`
+does it set the internal custom property `--md-header-offset` on the root
+element to the header's sticky `top` plus its height; otherwise it sets
+`0px`. It re-measures on its forced frames (init, `load`, `resize`).
+Without JavaScript `--md-sticky-top` is `0px`, so bands stick flush at the
+top. A host's own `:root` value for `--md-sticky-top` always wins.
 
 Token names are part of the contract. Themes MUST NOT need to override
 component selectors to recolour the components.
@@ -243,10 +251,16 @@ component selectors to recolour the components.
   rendered HTML has a class attribute with the `md-scrolly` token. When it is
   true, both `base.html` trees MUST load `css/md-scrolly.css` and
   `js/md-scrolly.js` (deferred, in `<head>` so view transitions run it).
-  Pages without a scrolly MUST NOT load either file. `conditional-css.js`
-  MUST load both after a view transition to a page with `.md-scrolly`.
+  Pages without a scrolly MUST NOT load the CSS. `render_markdown` MUST also
+  set `post.Extra["needs_md_sticky_section"]` for a class attribute with both
+  the `md-section` and `sticky` tokens; site pages with it load only
+  `js/md-scrolly.js`, to measure the header (see "Theme tokens"). Pages with
+  neither MUST NOT load the script. `conditional-css.js` MUST load the CSS
+  after a view transition to a page with `.md-scrolly`, and the script for
+  `.md-scrolly` or `.md-section.sticky`.
 - Sticky section heads and the theme tokens live in the always-loaded
-  `components.css` and `variables.css`; they need no extra asset.
+  `components.css` and `variables.css`; they work without JavaScript. The
+  standalone renderer does not load the runtime for sticky sections alone.
 - The standalone renderer (`markata-go render`, the Python wheel
   `markata.render()`, WASM) MUST report the boolean feature `scrolly` and add
   `css/md-scrolly.css` (head) and `js/md-scrolly.js` (body end) only when the
