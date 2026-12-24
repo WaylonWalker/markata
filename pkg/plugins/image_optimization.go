@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -44,7 +45,14 @@ type ImageOptimizationPlugin struct {
 
 type imageOptimizationStats struct {
 	targetOccurrences, uniqueTargets, missingSources, variantsChecked, cacheHits, cacheMisses, encoderCalls, encoderFailures int
+	// Rendered pages the Write stage scanned, and those skipped because an
+	// earlier build left the same input unchanged.
+	pagesScanned, pagesNoopCached int
 }
+
+// imageOptimizationNoopSchema versions the rewrite rules behind cached
+// "unchanged page" verdicts. Change it when processRenderedHTML changes.
+const imageOptimizationNoopSchema = "image-optimization-noop-v1"
 
 // ImageOptimizationConfig holds configuration for image optimization.
 type ImageOptimizationConfig struct {
@@ -149,7 +157,7 @@ func (p *ImageOptimizationPlugin) Write(m *lifecycle.Manager) error {
 	posts := m.FilterPosts(func(post *models.Post) bool {
 		return !post.Skip && strings.Contains(post.HTML, "<img")
 	})
-	if err := m.ProcessPostsSliceConcurrently(posts, p.processRenderedHTML); err != nil {
+	if err := p.processRenderedPages(m, posts); err != nil {
 		return err
 	}
 	targets := p.collectTargets(m)
@@ -243,6 +251,7 @@ func (p *ImageOptimizationPlugin) logSummary() {
 	if targetOccurrences < p.stats.uniqueTargets {
 		targetOccurrences = p.stats.uniqueTargets
 	}
+	imageOptimizationLog.Printf("rendered_pages_scanned=%d rendered_pages_noop_cached=%d", p.stats.pagesScanned, p.stats.pagesNoopCached)
 	imageOptimizationLog.Printf("targets=%d unique_targets=%d duplicate_targets=%d missing_sources=%d variants=%d cache_hits=%d cache_misses=%d encoder_calls=%d encoder_failures=%d",
 		targetOccurrences, p.stats.uniqueTargets, targetOccurrences-p.stats.uniqueTargets, p.stats.missingSources, p.stats.variantsChecked, p.stats.cacheHits,
 		p.stats.cacheMisses, p.stats.encoderCalls, p.stats.encoderFailures)
@@ -540,28 +549,99 @@ func (p *ImageOptimizationPlugin) processPost(post *models.Post) error {
 	return nil
 }
 
+// processRenderedPages runs processRenderedHTML on each page. Most rendered
+// pages need no rewrite, and parsing them is the cost. When a page's input
+// hash matches one that an earlier build left unchanged, the page is skipped:
+// an unchanged page has no other effect, because targets are recorded and
+// slugs generated only for rewritten images.
+func (p *ImageOptimizationPlugin) processRenderedPages(m *lifecycle.Manager, posts []*models.Post) error {
+	cache := GetBuildCache(m)
+	if cache == nil {
+		p.stats.pagesScanned = len(posts)
+		return m.ProcessPostsSliceConcurrently(posts, p.processRenderedHTML)
+	}
+	settings := p.renderedHTMLSettingsHash()
+	var scanned, cached atomic.Int64
+	err := m.ProcessPostsSliceConcurrently(posts, func(post *models.Post) error {
+		inputHash := imageOptimizationNoopInputHash(settings, post.HTML)
+		if cache.IsImageOptimizationNoop(post.Path, inputHash) {
+			cached.Add(1)
+			return nil
+		}
+		scanned.Add(1)
+		changed, err := p.rewriteRenderedHTML(post)
+		if err != nil {
+			return err
+		}
+		if !changed {
+			cache.CacheImageOptimizationNoop(post.Path, inputHash)
+		}
+		return nil
+	})
+	p.stats.pagesScanned, p.stats.pagesNoopCached = int(scanned.Load()), int(cached.Load())
+	return err
+}
+
+// renderedHTMLSettingsHash covers every setting, other than the page itself,
+// that decides whether processRenderedHTML rewrites a page.
+func (p *ImageOptimizationPlugin) renderedHTMLSettingsHash() []byte {
+	h := sha256.New()
+	writeField := func(value string) {
+		_, _ = h.Write([]byte(value))
+		_, _ = h.Write([]byte{0})
+	}
+	writeField(imageOptimizationNoopSchema)
+	writeField(strings.Join(p.availableFormats, ","))
+	for _, width := range p.config.Widths {
+		writeField(strconv.Itoa(width))
+	}
+	writeField("sizes:" + p.config.Sizes)
+	for _, width := range responsiveRemoteImageWidths {
+		writeField(strconv.Itoa(width))
+	}
+	writeField(responsiveRemoteImageSizes)
+	for _, domain := range markatatemplates.TrustedMediaDomains() {
+		writeField(domain)
+	}
+	return h.Sum(nil)
+}
+
+func imageOptimizationNoopInputHash(settings []byte, page string) string {
+	h := sha256.New()
+	_, _ = h.Write(settings)
+	_, _ = h.Write([]byte(page))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
 // processRenderedHTML applies image rewriting after the page template has been
 // restored or rendered. This catches cached full-page HTML and images authored
 // by templates, both of which are outside ArticleHTML during the Render stage.
 func (p *ImageOptimizationPlugin) processRenderedHTML(post *models.Post) error {
+	_, err := p.rewriteRenderedHTML(post)
+	return err
+}
+
+// rewriteRenderedHTML is processRenderedHTML that reports whether the page
+// changed.
+func (p *ImageOptimizationPlugin) rewriteRenderedHTML(post *models.Post) (bool, error) {
 	if post.HTML == "" {
-		return nil
+		return false, nil
 	}
 	root, err := html.Parse(strings.NewReader(post.HTML))
 	if err != nil {
-		return err
+		return false, err
 	}
 	updatedHTML, targets := p.rewriteImages(root, post)
 	if !updatedHTML {
-		return nil
+		return false, nil
 	}
 	updated, err := renderFragment(root)
 	if err != nil {
-		return err
+		return false, err
 	}
 	post.HTML = updated
 	p.appendImageOptimizationTargets(post, targets)
-	return nil
+	return true, nil
 }
 
 func (p *ImageOptimizationPlugin) rewriteImages(root *html.Node, post *models.Post) (bool, []imageOptimizationTarget) {

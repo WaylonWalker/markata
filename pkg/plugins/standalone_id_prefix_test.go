@@ -305,3 +305,37 @@ func TestScopeSVGIDs(t *testing.T) {
 		t.Error("an SVG without ids must be unchanged")
 	}
 }
+
+// TestRenderStandalone_IDPrefixModelWidgets checks that STL and 3MF model
+// widgets add no ids outside the render's namespace, so several notes with
+// models can share one page.
+func TestRenderStandalone_IDPrefixModelWidgets(t *testing.T) {
+	source := "![Bracket](/assets/models/bracket.stl)\n\n![Part](/assets/models/part.3mf)\n"
+	prefixes := []string{"note-1-", "note-2-"}
+	var html strings.Builder
+	for _, prefix := range prefixes {
+		result := renderWithIDPrefix(t, source, prefix)
+		for _, feature := range []string{standaloneFeatureSTLModel, standaloneFeature3MFModel} {
+			if !result.Features[feature] {
+				t.Fatalf("prefix %q: feature %s = false, want true", prefix, feature)
+			}
+		}
+		html.WriteString(result.HTML)
+	}
+	page := collectPageIDs(t, html.String())
+	defined := make(map[string]bool, len(page.ids))
+	for _, id := range page.ids {
+		if defined[id] {
+			t.Errorf("duplicate id %q on the combined page", id)
+		}
+		defined[id] = true
+		if !hasAnyPrefix(id, prefixes) {
+			t.Errorf("id %q has no document prefix", id)
+		}
+	}
+	for _, ref := range page.refs {
+		if _, id, _ := strings.Cut(ref, "="); !defined[id] {
+			t.Errorf("reference %s does not resolve on the combined page", ref)
+		}
+	}
+}

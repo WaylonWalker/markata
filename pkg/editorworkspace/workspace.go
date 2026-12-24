@@ -211,7 +211,9 @@ func (w *Workspace) ReadModel(name string) ([]byte, error) {
 
 func (w *Workspace) readModel(name string, cfg *models.Config) ([]byte, error) {
 	name = filepath.FromSlash(name)
-	if !filepath.IsLocal(name) || !strings.EqualFold(filepath.Ext(name), ".stl") {
+	ext := strings.ToLower(filepath.Ext(name))
+	// Sliced .gcode.3mf print jobs are not previewable meshes.
+	if !filepath.IsLocal(name) || (ext != ".stl" && ext != ".3mf") || strings.HasSuffix(strings.ToLower(name), ".gcode.3mf") {
 		return nil, fmt.Errorf("invalid or unsupported model path")
 	}
 	assetsDir := "static"

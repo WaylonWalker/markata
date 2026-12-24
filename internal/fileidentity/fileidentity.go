@@ -13,9 +13,14 @@ type Identity struct {
 	Changed  int64
 }
 
+// StabilityMargin is how far both file timestamps must precede an observation
+// before the identity is trusted. It covers the coarsest common timestamp
+// resolution: FAT and exFAT record modification times in 2-second steps.
+const StabilityMargin = 2 * time.Second
+
 // StableBefore checks that both file timestamps precede the observation by more
-// than the resolution of a timestamp on a coarse filesystem.
+// than StabilityMargin, the resolution of a timestamp on a coarse filesystem.
 func (id Identity) StableBefore(observed time.Time) bool {
-	threshold := observed.Add(-time.Second).UnixNano()
+	threshold := observed.Add(-StabilityMargin).UnixNano()
 	return id.Inode != 0 && id.Modified < threshold && id.Changed < threshold
 }

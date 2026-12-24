@@ -44,6 +44,7 @@ const (
 	standaloneFeatureCode        = "code"
 	standaloneFeatureRoads       = "roads"
 	standaloneFeatureSTLModel    = "stl_model"
+	standaloneFeature3MFModel    = "3mf_model"
 	standaloneFeatureScrolly     = "scrolly"
 )
 
@@ -153,7 +154,7 @@ func (renderer *StandaloneRenderer) RenderWithIDPrefix(source, prefix string) (*
 		}
 		post.ArticleHTML = replaceModelImages(post.ArticleHTML, modelOptions)
 	}
-	r := &StandaloneResult{omitAssetContent: options.OmitAssetContent, inlineAssets: options.InlineAssets, SchemaVersion: StandaloneSchemaVersion, Features: map[string]bool{featureFenceMermaid: false, featureFenceChartJS: false, excalidrawName: false, standaloneFeatureSTLModel: false}, Assets: []RenderAsset{}, ExternalURLs: []string{}}
+	r := &StandaloneResult{omitAssetContent: options.OmitAssetContent, inlineAssets: options.InlineAssets, SchemaVersion: StandaloneSchemaVersion, Features: map[string]bool{featureFenceMermaid: false, featureFenceChartJS: false, excalidrawName: false, standaloneFeatureSTLModel: false, standaloneFeature3MFModel: false}, Assets: []RenderAsset{}, ExternalURLs: []string{}}
 	r.ids = elementIDs{prefix: prefix}
 	if err := r.renderDiagrams(post, options); err != nil {
 		return nil, err
@@ -169,6 +170,7 @@ func (renderer *StandaloneRenderer) RenderWithIDPrefix(source, prefix string) (*
 	p.detectCSSRequirements(post)
 	r.HTML = expandStandaloneIcons(post.ArticleHTML)
 	r.Features[standaloneFeatureSTLModel] = strings.Contains(r.HTML, `data-markata-stl-model`)
+	r.Features[standaloneFeature3MFModel] = strings.Contains(r.HTML, `data-markata-model`) && strings.Contains(r.HTML, `data-model-format="3mf"`)
 	r.detectEnhancements()
 	for signal, feature := range map[string]string{
 		"needs_code_css": standaloneFeatureCode, "needs_admonitions_css": standaloneFeatureAdmonitions,
@@ -410,6 +412,10 @@ func standaloneModelAssets(articleHTML string) []string {
 	if strings.Contains(articleHTML, `data-markata-stl-model`) ||
 		(strings.Contains(articleHTML, `data-markata-model`) && strings.Contains(articleHTML, `data-model-format="stl"`)) {
 		assets = append(assets, vendor+"STLLoader.js")
+	}
+	if strings.Contains(articleHTML, `data-markata-model`) && strings.Contains(articleHTML, `data-model-format="3mf"`) {
+		// The bounded package reader must load before the 3MF loader.
+		assets = append(assets, vendor+"markata-3mf-package.js", vendor+"3MFLoader.js")
 	}
 	if len(assets) == 0 {
 		return nil
