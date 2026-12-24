@@ -234,7 +234,6 @@ infogram = { enabled = true }
 reddit = { enabled = true }
 dailymotion = { enabled = true }
 wistia = { enabled = true }
-giphy = { enabled = true }
 ```
 
 ### Disabling External Fetching

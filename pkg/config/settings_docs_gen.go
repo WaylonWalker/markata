@@ -522,6 +522,7 @@ var settingDocs = map[string]string{
 	"MermaidConfig.Mode":                           "Mode specifies how to render diagrams: \"client\" (browser), \"go\" (native SVG), \"cli\" (mmdc), or \"chromium\" (Chrome/Chromium) Default: \"go\" (native SVG on supported builds; WASM hosts use client mode)",
 	"MermaidConfig.Theme":                          "Theme is the Mermaid theme to use (default, dark, forest, neutral)",
 	"MermaidConfig.UseCSSVariables":                "UseCSSVariables enables palette-aware theme variables from CSS custom properties.",
+	"MermaidRenderError.DiagramIndex":              "DiagramIndex is the 1-based position of the failing diagram in the post.",
 	"MultiFeedSection.Collapsed":                   "Collapsed starts this section collapsed (default: false for first, true for others)",
 	"MultiFeedSection.Feed":                        "Feed is the feed slug to include in this section",
 	"MultiFeedSection.MaxItems":                    "MaxItems limits the number of items shown (0 = unlimited, default: 0)",

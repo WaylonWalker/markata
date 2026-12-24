@@ -19,12 +19,12 @@ Explicit `[icons.vendor]` configuration is opt-in and strict. Separately, the `i
 Explicit vendoring is configured below the existing `[icons]` namespace:
 
 ```toml
-[icons.vendor]
+[markata-go.icons.vendor]
 enabled = true
 cache_dir = ".markata/cache/icon-packs"
 target = "static/.icons"
 
-[[icons.vendor.packs]]
+[[markata-go.icons.vendor.packs]]
 name = "lucide"
 version = "1.48.0"
 source = "npm"
@@ -49,7 +49,7 @@ For `source = "npm"`, `package` is required. markata-go fetches the pinned npm p
 Example:
 
 ```toml
-[[icons.vendor.packs]]
+[[markata-go.icons.vendor.packs]]
 name = "lucide"
 version = "1.48.0"
 source = "npm"
@@ -63,7 +63,7 @@ license_path = "LICENSE"
 For `source = "url"`, `url` is required and must be HTTP or HTTPS. The URL must point to a gzip-compressed tar archive compatible with markata-go's asset downloader.
 
 ```toml
-[[icons.vendor.packs]]
+[[markata-go.icons.vendor.packs]]
 name = "custom-icons"
 version = "2026.09.1"
 source = "url"

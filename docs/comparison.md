@@ -671,7 +671,7 @@ taxonomies = [
 **markata-go approach:**
 ```toml
 # markata-go.toml
-[markata-go.feeds.auto_tags]
+[markata-go.auto_feeds.tags]
 enabled = true
 slug_prefix = "tags"
 ```

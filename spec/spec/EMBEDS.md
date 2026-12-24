@@ -55,7 +55,7 @@ Supported options (space-separated):
 ## Configuration
 
 ```toml
-[embeds]
+[markata-go.embeds]
 enabled = true                                    # Enable/disable the plugin
 internal_card_class = "embed-card"               # CSS class for internal cards
 external_card_class = "embed-card embed-card-external"  # CSS class for external cards
@@ -77,7 +77,7 @@ timeout = 10                                     # HTTP timeout in seconds
 fallback_title = "External Link"                 # Title when OG title is unavailable
 show_image = true                                # Show OG images in external embeds
 
-[embeds.providers]
+[markata-go.embeds.providers]
 giphy = { enabled = true, mode = "image_only" }
 youtube = { enabled = true, mode = "rich" } # default
 vimeo = { enabled = true }
@@ -100,7 +100,6 @@ infogram = { enabled = true }
 reddit = { enabled = true }
 dailymotion = { enabled = true }
 wistia = { enabled = true }
-giphy = { enabled = true }
 ```
 
 ## Internal Embeds

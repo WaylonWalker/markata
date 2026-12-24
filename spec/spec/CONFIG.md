@@ -178,6 +178,24 @@ extensions = ["tables", "admonitions"]
 port = 3000
 ```
 
+### Misplaced Section Tables
+
+Tables outside the tool namespace are ignored, so other tools can share the
+file. A top-level table whose name matches a built-in section or a registered
+plugin name (for example `[icons]`, `[seo]` or `[view_transitions]`) is
+almost always a misplaced setting that silently has no effect. Loading MUST
+record such tables, and `config validate` and builds MUST report each one as a
+warning (code `config.ignored_section`) that names the table and suggests the
+prefixed form (`[markata-go.icons]`). The check applies to TOML, YAML and JSON
+after includes are merged. Builds show this warning without `--verbose`.
+Top-level scalars and tables with other names (`[tool.ruff]`, `[project]`)
+MUST NOT warn. Tables the loader itself reads at the top level, currently
+`[content_templates]`, are in the right place and MUST NOT warn. Built-in
+section names are always known; plugin names are known only after the CLI
+registers the plugin registry in `Execute()`, so a library caller that loads
+config directly gets warnings for built-in names only. There is no strict mode for build configuration, so the warning
+never fails a build.
+
 ### Why Namespacing?
 
 1. **Avoids conflicts** with other tools in shared config files (`pyproject.toml`)
