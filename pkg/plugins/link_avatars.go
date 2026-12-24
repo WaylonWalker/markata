@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -84,6 +85,8 @@ const (
 
 	linkAvatarIconExtICO = ".ico"
 	linkAvatarMissExt    = ".missing"
+
+	localhostHostname = "localhost"
 )
 
 // defaultLinkAvatarsConfig returns the default configuration.
@@ -366,6 +369,17 @@ func (p *LinkAvatarsPlugin) generateJavaScript() string {
     }
   }
 
+  function isLocalOnlyHost(hostname) {
+    var host = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+    if (host === 'localhost' || /\.localhost$/.test(host)) {
+      return true;
+    }
+    if (/^127\.\d+\.\d+\.\d+$/.test(host) || host === '0.0.0.0') {
+      return true;
+    }
+    return host === '::1' || host === '::';
+  }
+
   function shouldIgnoreLink(link) {
     var href = link.href;
     var url;
@@ -378,6 +392,12 @@ func (p *LinkAvatarsPlugin) generateJavaScript() string {
 
     // Skip same-origin links
     if (url.origin === window.location.origin) {
+      return true;
+    }
+
+    // Skip hosts only reachable from the reader's machine; favicon services
+    // cannot resolve them, so the icon request would always fail.
+    if (isLocalOnlyHost(url.hostname)) {
       return true;
     }
 
@@ -914,6 +934,10 @@ func shouldIgnoreLink(link *goquery.Selection, host, origin, siteOrigin string, 
 		return true
 	}
 
+	if isLocalOnlyHost(host) {
+		return true
+	}
+
 	lowerHost := strings.ToLower(host)
 	for _, domain := range cfg.IgnoreDomains {
 		domain = strings.ToLower(strings.TrimSpace(domain))
@@ -954,6 +978,19 @@ func shouldIgnoreLink(link *goquery.Selection, host, origin, siteOrigin string, 
 	}
 
 	return false
+}
+
+// isLocalOnlyHost reports whether host is only reachable from the reader's own
+// machine: localhost (and its subdomains), loopback addresses, or unspecified
+// addresses. Public favicon services cannot resolve these hosts, so requesting
+// an avatar for them always fails.
+func isLocalOnlyHost(host string) bool {
+	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
+	if host == localhostHostname || strings.HasSuffix(host, "."+localhostHostname) {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
 }
 
 func hasIgnoredID(link *goquery.Selection, ids []string) bool {
