@@ -202,7 +202,7 @@ FROM golang:1.22-alpine AS builder
 RUN apk add --no-cache git
 
 # Install markata-go
-RUN go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+RUN go install github.com/WaylonWalker/markata/cmd/markata-go@latest
 
 # Set working directory
 WORKDIR /site
@@ -306,7 +306,7 @@ services:
     command: |
       sh -c '
         apk add --no-cache git
-        go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+        go install github.com/WaylonWalker/markata/cmd/markata-go@latest
         markata-go serve
       '
     environment:

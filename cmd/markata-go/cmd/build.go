@@ -213,12 +213,35 @@ func reportGeneratedPageWeight(outputDir string) error {
 	if err := pageweight.WriteJSON(reportPath, report); err != nil {
 		return fmt.Errorf("write page weight diagnostics: %w", err)
 	}
+	// Inline JS on a default site comes mostly from built-in theme scripts
+	// that the author cannot act on, so those findings are collapsed into one
+	// informational line. The JSON report still lists every finding.
+	inlineJSPages := 0
+	actionable := 0
+	actionablePages := 0
+	for i := range report.Pages {
+		pageActionable := false
+		for _, finding := range report.Pages[i].Findings {
+			if finding.Code == pageWeightInlineJSCode {
+				inlineJSPages++
+				continue
+			}
+			actionable++
+			pageActionable = true
+		}
+		if pageActionable {
+			actionablePages++
+		}
+	}
 	errlnf("Page weight: %d HTML pages, %d over budget; report: %s",
-		report.Summary.Pages, report.Summary.WarnedPages, reportPath)
+		report.Summary.Pages, actionablePages, reportPath)
 	shown := 0
 	for i := range report.Pages {
 		page := &report.Pages[i]
 		for _, finding := range page.Findings {
+			if finding.Code == pageWeightInlineJSCode {
+				continue
+			}
 			if shown >= 5 {
 				break
 			}
@@ -230,11 +253,17 @@ func reportGeneratedPageWeight(outputDir string) error {
 			break
 		}
 	}
-	if report.Summary.Findings > shown {
-		errlnf("  ... %d more findings in %s", report.Summary.Findings-shown, reportPath)
+	if actionable > shown {
+		errlnf("  ... %d more findings in %s", actionable-shown, reportPath)
+	}
+	if inlineJSPages > 0 {
+		errlnf("  info: %d %s over the %d KiB inline JS budget, mostly from built-in theme scripts; per-page details in the report.",
+			inlineJSPages, pluralize(inlineJSPages, "page is", "pages are"), report.Limits.InlineJSBytes/1024)
 	}
 	return nil
 }
+
+const pageWeightInlineJSCode = "INLINE_JS_OVER_BUDGET"
 
 // writeBuildReport writes the selected benchmark report or human-readable results.
 func writeBuildReport(result *BuildResult) error {
@@ -383,7 +412,15 @@ func runDryBuild(m *lifecycle.Manager) error {
 
 // printBuildResult prints a summary of the build result.
 func printBuildResult(result *BuildResult) {
-	outln("\n" + colorizeOutput("Build completed successfully!", currentLogTheme.Component))
+	outcome := summarizeBuildOutcome(result)
+	headlineColor := currentLogTheme.Component
+	switch {
+	case outcome.Errors > 0:
+		headlineColor = currentLogTheme.Error
+	case outcome.Warnings > 0:
+		headlineColor = currentLogTheme.Warning
+	}
+	outln("\n" + colorizeOutput(buildOutcomeHeadline(result), headlineColor))
 	outlnf("  %s %d", buildLabel("Posts processed:"), result.PostsProcessed)
 
 	// Only show feeds if any were generated
@@ -397,6 +434,44 @@ func printBuildResult(result *BuildResult) {
 	printBuildBenchmarkSummary(result.Benchmark)
 
 	outlnf("  %s %.2fs", buildLabel("Duration:"), result.Duration)
+	if outcome.Errors > 0 {
+		// Authoring errors are recoverable, so the build still exits 0 to keep
+		// existing CI pipelines working. Point at the command that does fail.
+		outlnf("  %s", colorizeOutput(fmt.Sprintf(
+			"Fix the content %s listed above; affected pages are missing or unpublished. Run '%s' to fail CI on content errors.",
+			pluralize(outcome.Errors, "error", "errors"), cliCommand("lint")), currentLogTheme.Error))
+	}
+}
+
+// buildOutcome counts the problems that decide a completed build's status.
+// The CLI headline and the serve Control Center job state both use it, so
+// the two surfaces always agree.
+type buildOutcome struct {
+	Errors   int
+	Warnings int
+}
+
+func summarizeBuildOutcome(result *BuildResult) buildOutcome {
+	if result == nil {
+		return buildOutcome{}
+	}
+	return buildOutcome{
+		Errors:   result.Content.Summary.Errors,
+		Warnings: result.Content.Summary.Warnings + len(result.Warnings),
+	}
+}
+
+// buildOutcomeHeadline is the first line of the build summary.
+func buildOutcomeHeadline(result *BuildResult) string {
+	outcome := summarizeBuildOutcome(result)
+	switch {
+	case outcome.Errors > 0:
+		return fmt.Sprintf("Build completed with %d content %s", outcome.Errors, pluralize(outcome.Errors, "error", "errors"))
+	case outcome.Warnings > 0:
+		return fmt.Sprintf("Build completed with %d %s", outcome.Warnings, pluralize(outcome.Warnings, "warning", "warnings"))
+	default:
+		return "Build completed successfully!"
+	}
 }
 
 func printContentSummary(snapshot diagnostics.ContentLedgerSnapshot) {
