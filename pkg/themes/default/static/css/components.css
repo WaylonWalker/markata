@@ -5875,4 +5875,8 @@ body.reader-mode::after {
     overflow-x: auto;
     padding-block: .5rem;
   }
+  .post-content .md-math:focus-visible {
+    outline: 2px solid var(--color-primary, currentColor);
+    outline-offset: 2px;
+  }
 }

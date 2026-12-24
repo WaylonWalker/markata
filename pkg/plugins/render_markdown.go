@@ -520,6 +520,7 @@ func (p *RenderMarkdownPlugin) Render(m *lifecycle.Manager) error {
 				canonicalPaths[post.Path] = true
 				// Detect CSS requirements from cached HTML
 				p.detectCSSRequirements(post)
+				warnMathFallbacks(post)
 				m.ContentLedger().MarkRendered(post.Path)
 				if p.needsHeadingHighlightMigration(post) {
 					migrationPosts = append(migrationPosts, post)
@@ -645,6 +646,7 @@ func (p *RenderMarkdownPlugin) renderPost(post *models.Post) error {
 		return err
 	}
 	post.ArticleHTML = renderedHTML
+	warnMathFallbacks(post)
 
 	// Cache the result for future incremental builds
 	if p.cache != nil && !isSourceEncryptedPost(post) {

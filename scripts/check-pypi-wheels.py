@@ -48,8 +48,15 @@ def check_wheels(folder: Path) -> None:
             for entry in (metadata_path, entrypoint_path, wheel_data_path, binary_path, "markata/rendering.py", license_path):
                 if entry not in filenames:
                     raise AssertionError(f"{wheel.name} missing {entry}")
-            if archive.read(license_path) != (Path(__file__).resolve().parents[1] / "pkg/plugins/standalone_icons/LICENSE").read_bytes():
-                raise AssertionError(f"{wheel.name} has incomplete Lucide/Feather notices")
+            root = Path(__file__).resolve().parents[1]
+            for name, source in (
+                ("lucide.txt", "pkg/plugins/standalone_icons/LICENSE"),
+                ("gomathgo/LICENSE", "third_party/gomathgo/LICENSE"),
+                ("gomathgo/NOTICE", "third_party/gomathgo/NOTICE"),
+            ):
+                notice_path = f"{NAME}-{VERSION}.dist-info/licenses/{name}"
+                if notice_path not in filenames or archive.read(notice_path) != (root / source).read_bytes():
+                    raise AssertionError(f"{wheel.name} has incomplete third-party notices ({name})")
             metadata = archive.read(metadata_path).decode()
             entrypoints = archive.read(entrypoint_path).decode()
             wheel_data = archive.read(wheel_data_path).decode()

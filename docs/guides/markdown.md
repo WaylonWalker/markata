@@ -1129,7 +1129,11 @@ exit status 1
 
 ### Native display mathematics
 
-Use a `math` fence for a display equation written in the supported LaTeX math subset. Markata converts it to native MathML during Markdown rendering, with no math JavaScript or external service. Unsupported commands, style-bearing output, oversized formulas and invalid input remain escaped, readable code fences. Ordinary dollar amounts, inline code and other code languages are unchanged. Inline delimiters and equation references are not yet supported.
+Use a `math` fence for a display equation written in the supported LaTeX math subset. Markata converts it to native MathML during Markdown rendering, with no math JavaScript or external service. The subset includes fractions, roots, scripts, matrices, `cases`, `align`, `aligned`, `split`, `alignat`, `array` rules, `\boxed`, `\overline`, `\cancel`, negative spaces such as `\!`, and `\color`/`\textcolor` with standard xcolor names. Ordinary dollar amounts, inline code and other code languages are unchanged. Inline delimiters and equation references are not yet supported.
+
+Unsupported commands, oversized formulas (over 4096 bytes of source) and invalid input stay visible as an escaped code block. The build prints one warning for each such fence, naming the post and the reason, for example `[math] warning: posts/calculus.md: math fence shown as source (unsupported or invalid LaTeX: unknown-command)`. Readers can focus a wide equation with the keyboard and scroll it sideways.
+
+Existing posts that already contained `math` fences keep their cached plain code block until the post is edited or the build cache is cleared, because the article cache is keyed on the post's content.
 
 ~~~~markdown
 ```math

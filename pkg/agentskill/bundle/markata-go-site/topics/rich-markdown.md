@@ -187,7 +187,7 @@ Use `md-terminal` around separate command and output fences, with optional `data
 
 ## Display mathematics
 
-Use an explicit `math` fence containing supported LaTeX math syntax. Native MathML is generated at render time. Do not use dollar delimiters yet. Unsupported input, including style-bearing or oversized output, remains escaped source. No remote service or executable commands are needed.
+Use an explicit `math` fence containing supported LaTeX math syntax, including `cases`, `align`, `aligned`, `split`, `\boxed`, `\overline` and `\color{red}`. Native MathML is generated at render time. Do not use dollar delimiters yet. Unsupported or oversized input remains escaped source, and the build prints a `[math] warning` naming the post and reason; fix those warnings before publishing. No remote service or executable commands are needed.
 
 ## Reference docs
 
