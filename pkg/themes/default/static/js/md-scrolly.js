@@ -11,6 +11,8 @@
     return;
   }
   const PHONE = 820;
+  const LINE_WIDE = 0.45; // reading line, share of the viewport height
+  const LINE_PHONE = 0.35; // share of the free space below the stage
   const kids = (el, cls) => Array.from(el.children).filter(c => c.classList.contains(cls));
   let scenes = [];
   let queued = false;
@@ -56,15 +58,23 @@
     s.el.dispatchEvent(new CustomEvent('md:step', {bubbles: true, detail: {index, step, data}}));
   }
 
-  function nearest(s, y) {
-    let best = 0;
-    let gap = Infinity;
-    s.steps.forEach((step, k) => {
-      const r = step.getBoundingClientRect();
-      const d = Math.abs(r.top + r.height / 2 - y);
-      if (d < gap) { gap = d; best = k; }
+  // The active step is the last one whose top has crossed the reading line.
+  function crossed(s, y) {
+    let k = 0;
+    s.steps.forEach((step, n) => { if (step.getBoundingClientRect().top <= y) k = n; });
+    return k;
+  }
+
+  // Compact bar charts keep a short fixed ratio; on a stage, fill its box.
+  function fitCharts(s) {
+    const lib = window.Chart;
+    if (!s.stage || !lib || !lib.getChart) return;
+    s.stage.querySelectorAll('.chartjs-figure-compact canvas').forEach(canvas => {
+      const chart = lib.getChart(canvas);
+      if (!chart || chart.options.maintainAspectRatio === false) return;
+      chart.options.maintainAspectRatio = false;
+      chart.resize();
     });
-    return best;
   }
 
   function frame() {
@@ -79,19 +89,21 @@
       // Layout pass: offset stages below a sticky section band.
       const heights = scenes.map(s => (s.head ? s.head.offsetHeight : 0));
       scenes.forEach((s, n) => s.el.style.setProperty('--md-scrolly-head', heights[n] + 'px'));
+      scenes.forEach(fitCharts);
     }
     // Read every position first, then write, so scrollies never thrash layout.
     const picks = scenes.map(s => {
       const box = s.el.getBoundingClientRect();
       if (!all && (box.top > H * 1.5 || box.bottom < -H * 0.5)) return -1;
       if (atBottom && box.bottom <= H + 2) return s.steps.length - 1;
-      let y = H * 0.56;
+      let y = H * LINE_WIDE;
       if (phone && s.stage) {
-        // The stage covers the top, so read from the free space below it.
-        const under = parseFloat(getComputedStyle(s.stage).top) + s.stage.offsetHeight;
-        if (under < H) y = under + (H - under) * 0.5;
+        // The stage covers the top, so read from the free space below where
+        // it is now (stuck under any sticky band, or still scrolling in).
+        const under = s.stage.getBoundingClientRect().bottom;
+        if (under > 0 && under < H) y = under + (H - under) * LINE_PHONE;
       }
-      return nearest(s, y);
+      return crossed(s, y);
     });
     picks.forEach((index, n) => index >= 0 && activate(scenes[n], index));
   }

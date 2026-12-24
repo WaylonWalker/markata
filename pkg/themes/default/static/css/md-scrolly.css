@@ -60,6 +60,10 @@
     background: var(--md-step-active-bg);
     color: var(--md-step-active-ink);
   }
+  /* Compact bar charts: lift the 130px in-article cap on a stage and give
+     the canvas box a height; the runtime lets the chart fill that box. */
+  .md-scrolly > .md-stage .chartjs-figure-compact canvas { max-height: none; }
+  .md-scrolly[data-md-active] > .md-stage .chartjs-figure-compact .chartjs-canvas { height: min(24rem, 50vh); }
   @media (prefers-reduced-motion: no-preference) {
     .md-scrolly[data-md-active] > .md-step {
       transition: background-color .25s ease, border-color .25s ease, color .25s ease;
@@ -82,6 +86,9 @@
       border-bottom: 1px solid var(--color-border);
     }
     .md-scrolly[data-md-active] > .md-step { grid-column: 1; margin-block: 10vh 40vh; }
+    .md-scrolly[data-md-active] > .md-stage .chartjs-figure-compact .chartjs-canvas {
+      height: max(7rem, calc(var(--md-stage-height-phone) - 8rem));
+    }
   }
 
   /* Print: every step at natural height, the stage once at the top. */

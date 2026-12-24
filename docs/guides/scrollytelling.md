@@ -91,13 +91,15 @@ Rules:
 - Give a stage chart a `title`. Its data table then folds away once the
   chart draws, so the stage stays compact. Without JavaScript the table stays
   open.
+- Compact horizontal bar charts (up to four bars) grow to fill the stage
+  instead of keeping their short in-article height.
 
 ## How it behaves
 
 | Where | What the reader sees |
 |-------|----------------------|
-| Wide screens | The stage sticks in the left column. Steps scroll past on the right. The step nearest a line just below the middle of the screen is active. |
-| Phones (820px wide or less) | The stage sticks at the top at 45% of the screen height. Steps scroll beneath it, and the step in the middle of the free space below the stage is active. |
+| Wide screens | The stage sticks in the left column. Steps scroll past on the right. A step becomes active when its top reaches a line 45% down the screen. |
+| Phones (820px wide or less) | The stage sticks at the top at 45% of the screen height. Steps scroll beneath it. A step becomes active when its top reaches a line about a third of the way into the free space below the stage, so the active step is the one you can read. |
 | No JavaScript | One stacked column: the stage, then every step. Nothing is hidden or dimmed. |
 | Reduced motion | Steps still activate, but the change is instant. |
 | Print | Every step is printed in order, with the stage once at the top. |

@@ -77,13 +77,23 @@ When `js/md-scrolly.js` runs:
 - **First and last.** The first step is active as soon as the runtime
   initializes. When the page is scrolled to the bottom and the scrolly's
   bottom edge is in view, the last step is active.
-- **Active step selection.** The active step is the step whose vertical
-  midpoint is nearest to a reading line:
-  - wide screens (viewport wider than 820px): 56% down the viewport;
-  - phones (viewport 820px or narrower) with a stage: halfway through the free
-    space below the stuck stage, that is
-    `under + (innerHeight - under) / 2` where `under` is the stage's sticky
-    `top` plus its height.
+- **Active step selection (line rule).** A step becomes active when its top
+  edge reaches a reading line, so the active step is always the one the
+  reader can see and read. The active step is the last step whose
+  `getBoundingClientRect().top` is at or above the line; before the first
+  step reaches it, the first step is active. The line is:
+  - wide screens (viewport wider than 820px): 45% down the viewport
+    (`0.45 * innerHeight`);
+  - phones (viewport 820px or narrower) with a stage: 35% of the way into the
+    free space below the stage, `under + 0.35 * (innerHeight - under)`, where
+    `under` is the stage's current `getBoundingClientRect().bottom` measured
+    in each frame. It therefore includes `--md-sticky-top`, the stage's own
+    sticky `top` and the `--md-scrolly-head` band offset, and follows the
+    stage while it scrolls in or out. When the stage bottom is not inside the
+    viewport the wide-screen line applies.
+  - Consequence: on a phone, a step activates while it is visible below the
+    stage, never while it is still below the viewport or hidden under the
+    stage.
 - **Stage mirroring.** On each change the stage loses the `data-*` copied from
   the previous step (restoring any value the author set on the stage itself)
   and gains the new step's `data-*`. Stage attributes the author set that the
@@ -131,6 +141,18 @@ When `js/md-scrolly.js` runs:
   then every step fully visible at its natural height with no dimming.
 - Inactive steps in live mode use `--color-text-muted` text (never opacity),
   so text contrast is kept.
+
+## Charts on a stage
+
+A Chart.js figure on a stage keeps its usual markup. Compact horizontal bar
+charts (`figure.chartjs-figure-compact`, capped at 130px with a 3:1 ratio in
+articles) MUST fill the stage instead: the stage lifts the canvas
+`max-height` cap and gives the canvas box a height (wide screens
+`min(24rem, 50vh)`, phones `max(7rem, var(--md-stage-height-phone) - 8rem)`),
+and the runtime turns off that chart's fixed aspect ratio
+(`maintainAspectRatio = false`, then `resize()`) so it fills the box. The
+runtime re-checks stage charts on its forced frames (init, `load`, `resize`),
+so charts created after the runtime are fitted too.
 
 ## Accessibility
 
@@ -226,7 +248,10 @@ component selectors to recolour the components.
 3. `needs_md_scrolly` is set only for pages with an `md-scrolly` class token,
    and the standalone renderer emits the CSS and JS inline only then.
 4. Browser: first step active on load, activation follows scroll at a wide
-   width and at a 390px phone width, the last step is active at the page
+   width and at a 390px phone width, each step activates when its top reaches
+   the documented line (checked at 1440x900 and 390x844: the step is in the
+   viewport, below the phone stage, and its top is at or just above the
+   line), a compact bar chart fills the stage, the last step is active at the page
    bottom, `md:step` fires once per change with the correct detail, stage
    mirroring works, no-JS output is stacked with every step visible,
    reduced motion declares no transitions, print shows every step and the

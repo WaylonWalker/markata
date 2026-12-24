@@ -57,22 +57,27 @@ async function open(browser, options = {}) {
   return page;
 }
 
-// Scroll so a step's midpoint sits on the reading line the spec defines.
-async function scrollStepToLine(page, id, index, phone) {
-  await page.evaluate(([id, index, phone]) => {
-    const el = document.getElementById(id);
-    const step = el.querySelectorAll(':scope > .md-step')[index];
-    const stage = el.querySelector(':scope > .md-stage');
-    const H = innerHeight;
-    let y = H * 0.56;
-    if (phone) {
-      const under = parseFloat(getComputedStyle(stage).top) + stage.offsetHeight;
-      y = under + (H - under) * 0.5;
-    }
-    const r = step.getBoundingClientRect();
-    window.scrollBy(0, r.top + r.height / 2 - y);
-  }, [id, index, phone]);
-  await frames(page);
+// The reading line from spec/spec/SCROLLYTELLING.md: 45% down the viewport on
+// wide screens; on phones 35% into the free space below the stage's current
+// bottom edge. Runs in the page.
+const lineSource = `window.mdLine = id => {
+  const stage = document.querySelector('#' + id + ' > .md-stage');
+  const H = innerHeight;
+  const under = stage ? stage.getBoundingClientRect().bottom : 0;
+  return innerWidth <= 820 && under > 0 && under < H ? under + (H - under) * 0.35 : H * 0.45;
+};`;
+
+// Scroll so a step's top sits just above the reading line. The phone line
+// moves while the stage sticks, so settle it twice.
+async function scrollStepToLine(page, id, index) {
+  await page.evaluate(lineSource);
+  for (let pass = 0; pass < 2; pass++) {
+    await page.evaluate(([id, index]) => {
+      const step = document.getElementById(id).querySelectorAll(':scope > .md-step')[index];
+      window.scrollBy(0, step.getBoundingClientRect().top - (window.mdLine(id) - 4));
+    }, [id, index]);
+    await frames(page);
+  }
 }
 
 const state = (page, id) => page.evaluate(id => {
@@ -108,20 +113,20 @@ test('wide: first step on load, steps follow scroll, md:step detail and stage mi
     assert.equal(layout.sticky, 'sticky');
     assert.ok(layout.stageRight <= layout.stepLeft, 'stage sits beside the steps');
 
-    await scrollStepToLine(page, 's1', 1, false);
+    await scrollStepToLine(page, 's1', 1);
     s = await state(page, 's1');
     assert.deepEqual([s.active, s.activeSteps, s.current], ['1', [1], [1]]);
     assert.deepEqual(s.stage, {kind: 'override', highlight: 'Q2', mdActive: '1'});
     const stageTop = await page.evaluate(() => document.querySelector('#s1 > .md-stage').getBoundingClientRect().top);
     assert.ok(Math.abs(stageTop - 16) <= 2, `stage stuck at --md-stage-top, got ${stageTop}`);
 
-    await scrollStepToLine(page, 's1', 2, false);
+    await scrollStepToLine(page, 's1', 2);
     s = await state(page, 's1');
     assert.deepEqual(s.stage, {kind: 'chart', highlight: 'Q3', value: '1.0', mdActive: '2'}, 'authored stage data is restored');
     // Scrolling within the same step must not fire again.
     await page.evaluate(() => window.scrollBy(0, 3));
     await frames(page);
-    await scrollStepToLine(page, 's1', 3, false);
+    await scrollStepToLine(page, 's1', 3);
     s = await state(page, 's1');
     assert.deepEqual(s.stage, {kind: 'chart', mdActive: '3'}, 'a step without data clears copied data');
     assert.deepEqual(await page.evaluate(() => window.events.filter(e => e.id === 's1').map(e => [e.index, e.data, e.stepOk])), [
@@ -154,7 +159,7 @@ test('phone 390px: stage sticks on top at 45vh and the line below it picks the s
   const browser = await launch();
   try {
     const page = await open(browser, {viewport: {width: 390, height: 844}});
-    await scrollStepToLine(page, 's1', 2, true);
+    await scrollStepToLine(page, 's1', 2);
     const s = await state(page, 's1');
     assert.deepEqual([s.active, s.activeSteps], ['2', [2]]);
     const box = await page.evaluate(() => {
@@ -169,12 +174,98 @@ test('phone 390px: stage sticks on top at 45vh and the line below it picks the s
     assert.equal(box.left, box.stepLeft, 'one column');
     assert.match(box.bg, /^rgb\(/, 'opaque stage background');
     assert.ok(box.scroll <= 390, 'no horizontal overflow');
-    await scrollStepToLine(page, 's1', 1, true);
+    await scrollStepToLine(page, 's1', 1);
     assert.equal((await state(page, 's1')).active, '1');
   } finally {
     await browser.close();
   }
 });
+
+// A step must activate when its top reaches the documented line, so the step
+// the reader is reading is the active one (not one hidden under the stage or
+// one still below the viewport).
+for (const [width, height] of [[390, 844], [1440, 900]]) {
+  test(`activation position at ${width}x${height}: the step activates at the reading line`, async t => {
+    const browser = await launch();
+    try {
+      const page = await open(browser, {viewport: {width, height}, reducedMotion: 'reduce'});
+      await page.evaluate(lineSource);
+      const switches = await page.evaluate(async () => {
+        const el = document.getElementById('s1');
+        const steps = [...el.querySelectorAll(':scope > .md-step')];
+        const stage = el.querySelector(':scope > .md-stage');
+        const tick = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const start = el.getBoundingClientRect().top + scrollY - 200;
+        const end = el.getBoundingClientRect().bottom + scrollY;
+        const out = [];
+        let last = Number(el.dataset.mdActive);
+        for (let y = start; y < end; y += 10) {
+          scrollTo(0, y);
+          await tick();
+          const index = Number(el.dataset.mdActive);
+          if (index !== last) {
+            const r = steps[index].getBoundingClientRect();
+            out.push({from: last, index, top: Math.round(r.top), bottom: Math.round(r.bottom), line: Math.round(window.mdLine('s1')), stageBottom: Math.round(stage.getBoundingClientRect().bottom)});
+            last = index;
+          }
+        }
+        return out;
+      });
+      t.diagnostic(JSON.stringify(switches));
+      assert.deepEqual(switches.map(s => [s.from, s.index]), [[0, 1], [1, 2], [2, 3]], 'steps activate one by one in order');
+      for (const s of switches) {
+        assert.ok(s.top <= s.line + 1, `step ${s.index} top ${s.top} must be at or above the line ${s.line}`);
+        assert.ok(s.top >= s.line - 12, `step ${s.index} activated late: top ${s.top}, line ${s.line}`);
+        assert.ok(s.top < height && s.bottom > 0, `step ${s.index} is in the viewport`);
+        if (width <= 820) assert.ok(s.top >= s.stageBottom, `step ${s.index} is below the stage (${s.top} vs ${s.stageBottom})`);
+        const share = width <= 820 ? (s.line - s.stageBottom) / (height - s.stageBottom) : s.line / height;
+        assert.ok(Math.abs(share - (width <= 820 ? 0.35 : 0.45)) < 0.01, `line rule ${share}`);
+      }
+      // First step on load and last step at the bottom still hold.
+      await page.evaluate(() => scrollTo(0, 0));
+      await frames(page);
+      assert.equal((await state(page, 's1')).active, '0');
+      await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+      await frames(page);
+      assert.equal((await state(page, 's2')).active, '1');
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
+// A compact horizontal bar chart (130px cap, 3:1 ratio in articles) fills the stage.
+for (const [width, height] of [[1440, 900], [390, 844]]) {
+  test(`compact bar chart fills the stage at ${width}x${height}`, async () => {
+    const browser = await launch();
+    try {
+      const page = await browser.newPage({viewport: {width, height}});
+      await page.setContent(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body><main><article class="post-content">
+<section id="c" class="md-scrolly"><div class="md-stage"><figure class="chartjs-figure chartjs-figure-compact"><figcaption><strong class="chartjs-figure-title">Failed runs by cause</strong></figcaption>
+<div class="chartjs-container"><div class="chartjs-canvas"><canvas id="bars" role="img" aria-label="Failed runs by cause"></canvas></div></div></figure></div>
+<div class="md-step"><p>One.</p></div><div class="md-step"><p>Two.</p></div></section></article></main></body></html>`);
+      await page.addScriptTag({content: read('assets/vendor/chartjs/chart.min.js')});
+      // Site order: the runtime first, charts at DOMContentLoaded, then load.
+      await page.addScriptTag({content: js});
+      await page.evaluate(() => {
+        new Chart(document.getElementById('bars'), {type: 'bar', data: {labels: ['Network', 'Disk', 'Timeout'], datasets: [{label: 'Runs', data: [30, 20, 10]}]}, options: {indexAxis: 'y', aspectRatio: 3, animation: false}});
+        window.dispatchEvent(new Event('load'));
+      });
+      await frames(page);
+      const box = await page.evaluate(() => ({
+        canvas: document.getElementById('bars').getBoundingClientRect().height,
+        stage: document.querySelector('#c > .md-stage').getBoundingClientRect().height,
+        cap: getComputedStyle(document.getElementById('bars')).maxHeight,
+      }));
+      assert.equal(box.cap, 'none');
+      assert.ok(box.canvas > 180, `compact chart height ${box.canvas} must exceed the 130px article cap`);
+      assert.ok(box.canvas >= box.stage * (width <= 820 ? 0.45 : 0.4), `chart fills the stage: ${box.canvas} of ${box.stage}`);
+      assert.ok(box.canvas <= box.stage, 'chart stays inside the stage');
+    } finally {
+      await browser.close();
+    }
+  });
+}
 
 test('no JavaScript: one stacked column, every step visible, nothing dimmed', async () => {
   const browser = await launch();
@@ -212,7 +303,7 @@ test('reduced motion switches instantly; motion-safe pages tween only colours', 
       const page = await open(browser, {reducedMotion});
       const duration = await page.evaluate(() => getComputedStyle(document.querySelector('#s1 > .md-step')).transitionDuration.split(',')[0].trim());
       assert.equal(duration, want, reducedMotion);
-      await scrollStepToLine(page, 's1', 1, false);
+      await scrollStepToLine(page, 's1', 1);
       assert.equal((await state(page, 's1')).active, '1', `${reducedMotion} still activates steps`);
       await page.close();
     }
@@ -225,7 +316,7 @@ test('print shows every step at natural height with the stage once at the top', 
   const browser = await launch();
   try {
     const page = await open(browser);
-    await scrollStepToLine(page, 's1', 2, false);
+    await scrollStepToLine(page, 's1', 2);
     await page.emulateMedia({media: 'print'});
     const info = await page.evaluate(() => {
       const el = document.getElementById('s1');
@@ -282,7 +373,7 @@ test('default tokens pass contrast in light and dark', async () => {
   try {
     for (const colorScheme of ['light', 'dark']) {
       const page = await open(browser, {colorScheme, reducedMotion: 'reduce'});
-      await scrollStepToLine(page, 's1', 1, false);
+      await scrollStepToLine(page, 's1', 1);
       const ratios = await page.evaluate(() => {
         const rgb = value => value.match(/[\d.]+/g).slice(0, 3).map(Number);
         const lum = c => {
