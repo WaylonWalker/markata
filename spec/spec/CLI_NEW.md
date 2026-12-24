@@ -45,6 +45,28 @@ A starter's `draft: true` supplies `published: false` when `published` is absent
 The `--draft` flag overrides starter publication settings.
 The command does not add a `draft` field unless the starter or an explicit override supplies it.
 
+Every built-in starter writes the title given to `new` as `title`. A string
+title is always written double-quoted and YAML-escaped, for example
+`title: "Ben's \"Big\": Day #1"`, so titles such as `yes`, `2026`, or titles
+that contain `: ` stay strings. Site-authored starters keep the existing rule:
+they write `title` only when the starter defines it, and the value is also
+double-quoted. The built-in Link starter writes `published: false`, as
+required by [Content Templates](CONTENT_TEMPLATES.md); `--draft=false`
+publishes it.
+
+### Files outside the configured glob
+
+After creating a file, `new` MUST check the file against the site's
+`glob.patterns`, relative to the content directory. When no pattern matches,
+the build would skip the file, so `new` prints a warning to stderr that names
+the file, the configured patterns, and a pattern to add (the file's top-level
+directory followed by `/**/*.md`). The file is still created and the command
+still succeeds. This covers every starter, `--dir`, and configured placement.
+
+`config init` includes `docs/**/*.md` in its default `glob.patterns`, so the
+built-in `docs` starter, which writes to `docs/`, is built on a new site.
+Existing configurations are not changed; they get the warning instead.
+
 ## URL-First Link Posts
 
 ```bash

@@ -293,7 +293,15 @@ func TestWorkspace_ReadModelConfinesConfiguredAssetRoot(t *testing.T) {
 	if err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("ReadModel() = %q, %v", got, err)
 	}
-	for _, name := range []string{"../private.stl", "/private.stl", "assets/models/part.step", "assets/models/missing.stl"} {
+	for _, name := range []string{"part.3mf", "plate.gcode.3mf"} {
+		if err := os.WriteFile(filepath.Join(modelsDir, name), []byte("PK"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := workspace.ReadModel("assets/models/part.3mf"); err != nil || string(got) != "PK" {
+		t.Fatalf("ReadModel(3mf) = %q, %v", got, err)
+	}
+	for _, name := range []string{"../private.stl", "/private.stl", "assets/models/part.step", "assets/models/missing.stl", "assets/models/plate.gcode.3mf"} {
 		if _, err := workspace.ReadModel(name); err == nil {
 			t.Errorf("unexpected access to %q", name)
 		}

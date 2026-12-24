@@ -52,6 +52,19 @@ func SetTrustedMediaDomains(domains []string) {
 	}
 }
 
+// TrustedMediaDomains returns the current trusted media domains, sorted. Caches
+// of output that depends on the allowlist include it in their keys.
+func TrustedMediaDomains() []string {
+	trustedMediaMu.RLock()
+	defer trustedMediaMu.RUnlock()
+	domains := make([]string, 0, len(trustedMediaDomains))
+	for domain := range trustedMediaDomains {
+		domains = append(domains, domain)
+	}
+	sort.Strings(domains)
+	return domains
+}
+
 func buildTrustedMediaDomainSet(domains []string) map[string]struct{} {
 	set := make(map[string]struct{}, len(domains))
 	for _, domain := range domains {

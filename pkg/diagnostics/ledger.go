@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -425,10 +426,18 @@ func (l *ContentLedger) Snapshot() ContentLedgerSnapshot {
 	l.mu.RLock()
 	templateCache := cloneTemplateCacheStats(l.templateCache)
 	publishIO := clonePublishIOStats(l.publishIO)
-	entries := make([]ContentDisposition, 0, len(l.entries))
+	sources := make([]*contentLedgerEntry, 0, len(l.entries))
 	for _, entry := range l.entries {
-		entries = append(entries, copyContentDisposition(entry))
+		sources = append(sources, entry)
 	}
+	// Copies only read the entries, so they can run in parallel under the
+	// read lock. Each copy owns its slices; every entry is independent.
+	entries := make([]ContentDisposition, len(sources))
+	forEachSnapshotRange(len(sources), func(start, end int) {
+		for index := start; index < end; index++ {
+			entries[index] = copyContentDisposition(sources[index])
+		}
+	})
 	l.mu.RUnlock()
 
 	sort.Slice(entries, func(i, j int) bool {
@@ -440,21 +449,13 @@ func (l *ContentLedger) Snapshot() ContentLedgerSnapshot {
 		PublishIO:     publishIO,
 		Entries:       entries,
 	}
+	forEachSnapshotRange(len(snapshot.Entries), func(start, end int) {
+		for index := start; index < end; index++ {
+			sortSnapshotDisposition(&snapshot.Entries[index])
+		}
+	})
 	for index := range snapshot.Entries {
 		disposition := &snapshot.Entries[index]
-		disposition.Reasons = sortedUnique(disposition.Reasons)
-		disposition.Diagnostics = sortedIssues(disposition.Diagnostics)
-		slices.SortFunc(disposition.Feeds, func(a, b ContentFeedDisposition) int {
-			return strings.Compare(a.Feed, b.Feed)
-		})
-		for feedIndex := range disposition.Feeds {
-			feed := &disposition.Feeds[feedIndex]
-			feed.Reasons = sortedUnique(feed.Reasons)
-			// Deduplication can shorten the owned segment. Clamp again so
-			// appends cannot reuse spare arena capacity.
-			feed.Reasons = feed.Reasons[:len(feed.Reasons):len(feed.Reasons)]
-		}
-
 		snapshot.Summary.Discovered++
 		if !disposition.Candidate {
 			disposition.Disposition = DispositionNotCandidate
@@ -466,6 +467,46 @@ func (l *ContentLedger) Snapshot() ContentLedgerSnapshot {
 	}
 
 	return snapshot
+}
+
+// sortSnapshotDisposition puts one copied entry in its deterministic order.
+func sortSnapshotDisposition(disposition *ContentDisposition) {
+	disposition.Reasons = sortedUnique(disposition.Reasons)
+	disposition.Diagnostics = sortedIssues(disposition.Diagnostics)
+	slices.SortFunc(disposition.Feeds, func(a, b ContentFeedDisposition) int {
+		return strings.Compare(a.Feed, b.Feed)
+	})
+	for feedIndex := range disposition.Feeds {
+		feed := &disposition.Feeds[feedIndex]
+		feed.Reasons = sortedUnique(feed.Reasons)
+		// Deduplication can shorten the owned segment. Clamp again so
+		// appends cannot reuse spare arena capacity.
+		feed.Reasons = feed.Reasons[:len(feed.Reasons):len(feed.Reasons)]
+	}
+}
+
+// snapshotRangeSize is the smallest share of entries worth a goroutine.
+const snapshotRangeSize = 256
+
+// forEachSnapshotRange splits [0, n) into ranges and runs visit on them with a
+// bounded number of goroutines. visit must only touch its own range.
+func forEachSnapshotRange(n int, visit func(start, end int)) {
+	workers := min(runtime.GOMAXPROCS(0), 8, (n+snapshotRangeSize-1)/snapshotRangeSize)
+	if workers <= 1 {
+		visit(0, n)
+		return
+	}
+	size := (n + workers - 1) / workers
+	var wg sync.WaitGroup
+	for start := 0; start < n; start += size {
+		end := min(start+size, n)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			visit(start, end)
+		}()
+	}
+	wg.Wait()
 }
 
 func updateContentSummary(summary *ContentSummary, disposition ContentDisposition) {

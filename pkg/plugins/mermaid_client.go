@@ -148,3 +148,9 @@ const mermaidJSVersion = "10.9.5"
 // nativeMermaidVersion keys cached SVG. The suffix names markata's own
 // source adjustments, such as protectQuotedMermaidLabels.
 const nativeMermaidVersion = "go-mermaid/v0.1.6+quoted-labels"
+
+// mermaidSVGCacheRevision prefixes every prerendered Mermaid SVG cache key.
+// Bump it when SVG post-processing changes so cached SVG is rendered again.
+// v2: native SVG is rebuilt from an allowlist (v0.17.1 security fix), so SVG
+// cached by earlier versions must never be reused.
+const mermaidSVGCacheRevision = "mermaid-svg-v2"

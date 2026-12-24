@@ -9,7 +9,10 @@ import (
 	"strings"
 
 	"github.com/WaylonWalker/markata/pkg/config"
+	"github.com/WaylonWalker/markata/pkg/encryption"
 	"github.com/WaylonWalker/markata/pkg/lint"
+	"github.com/WaylonWalker/markata/pkg/models"
+	"github.com/WaylonWalker/markata/pkg/plugins"
 	"github.com/bmatcuk/doublestar/v4"
 	"github.com/spf13/cobra"
 )
@@ -115,7 +118,7 @@ func runLintCommand(cmd *cobra.Command, args []string) error {
 	for _, file := range files {
 		processFile(file, stats, mentionResolver)
 	}
-	processEncryptionPolicyLint(stats)
+	processEncryptionPolicyLint(stats, files)
 
 	printSummary(stats)
 
@@ -127,7 +130,10 @@ func runLintCommand(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func processEncryptionPolicyLint(stats *lintStats) {
+// processEncryptionPolicyLint checks encryption keys only for keys that a
+// linted private post needs. Encryption is enabled by default, so requiring
+// keys on a site without private posts would fail every fresh site.
+func processEncryptionPolicyLint(stats *lintStats, files []string) {
 	cfg, err := config.Load(cfgFile)
 	if err != nil {
 		errlnf("Error loading config for encryption lint: %v", err)
@@ -139,14 +145,12 @@ func processEncryptionPolicyLint(stats *lintStats) {
 		return
 	}
 
-	results, _, _, err := evaluateEncryptionKeyPolicy(cfg, "")
-	if err != nil {
-		errlnf("Error checking encryption keys: %v", err)
-		stats.hasErrors = true
+	required := lintPrivatePostKeys(files, cfg)
+	if len(required) == 0 {
 		return
 	}
 
-	issues := make([]lint.Issue, 0, len(results)+1)
+	issues := make([]lint.Issue, 0, len(required)+1)
 	if !cfg.Encryption.EnforceStrength {
 		issues = append(issues, lint.Issue{
 			Line:     1,
@@ -155,15 +159,38 @@ func processEncryptionPolicyLint(stats *lintStats) {
 		})
 	}
 
-	for _, result := range results {
-		if result.Err == nil {
+	keys := make([]string, 0, len(required))
+	for key := range required {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		posts := required[key]
+		if key == "" {
+			issues = append(issues, lint.Issue{
+				Line:     1,
+				Severity: lint.SeverityError,
+				Message:  fmt.Sprintf("private post %s has no encryption key; set secret_key or encryption.default_key", posts[0]),
+			})
 			continue
 		}
-		issues = append(issues, lint.Issue{
-			Line:     1,
-			Severity: lint.SeverityError,
-			Message:  fmt.Sprintf("encryption key %q failed policy (%s): %v", result.KeyName, result.EnvName, result.Err),
-		})
+		results, _, _, policyErr := evaluateEncryptionKeyPolicy(cfg, key)
+		if policyErr != nil {
+			errlnf("Error checking encryption keys: %v", policyErr)
+			stats.hasErrors = true
+			return
+		}
+		for _, result := range results {
+			if result.Err == nil {
+				continue
+			}
+			issues = append(issues, lint.Issue{
+				Line:     1,
+				Severity: lint.SeverityError,
+				Message: fmt.Sprintf("encryption key %q failed policy (%s): %v; needed by %s",
+					result.KeyName, result.EnvName, result.Err, describePrivatePosts(posts)),
+			})
+		}
 	}
 
 	if len(issues) == 0 {
@@ -179,6 +206,77 @@ func processEncryptionPolicyLint(stats *lintStats) {
 			stats.hasErrors = true
 		}
 	}
+}
+
+// lintPrivatePostKeys returns the encryption key each linted private post
+// needs, keyed by lowercase key name. It mirrors the build's privacy rules:
+// private: true, a source-encrypted body, or a private tag or templateKey
+// make a post private; an explicit private: false, draft, or skip opts out.
+func lintPrivatePostKeys(files []string, cfg *models.Config) map[string][]string {
+	privateTags := make(map[string]string, len(cfg.Encryption.PrivateTags))
+	for tag, key := range cfg.Encryption.PrivateTags {
+		privateTags[strings.ToLower(strings.TrimSpace(tag))] = key
+	}
+	required := make(map[string][]string)
+	for _, file := range files {
+		content, err := os.ReadFile(file)
+		if err != nil {
+			continue
+		}
+		metadata, body, err := plugins.ParseFrontmatter(string(content))
+		if err != nil || plugins.GetBool(metadata, "draft", false) || plugins.GetBool(metadata, "skip", false) {
+			continue
+		}
+		private, explicit := metadata["private"].(bool)
+		if explicit && !private {
+			continue
+		}
+		keyName := firstNonEmptyMetadataString(metadata, "secret_key", "private_key", "encryption_key")
+		if envelope, encrypted, envErr := encryption.ParseSourceEnvelope(body); envErr == nil && encrypted {
+			private = true
+			if envelope.KeyName != "" {
+				keyName = envelope.KeyName
+			}
+		}
+		if !private {
+			categories := plugins.GetStringSlice(metadata, "tags")
+			categories = append(categories, plugins.GetString(metadata, "template"), plugins.GetString(metadata, "templateKey"))
+			for _, category := range categories {
+				if tagKey, ok := privateTags[strings.ToLower(strings.TrimSpace(category))]; ok && category != "" {
+					private = true
+					if keyName == "" {
+						keyName = tagKey
+					}
+					break
+				}
+			}
+		}
+		if !private {
+			continue
+		}
+		if keyName == "" {
+			keyName = cfg.Encryption.DefaultKey
+		}
+		keyName = strings.ToLower(strings.TrimSpace(keyName))
+		required[keyName] = append(required[keyName], file)
+	}
+	return required
+}
+
+func firstNonEmptyMetadataString(metadata map[string]interface{}, keys ...string) string {
+	for _, key := range keys {
+		if value := strings.TrimSpace(plugins.GetString(metadata, key)); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func describePrivatePosts(posts []string) string {
+	if len(posts) == 1 {
+		return posts[0]
+	}
+	return fmt.Sprintf("%s and %d more private %s", posts[0], len(posts)-1, pluralize(len(posts)-1, "post", "posts"))
 }
 
 // getFilesFromConfig discovers files using the configured glob patterns.
@@ -468,7 +566,7 @@ func printSummary(stats *lintStats) {
 			}
 			outln()
 			outln()
-			outln("Run 'markata-go lint --fix' to automatically fix fixable issues")
+			outlnf("Run '%s' to automatically fix fixable issues", cliCommand("lint --fix"))
 		}
 	}
 }

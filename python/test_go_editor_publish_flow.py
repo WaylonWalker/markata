@@ -99,7 +99,9 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         clean_post.write_text("# Initial clean draft\n", encoding="utf-8")
         update_post = posts / "editor-update.md"
         update_post.write_text("# Before editor update\n", encoding="utf-8")
-        cls.git(cls.site, "add", "markata-go.toml", "posts/publish-flow.md", "posts/long-gutter.md", "posts/discard-flow.md", "posts/external-edit.md", "posts/autosave-clean.md", "posts/editor-update.md", "posts/quick-publish.md", "posts/sent-status.md", "posts/review-publish.md", "posts/sync-publish.md", "posts/conflict-publish.md", "posts/take-origin.md", "posts/unreadable-origin.md", "posts/recovery-review.md")
+        (posts / "autosave-retry.md").write_text("# Before retry\n", encoding="utf-8")
+        (posts / "autosave-resume.md").write_text("# Before resume\n", encoding="utf-8")
+        cls.git(cls.site, "add", "markata-go.toml", "posts/publish-flow.md", "posts/long-gutter.md", "posts/discard-flow.md", "posts/external-edit.md", "posts/autosave-clean.md", "posts/editor-update.md", "posts/autosave-retry.md", "posts/autosave-resume.md", "posts/quick-publish.md", "posts/sent-status.md", "posts/review-publish.md", "posts/sync-publish.md", "posts/conflict-publish.md", "posts/take-origin.md", "posts/unreadable-origin.md", "posts/recovery-review.md")
         cls.git(cls.site, "commit", "-m", "Fixture baseline")
         cls.git(cls.site, "push", "-u", "origin", "main")
 
@@ -307,6 +309,263 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
         self.assertEqual(post.read_text(encoding="utf-8"), "# Second autosave\n")
         self.assertEqual(errors, [])
+
+    def test_autosave_retries_after_transient_server_failure(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        failures = []
+
+        def flaky_save(route):
+            # The first save hits a restarting server; later ones go through.
+            if route.request.method == "PUT" and not failures:
+                failures.append(route.request.url)
+                route.fulfill(status=503, content_type="application/json",
+                              body=json.dumps({"error": "editor is restarting"}))
+            else:
+                route.continue_()
+
+        page.route("**/workspace/file?path=posts%2Fautosave-retry.md", flaky_save)
+        page.goto(self.url)
+        self.open_site_file(page, "posts/autosave-retry.md", errors)
+        post = self.site / "posts/autosave-retry.md"
+        self.edit_source(page, "# Saved after a retry\n")
+        expect(page.locator("#saved")).to_contain_text("Not saved to site yet", timeout=10000)
+        expect(page.locator("#saved")).to_contain_text("retrying")
+        expect(page.locator("#saved")).to_contain_text("draft kept on this device")
+        # No further keystroke: the retry alone must deliver the edit.
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=15000)
+        self.assertEqual(post.read_text(encoding="utf-8"), "# Saved after a retry\n")
+        self.assertEqual(len(failures), 1)
+        self.assertEqual(errors, [])
+
+    def test_reopening_resumes_a_draft_that_never_reached_the_site(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        target = "**/workspace/file?path=posts%2Fautosave-resume.md"
+
+        def offline_save(route):
+            if route.request.method == "PUT":
+                route.abort("internetdisconnected")
+            else:
+                route.continue_()
+
+        page.route(target, offline_save)
+        page.goto(self.url)
+        self.open_site_file(page, "posts/autosave-resume.md", errors)
+        post = self.site / "posts/autosave-resume.md"
+        draft = "# Written while offline\n"
+        self.edit_source(page, draft)
+        expect(page.locator("#saved")).to_contain_text(re.compile("Not saved to site yet|Site save failed"), timeout=10000)
+        self.assertEqual(post.read_text(encoding="utf-8"), "# Before resume\n")
+
+        # The tab is reloaded before any retry succeeds. Reopening the post
+        # must send the device draft without waiting for another keystroke.
+        page.unroute(target)
+        page.reload()
+        expect(page.locator("#active-file")).to_contain_text("posts/autosave-resume.md", timeout=10000)
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+        self.assertEqual(post.read_text(encoding="utf-8"), draft)
+        self.assertEqual(page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()"), draft)
+        self.assertEqual(errors, [])
+
+    def open_autosave_page(self, path, handler=None, clock=False):
+        # The autosave failure cases reuse one post and reset it first. More
+        # fixture posts would push draft.md out of the virtualized file tree.
+        (self.site / path).write_text("# Before autosave case\n", encoding="utf-8")
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        if clock:
+            page.clock.install()
+        if handler:
+            page.route("**/workspace/file?path=" + path.replace("/", "%2F"), handler)
+        page.goto(self.url)
+        self.open_site_file(page, path, errors)
+        return page, errors
+
+    def test_autosave_does_not_trust_a_sign_in_page_reply(self):
+        puts = []
+
+        def sign_in_page(route):
+            # An expired proxy session answers with its HTML login page.
+            if route.request.method == "PUT" and not puts:
+                puts.append(route.request.post_data)
+                route.fulfill(status=200, content_type="text/html", body="<!doctype html><title>Sign in</title>")
+            else:
+                route.continue_()
+
+        page, errors = self.open_autosave_page("posts/autosave-retry.md", sign_in_page)
+        post = self.site / "posts/autosave-retry.md"
+        self.edit_source(page, "# Saved after signing in\n")
+        expect(page.locator("#saved")).to_contain_text("Not saved to site yet", timeout=10000)
+        expect(page.locator("#saved")).to_contain_text("sign in again")
+        self.assertEqual(post.read_text(encoding="utf-8"), "# Before autosave case\n")
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=15000)
+        self.assertEqual(post.read_text(encoding="utf-8"), "# Saved after signing in\n")
+        self.assertEqual(errors, [])
+
+    def test_lost_save_reply_is_not_reported_as_a_conflict(self):
+        lost = []
+
+        def lose_first_reply(route):
+            if route.request.method == "PUT" and not lost:
+                # The write reaches the disk, but the proxy times out.
+                lost.append(route.fetch().status)
+                route.fulfill(status=502, content_type="application/json", body='{"error":"bad gateway"}')
+            else:
+                route.continue_()
+
+        page, errors = self.open_autosave_page("posts/autosave-retry.md", lose_first_reply)
+        post = self.site / "posts/autosave-retry.md"
+        self.edit_source(page, "# First text\n")
+        expect(page.locator("#saved")).to_contain_text("Not saved to site yet", timeout=10000)
+        self.assertEqual(lost, [200])
+        self.assertEqual(post.read_text(encoding="utf-8"), "# First text\n")
+        # A newer edit is sent with the version from before the lost write.
+        self.edit_source(page, "# Second text\n")
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+        self.assertEqual(post.read_text(encoding="utf-8"), "# Second text\n")
+        expect(page.locator("#workspace-conflict-review")).to_be_hidden()
+        self.assertEqual(errors, [])
+
+    def test_autosave_retries_only_the_newest_edit(self):
+        bodies = []
+
+        def fail_first(route):
+            if route.request.method == "PUT":
+                bodies.append(route.request.post_data)
+                if len(bodies) == 1:
+                    route.fulfill(status=503, content_type="application/json", body='{"error":"restarting"}')
+                    return
+            route.continue_()
+
+        page, errors = self.open_autosave_page("posts/autosave-retry.md", fail_first)
+        post = self.site / "posts/autosave-retry.md"
+        self.edit_source(page, "# Older edit\n")
+        expect(page.locator("#saved")).to_contain_text("Not saved to site yet", timeout=10000)
+        self.edit_source(page, "# Newest edit\n")
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+        page.wait_for_timeout(3000)  # Past the first retry delay.
+        self.assertEqual(post.read_text(encoding="utf-8"), "# Newest edit\n")
+        self.assertEqual(bodies, ["# Older edit\n", "# Newest edit\n"])
+        self.assertEqual(errors, [])
+
+    def test_using_the_disk_copy_cancels_a_pending_retry(self):
+        bodies = []
+
+        def always_fail(route):
+            if route.request.method == "PUT":
+                bodies.append(route.request.post_data)
+                route.fulfill(status=503, content_type="application/json", body='{"error":"restarting"}')
+            else:
+                route.continue_()
+
+        page, errors = self.open_autosave_page("posts/autosave-retry.md", always_fail)
+        post = self.site / "posts/autosave-retry.md"
+        self.edit_source(page, "# Edit to throw away\n")
+        expect(page.locator("#saved")).to_contain_text("retrying in 2s", timeout=10000)
+        disk = page.request.get(self.url + "workspace/file?path=posts%2Fautosave-retry.md").json()
+        self.assertTrue(page.evaluate(
+            "([path, source, version]) => window.MarkataSiteTree.useDiskCopy(path, source, version)",
+            ["posts/autosave-retry.md", disk["source"], disk["version"]]))
+        page.wait_for_timeout(3500)
+        self.assertEqual(bodies, ["# Edit to throw away\n"])
+        self.assertEqual(post.read_text(encoding="utf-8"), "# Before autosave case\n")
+        expect(page.locator("#saved")).to_contain_text("Using disk copy")
+        self.assertEqual(errors, [])
+
+    def test_autosave_retry_budget_runs_out(self):
+        bodies = []
+
+        def always_fail(route):
+            if route.request.method == "PUT":
+                bodies.append(route.request.post_data)
+                route.fulfill(status=503, content_type="application/json", body='{"error":"restarting"}')
+            else:
+                route.continue_()
+
+        page, errors = self.open_autosave_page("posts/autosave-retry.md", always_fail, clock=True)
+        self.edit_source(page, "# Never reaches the site\n")
+        for attempt, delay in enumerate((2, 4, 8, 16, 32, 60, 60, 60), start=1):
+            # Wait for this attempt's request and its failure handling before
+            # moving the clock; repeated 60s statuses look the same.
+            for _ in range(200):
+                if len(bodies) >= attempt:
+                    break
+                page.wait_for_timeout(50)
+            self.assertEqual(len(bodies), attempt)
+            expect(page.locator("#saved")).to_contain_text(f"retrying in {delay}s", timeout=10000)
+            page.wait_for_timeout(300)
+            page.clock.fast_forward(delay * 1000 + 500)
+        expect(page.locator("#saved")).to_contain_text("edit again or reconnect to retry", timeout=10000)
+        page.clock.fast_forward(120000)
+        self.assertEqual(len(bodies), 9)
+        self.assertEqual(errors, [])
+
+    def test_reopening_does_not_resend_a_draft_after_the_disk_moved(self):
+        target = "**/workspace/file?path=posts%2Fautosave-retry.md"
+        puts = []
+
+        def offline_save(route):
+            if route.request.method == "PUT":
+                route.abort("internetdisconnected")
+            else:
+                route.continue_()
+
+        page, errors = self.open_autosave_page("posts/autosave-retry.md", offline_save)
+        post = self.site / "posts/autosave-retry.md"
+        self.edit_source(page, "# Offline draft\n")
+        expect(page.locator("#saved")).to_contain_text("Not saved to site yet", timeout=10000)
+        post.write_text("# Changed by another device\n", encoding="utf-8")
+        page.unroute(target)
+        page.on("request", lambda request: puts.append(request.url) if request.method == "PUT" else None)
+        page.reload()
+        expect(page.locator("#saved")).to_contain_text("File changed on disk", timeout=10000)
+        page.wait_for_timeout(1000)
+        self.assertEqual(puts, [])
+        self.assertEqual(post.read_text(encoding="utf-8"), "# Changed by another device\n")
+        self.assertEqual(page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()"), "# Offline draft\n")
+        self.assertEqual(errors, [])
+
+    def test_changes_panel_explains_paused_origin_updates(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        state = {"origin_sync": {
+            "state": "blocked", "checked_at": "2026-12-24T10:00:00Z",
+            "message": "origin changed these drafts since this editor last saw them; publish or review them to resume origin updates",
+            "paths": ["posts/conflict-publish.md"],
+        }}
+
+        def with_origin_sync(route):
+            response = route.fetch()
+            data = response.json()
+            data["origin_sync"] = state["origin_sync"]
+            route.fulfill(response=response, body=json.dumps(data))
+
+        page.route("**/workspace/changes", with_origin_sync)
+        page.goto(self.url)
+        self.open_site_file(page, "posts/publish-flow.md")
+        self.open_changes(page)
+        notice = page.locator("#workspace-changes-panel #workspace-changes-origin")
+        expect(notice).to_be_visible(timeout=10000)
+        expect(notice).to_contain_text("Origin updates paused")
+        expect(notice).to_contain_text("posts/conflict-publish.md")
+        expect(notice).to_have_attribute("data-state", "blocked")
+
+        state["origin_sync"] = {"state": "current", "checked_at": "2026-12-24T10:05:00Z",
+                                "current_at": "2026-12-24T10:05:00Z"}
+        page.locator("#workspace-changes-refresh").click()
+        expect(notice).to_contain_text("Up to date with origin")
+        expect(notice).to_have_attribute("data-state", "current")
 
     @staticmethod
     def edit_source(page, content):
@@ -756,10 +1015,40 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         expect(page.locator("#files-results")).to_contain_text(destination)
         page.locator(".file-picker .commands-close").click()
         page.locator("#workspace-tab-files").click()
-        expect(page.locator("#site-files").get_by_role("treeitem", name=destination.split("/")[-1])).to_be_visible()
-        page.locator("#site-files").get_by_role("treeitem", name="draft.md").click()
+        expect(self.reveal_tree_item(page, destination.split("/")[-1])).to_be_visible()
+        # Return to the unsaved scratch buffer through the Open file dialog.
+        # The tree is virtualized, so its draft.md row may not be rendered.
+        self.open_with_picker(page, "draft.md")
+        expect(page.locator("#active-file")).to_have_text("draft.md")
         self.assertEqual(page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()"),
                          "# Scratch kept across creation\n")
+
+    @staticmethod
+    def open_with_picker(page, path):
+        # Open a workspace entry, including the unsaved scratch buffer, the
+        # way a user does: Open file dialog, type the name, choose the row.
+        page.evaluate("window.MarkataSiteTree.openPicker()")
+        page.locator("#files-query").fill(path)
+        page.locator("#files-results [role=option]").filter(
+            has=page.locator(".file-result-path", has_text=re.compile(f"^{re.escape(path)}$"))
+        ).click()
+        expect(page.locator(".file-picker")).not_to_be_visible()
+
+    @staticmethod
+    def reveal_tree_item(page, name, max_scrolls=40):
+        # The file tree renders only the rows near its viewport. Fixture
+        # posts created by earlier tests can push a row out of the DOM, so
+        # scroll the tree from the top until the row is rendered.
+        tree = page.locator("#site-files")
+        item = tree.get_by_role("treeitem", name=name, exact=True)
+        tree.get_by_role("treeitem").first.hover()
+        page.mouse.wheel(0, -100000)
+        for _ in range(max_scrolls):
+            if item.count():
+                break
+            page.mouse.wheel(0, 300)
+            page.wait_for_timeout(50)
+        return item
 
     def test_quick_publish_only_active_post(self):
         context = self.browser.new_context()
@@ -1155,6 +1444,44 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         self.assertEqual(errors, [])
 
 
+    def test_vim_system_clipboard_and_image_picker(self):
+        context = self.browser.new_context(viewport={"width": 390, "height": 844})
+        self.addCleanup(context.close)
+        page = context.new_page()
+        # add_init_script evaluates source text; a bare arrow function would be
+        # declared but never invoked, leaving the default keymap active.
+        page.add_init_script("""(() => {
+            let text = 'external';
+            Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {
+                writeText: async value => { text = value; },
+                readText: async () => text,
+                read: async () => [{types:['text/plain'], getType: async () => new Blob([text], {type:'text/plain'})}]
+            }});
+            localStorage.setItem('markata-editor-keymap', 'vim');
+        })();""")
+        page.goto(self.url)
+        page.locator('#mobile-nav [data-mobile-tab="write"]').click()
+        expect(page.locator(".CodeMirror")).to_be_visible()
+        page.evaluate("""() => {
+            const cm = document.querySelector('.CodeMirror').CodeMirror;
+            cm.setValue('hello world\\nsecond line');
+            cm.setCursor(0,0);
+            cm.focus();
+            if (cm.state.vim.insertMode) CodeMirror.Vim.handleKey(cm, '<Esc>');
+        }""")
+        page.keyboard.press("y")
+        page.keyboard.press("y")
+        page.wait_for_function("async () => (await navigator.clipboard.readText()) === 'hello world\\n'")
+        page.keyboard.press("p")
+        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue() === 'hello world\\nhello world\\nsecond line'")
+        expect(page.locator("#editor-add-image")).to_be_visible()
+        page.route("**/workspace/dropper-upload", lambda route: route.fulfill(
+            status=200, content_type="application/json", body='{"url":"https://example.com/photo.png"}'))
+        with page.expect_file_chooser() as chooser:
+            page.locator("#editor-add-image").click()
+        chooser.value.set_files({"name":"photo.png","mimeType":"image/png","buffer":b"test image"})
+        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue().includes('https://example.com/photo.png')")
+
     def test_pwa_android_multi_photo_share_capture_and_save(self):
         context = self.browser.new_context(viewport={"width": 390, "height": 844})
         self.addCleanup(context.close)
@@ -1194,6 +1521,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         dialog = page.locator("#cms-quick-note-dialog")
         expect(dialog).to_be_visible(timeout=10000)
         expect(dialog.locator("#cms-qn-heading")).to_have_value("Weekend photos")
+        expect(dialog.locator("#cms-qn-tags")).to_have_value("photo")
         expect(dialog.locator("#cms-qn-body")).to_have_value("Two images from Android")
         expect(dialog.locator("#cms-qn-photo-list img")).to_have_count(2)
         self.assertFalse(list((self.site / "static" / "images").glob("weekend-photos*"))
@@ -1211,6 +1539,8 @@ class GoEditorPublishFlowTest(unittest.TestCase):
 
         post_path = page.locator("#active-file").inner_text()
         source = (self.site / post_path).read_text(encoding="utf-8")
+        self.assertIn("template: photo", source)
+        self.assertIn("draft: true", source)
         self.assertIn("![Shared photo 1](/images/", source)
         self.assertIn("![Shared photo 2](/images/", source)
         self.assertIn('image: "/images/', source)
@@ -1263,6 +1593,230 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         dialog.locator("#cms-qn-discard-share").click()
         expect(dialog).not_to_be_visible()
         self.assertNotIn("share_id=", page.url)
+
+    def _share_page(self, **context_options):
+        context = self.browser.new_context(viewport={"width": 390, "height": 844}, **context_options)
+        self.addCleanup(context.close)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(self.url)
+        return context, page, errors
+
+    def _wait_for_share_worker(self, page):
+        page.evaluate("""async () => {
+            await navigator.serviceWorker.ready;
+            if (!navigator.serviceWorker.controller) {
+                await new Promise((resolve, reject) => {
+                    const timeout = setTimeout(() => reject(Error('No controller')), 10000);
+                    navigator.serviceWorker.addEventListener('controllerchange', () => {
+                        clearTimeout(timeout); resolve();
+                    }, {once: true});
+                });
+            }
+        }""")
+
+    def _submit_share_form(self, page, fields, file_field=None, file_payload=None):
+        """Submit a multipart POST navigation to /share-target, as Android
+        Chrome does when an installed PWA is picked in the share sheet."""
+        page.evaluate("""fields => {
+            const form = document.createElement('form');
+            form.action = '/share-target';
+            form.method = 'POST';
+            form.enctype = 'multipart/form-data';
+            form.id = 'android-share-form';
+            for (const [name, value] of Object.entries(fields)) {
+                const input = document.createElement('input');
+                input.type = 'hidden'; input.name = name; input.value = value;
+                form.append(input);
+            }
+            document.body.append(form);
+        }""", fields)
+        if file_field:
+            page.evaluate("""name => {
+                const input = document.createElement('input');
+                input.type = 'file'; input.name = name; input.id = 'android-share-file';
+                document.querySelector('#android-share-form').append(input);
+            }""", file_field)
+            page.locator("#android-share-file").set_input_files(file_payload)
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            page.evaluate("document.querySelector('#android-share-form').submit()")
+
+    def test_android_share_url_text_creates_draft_link_post(self):
+        _, page, errors = self._share_page()
+        self._wait_for_share_worker(page)
+        # Android browsers send the page URL in share_text with share_url empty.
+        self._submit_share_form(page, {
+            "share_title": "Shared article",
+            "share_text": "https://example.com/articles/shared",
+        })
+        self.assertIn("share_id=", page.url)
+        dialog = page.locator("#cms-quick-note-dialog")
+        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog.locator("#cms-qn-heading")).to_have_value("Shared article")
+        expect(dialog.locator("#cms-qn-url")).to_have_value("https://example.com/articles/shared")
+        expect(dialog.locator("#cms-qn-body")).to_have_value("")
+        expect(dialog.locator("#cms-qn-tags")).to_have_value("link")
+        expect(dialog.locator("#cms-qn-publish")).not_to_be_checked()
+        expect(dialog.locator("#cms-qn-discard-share")).to_be_visible()
+        dialog.locator("#cms-qn-submit").click()
+        expect(dialog).not_to_be_visible(timeout=15000)
+        expect(page.locator("#active-file")).to_contain_text("shared-article-", timeout=15000)
+        self.assertNotIn("share_id=", page.url)
+        source = (self.site / page.locator("#active-file").inner_text()).read_text(encoding="utf-8")
+        self.assertIn("template: link", source)
+        self.assertIn('link: "https://example.com/articles/shared"', source)
+        self.assertIn("draft: true", source)
+        self.assertIn("published: false", source)
+        self.assertIn("[Shared article](https://example.com/articles/shared)", source)
+        # The saved share is removed, so a fresh start does not reopen it.
+        page.goto(self.url)
+        page.wait_for_timeout(1000)
+        expect(dialog).not_to_be_visible()
+        self.assertEqual(errors, [])
+
+    def test_android_share_markdown_file_becomes_draft_note(self):
+        _, page, errors = self._share_page()
+        self._wait_for_share_worker(page)
+        markdown = b"---\ntitle: Notes from my phone\ntags: [x]\n---\n\n# Heading\n\nBody from **Markdown**.\n"
+        self._submit_share_form(page, {}, "documents",
+                                {"name": "phone-notes.md", "mimeType": "text/markdown", "buffer": markdown})
+        dialog = page.locator("#cms-quick-note-dialog")
+        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog.locator("#cms-qn-heading")).to_have_value("Notes from my phone")
+        expect(dialog.locator("#cms-qn-body")).to_have_value("# Heading\n\nBody from **Markdown**.")
+        expect(dialog.locator("#cms-qn-photo-list img")).to_have_count(0)
+        dialog.locator("#cms-qn-submit").click()
+        expect(dialog).not_to_be_visible(timeout=15000)
+        expect(page.locator("#active-file")).to_contain_text("notes-from-my-phone-", timeout=15000)
+        source = (self.site / page.locator("#active-file").inner_text()).read_text(encoding="utf-8")
+        self.assertIn('title: "Notes from my phone"', source)
+        self.assertIn("Body from **Markdown**.", source)
+        self.assertEqual(source.count("\n---\n"), 1, source)
+        self.assertNotIn("template:", source)
+        self.assertEqual(errors, [])
+
+    def test_android_share_rejects_unsupported_file_types(self):
+        _, page, _ = self._share_page()
+        self._wait_for_share_worker(page)
+        self._submit_share_form(page, {"share_title": "Archive"}, "images",
+                                {"name": "photos.zip", "mimeType": "application/zip", "buffer": b"PK"})
+        expect(page.locator(".cms-toast-message")).to_contain_text(
+            "Share failed: Only PNG, JPEG, GIF, and WebP photos", timeout=10000)
+        self.assertNotIn("share_", page.url)
+        expect(page.locator("#cms-quick-note-dialog")).not_to_be_visible()
+
+    def test_android_share_normalizes_nonstandard_jpeg_type(self):
+        _, page, _ = self._share_page()
+        self._wait_for_share_worker(page)
+        self._submit_share_form(page, {"share_title": "Camera upload"}, "images",
+                                {"name": "IMG_0001.jpg", "mimeType": "image/jpg", "buffer": b"\xff\xd8\xff\xd9"})
+        dialog = page.locator("#cms-quick-note-dialog")
+        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog.locator("#cms-qn-photo-list img")).to_have_count(1)
+        self.assertEqual(page.evaluate("""async () => {
+            const id = new URLSearchParams(location.search).get('share_id');
+            const db = await new Promise((resolve, reject) => {
+                const req = indexedDB.open('markata-share-captures-v1', 1);
+                req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error);
+            });
+            const capture = await new Promise(resolve => {
+                const req = db.transaction('captures').objectStore('captures').get(id);
+                req.onsuccess = () => resolve(req.result);
+            });
+            db.close();
+            return capture.files[0].type;
+        }"""), "image/jpeg")
+        dialog.locator("#cms-qn-discard-share").click()
+
+    def test_android_share_is_reopened_when_redirect_loses_share_id(self):
+        _, page, _ = self._share_page()
+        self._wait_for_share_worker(page)
+        share_id = page.evaluate("""async () => {
+            const form = new FormData();
+            form.set('share_title', 'Shared before sign-in');
+            form.set('share_text', 'Captured while the editor was away');
+            const response = await fetch('/share-target', {method: 'POST', body: form});
+            return (await response.json()).share_id;
+        }""")
+        self.assertTrue(share_id)
+        # An auth proxy (or an offline launch) can drop the redirect's query.
+        page.goto(self.url)
+        dialog = page.locator("#cms-quick-note-dialog")
+        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog.locator("#cms-qn-heading")).to_have_value("Shared before sign-in")
+        self.assertIn("share_id=" + share_id, page.url)
+        dialog.locator("#cms-qn-discard-share").click()
+        expect(dialog).not_to_be_visible()
+        page.goto(self.url)
+        page.wait_for_timeout(1000)
+        expect(dialog).not_to_be_visible()
+
+    def test_android_share_closed_without_saving_is_not_reopened_on_plain_start(self):
+        _, page, _ = self._share_page()
+        self._wait_for_share_worker(page)
+        self._submit_share_form(page, {"share_title": "Read later", "share_text": "Maybe"})
+        share_url = page.url
+        self.assertIn("share_id=", share_url)
+        dialog = page.locator("#cms-quick-note-dialog")
+        expect(dialog).to_be_visible(timeout=10000)
+        dialog.locator(".cms-flow-cancel").click()
+        expect(dialog).not_to_be_visible()
+        page.wait_for_timeout(300)
+        page.goto(self.url)
+        page.wait_for_timeout(1000)
+        expect(dialog).not_to_be_visible()
+        # The share is kept: its own link still opens it until it expires.
+        page.goto(share_url)
+        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog.locator("#cms-qn-heading")).to_have_value("Read later")
+        dialog.locator("#cms-qn-discard-share").click()
+
+    def test_android_share_offline_redirect_keeps_share_on_device(self):
+        context, page, _ = self._share_page()
+        self._wait_for_share_worker(page)
+        share_id = page.evaluate("""async () => {
+            const form = new FormData();
+            form.set('share_text', 'Offline thought');
+            const response = await fetch('/share-target', {method: 'POST', body: form});
+            return (await response.json()).share_id;
+        }""")
+        context.set_offline(True)
+        page.goto(self.url + "?share_id=" + share_id)
+        expect(page.locator("h1")).to_have_text("Share saved on this device")
+        context.set_offline(False)
+        page.goto(self.url + "?share_id=" + share_id)
+        dialog = page.locator("#cms-quick-note-dialog")
+        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog.locator("#cms-qn-body")).to_have_value("Offline thought")
+        dialog.locator("#cms-qn-discard-share").click()
+
+    def test_share_target_server_fallback_without_service_worker(self):
+        _, page, errors = self._share_page(service_workers="block")
+        tiny_png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLhqQAAAABJRU5ErkJggg=="
+        )
+        # Large non-ASCII text: a percent-encoded redirect would be ~40 KiB.
+        long_text = "日本語のメモ " * 1500
+        self._submit_share_form(page, {
+            "share_title": "No worker yet",
+            "share_text": long_text,
+            "share_url": "https://example.com/fallback",
+        }, "images", {"name": "nav.png", "mimeType": "image/png", "buffer": tiny_png})
+        dialog = page.locator("#cms-quick-note-dialog")
+        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog.locator("#cms-qn-heading")).to_have_value("No worker yet")
+        expect(dialog.locator("#cms-qn-url")).to_have_value("https://example.com/fallback")
+        body = dialog.locator("#cms-qn-body").input_value()
+        self.assertTrue(body and long_text.startswith(body), body[:40])
+        self.assertLessEqual(len(body.encode("utf-8")), 8192)
+        expect(dialog.locator("#cms-qn-photo-list img")).to_have_count(0)
+        expect(page.locator(".cms-toast-message")).to_contain_text("Open the editor once")
+        # Only an opaque share ID is in the URL, never the shared text.
+        self.assertRegex(page.url, r"/\?share_id=[0-9a-f-]+$")
+        self.assertFalse(list(self.site.rglob("no-worker-yet*")))
+        dialog.locator("#cms-qn-discard-share").click()
+        self.assertEqual(errors, [])
 
     def test_pwa_android_single_photo_is_visible_in_post_body(self):
         context = self.browser.new_context(viewport={"width": 390, "height": 844})

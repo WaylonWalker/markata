@@ -81,7 +81,7 @@ wget -qO- "https://github.com/WaylonWalker/markata-go/releases/download/${MARKAT
 Alternatively, if Go is available in your CI environment:
 
 ```bash
-go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+go install github.com/WaylonWalker/markata/cmd/markata-go@latest
 markata-go build --clean
 ```
 
