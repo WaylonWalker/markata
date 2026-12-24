@@ -376,10 +376,22 @@ back to fresh ciphertext and reports a warning.
 
 ## Lint Integration
 
-The `markata-go lint` command MUST include an encryption policy rule when encryption is enabled:
+The `markata-go lint` command MUST include an encryption policy rule when encryption is enabled.
+Encryption is enabled by default, so the rule applies only to keys that a
+linted private post needs. A site without private posts MUST NOT fail lint
+because a key is missing.
 
-- report an error if a required encryption key is missing from environment variables,
-- report an error if a required key fails `min_password_length` or `min_estimated_crack_time`,
+A linted post is private, and needs a key, when it is not a draft, not
+skipped, has no explicit `private: false`, and either sets `private: true`,
+has a source-encrypted body, or has a tag, `template`, or `templateKey` listed
+in `private_tags`. The key is the post's `secret_key` (or `private_key` /
+`encryption_key`), the encrypted body's key name, the matching private tag's
+key, or `default_key`, in that order. For each required key, lint MUST:
+
+- report an error if the key is missing from environment variables, naming the
+  environment variable and a post that needs it,
+- report an error if the key fails `min_password_length` or `min_estimated_crack_time`,
+- report an error if a private post has no key at all, and
 - report a warning when `enforce_strength` is disabled, since builds will not enforce policy.
 
 ## Config Merging
