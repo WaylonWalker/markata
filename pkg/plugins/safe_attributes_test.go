@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -565,13 +566,18 @@ func TestRenderStandalone_SafeIDPrefix(t *testing.T) {
 		`<a href="#user-content-intro">to intro</a>`, `<a href="#user-content-chartjs-1">to chart</a>`,
 		`<a href="#comments">host</a>`, `<a href="https://example.com/#intro">ext</a>`,
 		`<div id="user-content-box" class="md-box" aria-labelledby="user-content-intro other">`,
-		`id="chartjs-1"`,
 	} {
 		if !strings.Contains(result.HTML, want) {
 			t.Errorf("prefixed output missing %s:\n%s", want, result.HTML)
 		}
 	}
-	if strings.Count(result.HTML, `id="chartjs-1"`) != 1 {
+	// Generated chart IDs are content-hashed (chartjs-<hash>-N) and stay
+	// unprefixed; the authored heading ID must not collide with the canvas.
+	canvas := regexp.MustCompile(`<canvas id="(chartjs-[0-9a-f]+-1)"`).FindStringSubmatch(result.HTML)
+	if canvas == nil {
+		t.Fatalf("prefixed output missing an unprefixed chart canvas ID:\n%s", result.HTML)
+	}
+	if strings.Count(result.HTML, `id="`+canvas[1]+`"`) != 1 {
 		t.Fatalf("an authored ID collides with the chart canvas:\n%s", result.HTML)
 	}
 	for _, options := range []StandaloneOptions{{SafeIDPrefix: "user-content-"}, {SafeAttrs: true, SafeIDPrefix: "1bad"}, {SafeAttrs: true, SafeIDPrefix: "a\" onclick"}} {
