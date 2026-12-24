@@ -79,7 +79,7 @@ The `series` plugin scans all posts during the **Collect** stage (before feeds).
    - `Title`: Derived from the series value (title-cased, hyphens to spaces) or from config override
    - `Type`: `FeedTypeSeries`
    - `Sidebar`: `true`
-   - All format defaults from `[markata-go.feeds.defaults]`
+   - All format defaults from `[markata-go.feed_defaults]`
 
 2. Collects posts matching that series value
 
@@ -91,7 +91,7 @@ The `series` plugin scans all posts during the **Collect** stage (before feeds).
 
 ### Configuration Override
 
-Series feeds inherit from `[markata-go.feeds.defaults]`. Individual series can be customized:
+Series feeds inherit from `[markata-go.feed_defaults]`. Individual series can be customized:
 
 ```toml
 # Override a specific series

@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
+const zlib = require('node:zlib');
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
 const repo = path.join(__dirname, '..');
@@ -26,19 +27,23 @@ function box(x, y, z, w, d, h) {
 }
 const fixture = 'solid bracket\n' + box(0, 0, 0, 45, 20, 5) + '\n' + box(0, 0, 5, 8, 20, 25) + '\nendsolid bracket\n';
 
-async function launch() {
+async function launch(extraArgs = []) {
   return chromium.launch({headless: true, executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
-    args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
+    args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', ...extraArgs]});
 }
 
-async function openPage(browser, {markup = one, width = 1100, height = 850, theme = 'dark', contextOptions = {}, before = spacer, after = spacer} = {}) {
+async function openPage(browser, {markup = one, width = 1100, height = 850, theme = 'dark', contextOptions = {}, before = spacer, after = spacer, init = null, serve = null} = {}) {
   const context = await browser.newContext({viewport: {width, height}, colorScheme: theme, ...contextOptions});
   const page = await context.newPage();
+  if (init) await page.addInitScript(init);
   const errors = [];
   const requests = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.route(origin + '/**', async (route) => {
     const url = new URL(route.request().url());
+    // `serve` returns the fulfil promise when it handles a request, else null.
+    const handled = serve && serve(route, url);
+    if (handled) return handled;
     if (url.pathname === '/') {
       return route.fulfill({contentType: 'text/html; charset=utf-8', body: '<!doctype html><html data-theme="' + theme + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/variables.css"><link rel="stylesheet" href="/css/main.css"><style>body{margin:16px}.post-content{width:100%;max-width:900px;margin:auto}</style></head><body><article class="post-content">' + before + markup + after + '</article><script src="/js/md-3d-model.js"></script></body></html>'});
     }
@@ -72,6 +77,14 @@ const sameTransform = (a, b) => {
   const y = (b.match(/-?[\d.]+(?:e-?\d+)?/g) || []).map(Number);
   return x.length === y.length && x.every((value, i) => Math.abs(value - y[i]) < 1e-4);
 };
+// Arm before the gesture, await after it. Resolves on scrollend, or after
+// `timeout` ms when nothing scrolled, so a captured gesture fails the
+// following assertion instead of hanging the test.
+const armScrollEnd = (page) => page.evaluate(() => {
+  window.__scrollEnded = false;
+  addEventListener('scrollend', () => { window.__scrollEnded = true; }, {once: true});
+});
+const scrollEnded = (page, timeout = 3000) => page.waitForFunction(() => window.__scrollEnded, null, {timeout}).catch(() => null);
 const renders = (widget) => widget.locator('.md-3d-model-viewer').evaluate((el) => Number(el.dataset.renderCount || 0));
 const canvasCenter = async (page, index = 0) => {
   const rect = await page.locator('.md-3d-model-canvas').nth(index).boundingBox();
@@ -351,21 +364,40 @@ test('touch: a tap opens without capturing swipes; tapping the canvas engages on
       for (let i = 1; i <= 8; i++) await client.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: x + dx * i / 8, y: y + dy * i / 8}]});
       await client.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
     };
+    // A CDP swipe ends in a fling that keeps scrolling for ~30 frames after
+    // touchEnd. Wait for scrollend so later scroll comparisons start at rest.
+    await armScrollEnd(page);
     await swipe(center.x, center.y + 60, 0, -180);
-    await page.waitForFunction((y) => scrollY > y + 50, scrollY);
+    await scrollEnded(page);
+    assert.ok(await page.evaluate(() => scrollY) > scrollY + 50, 'a swipe over a released viewer scrolls the page');
     assert.equal(await viewer.getAttribute('data-engaged'), 'false', 'a swipe scrolls and does not engage');
+    // The fling can carry the canvas centre off screen; bring it back instantly.
+    await canvas.scrollIntoViewIfNeeded();
     const after = await canvasCenter(page);
     await page.touchscreen.tap(after.x, after.y);
     await page.waitForFunction(() => document.querySelector('.md-3d-model-viewer').dataset.engaged === 'true');
     assert.equal(await canvas.evaluate((el) => getComputedStyle(el).touchAction), 'none');
+    // Touch fires pointerleave after every pointerup. The 1 s leave timer is
+    // for mice only, so a reader can pause between gestures. This wait is the
+    // behaviour under test, not a synchronisation sleep.
+    await page.waitForTimeout(1200);
+    assert.equal(await viewer.getAttribute('data-engaged'), 'true', 'touch engagement survives a pause');
     const cube = await cubeTransform(page);
     const settled = await page.evaluate(() => scrollY);
     await swipe(after.x - 60, after.y, 120, 0);
-    await page.waitForTimeout(400);
-    assert.notEqual(await cubeTransform(page), cube, 'one-finger drag orbits once engaged');
+    await page.waitForFunction((before) => document.querySelector('[data-markata-view-cube]').style.transform !== before, cube);
+    // Let one more frame land so any page scroll from the gesture would show.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.equal(await page.evaluate(() => scrollY), settled, 'an engaged viewer keeps the gesture');
     const rows = await widget.locator('[data-markata-nav-bindings]').textContent();
     assert.match(rows, /1 finger\s*Orbit/);
+    // A tap outside the viewer releases touch engagement. Pick a point on
+    // the page spacer above or below the widget, whichever is on screen.
+    const box = await widget.boundingBox();
+    const outsideY = box.y > 40 ? box.y - 20 : box.y + box.height + 20;
+    assert.ok(outsideY > 0 && outsideY < 844, 'an outside point is on screen: ' + outsideY);
+    await page.touchscreen.tap(195, outsideY);
+    await page.waitForFunction(() => document.querySelector('.md-3d-model-viewer').dataset.engaged === 'false');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
@@ -409,5 +441,212 @@ test('poster badge, size, theme tokens, and no-JS fallback link', async () => {
     const link = plain.getByRole('link', {name: 'Open original 3D model'});
     assert.equal(await link.getAttribute('href'), origin + '/file/bracket.stl');
     assert.equal(await link.isVisible(), true);
+  } finally { await browser.close(); }
+});
+
+const bluePixels = async (page, index = 0) => {
+  const shot = await page.locator('.md-3d-model-canvas canvas').nth(index).screenshot();
+  return page.evaluate(async (b64) => {
+    const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 16) if (d[i + 2] - d[i] > 40 && d[i + 2] > 150) n++;
+    return n;
+  }, shot.toString('base64'));
+};
+
+test('a lost WebGL context renders again after restore', async () => {
+  const browser = await launch();
+  try {
+    const {page, errors} = await openPage(browser);
+    const widget = await openViewer(page);
+    assert.ok(await bluePixels(page) > 100, 'model visible before the loss');
+    const before = await renders(widget);
+    await page.locator('.md-3d-model-canvas canvas').evaluate((canvas) => new Promise((resolve) => {
+      const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+      const ext = gl.getExtension('WEBGL_lose_context');
+      canvas.addEventListener('webglcontextlost', () => setTimeout(() => ext.restoreContext(), 50), {once: true});
+      canvas.addEventListener('webglcontextrestored', () => resolve(), {once: true});
+      ext.loseContext();
+    }));
+    await page.waitForFunction((n) => Number(document.querySelector('.md-3d-model-viewer').dataset.renderCount) > n, before, {timeout: 5000});
+    assert.ok(await bluePixels(page) > 100, 'model visible after the restore');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('an explicit layout survives blocked storage, reopening, and applies to every live viewer', async () => {
+  const browser = await launch();
+  try {
+    const blockStorage = () => {
+      for (const name of ['localStorage', 'sessionStorage']) {
+        Object.defineProperty(window, name, {configurable: true, get() { throw new DOMException('blocked', 'SecurityError'); }});
+      }
+    };
+    const {page, errors} = await openPage(browser, {markup: three, before: '', after: spacer, init: blockStorage});
+    const first = await openViewer(page, 0);
+    const second = await openViewer(page, 1);
+    await first.locator('[data-markata-nav-layout]').selectOption('slicer');
+    assert.equal(await second.locator('[data-markata-nav-layout]').inputValue(), 'slicer', 'other live viewers follow the choice');
+    await first.locator('.md-3d-model-close').click();
+    const reopened = await openViewer(page, 0);
+    assert.equal(await reopened.locator('[data-markata-nav-layout]').inputValue(), 'slicer', 'reopening keeps the choice');
+    // Opening a third evicts the oldest; reopening it keeps the choice too.
+    await openViewer(page, 2);
+    const evicted = await openViewer(page, 1);
+    assert.equal(await evicted.locator('[data-markata-nav-layout]').inputValue(), 'slicer');
+    // Device evidence never switches an explicit choice.
+    await wheel(page, [{deltaY: 1.5, deltaX: 2}, {deltaY: 2.5, deltaX: 1}], 1);
+    assert.equal(await evicted.locator('[data-markata-nav-layout]').inputValue(), 'slicer');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('tokens refresh after a lazily loaded palette stylesheet and palette-change', async () => {
+  const browser = await launch();
+  try {
+    const serve = (route, url) => url.pathname === '/css/late-palette.css'
+      ? route.fulfill({contentType: 'text/css', body: ':root{--md-model-color:#e4572e}'}) : null;
+    const {page, errors} = await openPage(browser, {serve});
+    await openViewer(page);
+    const red = () => page.locator('.md-3d-model-canvas canvas').screenshot().then((shot) => page.evaluate(async (b64) => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 16) if (d[i] > 150 && d[i + 1] < 120 && d[i + 2] < 120) n++;
+      return n;
+    }, shot.toString('base64')));
+    assert.equal(await red(), 0);
+    // Like palette-switcher.js: no root attribute changes after the sheet arrives.
+    await page.evaluate(() => new Promise((resolve) => {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = '/css/late-palette.css';
+      link.onload = resolve;
+      document.head.append(link);
+    }));
+    await page.waitForFunction(() => true);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.ok(await red() > 50, 'model colour follows the late palette sheet');
+    // palette-change alone also refreshes (sheet already loaded, value changed inline).
+    await page.evaluate(() => {
+      document.head.querySelector('link[href="/css/late-palette.css"]').remove();
+      const style = document.createElement('style');
+      style.textContent = ':root{--md-model-color:#8fb3df}';
+      document.head.append(style);
+      window.dispatchEvent(new CustomEvent('palette-change', {detail: {palette: 'test'}}));
+    });
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await red(), 0, 'palette-change re-reads the tokens');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('keyboard focus captures keys but not the wheel', async () => {
+  const browser = await launch();
+  try {
+    const {page, errors} = await openPage(browser);
+    const widget = await openViewer(page);
+    const viewer = widget.locator('.md-3d-model-viewer');
+    await page.keyboard.press('Escape');
+    assert.equal(await viewer.getAttribute('data-engaged'), 'false');
+    // Move focus away and back with the keyboard.
+    await page.locator('.md-3d-model-close').focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.locator('.md-3d-model-canvas').focus();
+    const cube = await cubeTransform(page);
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction((before) => document.querySelector('[data-markata-view-cube]').style.transform !== before, cube);
+    // The pointer is elsewhere; a wheel over the canvas still scrolls the page.
+    const center = await canvasCenter(page);
+    await page.mouse.move(center.x, center.y);
+    await armScrollEnd(page);
+    const scrollY = await page.evaluate(() => scrollY);
+    await page.mouse.wheel(0, 240);
+    await scrollEnded(page);
+    assert.ok(await page.evaluate(() => scrollY) > scrollY, 'keyboard focus must not capture the wheel');
+    assert.equal(await viewer.getAttribute('data-engaged'), 'false');
+    assert.equal(await viewer.getAttribute('data-keys-engaged'), 'true');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+test('gzip responses: size badge uses decoded bytes and progress is indeterminate', async () => {
+  // Playwright's route.fulfill does not decode bodies, so serve real gzip
+  // from a local cross-origin server, like Dropper behind a CDN.
+  const encoded = zlib.gzipSync(fixture);
+  const methods = [];
+  const server = require('node:http').createServer((req, res) => {
+    methods.push(req.method);
+    res.writeHead(200, {
+      'content-type': 'application/octet-stream',
+      'content-encoding': 'gzip',
+      'content-length': String(encoded.length),
+      'access-control-allow-origin': origin,
+      'access-control-allow-credentials': 'true',
+      'access-control-expose-headers': 'Content-Encoding',
+    });
+    res.end(req.method === 'HEAD' ? undefined : encoded);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const remote = 'http://127.0.0.1:' + server.address().port;
+  // The test page is "public" and the server is loopback; allow that hop.
+  const browser = await launch(['--disable-features=BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,LocalNetworkAccessChecks']);
+  try {
+    const markup = one.replaceAll(origin + '/file/', remote + '/file/');
+    const {page, errors} = await openPage(browser, {markup});
+    const widget = page.locator('.md-3d-model');
+    await widget.locator('.md-3d-model-trigger').hover();
+    await page.mouse.move(1, 1);
+    await widget.locator('.md-3d-model-trigger').hover();
+    await page.evaluate(() => {
+      window.__markataProgress = [];
+      new MutationObserver((records) => {
+        for (const r of records) {
+          if (r.target.classList && r.target.classList.contains('md-3d-model-progress')) {
+            window.__markataProgress.push(r.target.className + '|' + (r.target.getAttribute('aria-valuenow') || ''));
+          }
+        }
+      }).observe(document.body, {subtree: true, attributes: true, attributeFilter: ['class', 'aria-valuenow']});
+    });
+    await openViewer(page);
+    const kb = (n) => Math.max(1, Math.round(n / 1e3)) + ' KB';
+    assert.notEqual(kb(Buffer.byteLength(fixture)), kb(encoded.length), 'fixture distinguishes encoded and decoded sizes');
+    assert.equal(await widget.locator('[data-markata-model-size]').textContent(), kb(Buffer.byteLength(fixture)));
+    const progress = await page.evaluate(() => window.__markataProgress);
+    assert.ok(progress.some((entry) => entry.includes('is-indeterminate')), 'encoded download shows indeterminate progress: ' + progress);
+    assert.ok(!progress.some((entry) => /\|\d+$/.test(entry)), 'no percentages from an encoded length: ' + progress);
+    assert.equal(methods.filter((m) => m === 'HEAD').length, 1, 'one HEAD probe per URL: ' + methods);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
+
+test('labels: captions are inserted literally and survive ". " in the name', async () => {
+  const browser = await launch();
+  try {
+    const markup = render('![b21e74c9-c4ed-45f2-878d-61d752d28863.stl](https://dropper.waylonwalker.com/file/bracket.stl)\nHanger v2. $& and $\' test\n');
+    const {page, errors} = await openPage(browser, {markup});
+    // The typographer may curl the quote; the caption text is the expected name.
+    const name = (await page.locator('figcaption').textContent()).trim();
+    assert.match(name, /^Hanger v2\. \$& and \$. test$/);
+    assert.equal(await page.locator('.md-3d-model-trigger').getAttribute('aria-label'), 'Load interactive 3D view of ' + name);
+    const label = await page.locator('.md-3d-model-canvas').getAttribute('aria-label');
+    assert.ok(label.startsWith('Interactive 3D model of ' + name + '. Use the selected mouse layout'), label);
+    assert.equal(label.split('Interactive 3D model').length, 2, 'no duplicated prefix: ' + label);
+    // A view-transitions body swap brings new widgets; they are enhanced too.
+    await page.evaluate((html) => {
+      document.querySelector('article').innerHTML = html;
+      window.dispatchEvent(new CustomEvent('view-transition-complete'));
+    }, markup);
+    assert.equal(await page.locator('.md-3d-model-poster-download').count(), 1);
+    assert.equal(await page.locator('.md-3d-model-trigger').getAttribute('aria-label'), 'Load interactive 3D view of ' + name);
+    assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

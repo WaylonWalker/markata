@@ -928,6 +928,28 @@ func TestMDVideoPlugin_ModelNavigationRejectsUnknownConfig(t *testing.T) {
 	}
 }
 
+func TestMDVideoPlugin_ModelNavigationRejectsNonString(t *testing.T) {
+	for _, raw := range []interface{}{3, true, []interface{}{"slicer"}} {
+		m := lifecycle.NewManager()
+		m.Config().Extra["md_video"] = map[string]interface{}{"model_navigation": raw}
+		err := NewMDVideoPlugin().Configure(m)
+		if err == nil || !strings.Contains(err.Error(), "must be a string") {
+			t.Errorf("model_navigation %#v: expected a type error, got %v", raw, err)
+		}
+	}
+}
+
+func TestRenderStandalone_RejectsInvalidModelNavigation(t *testing.T) {
+	for _, raw := range []interface{}{"maya", 7} {
+		config := models.NewConfig()
+		config.Extra = map[string]interface{}{"md_video": map[string]interface{}{"model_navigation": raw}}
+		_, err := RenderStandalone("![Part](https://dropper.waylonwalker.com/file/part.stl)", StandaloneOptions{Config: config, MermaidMode: "client"})
+		if err == nil || !strings.Contains(err.Error(), "md_video.model_navigation") {
+			t.Errorf("model_navigation %#v: standalone render should report the config error, got %v", raw, err)
+		}
+	}
+}
+
 func TestMDVideoPlugin_DefaultModelNavigationIsAuto(t *testing.T) {
 	if got := NewMDVideoPlugin().Config().ModelNavigation; got != models.ModelNavigationAuto {
 		t.Fatalf("ModelNavigation = %q, want auto", got)

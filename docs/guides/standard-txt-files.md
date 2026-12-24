@@ -11,7 +11,21 @@ tags:
 ---
 
 
-markata-go supports generating standard web txt files at their expected canonical URLs. This enables creating files like `robots.txt`, `llms.txt`, and `humans.txt` that web crawlers, AI models, and humans expect to find at the root of your site.
+Generate standard root-level web text files—including `robots.txt`, `llms.txt`, `humans.txt`, and `.well-known/` entries—at their canonical URLs directly from Markdown or config.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to author root `.txt` files via Markdown, configure `[markata-go.llms_txt]`, `[markata-go.well_known]`, and `[markata-go.post_formats]`, understand canonical routing, and test generated text endpoints.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Getting Started | Quick start, common `.txt` files (`robots.txt`, `llms.txt`, `humans.txt`), auto `.well-known` | [Quick Start](#quick-start) · [Common Txt Files](#common-txt-files) · [Auto-Generated .well-known Entries](#auto-generated-well-known-entries) |
+| Reference & Testing | How canonical routing works, configuration options, text formatting, testing | [How It Works](#how-it-works) · [Configuration](#configuration) · [Text File Format](#text-file-format) · [Testing](#testing) |
+
+:::
 
 ## Quick Start
 

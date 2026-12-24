@@ -12,6 +12,22 @@ tags:
 ---
 
 
+Navigate markata-go sites effortlessly with built-in Vim- and GitHub-style **keyboard shortcuts**—for scrolling, feed navigation, go-to jumps, search, and reader mode—while respecting form focus and accessibility preferences.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to browse all built-in shortcuts, toggle reader mode, customize or disable shortcuts in `[markata-go.shortcuts]`, and review accessibility and browser compatibility guarantees.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Shortcuts | Quick reference, scrolling, feed navigation, go-to jumps, utilities, reader mode | [Quick Reference](#quick-reference) · [Scrolling](#scrolling) · [Feed Navigation](#feed-navigation) · [Go-To Shortcuts](#go-to-shortcuts) · [Reader Mode](#reader-mode) |
+| Accessibility & Config | Accessibility features, `[markata-go.shortcuts]` customization, browser compatibility | [Accessibility Features](#accessibility-features) · [Customization](#customization) · [Browser Compatibility](#browser-compatibility) |
+
+:::
+
 markata-go sites include comprehensive keyboard shortcuts for power users and those who prefer keyboard navigation. All shortcuts are designed to be intuitive, following conventions from popular tools like Vim and GitHub.
 
 > **Accessibility:** Shortcuts respect user preferences and can be disabled. They never intercept keyboard input from form fields or focused interactive controls, so native Enter and Space activation continues to work.

@@ -11,6 +11,22 @@ tags:
 ---
 
 
+Generate a responsive, searchable **Image Library** (`/images/`) plus versioned machine-readable JSON inventories (`/images/index.json` and `/images.json`) for every image used across your site.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to configure `[markata-go.images]`, search and copy image snippets from `/images/`, understand how images are discovered across posts and static assets, customize templates, and enable optional pagination.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Setup & Authoring | Output paths, `[markata-go.images]` config, finding and copying images | [Configure the output](#configure-the-output) · [Find and copy an image](#find-and-copy-an-image) |
+| Discovery & Templates | Image discovery rules, custom templates, optional server-side pagination | [Image discovery](#image-discovery) · [Custom templates](#custom-templates) · [Optional server-side pagination](#optional-server-side-pagination) |
+
+:::
+
 markata-go can generate an image inventory and a page for finding images used
 by your site. The default output is:
 

@@ -25,8 +25,6 @@ Use `--no-color` or `--log-format plain` to suppress terminal colors.
 - `markata-go reader update --concurrency 12` (override reader refresh parallelism for one run)
 - `MARKATA_GO_BLOGROLL_REFRESH_ON_BUILD=false markata-go build` (keep blogroll pages but skip remote refresh during the build)
 - `markata-go build --benchmark-json=benchmark.json`
-- `markata-go build --dag` (experimental serial task graph, not extra parallelism)
-- `markata-go build --dag=false` (override `MARKATA_GO_DAG=true` for one build)
 - `markata-go build -v --benchmark-detailed`
 - `markata-go buildlab run --fixture /path/to/site` (compare clean and incremental builds)
 - `markata-go serve` (dev server with live reload; its theme picker adds a **Bake** button that writes the chosen look into the config file holding `[markata-go.theme]`, and a gear button opens a settings sidebar that live-previews any setting in memory (Reset discards) and bakes it into the config file that owns it after showing a diff, and can reset a setting to its default by removing it from the file; neither exists in `build` output, and neither writes the global `~/.config/markata-go/config.toml`. Previews build into `.markata/serve-preview/`, so the main cache is untouched. What the served site shows may be an unbaked preview, so trust config files, not the browser, and re-read them before editing)
@@ -54,12 +52,10 @@ pause while editing text. Review each source file's full before/after diff
 before applying suggested fixes; the local source actions are not part of deployed
 Builder Admin.
 
-`serve` and `builder-admin` also accept `--dag`; an explicit `--dag=false`
-overrides the environment for their builds, including Builder Admin child
-processes. An invalid `MARKATA_GO_DAG` boolean reports an error unless an
-explicit flag overrides it. `build --dry-run` uses the legacy partial lifecycle,
-not the DAG scheduler. Trust the executor recorded in benchmark JSON and
-full-build diagnostics rather than inferring it from an environment variable.
+`--dag` (on `build`, `serve`, and `builder-admin`) and `MARKATA_GO_DAG` are
+deprecated no-ops: the DAG executor was retired in v0.17.0. They print one
+stderr warning and change nothing. Do not add them; remove them from scripts,
+CI, and the Helm value `builderAdmin.dag` when you see the warning.
 
 ### Config And Inspection
 
@@ -77,13 +73,14 @@ Bare `markata-go config` behaves like `markata-go config show`.
 ### Search
 
 - `markata-go search <query>` (BM25-ranked full-text search with synonym expansion)
-- `markata-go search <query> --format json` (machine-readable output)
-- `markata-go search <query> --filter "published == True"` (combine with filter)
-- `markata-go search <query> --fields title,tags` (restrict fields)
-- `markata-go search <query> --fuzzy` (typo-tolerant matching)
-- `markata-go search <query> --limit 10` (cap results)
-- `markata-go search <query> --format path` (file paths only, for piping)
-- `markata-go search <query> --sort date` (sort by date instead of relevance)
+- Search flags need the explicit `query` subcommand: `markata-go search query <query> --format path`. The short form `markata-go search <query>` accepts no flags.
+- `markata-go search query <query> --format json` (machine-readable output)
+- `markata-go search query <query> --filter "published == True"` (combine with filter)
+- `markata-go search query <query> --fields title,tags` (restrict fields)
+- `markata-go search query <query> --fuzzy` (typo-tolerant matching)
+- `markata-go search query <query> --limit 10` (cap results)
+- `markata-go search query <query> --format path` (file paths only, for piping)
+- `markata-go search query <query> --sort date` (sort by date instead of relevance)
 - `markata-go search-server` (standalone search API server)
 - `markata-go search-server --port 8081` (custom port)
 - During `markata-go serve`, the search API is auto-mounted at `/api/search`
@@ -107,8 +104,8 @@ Use `--draft` for an explicit unpublished override.
 Use an HTTP(S) destination URL with `link` or its aliases (`bookmark`, `til`, `stars`):
 
 ```bash
-markata new --template link 'https://example.com/my-article'
-markata new --template link 'https://example.com/my-article' --title 'My article' --draft --no-input
+markata-go new --template link 'https://example.com/my-article'
+markata-go new --template link 'https://example.com/my-article' --title 'My article' --draft --no-input
 ```
 
 The command fetches a title, description, and preview image.
@@ -161,7 +158,7 @@ and validate workflow. From another directory, select the site explicitly:
 
 ```bash
 markata-go --site-dir ~/sites/blog list posts --format json
-markata-go --site-dir ~/sites/blog search "release process" --format path
+markata-go --site-dir ~/sites/blog search query "release process" --format path
 markata-go --site-dir ~/sites/blog new "Release notes" --no-input
 markata-go --site-dir ~/sites/blog lint
 markata-go --site-dir ~/sites/blog build --fast
@@ -176,14 +173,14 @@ Set `MARKATA_GO_SITE_DIR` in an alias or wrapper when repeatedly using one site.
 - `markata-go lint` (lint markdown files for common issues)
 - `markata-go lint --fix` (auto-fix fixable issues)
 - `markata-go lint --dry-run` (show files without linting)
-- `markata editor --workspace <site> --port 8766` (start the Go browser editor on loopback)
+- `markata-go editor --workspace <site> --port 8766` (start the Go browser editor on loopback)
 - The Go and FastAPI browser editor examples use the existing LSP through a same-origin `/lsp` WebSocket.
-  Go uses `markata editor --workspace`; FastAPI uses `MARKATA_LSP_WORKSPACE`.
+  Go uses `markata-go editor --workspace`; FastAPI uses `MARKATA_LSP_WORKSPACE`.
   FastAPI uses `markata-go lsp --browser-workspace` behind its stdio bridge.
   The Go and Python editors open files discovered by Markata glob rules. The Go editor keeps browser recovery and autosaves eligible site files; the FastAPI demo keeps edits in browser drafts.
   The editors complete command-catalog containers and attributes, plus Mermaid
   diagram types and directions. Press Ctrl+Space to show completions.
-  See `docs/guides/go-workbench.md` and `docs/guides/fastapi-editor.md` in the Markata repository.
+  See <https://markata.dev/docs/guides/go-workbench/> and <https://markata.dev/docs/guides/fastapi-editor/>.
 - `markata-go lsp doctor` (check local LSP command and project configuration)
 - `markata-go lsp doctor --no-verify-editor` (detect installed editors without loading their configuration)
 - `markata-go lsp setup` (print setup guidance for each installed supported editor; use `--editor <editor>` for `generic`, `neovim`, `helix`, `emacs`, `zed`, or `vscode`)
@@ -303,7 +300,7 @@ Examples:
 
 ```bash
 markata-go build -c markata-go.toml
-markata-go --site-dir ~/sites/blog search golang --format path
+markata-go --site-dir ~/sites/blog search query golang --format path
 markata-go serve -m fast.toml
 markata-go build -o dist
 markata-go new "My Post" --no-input
@@ -381,7 +378,7 @@ When blogroll is enabled, `markata-go lint` reports
 entry or alias to the blogroll before linking: CLI lint/build never
 searches social networks or guesses a person's identity.
 
-Use `markata workspace --workspace <site>` to inspect discovered document metadata as JSON.
+Use `markata-go workspace --workspace <site>` to inspect discovered document metadata as JSON.
 Add `--file <relative-path>` to read a discovered source. Python exposes the same API as `markata.workspace_files`.
 
 The editor applies the selected site configuration to appearance defaults and Markdown highlighting. Python renderer APIs accept `workspace=`; CLI rendering accepts `render --workspace <site>`. Browser preferences can override appearance defaults.
@@ -398,7 +395,7 @@ need exact decoded-content hashes or nonces, engine before article.
 The fixed simulation works with `connect-src 'none'`, without eval or blobs.
 Go/WASM preview lab selectors remain explicit opt-ins; the host rendering
 worker has a separate CSP policy from the lab.
-For quick content discovery, use `markata workspace --paths --workspace <site>`.
+For quick content discovery, use `markata-go workspace --paths --workspace <site>`.
 The editor loads path discovery first and document metadata in the background.
 The workspace editor provides a fuzzy file picker with Ctrl/Cmd+P and the
 command palette's Open file action. Search filenames, paths, or loaded titles;

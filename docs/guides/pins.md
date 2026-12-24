@@ -11,6 +11,22 @@ tags:
 ---
 
 
+Publish a theme-aware **link board** at `/pins/` automatically from ordinary post frontmatter—any published post with a `link` or `url` field appears newest first.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to add `link` / `url` frontmatter, include cover art and notes, customize `/pins/` pagination and feed formats, and understand route ownership and defaults.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Authoring & Display | Frontmatter fields, cover art and notes | [Cover art and notes](#cover-art-and-notes) |
+| Configuration | Customizing pagination, route ownership, default behavior | [Customize pagination](#customize-pagination) · [Route ownership](#route-ownership) · [Default behavior](#default-behavior) |
+
+:::
+
 Markata includes a built-in `/pins/` page for saved links. Published posts appear
 there when they have a non-empty `link` or `url` field. Items appear newest first.
 

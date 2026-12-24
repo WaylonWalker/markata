@@ -74,11 +74,11 @@ glob_patterns = ["**/*.md"]
 use_gitignore = true
 exclude_patterns = ["node_modules/**", ".git/**", "output/**"]
 
-[markata-go.feeds]
-default_items_per_page = 10
-default_orphan_threshold = 3
+[markata-go.feed_defaults]
+items_per_page = 10
+orphan_threshold = 3
 
-[markata-go.feeds.default_formats]
+[markata-go.feed_defaults.formats]
 html = true
 rss = true
 atom = false
@@ -557,13 +557,17 @@ for post in manager.posts():
 [markata-go.prevnext]
 enabled = true
 strategy = "first_feed"
+```
 
+```toml
 # Strategy 2: Always use specific feed
 [markata-go.prevnext]
 enabled = true
 strategy = "explicit_feed"
 default_feed = "all-posts"
+```
 
+```toml
 # Strategy 3: Series-based navigation (uses series frontmatter to find feed)
 [markata-go.prevnext]
 enabled = true
@@ -601,13 +605,7 @@ prevnext_feed: announcements
 [markata-go.markdown]
 backend = "auto"               # "markdown-it", "commonmark", etc.
 
-[markata-go.markdown.extensions]
-tables = true
-admonitions = true
-footnotes = true
-strikethrough = true
-task_lists = true
-heading_ids = true
+extensions = ["tables", "strikethrough", "tasklist"]
 
 [markata-go.markdown.highlight]
 enabled = true
@@ -771,7 +769,7 @@ model_navigation = "auto"          # 3D viewer default mouse layout
 | `muted` | bool | `true` | Mute audio |
 | `playsinline` | bool | `true` | Play inline on iOS |
 | `preload` | string | `"none"` | Preload hint |
-| `model_navigation` | string | `"auto"` | Default 3D viewer layout: `auto`, `slicer`, `trackpad`, `solidworks`, `fusion`, `onshape`, `blender`, `tinkercad`, or `three`. Case-insensitive. Any other value is a configuration error |
+| `model_navigation` | string | `"auto"` | Default 3D viewer layout: `auto`, `slicer`, `trackpad`, `solidworks`, `fusion`, `onshape`, `blender`, `tinkercad`, or `three`. Case-insensitive. A non-string or any other value is a configuration error, in builds and in standalone renders |
 
 **Behavior:**
 1. Find all `<img>` tags in `article_html` after markdown rendering
@@ -840,7 +838,9 @@ a fixed viewport fallback.
 - The canvas is transparent over `--md-model-bg`. The viewer reads these
   tokens from the widget and re-reads them when the root `class`, `style`,
   `data-theme`, `data-palette`, or `data-aesthetic` attribute or the
-  `prefers-color-scheme` result changes:
+  `prefers-color-scheme` result changes, on the `palette-change` event, and
+  whenever a `<link rel="stylesheet">` finishes loading (palette-switcher.js
+  sets `data-palette` before the lazy palette sheet arrives):
 
 | Token | Default |
 |-------|---------|
@@ -864,14 +864,27 @@ a fixed viewport fallback.
   engagement; a pending frame renders when the viewer returns.
 - At most two viewers are live at once. Opening a third returns the oldest to
   its poster. Closing disposes the scene and calls `forceContextLoss()`.
-- Hovering or focusing the trigger sends one `HEAD` request for the size. The
-  model bytes are fetched only after selection.
+- On `webglcontextlost` the viewer cancels its pending frame and stops
+  scheduling frames. On `webglcontextrestored` it re-applies the theme tokens
+  and requests a frame, because on-demand rendering never redraws by itself.
+- After a `view-transition-complete` body swap, viewers no longer in the
+  document are disposed and new widgets are enhanced.
+- Hovering or focusing the trigger sends at most one `HEAD` request per model
+  URL for the size, and none once the model `GET` has started. The model bytes
+  are fetched only after selection.
+- A `Content-Encoding` other than `identity` makes `Content-Length` the encoded
+  size, so the viewer ignores it: progress is indeterminate. Cross-origin
+  responses can hide `Content-Encoding`, so progress also turns indeterminate
+  once received bytes exceed `Content-Length`. The size badge always ends on
+  the decoded byte count of the downloaded model.
 
 **3D viewer input:**
 
 Layout resolution, first match wins:
 
-1. The reader's saved choice in `localStorage["markata:3d-nav-layout"]`
+1. The reader's explicit choice on this page (kept in memory, so it survives
+   blocked storage, closing, and eviction by the viewer cap), else the saved
+   choice in `localStorage["markata:3d-nav-layout"]`
 2. The widget's `data-model-navigation` (post frontmatter `model_navigation`,
    else `[markata-go.md_video] model_navigation`, else `auto`)
 3. `auto`
@@ -911,15 +924,19 @@ confirmed at ±2):
 | A pressed middle button (`button === 1` or `buttons & 4`) | mouse | score ≤ −3 |
 | `pointerType === "touch"` | touch | immediate |
 
-**Scroll gate:** a viewer is *engaged* after a mouse click on the canvas,
-focus, Enter, full screen, or a mouse/keyboard open. A touch tap that opens the
-viewer does not engage it. While released, the wheel scrolls the page and shows
+**Scroll gate:** pointer engagement captures the wheel and touch. A viewer is
+engaged after a mouse click on the canvas, a tap on the canvas, full screen, or
+a mouse open. Keyboard focus, Enter, and a keyboard open engage keys only
+(`data-keys-engaged`): viewer shortcuts and arrow keys work, but the wheel
+still scrolls the page until a click or Ctrl+wheel. A touch tap that opens the
+viewer engages nothing. While released, the wheel scrolls the page and shows
 a quiet `Click to interact · Ctrl+scroll to zoom` chip; Ctrl+wheel still zooms;
 the canvas uses `touch-action: pan-y` and OrbitControls is disabled, so swipes
 scroll the page until a tap (under 500 ms, under 12 px of movement) engages
-it. Escape (outside full screen), the pointer leaving the stage for more than
-one second, focus leaving the widget, window blur, or scrolling offscreen
-releases the viewer. The viewer reports `data-engaged` on
+it. Escape (outside full screen), focus leaving the widget, window blur, a tap
+outside the viewer, or scrolling offscreen releases pointer and keys. A mouse
+pointer leaving the stage for more than one second releases pointer
+engagement only; touch `pointerleave` (fired after every lift) never does. The viewer reports `data-engaged` on
 `.md-3d-model-viewer`.
 
 **Tips:** each tip appears at most once per session (`sessionStorage`
@@ -933,7 +950,8 @@ dismissible and never modal, and hide after 12 seconds:
 | Wheel mouse confirmed under Auto | Middle-drag orbits, Shift+middle-drag pans |
 | Trackpad confirmed under Auto | Drag, two-finger scroll, and pinch gestures |
 
-A tip button saves that layout as the reader's choice.
+A tip button saves that layout as the reader's choice. Any explicit choice
+applies to every live viewer on the page at once.
 
 **Keyboard** (on the focused canvas): arrows rotate; Shift+arrows pan; `+`/`−`
 zoom; `0` iso, `1` front, `2` top, `3` right, `4` back, `5` left, `6` bottom;
@@ -1578,13 +1596,17 @@ if config.well_known.enabled:
 
 **Purpose:** Copy static assets to output directory.
 
-**Configuration:**
+**Configuration (design sketch, not implemented):** the implemented
+`[markata-go.assets]` table configures vendored CDN assets (`mode`,
+`cache_dir`, `output_dir`, `verify_integrity`); static files are copied from
+`assets_dir`.
+
+<!-- config-check: skip (design sketch; keys differ from the implemented assets table) -->
 ```toml
 [markata-go.assets]
 dir = "static"
 output_subdir = ""             # "" = root, "assets" = /assets/
 exclude = ["*.psd", "*.ai"]
-fingerprint = false
 
 [markata-go.assets.fingerprint]
 enabled = false
@@ -1726,14 +1748,17 @@ for redirect in parse_redirects(content):
 **Example configuration:**
 
 ```toml
-# Basic usage (default settings)
+# Basic usage (default settings): uses static/_redirects
 [markata-go.redirects]
-# Uses static/_redirects by default
+```
 
+```toml
 # Custom redirects file location
 [markata-go.redirects]
 redirects_file = "_redirects"
+```
 
+```toml
 # With custom template
 [markata-go.redirects]
 redirects_file = "config/_redirects"

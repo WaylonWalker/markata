@@ -47,6 +47,9 @@
   let inputEvidence;
   let themeWatcher;
   let lastPointerType = 'mouse';
+  // The reader's explicit layout for this page, kept even when storage is blocked.
+  let readerLayout = null;
+  const probedSizes = new Set();
   let colorContext;
   const cameraViews = {
     // Home matches the Dropper poster pose: front-left-top.
@@ -146,6 +149,10 @@
 
   function writeStorage(storage, key, value) {
     try { window[storage].setItem(key, value); } catch { /* Keep in-memory state only. */ }
+  }
+
+  function savedNavigationLayout() {
+    return readerLayout || readStorage('localStorage', layoutStorageKey);
   }
 
   // Reader choice wins, then the author's frontmatter/config default, then auto.
@@ -544,19 +551,36 @@
     return orbit.chord.replace('MMB', 'the middle button').replace('RMB', 'the right button').replace('LMB', 'the left button');
   }
 
-  // Engagement gates wheel and touch input so the page keeps scrolling until
-  // the reader clicks, taps, focuses, or opens full screen.
+  // Pointer engagement gates wheel and touch input so the page keeps
+  // scrolling until the reader clicks, taps, or opens full screen. Releasing
+  // also releases the keyboard.
   function setEngaged(state, engaged) {
     if (state.closed) return;
     state.engaged = engaged;
     if (state.viewer) state.viewer.dataset.engaged = String(engaged);
     if (state.controls) state.controls.enabled = engaged;
     if (state.renderer) state.renderer.domElement.style.touchAction = engaged ? 'none' : 'pan-y';
-    if (engaged) window.clearTimeout(state.leaveTimer);
+    if (engaged) {
+      window.clearTimeout(state.leaveTimer);
+      setKeysEngaged(state, true);
+    }
   }
 
-  function focusMount(state, engage) {
-    state.ignoreFocus = !engage;
+  // Esc, focus leaving, blur, and scrolling offscreen release pointer and keys.
+  function releaseViewer(state) {
+    setEngaged(state, false);
+    setKeysEngaged(state, false);
+  }
+
+  // Keyboard focus captures viewer keys only; the wheel still needs a click.
+  function setKeysEngaged(state, engaged) {
+    if (state.closed) return;
+    state.keysEngaged = engaged;
+    if (state.viewer) state.viewer.dataset.keysEngaged = String(engaged);
+  }
+
+  function focusMount(state, keys) {
+    state.ignoreFocus = !keys;
     state.mount.focus({ preventScroll: true });
     state.ignoreFocus = false;
   }
@@ -690,12 +714,13 @@
       state.activeBinding = null;
       state.modifiers = { ctrl: false, shift: false, alt: false };
       window.clearTimeout(state.wheelTimer);
-      setEngaged(state, false);
+      releaseViewer(state);
       renderNavigation(widget, state);
     };
-    const onLeave = () => {
+    const onLeave = (event) => {
       window.clearTimeout(state.leaveTimer);
-      if (drag) return;
+      // Touch fires pointerleave after every pointerup; only a mouse can wander off.
+      if (drag || event.pointerType === 'touch') return;
       state.leaveTimer = window.setTimeout(() => { if (!drag && !isFullscreen(state)) setEngaged(state, false); }, 1000);
     };
     const onEnter = () => window.clearTimeout(state.leaveTimer);
@@ -1021,8 +1046,16 @@
     return { rawSource, source, download, workspace, credentials: dropper ? 'include' : 'same-origin' };
   }
 
+  // Content-Length is the encoded size when a response is compressed, so it
+  // is no use for a size badge or a progress total.
+  function decodedLength(response) {
+    const encoding = (response.headers.get('content-encoding') || '').trim().toLowerCase();
+    if (encoding && encoding !== 'identity') return 0;
+    return Number(response.headers.get('content-length')) || 0;
+  }
+
   async function readModelResponse(response, onProgress) {
-    const total = Number(response.headers.get('content-length')) || 0;
+    let total = decodedLength(response);
     if (!response.body || !response.body.getReader) {
       const buffer = await response.arrayBuffer();
       onProgress(buffer.byteLength, total || buffer.byteLength);
@@ -1036,6 +1069,8 @@
       if (done) break;
       chunks.push(value);
       received += value.byteLength;
+      // Cross-origin responses hide Content-Encoding; outgrowing the length shows it.
+      if (total && received > total) total = 0;
       onProgress(received, total);
     }
     const bytes = new Uint8Array(received);
@@ -1064,18 +1099,22 @@
     }
   }
 
+  // One HEAD per URL, and none once the GET for the model has started.
   function prefetchModelSize(widget) {
-    if (modelSizes.has(widget.dataset.modelUrl) || widget.__markataSizeRequested) return;
-    widget.__markataSizeRequested = true;
+    const url = widget.dataset.modelUrl;
+    if (modelSizes.has(url) || probedSizes.has(url) || activeViewers.has(widget)) return;
+    probedSizes.add(url);
     if (navigator.connection && navigator.connection.saveData) return;
     let request;
     try { request = modelRequest(widget); } catch { return; }
     if (request.workspace) return;
     fetch(request.source.href, { method: 'HEAD', credentials: request.credentials })
-      .then((response) => { if (response.ok) setModelSize(widget, Number(response.headers.get('content-length'))); })
+      .then((response) => { if (response.ok && !modelSizes.has(url)) setModelSize(widget, decodedLength(response)); })
       .catch(() => {});
   }
 
+  // First words of the instructions md_video writes after the model name.
+  const canvasInstructions = 'Use the selected mouse layout';
   const filenamePattern = /^(?:[\w-]+\.(?:stl|3mf|obj|step|stp|glb|gltf|ply)|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}.*|pasted-image.*)$/i;
 
   // UUID filenames make poor labels. Prefer the surrounding figure caption.
@@ -1110,8 +1149,11 @@
       if (image && filenamePattern.test(image.getAttribute('alt') || '')) image.setAttribute('alt', name);
       const mount = widget.querySelector('.md-3d-model-canvas');
       if (mount) {
+        // Keep the generated instructions; never parse the old name, which
+        // may itself contain ". ", and never treat the name as a pattern.
         const label = mount.getAttribute('aria-label') || '';
-        mount.setAttribute('aria-label', label.replace(/^Interactive 3D model(?: of .*?)?\. /, 'Interactive 3D model of ' + name + '. '));
+        const start = label.indexOf(canvasInstructions);
+        mount.setAttribute('aria-label', 'Interactive 3D model of ' + name + '. ' + (start >= 0 ? label.slice(start) : ''));
       }
     }
     const prefetch = () => prefetchModelSize(widget);
@@ -1206,6 +1248,13 @@
     try {
       window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refresh);
     } catch { /* Older browsers keep the initial palette. */ }
+    // palette-switcher.js sets data-palette before palette.css loads, so also
+    // refresh on its event and whenever a stylesheet finishes loading.
+    window.addEventListener('palette-change', refresh);
+    document.addEventListener('load', (event) => {
+      const target = event.target;
+      if (target && target.tagName === 'LINK' && /\bstylesheet\b/i.test(target.rel || '')) refresh();
+    }, true);
   }
 
   function createGroundShadow(THREE, bounds) {
@@ -1292,16 +1341,16 @@
     if (key === 'Escape') {
       // The fullscreen handlers exit first; a second Escape releases the viewer.
       if (isFullscreen(state)) return;
-      setEngaged(state, false);
+      releaseViewer(state);
       showChip(state, 'Released · click to interact');
     } else if (key === '?') {
       const help = state.widget.querySelector('.md-3d-model-help');
       if (help) help.open = !help.open;
     } else if (key === 'Enter') {
-      setEngaged(state, true);
+      setKeysEngaged(state, true);
     } else if (key.startsWith('Arrow')) {
       // Released viewers leave arrow keys to the page.
-      if (!state.engaged) return;
+      if (!state.keysEngaged) return;
       state.viewTransition = null;
       const x = key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : 0;
       const y = key === 'ArrowDown' ? 1 : key === 'ArrowUp' ? -1 : 0;
@@ -1358,6 +1407,9 @@
     if (!progress) return;
     if (!total) {
       progress.classList.add('is-indeterminate');
+      progress.style.removeProperty('--progress');
+      progress.removeAttribute('aria-valuenow');
+      progress.removeAttribute('aria-valuetext');
       return;
     }
     const percent = Math.min(99, Math.floor(received / total * 100));
@@ -1407,7 +1459,7 @@
     const mount = widget.querySelector('.md-3d-model-canvas');
     if (!viewer || !mount || !stageBox) return;
 
-    const preference = resolveNavigationPreference(readStorage('localStorage', layoutStorageKey), widget.dataset.modelNavigation);
+    const preference = resolveNavigationPreference(savedNavigationLayout(), widget.dataset.modelNavigation);
     const state = {
       closed: false,
       widget,
@@ -1436,12 +1488,14 @@
     trigger.hidden = true;
     trigger.setAttribute('aria-expanded', 'true');
     viewer.hidden = false;
-    // A mouse or keyboard open is engagement. A touch tap only opens, so a
-    // swipe over the viewer still scrolls the page until the reader taps it.
-    const engage = openedBy !== 'touch';
+    // A mouse open engages the pointer; a keyboard open engages keys only. A
+    // touch tap only opens, so swipes still scroll until the reader taps it.
+    const engage = openedBy === 'mouse' || openedBy === 'pen';
+    const engageKeys = openedBy !== 'touch';
     setEngaged(state, engage);
     const fitButton = widget.querySelector('.md-3d-model-fit');
     if (fitButton) fitButton.disabled = true;
+    probedSizes.add(widget.dataset.modelUrl);
     const knownSize = modelSizes.get(widget.dataset.modelUrl);
     setStatus(widget, 'Loading the 3D model' + (knownSize ? ' (' + formatBytes(knownSize) + ')' : '') + '…');
 
@@ -1461,12 +1515,14 @@
           signal: state.abortController.signal,
         });
         if (!response.ok) throw new Error(`Model request failed (${response.status})`);
-        const total = Number(response.headers.get('content-length'));
+        const total = decodedLength(response);
         if (total > 0) {
           setModelSize(widget, total);
           setStatus(widget, 'Loading the 3D model (' + formatBytes(total) + ')…');
         }
         buffer = await readModelResponse(response, (received, length) => updateProgress(state, received, length));
+        // The decoded byte count is the true file size, whatever the encoding.
+        setModelSize(widget, buffer.byteLength);
       }
       const THREE = await threePromise;
       if (state.closed) return;
@@ -1645,8 +1701,8 @@
 
       state.keyboardHandler = (event) => handleViewerKeydown(event, state, camera, controls, THREE, renderer.domElement);
       mount.addEventListener('keydown', state.keyboardHandler);
-      const onFocusIn = () => { if (!state.ignoreFocus) setEngaged(state, true); };
-      const onFocusOut = (event) => { if (!widget.contains(event.relatedTarget) && !isFullscreen(state)) setEngaged(state, false); };
+      const onFocusIn = () => { if (!state.ignoreFocus) setKeysEngaged(state, true); };
+      const onFocusOut = (event) => { if (!widget.contains(event.relatedTarget) && !isFullscreen(state)) releaseViewer(state); };
       mount.addEventListener('focusin', onFocusIn);
       widget.addEventListener('focusout', onFocusOut);
       state.focusHandlers = () => {
@@ -1685,7 +1741,7 @@
       // changes schedule one frame. Offscreen viewers do not render.
       const frame = (now) => {
         state.frame = 0;
-        if (state.closed || !state.visible) return;
+        if (state.closed || !state.visible || state.contextLost) return;
         state.dirty = false;
         if (!advanceCameraView(state, camera, controls, THREE, now)) controls.update();
         updateViewCube(viewCube, camera, controls.target, THREE);
@@ -1698,10 +1754,24 @@
       state.requestRender = () => {
         if (state.closed) return;
         state.dirty = true;
-        if (!state.visible || state.frame) return;
+        if (!state.visible || state.frame || state.contextLost) return;
         state.frame = requestAnimationFrame(frame);
       };
       controls.addEventListener('change', state.requestRender);
+      // On-demand rendering never redraws by itself, so a restored context
+      // (backgrounded tab, GPU reset) must request a frame explicitly.
+      // three.js prevents the default on loss so the browser may restore.
+      renderer.domElement.addEventListener('webglcontextlost', () => {
+        state.contextLost = true;
+        if (state.frame) cancelAnimationFrame(state.frame);
+        state.frame = 0;
+      });
+      renderer.domElement.addEventListener('webglcontextrestored', () => {
+        if (state.closed) return;
+        state.contextLost = false;
+        applyViewerTheme(state);
+        state.requestRender();
+      });
       if (window.IntersectionObserver) {
         state.visibilityObserver = new IntersectionObserver((entries) => {
           const entry = entries[entries.length - 1];
@@ -1710,7 +1780,7 @@
           if (!state.visible) {
             if (state.frame) cancelAnimationFrame(state.frame);
             state.frame = 0;
-            if (!isFullscreen(state)) setEngaged(state, false);
+            if (!isFullscreen(state)) releaseViewer(state);
           } else if (state.dirty) {
             state.requestRender();
           }
@@ -1722,7 +1792,7 @@
       applyViewerTheme(state);
       fitCamera();
       if (fitButton) fitButton.disabled = false;
-      focusMount(state, engage);
+      focusMount(state, engageKeys);
       setStatus(widget, '');
       state.requestRender();
     } catch (error) {
@@ -1737,15 +1807,29 @@
     }
   }
 
+  // An explicit choice applies to every live viewer and survives blocked storage.
   function selectLayout(widget, state, name) {
     if (!navigationLayouts[name]) return;
-    state.navLayout = name;
-    state.activeBinding = null;
+    readerLayout = name;
     writeStorage('localStorage', layoutStorageKey, name);
-    renderNavigation(widget, state);
+    for (const live of liveViewers) {
+      const other = activeViewers.get(live);
+      if (!other) continue;
+      other.navLayout = name;
+      other.activeBinding = null;
+      renderNavigation(live, other);
+    }
   }
 
-  document.addEventListener('pointerdown', (event) => { lastPointerType = event.pointerType || 'mouse'; }, true);
+  document.addEventListener('pointerdown', (event) => {
+    lastPointerType = event.pointerType || 'mouse';
+    // A tap outside an engaged viewer releases it; mice release on focusout.
+    if (event.pointerType !== 'touch') return;
+    for (const widget of liveViewers) {
+      const state = activeViewers.get(widget);
+      if (state && state.engaged && !widget.contains(event.target) && !isFullscreen(state)) releaseViewer(state);
+    }
+  }, true);
 
   document.addEventListener('click', (event) => {
     const viewButton = event.target.closest('[data-markata-camera-view]');
@@ -1809,6 +1893,17 @@
     const widget = select.closest(viewerSelector);
     const state = widget && activeViewers.get(widget);
     if (state) selectLayout(widget, state, select.value);
+  });
+
+  // A view-transitions body swap removes live viewers and brings new widgets.
+  window.addEventListener('view-transition-complete', () => {
+    for (const widget of liveViewers.slice()) {
+      if (widget.isConnected) continue;
+      const state = activeViewers.get(widget);
+      if (state) disposeViewer(state);
+      activeViewers.delete(widget);
+    }
+    enhanceAll();
   });
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', enhanceAll, { once: true });

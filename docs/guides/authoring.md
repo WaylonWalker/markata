@@ -7,6 +7,22 @@ tags: [documentation, authoring]
 ---
 
 
+Go from a blank Markdown file to a published Markata post in minutes—covering `markata new`, frontmatter, live preview, drafts, links, images, tags, and agent-assisted writing.
+
+!!! abstract "What you'll do & what you get"
+    Use this practical guide to create a post, preview it locally, draft before publishing, add links and images, organize with tags, write alongside a coding agent, and ship.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Create & Preview | `markata new`, why Markdown-first works, local preview, drafts | [Create a post](#create-a-post) · [Preview your words](#preview-your-words) · [Draft before you publish](#draft-before-you-publish) |
+| Enrich & Ship | Links and pictures, organizing with tags, writing with an agent, shipping | [Links and pictures](#links-and-pictures) · [Organize later](#organize-later) · [Writing with an agent](#writing-with-an-agent) · [Ship it](#ship-it) |
+
+:::
+
 You don't need templates or plugins to start. **Markdown is the source.** Markata turns it into pages.
 
 ## Create a post

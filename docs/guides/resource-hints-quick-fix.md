@@ -10,7 +10,21 @@ tags:
   - troubleshooting
 ---
 
-## Quick Fix: Excessive DNS-Prefetch Links
+Eliminate hundreds of unnecessary `dns-prefetch` links on archive and blogroll pages using markata-go's **page-specific resource hints**—reducing 400+ links down to ~5–10 relevant hints per page.
+
+!!! abstract "What you'll do & what you get"
+    Use this quick-fix reference to understand what changed, check whether any `[markata-go.resource_hints]` config updates are needed, see build-speed impact, opt back into global domains if needed, and verify generated HTML.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Summary & Action | TL;DR, what changed, whether you need config changes, build speed | [TL;DR](#tldr) · [What Changed](#what-changed) · [Do You Need to Change Anything?](#do-you-need-to-change-anything) |
+| Overrides & Verification | Restoring site-wide domains, next steps, verifying rendered HTML | [What If I Want the Old Behavior?](#what-if-i-want-the-old-behavior) · [Verification](#verification) |
+
+:::
 
 ## TL;DR
 
@@ -33,7 +47,7 @@ tags:
 Add to your `markata.toml`:
 
 ```toml
-[resource_hints]
+[markata-go.resource_hints]
 exclude_domains = [
     "reader.waylonwalker.com",
 ]
@@ -53,11 +67,11 @@ This will prevent reader links from generating hints (useful if you don't want a
 You can disable auto-detection and manually configure hints:
 
 ```toml
-[resource_hints]
+[markata-go.resource_hints]
 auto_detect = false
 
 # Manually add critical domains
-[[resource_hints.domains]]
+[[markata-go.resource_hints.domains]]
 domain = "cdn.jsdelivr.net"
 hint_types = ["dns-prefetch"]
 ```

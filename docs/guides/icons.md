@@ -10,6 +10,22 @@ tags:
 ---
 
 
+Render crisp **Lucide** and local SVG icon shortcodes (like `:lucide-smile:` or `:lucide/smile:`) directly inside Markdown prose, cards, diagrams, and feature lists.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to embed inline and block icons, add local SVG icon packs and overrides, configure `[markata-go.icons]`, support offline builds, follow naming rules, and understand SVG accessibility and code-block protection.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Usage & Overrides | Inline `:lucide-...:` syntax, cards/diagrams/lists, local SVG packs and overrides | [Icons in cards, diagrams, and feature lists](#icons-in-cards-diagrams-and-feature-lists) · [Local icons and overrides](#local-icons-and-overrides) |
+| Config & Rules | `[markata-go.icons]` options, offline builds, naming rules, literal code examples, SVG behavior | [Configuration](#configuration) · [Offline builds](#offline-builds) · [Naming](#naming) · [SVG behavior](#svg-behavior) |
+
+:::
+
 markata-go renders Zensical-style icon shortcodes directly in Markdown.
 
 Lucide is ready by default. You can write:
@@ -147,7 +163,7 @@ Unknown names are left unchanged, so normal emoji shortcodes such as `:smile:` c
 Icon rendering and the default Lucide fallback are enabled by default:
 
 ```toml
-[icons]
+[markata-go.icons]
 enabled = true
 auto_vendor = true
 paths = [".icons", "static/.icons"]
@@ -156,14 +172,14 @@ paths = [".icons", "static/.icons"]
 To disable the automatic Lucide fallback while continuing to use local icons:
 
 ```toml
-[icons]
+[markata-go.icons]
 auto_vendor = false
 ```
 
 To use only selected packs:
 
 ```toml
-[icons]
+[markata-go.icons]
 packs = ["lucide", "simple-icons"]
 ```
 
@@ -172,14 +188,14 @@ If `packs` is set and does not include `lucide`, the automatic Lucide fallback i
 To use one custom icon root:
 
 ```toml
-[icons]
+[markata-go.icons]
 path = "assets/icons"
 ```
 
 To disable icon shortcodes entirely:
 
 ```toml
-[icons]
+[markata-go.icons]
 enabled = false
 ```
 

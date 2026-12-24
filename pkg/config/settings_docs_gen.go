@@ -480,6 +480,7 @@ var settingDocs = map[string]string{
 	"MDVideoConfig.Controls":                       "Controls shows video controls (default: true)",
 	"MDVideoConfig.Enabled":                        "Enabled controls whether video conversion is active (default: true)",
 	"MDVideoConfig.Loop":                           "Loop repeats the video (default: true for GIF-like behavior)",
+	"MDVideoConfig.ModelNavigation":                "ModelNavigation is the default 3D viewer mouse layout: \"auto\" (default), \"slicer\", \"trackpad\", \"solidworks\", \"fusion\", \"onshape\", \"blender\", \"tinkercad\", or \"three\". A reader's saved choice and the post's model_navigation frontmatter take precedence.",
 	"MDVideoConfig.Muted":                          "Muted mutes the video (default: true, required for autoplay in most browsers)",
 	"MDVideoConfig.Playsinline":                    "Playsinline enables inline playback on mobile (default: true)",
 	"MDVideoConfig.Preload":                        "Preload hints how much to preload: \"none\", \"metadata\", \"auto\" (default: \"none\")",

@@ -11,19 +11,19 @@ tags:
 ---
 
 
-Welcome to the markata-go documentation! Choose a learning path based on your goals, or browse individual guides below.
+Welcome to the markata-go documentation! Pick a guided learning path for your goal, filter the quick-links table, or browse every guide by topic.
 
----
+!!! abstract "What you'll do & what you get"
+    Use this hub to follow a step-by-step learning path (Beginner, Blogger, Docs Site, or Developer) or jump directly to any markata-go guide for content, configuration, appearance, features, and deployment.
 
-The [Icon Shortcodes](/docs/guides/icons/) guide and
-[Markdown Containers](/docs/guides/markdown-containers/) show how to build
-responsive icon cards, feature rows and architecture diagrams entirely in
-Markdown. Coding agents can follow
-[the bundled Markata skill](/docs/guides/agent-skills/) for these patterns.
-
----
+!!! tip "Rich Markdown & Coding Agents"
+    The [Icon Shortcodes](/docs/guides/icons/) guide and [Markdown Containers](/docs/guides/markdown-containers/) show how to build responsive icon cards, feature rows and architecture diagrams entirely in Markdown. Coding agents can follow [the bundled Markata skill](/docs/guides/agent-skills/) for these patterns.
 
 ## Learning Paths
+
+::: md-tabs {data-label="Learning path" style="boxed"}
+
+:::: md-tab {label="Beginner (~30m)"}
 
 ### Beginner Path
 **Time: ~30 minutes** | Get your first site running
@@ -39,7 +39,9 @@ Perfect if you're new to markata-go or static site generators in general.
 
 **After completing:** You'll have a working site with your first posts.
 
----
+::::
+
+:::: md-tab {label="Blogger (~45m)"}
 
 ### Blogger Path
 **Time: ~45 minutes** | Create a polished blog
@@ -56,7 +58,9 @@ For writers and content creators who want a beautiful, functional blog.
 
 **After completing:** You'll have a deployed blog with RSS feeds and custom styling.
 
----
+::::
+
+:::: md-tab {label="Docs Site (~1h)"}
 
 ### Documentation Site Path
 **Time: ~1 hour** | Build a documentation site
@@ -73,7 +77,9 @@ For teams and projects that need structured documentation.
 
 **After completing:** You'll have a documentation site with navigation, search, and custom templates.
 
----
+::::
+
+:::: md-tab {label="Developer (~2h)"}
 
 ### Developer Path
 **Time: ~2 hours** | Master markata-go
@@ -92,14 +98,26 @@ For developers who want full control and customization.
 
 **After completing:** You'll understand the full architecture and can extend markata-go for any use case.
 
+::::
+
+:::
+
 ---
 
 ## All Guides by Topic
+
+::: md-grid {data-columns="2" data-gap="lg"}
+
+:::: md-card
 
 ### Getting Started
 - [Getting Started](/docs/getting-started/) - Complete installation and first site tutorial
 - [Quickstart](/docs/quickstart/) - 5-minute quick start
 - [Quick Reference](/docs/guides/quick-reference/) - Common commands and snippets
+
+::::
+
+:::: md-card
 
 ### Content Creation
 - [Frontmatter](/docs/guides/frontmatter/) - Post metadata and custom fields
@@ -108,15 +126,27 @@ For developers who want full control and customization.
 - [Web Awesome Components](/docs/guides/webawesome/) - Image comparisons and raw Web Awesome components
 - [Post Formats](/docs/guides/post-formats/) - HTML, Markdown, and OG card outputs
 
+::::
+
+:::: md-card
+
 ### Configuration
 - [Configuration](/docs/guides/configuration/) - Complete configuration reference
 - [Feeds](/docs/guides/feeds/) - Creating filtered, sorted, paginated collections
 - [Syndication Feeds](/docs/guides/syndication-feeds/) - RSS, Atom, and JSON feed setup
 
+::::
+
+:::: md-card
+
 ### Appearance
 - [Themes and Styling](/docs/guides/themes/) - Color palettes, CSS variables, custom styles
 - [Templates](/docs/guides/templates/) - Pongo2/Jinja2 template customization
 - [Sidebars](/docs/guides/sidebars/) - Table of contents and feed navigation
+
+::::
+
+:::: md-card
 
 ### Features
 - [Search](/docs/guides/search/) - Pagefind integration for site search
@@ -128,10 +158,18 @@ For developers who want full control and customization.
 - [Dynamic Content](/docs/guides/dynamic-content/) - Jinja expressions in Markdown
 - [Structured Data](/docs/guides/structured-data/) - JSON-LD and SEO
 
+::::
+
+:::: md-card
+
 ### Deployment
 - [Deployment](/docs/guides/deployment/) - GitHub Pages, Netlify, Vercel, Docker
 - [Self-Hosting](/docs/guides/self-hosting/) - nginx, Caddy, and manual deployment
 - [Nginx-native Redirects](/docs/guides/nginx-redirects/) - Generate and safely deploy `redirects.conf` with HTML fallbacks
+
+::::
+
+:::: md-card
 
 ### Advanced
 - [Agent Skills](/docs/guides/agent-skills/) - Install the bundled markata-go site skill for coding agents
@@ -141,9 +179,15 @@ For developers who want full control and customization.
 - [Performance and Profiling](/docs/guides/performance/) - Benchmarking and profiling builds
 - [Resource Hints Implementation](/docs/reference/resource-hints-implementation/) - Technical details
 
+::::
+
+:::
+
 ---
 
 ## Quick Links
+
+::: md-table
 
 | Task | Guide |
 |------|-------|
@@ -157,10 +201,42 @@ For developers who want full control and customization.
 | Install the agent skill | [Agent Skills](/docs/guides/agent-skills/) |
 | Filter posts by tag | [Feeds](/docs/guides/feeds/#filtering-posts) |
 
+:::
+
 ---
 
 ## Need Help?
 
-- **[Troubleshooting](/docs/troubleshooting/)** - Common issues and solutions
-- **[Quick Reference](/docs/guides/quick-reference/)** - Common commands and config snippets
-- **[GitHub Issues](https://github.com/WaylonWalker/markata-go/issues)** - Report bugs or request features
+::: md-grid {data-columns="3" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-wrench: Troubleshooting
+
+Common issues and solutions when building or serving sites.
+
+[Troubleshooting](/docs/troubleshooting/)
+
+::::
+
+:::: md-card
+
+### :lucide-zap: Quick Reference
+
+Common commands, frontmatter fields, and config snippets.
+
+[Quick Reference](/docs/guides/quick-reference/)
+
+::::
+
+:::: md-card
+
+### :lucide-bug: GitHub Issues
+
+Report bugs or request features directly on GitHub.
+
+[GitHub Issues](https://github.com/WaylonWalker/markata-go/issues)
+
+::::
+
+:::

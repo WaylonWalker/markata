@@ -9,6 +9,21 @@ tags:
   - teaching
 ---
 
+Explore how **CronJobs schedule work** independently of Job completion—observing UTC engine-clock firing, `Forbid` overlap handling, and bounded Job history in Markata's teaching model.
+
+!!! abstract "What you'll do & what you get"
+    Use this lab guide to observe clock-driven Job firing, see what happens when an earlier Job is still active, check bounded history retention, and review the small schedule contract.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Interactive Questions | Clock firing, active-Job overlap (`Forbid`), bounded Job history, schedule contract | [When does the clock fire a Job?](#when-does-the-clock-fire-a-job) · [What if the earlier Job is still active?](#what-if-the-earlier-job-is-still-active) · [Which Jobs stay in history?](#which-jobs-stay-in-history) · [The deliberately small schedule contract](#the-deliberately-small-schedule-contract) |
+
+:::
+
 A CronJob decides **when to start work**. A Job decides whether that work
 finished. These scenes use a **Markata teaching model**, not native Kubernetes
 CronJobs. The Jobs reuse the [finite Job model](kubernetes-job-lab.md);

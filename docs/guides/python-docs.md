@@ -10,6 +10,22 @@ tags:
 ---
 
 
+Generate source-backed API reference pages from Python modules using the optional **`python_docs`** plugin, complete with cross-linking and configurable module discovery.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to enable `python_docs` in `hooks` and config, see what gets rendered, configure cross-linking and common options, and review caveats.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Quick Start | Enabling `python_docs` and what gets rendered | [Example](#example) · [What Gets Rendered](#what-gets-rendered) |
+| Reference | Cross-linking, common options, notes, and related guides | [Cross-Linking](#cross-linking) · [Common Options](#common-options) · [Notes](#notes) · [Related](#related) |
+
+:::
+
 Use the optional `python_docs` plugin to turn Python modules into source-backed documentation pages.
 
 The plugin only runs when it is explicitly listed in `hooks` and enabled in its config section.

@@ -10,6 +10,11 @@ tags:
 ---
 
 
+Browse posts, filter content live, and inspect your feed inventory from the terminal with `markata-go tui`—backed by incremental `.markata/cache/list.json` caching.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to launch `markata-go tui`, filter visible posts interactively, and inspect your site's feed inventory.
+
 Launch the terminal UI with `markata-go tui`.
 
 The interface appears immediately with a loading state while site data is

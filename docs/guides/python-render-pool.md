@@ -6,6 +6,22 @@ published: true
 tags: [documentation, python, fastapi, performance]
 ---
 
+Keep persistent Markata renderer workers warm inside FastAPI with **`RendererPool`** so concurrent requests avoid per-call Go process startup overhead—with no external daemon required.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to wire `RendererPool` into FastAPI's lifespan, configure worker lifecycle and concurrency limits, and run performance verification.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Integration | FastAPI lifespan wiring and per-request options like `kubernetes_labs` | [FastAPI lifespan integration](#fastapi-lifespan-integration) |
+| Operations | Worker lifecycle, limits, and performance verification | [Lifecycle and limits](#lifecycle-and-limits) · [Performance verification](#performance-verification) |
+
+:::
+
 The Python standalone render API normally starts the bundled Go executable for
 each call. Applications that render repeatedly can instead own a fixed pool of
 persistent renderer processes using `RendererPool`. The pool is started and

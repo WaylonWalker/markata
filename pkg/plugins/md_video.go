@@ -108,10 +108,10 @@ func (p *MDVideoPlugin) Configure(m *lifecycle.Manager) error {
 		if preload, ok := cfgMap["preload"].(string); ok && preload != "" {
 			p.config.Preload = preload
 		}
-		if navigation, ok := cfgMap["model_navigation"].(string); ok {
-			layout, valid := models.NormalizeModelNavigation(navigation)
-			if !valid {
-				return fmt.Errorf("md_video.model_navigation %q is not one of %s", navigation, strings.Join(models.ModelNavigationLayouts, ", "))
+		if raw, present := cfgMap["model_navigation"]; present {
+			layout, err := parseModelNavigation(raw)
+			if err != nil {
+				return err
 			}
 			p.config.ModelNavigation = layout
 		}
@@ -297,19 +297,32 @@ func (p *MDVideoPlugin) modelNavigation(post *models.Post) string {
 	return models.ModelNavigationAuto
 }
 
+// parseModelNavigation validates a configured md_video.model_navigation
+// value. Non-strings and unknown layouts are configuration errors.
+func parseModelNavigation(raw interface{}) (string, error) {
+	navigation, ok := raw.(string)
+	if !ok {
+		return "", fmt.Errorf("md_video.model_navigation must be a string, got %T; use one of %s", raw, strings.Join(models.ModelNavigationLayouts, ", "))
+	}
+	layout, valid := models.NormalizeModelNavigation(navigation)
+	if !valid {
+		return "", fmt.Errorf("md_video.model_navigation %q is not one of %s", navigation, strings.Join(models.ModelNavigationLayouts, ", "))
+	}
+	return layout, nil
+}
+
 // mdVideoModelNavigation mirrors MDVideoPlugin's configured navigation for
-// standalone renders, which have no post frontmatter.
-func mdVideoModelNavigation(config *models.Config) string {
+// standalone renders, which have no post frontmatter. It reports the same
+// configuration errors as the build.
+func mdVideoModelNavigation(config *models.Config) (string, error) {
 	if config != nil && config.Extra != nil {
 		if mdVideoConfig, ok := config.Extra["md_video"].(map[string]interface{}); ok {
-			if raw, ok := mdVideoConfig["model_navigation"].(string); ok {
-				if layout, valid := models.NormalizeModelNavigation(raw); valid {
-					return layout
-				}
+			if raw, present := mdVideoConfig["model_navigation"]; present {
+				return parseModelNavigation(raw)
 			}
 		}
 	}
-	return models.ModelNavigationAuto
+	return models.ModelNavigationAuto, nil
 }
 
 // modelWidgetOptions carries per-render settings for 3D model widgets.
@@ -528,7 +541,7 @@ func modelWidgetHTML(preview modelPreview, alt, navigation string, linked bool) 
 		`<span class="md-3d-model-trigger-label">Load interactive 3D view</span></button>` +
 		fallback +
 		`<div class="md-3d-model-viewer" hidden><div class="md-3d-model-stage"><div class="md-3d-model-canvas" role="group" tabindex="0" aria-label="` + html.EscapeString(modelLabel+". Use the selected mouse layout to orbit, pan, and zoom. Click a view cube face or corner to snap. Use arrow keys to rotate, Shift plus arrow keys to pan, F to fit, plus and minus to zoom, 0 through 6 to snap views, Escape to release the viewer, and question mark for help.") + `"></div>` + dropperSTLViewCubeHTML() + `<div class="md-3d-model-actions" role="group" aria-label="Viewport actions"><button class="md-3d-model-home" type="button" data-markata-camera-view="iso" aria-label="Home view" title="Home view"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10h-6v-7H9v7H3z"/></svg><span>Home</span></button><button class="md-3d-model-fit" type="button" aria-label="Fit view" title="Fit view" disabled><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6M9 9h6v6H9z"/></svg><span>Fit</span></button><button class="md-3d-model-fullscreen" type="button" aria-label="Full screen" title="Full screen" aria-pressed="false"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5"/></svg><span>Full screen</span></button><button class="md-3d-model-close" type="button" aria-label="Close 3D view" title="Close 3D view"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg><span>Close</span></button></div></div>` +
-		`<div class="md-3d-model-toolbar"><div class="md-3d-model-navigation" role="group" aria-label="Mouse navigation layout"><label class="md-3d-model-nav-picker"><span>Navigation</span><select data-markata-nav-layout aria-label="Mouse navigation layout">` + modelNavigationOptions + `</select></label></div>` + download + `<details class="md-3d-model-help"><summary aria-label="Navigation help">Help</summary><div class="md-3d-model-bindings" data-markata-nav-bindings role="list" aria-label="Mouse navigation shortcuts"></div><p>Hold the selected mouse chord and drag to orbit, pan, or zoom. Keyboard: arrows rotate, Shift+arrows pan, +/− zoom, 0–6 standard views, F fits, Esc releases the viewer so the page scrolls, ? opens this help. Until you click, tap, or focus the viewer, the wheel scrolls the page; Ctrl+scroll zooms.</p></details></div><p class="md-3d-model-status" role="status" aria-live="polite"></p></div></div>`
+		`<div class="md-3d-model-toolbar"><div class="md-3d-model-navigation" role="group" aria-label="Mouse navigation layout"><label class="md-3d-model-nav-picker"><span>Navigation</span><select data-markata-nav-layout aria-label="Mouse navigation layout">` + modelNavigationOptions + `</select></label></div>` + download + `<details class="md-3d-model-help"><summary aria-label="Navigation help">Help</summary><div class="md-3d-model-bindings" data-markata-nav-bindings role="list" aria-label="Mouse navigation shortcuts"></div><p>Hold the selected mouse chord and drag to orbit, pan, or zoom. Keyboard: arrows rotate, Shift+arrows pan, +/− zoom, 0–6 standard views, F fits, Esc releases the viewer so the page scrolls, ? opens this help. Until you click or tap the viewer, the wheel scrolls the page; Ctrl+scroll zooms. Keyboard focus enables the keys only.</p></details></div><p class="md-3d-model-status" role="status" aria-live="polite"></p></div></div>`
 }
 
 // directModelURL recognizes ordinary published model assets. It does not read

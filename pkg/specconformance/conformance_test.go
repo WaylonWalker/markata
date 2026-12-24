@@ -130,7 +130,7 @@ func TestRequirementIDFormatExamples(t *testing.T) {
 	}{
 		{"CORE-001", true},
 		{"PLUGIN-123", true},
-		{"BUILD_DAG-007", true},
+		{"BUILD_LAB-007", true},
 		{"core-001", false},
 		{"CORE-1", false},
 		{"CORE001", false},

@@ -6,6 +6,11 @@ published: true
 tags: [documentation, editor, keyboard]
 ---
 
+Customize Markata workbench **application keymaps** (VS Code, Writer, Vim, Emacs) independently of your CodeMirror text-editing keymap, with conflict-aware shortcut recording.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to open Keyboard Shortcuts (`Ctrl/Cmd+K` then `Ctrl/Cmd+S` in VS Code preset), compare VS Code vs Writer defaults, and record or reset custom overrides.
+
 # Application keyboard shortcuts
 
 In the Go workbench, open **Editor settings → Keyboard Shortcuts** or press **Ctrl/Cmd+K**, then **Ctrl/Cmd+S** with the VS Code preset. Search for commands, select a shortcut to record a new one, or reset your overrides. Markata rejects conflicting bindings.

@@ -15,10 +15,11 @@ function fixture(reducedMotion = false) {
   const window = {
     location: {href: 'https://example.test/post/'},
     matchMedia: () => ({matches: reducedMotion}),
+    addEventListener() {},
   };
   const document = {currentScript: null, baseURI: window.location.href, readyState: 'complete', addEventListener() {}, querySelectorAll: () => []};
   const context = {window, document, URL, performance: {now: () => 1000}};
-  const instrumented = source.replace(/\}\)\(\);\s*$/, 'window.testAPI = {beginCameraView, advanceCameraView, updateViewCube, classifyWheel, createInputEvidence, observeWheel, observePointer, resolveNavigationPreference, wheelBinding, navigationLayouts, measureView, fitOrthographic, fitPerspective};\n})();');
+  const instrumented = source.replace(/\}\)\(\);\s*$/, 'window.testAPI = {beginCameraView, advanceCameraView, updateViewCube, classifyWheel, createInputEvidence, observeWheel, observePointer, resolveNavigationPreference, wheelBinding, navigationLayouts, measureView, fitOrthographic, fitPerspective, readModelResponse, decodedLength};\n})();');
   assert.notEqual(instrumented, source);
   vm.runInNewContext(instrumented, context);
   const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
@@ -217,4 +218,29 @@ test('perspective fit keeps every point inside the frustum at the requested fill
   }
   assert.ok(maxNdc <= 0.86 + 1e-6, 'clipped beyond fill: ' + maxNdc);
   assert.ok(maxNdc >= 0.8, 'fit leaves too much margin: ' + maxNdc);
+});
+
+function fakeResponse(headers, chunks) {
+  let index = 0;
+  return {
+    headers: {get: (name) => headers[name.toLowerCase()] ?? null},
+    body: {getReader: () => ({read: async () => index < chunks.length ? {done: false, value: chunks[index++]} : {done: true}})},
+  };
+}
+
+test('encoded responses never drive the size badge or a progress percentage', async () => {
+  const f = fixture();
+  assert.equal(f.decodedLength(fakeResponse({'content-length': '1200'}, [])), 1200);
+  assert.equal(f.decodedLength(fakeResponse({'content-length': '1200', 'content-encoding': 'identity'}, [])), 1200);
+  assert.equal(f.decodedLength(fakeResponse({'content-length': '300', 'content-encoding': 'gzip'}, [])), 0);
+  assert.equal(f.decodedLength(fakeResponse({'content-length': '300', 'content-encoding': 'br'}, [])), 0);
+  // Cross-origin responses hide Content-Encoding: once bytes outgrow the
+  // advertised length, progress turns indeterminate instead of passing 100%.
+  const totals = [];
+  const buffer = await f.readModelResponse(
+    fakeResponse({'content-length': '300'}, [new Uint8Array(200), new Uint8Array(200), new Uint8Array(200)]),
+    (received, total) => totals.push([received, total]),
+  );
+  assert.equal(buffer.byteLength, 600);
+  assert.deepEqual(plain(totals), [[200, 300], [400, 0], [600, 0]]);
 });

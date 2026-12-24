@@ -9,68 +9,50 @@ import (
 )
 
 func TestBenchmarkJSONIncludesExecutor(t *testing.T) {
-	previous := buildDAG
-	t.Cleanup(func() { buildDAG = previous })
-	t.Setenv(dagBuildEnv, envValueDisabled)
-
-	for _, test := range []struct {
-		name string
-		dag  bool
-		want lifecycle.BuildExecutor
-	}{
-		{name: "legacy", want: lifecycle.BuildExecutorLegacy},
-		{name: "dag", dag: true, want: lifecycle.BuildExecutorDAG},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			buildDAG = !test.dag
-			var output bytes.Buffer
-			if err := writeBenchmarkJSON(&output, &BuildResult{Executor: test.want}); err != nil {
-				t.Fatalf("writeBenchmarkJSON() = %v", err)
+	// "dag" is the retired DAG executor identity; it is accepted and reported
+	// as legacy.
+	for _, executor := range []lifecycle.BuildExecutor{"", lifecycle.BuildExecutorLegacy, "dag"} {
+		t.Run(string(executor), func(t *testing.T) {
+			writers := map[string]func(*bytes.Buffer, *BuildResult) error{
+				"full":    func(w *bytes.Buffer, r *BuildResult) error { return writeBenchmarkJSON(w, r) },
+				"summary": func(w *bytes.Buffer, r *BuildResult) error { return writeBenchmarkSummaryJSON(w, r) },
 			}
-			var decoded struct {
-				Executor lifecycle.BuildExecutor `json:"executor"`
-			}
-			if err := json.Unmarshal(output.Bytes(), &decoded); err != nil {
-				t.Fatalf("benchmark JSON = %v", err)
-			}
-			if decoded.Executor != test.want {
-				t.Fatalf("executor = %q, want %q", decoded.Executor, test.want)
+			for name, write := range writers {
+				var output bytes.Buffer
+				if err := write(&output, &BuildResult{Executor: executor}); err != nil {
+					t.Fatalf("%s benchmark writer = %v", name, err)
+				}
+				var decoded map[string]json.RawMessage
+				if err := json.Unmarshal(output.Bytes(), &decoded); err != nil {
+					t.Fatalf("%s benchmark JSON = %v", name, err)
+				}
+				if got := string(decoded["executor"]); got != `"legacy"` {
+					t.Fatalf("%s executor = %s, want \"legacy\"", name, got)
+				}
 			}
 		})
 	}
 }
 
 func TestBenchmarkJSONRejectsInvalidExecutor(t *testing.T) {
-	var output bytes.Buffer
-	if err := writeBenchmarkJSON(&output, &BuildResult{Executor: "invalid"}); err == nil {
-		t.Fatal("invalid executor was serialized as a successful benchmark")
+	for _, executor := range []lifecycle.BuildExecutor{"invalid", "parallel-magic"} {
+		var output bytes.Buffer
+		if err := writeBenchmarkJSON(&output, &BuildResult{Executor: executor}); err == nil {
+			t.Fatalf("executor %q was serialized as a successful benchmark", executor)
+		}
 	}
 }
 
-func TestRunDAGBuildRecordsExecutorOnManager(t *testing.T) {
-	manager := lifecycle.NewManager()
-	if _, err := runDAGBuildObserved(manager, nil); err != nil {
-		t.Fatalf("runDAGBuildObserved() = %v", err)
-	}
-	if got := manager.BuildExecutor(); got != lifecycle.BuildExecutorDAG {
-		t.Fatalf("BuildExecutor() = %q, want %q", got, lifecycle.BuildExecutorDAG)
-	}
-}
-
-func TestLegacyBuildResetsDAGManagerIdentity(t *testing.T) {
-	previous, previousCommand := buildDAG, currentCmd
-	buildDAG, currentCmd = false, nil
-	t.Cleanup(func() { buildDAG, currentCmd = previous, previousCommand })
-	t.Setenv(dagBuildEnv, "false")
-	manager := lifecycle.NewManager()
-	if _, err := runDAGBuildObserved(manager, nil); err != nil {
-		t.Fatal(err)
-	}
-	result, err := runBuildObserved(manager, nil)
+func TestRunBuildObservedReportsLegacyExecutor(t *testing.T) {
+	previousCommand := currentCmd
+	currentCmd = nil
+	t.Cleanup(func() { currentCmd = previousCommand })
+	t.Setenv(dagBuildEnv, "")
+	result, err := runBuildObserved(lifecycle.NewManager(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Executor != lifecycle.BuildExecutorLegacy || manager.BuildExecutor() != lifecycle.BuildExecutorLegacy {
-		t.Fatalf("legacy build retained DAG identity: result=%q manager=%q", result.Executor, manager.BuildExecutor())
+	if result.Executor != lifecycle.BuildExecutorLegacy {
+		t.Fatalf("result executor = %q, want %q", result.Executor, lifecycle.BuildExecutorLegacy)
 	}
 }

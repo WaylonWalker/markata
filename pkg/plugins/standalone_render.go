@@ -130,7 +130,11 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 	}
 	post.ArticleHTML = article
 	if mdVideoEnabled(options.Config) {
-		modelOptions := modelWidgetOptions{navigation: mdVideoModelNavigation(options.Config)}
+		navigation, err := mdVideoModelNavigation(options.Config)
+		if err != nil {
+			return nil, err
+		}
+		modelOptions := modelWidgetOptions{navigation: navigation}
 		if options.Config != nil {
 			modelOptions.trustedDomains = options.Config.Templates.Media.TrustedDomains
 			modelOptions.customTrust = true

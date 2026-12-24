@@ -9,6 +9,22 @@ tags:
 ---
 
 
+Choose how each feed presents its posts—built-in **`default`**, **`simple`**, and **`calendar`** views plus opt-in **`shorts`** and **`daily`** views—globally via `[markata-go.feed_defaults]` or per feed.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to enable or disable alternate feed views globally or per feed, configure full-screen `shorts` players, and pick adaptive HTML layouts for feeds.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Global & Per-Feed Views | Configuring `views` in `[markata-go.feed_defaults]` and `[[markata-go.feeds]]` | [Shorts view](#shorts-view) |
+| Adaptive Layouts | Responsive card/grid layout options for HTML feeds | [Adaptive HTML layouts](#adaptive-html-layouts) |
+
+:::
+
 Built-in feeds expose three presentation views by default: `default`, `simple`, and `calendar`. Two views are opt-in: `shorts` adds a full-screen photo/video player, and `daily` publishes one page per publishing day under `/<feed>/daily/` (see [Daily activity feeds](./feed-daily-activity.md)).
 `default` is the feed's normal card/grid page and is always required. `simple` is the compact
 `/simple/` page, and `calendar` is the interactive `?view=calendar` peer view.

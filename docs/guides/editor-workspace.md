@@ -6,6 +6,21 @@ published: true
 tags: [documentation, editor]
 ---
 
+Personalize the Markata editor—appearance, keymaps, preview layout, and custom shortcuts—while navigating CMS files, commands, and diagnostics cleanly on desktop or mobile.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to open **Editor settings**, navigate CMS folders on desktop and mobile, find files and commands rapidly, and inspect diagnostics without cluttering the sidebar.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Navigation & Diagnostics | CMS navigation & mobile workflow, finding files & commands, diagnostics | [CMS navigation and mobile workflow](#cms-navigation-and-mobile-workflow) · [Find files and commands](#find-files-and-commands) · [Diagnostics without sidebar clutter](#diagnostics-without-sidebar-clutter) |
+
+:::
+
 Open **Editor settings** from the header, command palette, or Ctrl/Cmd+, with the VS Code keymap.
 The window fills the screen on phones. Search settings or choose Appearance, Writing,
 Preview, Keyboard Shortcuts, or Advanced. Preferences are stored in this browser;
