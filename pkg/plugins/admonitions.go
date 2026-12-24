@@ -283,8 +283,9 @@ func (r *AdmonitionRenderer) renderEntering(w util.BufWriter, ad *Admonition) {
 // title returns the admonition title as HTML text. Site builds allow raw
 // HTML (plugins such as mentions add markup to titles). Without raw HTML a
 // title is authored text, so it must not add elements or attributes.
+// GitHub alert titles are always plain text, so they are escaped in both modes.
 func (r *AdmonitionRenderer) title(ad *Admonition) string {
-	if r.Unsafe {
+	if r.Unsafe && !ad.Alert {
 		return ad.AdmonitionTitle
 	}
 	return stdhtml.EscapeString(ad.AdmonitionTitle)

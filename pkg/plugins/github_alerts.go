@@ -1,7 +1,6 @@
 package plugins
 
 import (
-	"html"
 	"regexp"
 	"strings"
 
@@ -74,7 +73,7 @@ func convertGitHubAlert(quote *ast.Blockquote, source []byte) {
 	if title == "" {
 		title = githubAlertTitles[alertType]
 	}
-	admonition := NewAdmonition(alertType, html.EscapeString(title), false, false, "")
+	admonition := NewAdmonition(alertType, title, false, false, "")
 	admonition.Alert = true
 	admonition.Lines().Append(markerLine)
 
