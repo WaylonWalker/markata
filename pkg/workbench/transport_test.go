@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/WaylonWalker/markata/pkg/plugins"
 )
 
 func serveGet(t *testing.T, h *Handler, target, acceptEncoding string) *httptest.ResponseRecorder {
@@ -185,5 +187,65 @@ func TestTransport_HeadScriptsDoNotBlockRendering(t *testing.T) {
 		if !strings.Contains(tag, " defer") && !strings.Contains(tag, " async") {
 			t.Errorf("render-blocking head script: %s", tag)
 		}
+	}
+}
+
+func TestTransport_AcceptsGzipQValues(t *testing.T) {
+	tests := []struct {
+		header string
+		want   bool
+	}{
+		{"", false},
+		{"gzip", true},
+		{"br, gzip, deflate", true},
+		{"gzip;q=0", false},
+		{"gzip; q=0.000", false},
+		{"gzip;q=0.5", true},
+		{"*", true},
+		{"*;q=0", false},
+		{"*;q=0, gzip", true},
+		{"gzip;q=0, *", false},
+		{"identity, br", false},
+		{"x-gzip", true},
+	}
+	for _, tt := range tests {
+		r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "http://127.0.0.1/", http.NoBody)
+		r.Header.Set("Accept-Encoding", tt.header)
+		if got := acceptsGzip(r); got != tt.want {
+			t.Errorf("acceptsGzip(%q) = %v, want %v", tt.header, got, tt.want)
+		}
+	}
+}
+
+func TestTransport_FlushBeforeWriteDecidesEncoding(t *testing.T) {
+	r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "http://127.0.0.1/", http.NoBody)
+	r.Header.Set("Accept-Encoding", "gzip")
+	recorder := httptest.NewRecorder()
+	writer := newCompressWriter(recorder, r)
+	writer.Header().Set("Content-Type", "application/json")
+	writer.Flush()
+	if _, err := writer.Write([]byte(`{"ok":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	writer.Close()
+	if recorder.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("headers after early Flush = %v", recorder.Header())
+	}
+	if got := string(gunzip(t, recorder.Body.Bytes())); got != `{"ok":true}` {
+		t.Fatalf("body = %q", got)
+	}
+}
+
+func TestTransport_VersionFontURLsMatchesWholeURLs(t *testing.T) {
+	appearance := &plugins.StandaloneAppearance{
+		Assets:           map[string][]byte{"assets/fonts/x.woff": []byte("woff"), "assets/fonts/x.woff2": []byte("woff2")},
+		FontAssetSources: map[string]string{"/assets/fonts/x.woff": "a", "/assets/fonts/x.woff2": "a"},
+	}
+	css := []byte(`src:url("/appearance/assets/fonts/x.woff2") format("woff2"),url('/appearance/assets/fonts/x.woff') format("woff"),url(/appearance/assets/fonts/other.woff2)`)
+	got := string(versionFontURLs(css, appearance))
+	want := `src:url("/appearance/assets/fonts/x.woff2?v=` + assetVersion([]byte("woff2")) + `") format("woff2"),url('/appearance/assets/fonts/x.woff?v=` +
+		assetVersion([]byte("woff")) + `') format("woff"),url(/appearance/assets/fonts/other.woff2)`
+	if got != want {
+		t.Fatalf("versionFontURLs:\n got %s\nwant %s", got, want)
 	}
 }

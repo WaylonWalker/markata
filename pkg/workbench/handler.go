@@ -23,7 +23,6 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -721,23 +720,24 @@ func (h *Handler) inlinePreviewStylesheetMarkup(markup, fontpack string) string 
 	})
 }
 
+// fontURLPattern matches one whole font URL in the workbench font stylesheet.
+var fontURLPattern = regexp.MustCompile(`/appearance/assets/fonts/[^"')\s?#]+`)
+
 // versionFontURLs appends content versions to font URLs so the parent editor
-// and the preview frame can cache font files as immutable assets.
+// and the preview frame can cache font files as immutable assets. Whole URLs
+// are matched, so x.woff never rewrites part of x.woff2.
 func versionFontURLs(css []byte, appearance *plugins.StandaloneAppearance) []byte {
-	urls := make([]string, 0, len(appearance.FontAssetSources))
-	for assetURL := range appearance.FontAssetSources {
-		urls = append(urls, assetURL)
-	}
-	sort.Strings(urls)
-	for _, assetURL := range urls {
+	return fontURLPattern.ReplaceAllFunc(css, func(match []byte) []byte {
+		assetURL := strings.TrimPrefix(string(match), "/appearance")
+		if _, ok := appearance.FontAssetSources[assetURL]; !ok {
+			return match
+		}
 		data, ok := appearance.Assets[strings.TrimPrefix(assetURL, "/")]
 		if !ok {
-			continue
+			return match
 		}
-		previewURL := "/appearance" + assetURL
-		css = bytes.ReplaceAll(css, []byte(previewURL), []byte(previewURL+"?v="+assetVersion(data)))
-	}
-	return css
+		return []byte(string(match) + "?v=" + assetVersion(data))
+	})
 }
 
 // inlinePreviewCSS carries selected font files into the opaque-origin preview

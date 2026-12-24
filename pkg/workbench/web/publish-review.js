@@ -1286,6 +1286,20 @@
   function changeInventorySignature(data) {
     return JSON.stringify({head:data.head,entries:data.entries});
   }
+  // A new inventory invalidates "Kept" marks only for entries that changed or
+  // disappeared (or all of them when HEAD moved), not for unchanged paths.
+  function forgetChangedReviews(previous, next) {
+    if (!changesReviewed.size) return;
+    if (!previous || previous.head !== next.head) { changesReviewed.clear(); return; }
+    const before = new Map(previous.entries.map(change => [change.path, JSON.stringify(change)]));
+    const after = new Map(next.entries.map(change => [change.path, JSON.stringify(change)]));
+    for (const path of [...changesReviewed]) if (before.get(path) !== after.get(path)) changesReviewed.delete(path);
+  }
+  // Saving new text into a kept file means it needs another look.
+  function forgetSavedReviews(paths) {
+    for (const change of changesSnapshot?.entries || [])
+      if (paths.has(change.path) || paths.has(change.editor_path)) changesReviewed.delete(change.path);
+  }
   function filteredChanges(entries, filter, query) {
     const needle = String(query || '').trim().toLocaleLowerCase();
     return entries.filter(change => {
@@ -1724,7 +1738,7 @@
       if (generation !== changesGeneration) return;
       if (!response.ok || !Array.isArray(data.entries)) throw new Error(data.error || 'Change inventory unavailable');
       const changed = !changesSnapshot || changeInventorySignature(data) !== changeInventorySignature(changesSnapshot);
-      if (changed || force) changesReviewed.clear();
+      if (changed) forgetChangedReviews(changesSnapshot, data);
       if (changesOpen()) {
         showWorkspaceChanges(data, force);
       } else {
@@ -1861,9 +1875,19 @@
       refreshWorkspaceChanges(true);
       schedulePublishStateRefresh();
     });
-    window.addEventListener('markata-workspace-file-saved', () => {
-      refreshWorkspaceChanges(true);
+    // Autosave fires after each typing pause. Batch the Git inventory
+    // refresh (one /workspace/changes per burst) and keep other review marks.
+    let savedRefreshTimer = null;
+    const savedPaths = new Set();
+    window.addEventListener('markata-workspace-file-saved', event => {
+      if (event.detail?.path) savedPaths.add(event.detail.path);
       schedulePublishStateRefresh();
+      clearTimeout(savedRefreshTimer);
+      savedRefreshTimer = setTimeout(() => {
+        forgetSavedReviews(savedPaths);
+        savedPaths.clear();
+        refreshWorkspaceChanges(false);
+      }, 1500);
     });
     let persisted = false;
     try { persisted = localStorage.getItem('markata-workspace-changes-open') === 'true'; }

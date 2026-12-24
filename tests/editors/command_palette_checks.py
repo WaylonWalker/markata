@@ -1,4 +1,6 @@
 """Behavior checks shared by the three real editor browser integrations."""
+import re
+
 from playwright.sync_api import expect
 
 
@@ -162,7 +164,8 @@ def check_commands(page, preview):
     dialog.locator('#markdown-command-chart').click()
     assert value().startswith('```chartjs\n')
     expect(preview.locator('canvas')).to_be_visible(timeout=30000)
-    expect(page.locator('#saved')).to_contain_text('Draft saved')
+    # Browser-only editors keep a device draft; the Go editor saves site files.
+    expect(page.locator('#saved')).to_contain_text(re.compile(r'Draft saved|Saved to site'))
     page.reload()
     expect(preview.locator('canvas')).to_be_visible(timeout=60000)
     assert value().startswith('```chartjs\n')

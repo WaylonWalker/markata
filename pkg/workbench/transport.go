@@ -34,20 +34,39 @@ func assetVersion(data []byte) string {
 
 func assetVersionFromSum(sum [32]byte) string { return fmt.Sprintf("%x", sum[:8]) }
 
-// acceptsGzip reports whether the request accepts gzip content coding.
+// acceptsGzip reports whether the request accepts gzip content coding
+// (RFC 9110 section 12.5.3): an explicit gzip entry decides; otherwise a
+// wildcard entry does. A q-value of zero refuses the coding.
 func acceptsGzip(r *http.Request) bool {
+	gzipQ, wildcardQ := -1.0, -1.0
 	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
 		coding, params, _ := strings.Cut(strings.TrimSpace(part), ";")
-		if !strings.EqualFold(strings.TrimSpace(coding), "gzip") && strings.TrimSpace(coding) != "*" {
+		coding = strings.ToLower(strings.TrimSpace(coding))
+		if coding != "gzip" && coding != "x-gzip" && coding != "*" {
 			continue
 		}
-		params = strings.ReplaceAll(strings.TrimSpace(params), " ", "")
-		if params == "q=0" || params == "q=0.0" || params == "q=0.00" || params == "q=0.000" {
-			return false
+		q := 1.0
+		for _, param := range strings.Split(params, ";") {
+			name, value, ok := strings.Cut(strings.TrimSpace(param), "=")
+			if !ok || !strings.EqualFold(strings.TrimSpace(name), "q") {
+				continue
+			}
+			parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+			if err != nil {
+				parsed = 0
+			}
+			q = parsed
 		}
-		return true
+		if coding == "*" {
+			wildcardQ = q
+		} else {
+			gzipQ = max(gzipQ, q)
+		}
 	}
-	return false
+	if gzipQ >= 0 {
+		return gzipQ > 0
+	}
+	return wildcardQ > 0
 }
 
 // compressibleContentType reports whether a response body is text-like.
@@ -192,6 +211,10 @@ func (c *compressWriter) Write(data []byte) (int, error) {
 }
 
 func (c *compressWriter) Flush() {
+	// Flushing commits the headers, so decide the encoding first.
+	if !c.wroteHeader {
+		c.WriteHeader(http.StatusOK)
+	}
 	if c.gzip != nil {
 		if err := c.gzip.Flush(); err != nil {
 			return
