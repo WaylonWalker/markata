@@ -61,6 +61,26 @@ The client MUST communicate using LSP over stdio and register the server for
 Markdown files. The workspace root SHOULD be the site directory that contains
 the active markata-go configuration.
 
+## Workspace Index
+
+The workspace index supplies `[[` wiki-link completion, hover, and
+go-to-definition targets. It MUST contain the same content files the build
+reads, so editor tooling never offers a file the site does not publish:
+
+- The index finds and parses the workspace configuration with the build's
+  config loader (`markata-go.toml`, `.yaml`, `.yml`, or `.json` in the
+  workspace root, in that order), so it reads `[markata-go.glob]` patterns and
+  ignores settings the build ignores. It does not read `.env` files or apply
+  environment overrides. Patterns match paths relative to the workspace root.
+- A configuration without glob patterns uses the build's default patterns
+  (`*.md`, `pages/**/*.md`, `posts/**/*.md`).
+- A workspace without a configuration indexes every Markdown file.
+- Hidden directories (any directory whose name starts with `.`, such as
+  `.git`, `.claude`, `.github`, or `.markata`), `node_modules`, and `output`
+  are never indexed, even when a pattern would match them.
+
+Documents opened in the editor are still analyzed for diagnostics.
+
 ## Setup Guidance
 
 The CLI MUST provide editor-configuration snippets without mutating editor
