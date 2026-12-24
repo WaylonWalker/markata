@@ -1,13 +1,18 @@
 # Container Images
 
-markata-go provides official container images for two primary use cases: minimal runtime execution and build/publish workflows.
+markata-go provides official container images for minimal runtime execution, browser-free build/publish workflows, and optional Chromium-based compatibility builds.
 
 ## Image Names
 
-- Minimal image: `ghcr.io/waylonwalker/markata-go:<version>`
-- Builder image: `ghcr.io/waylonwalker/markata-go-builder:<version>`
+Each image has a canonical `markata-*` name and a `markata-go-*` compatibility alias. Both names MUST carry the same tags.
 
-Both images MUST publish a matching `:latest` tag for the most recent stable release.
+- Minimal image: `ghcr.io/waylonwalker/markata:<version>` (alias `ghcr.io/waylonwalker/markata-go:<version>`)
+- Builder image: `ghcr.io/waylonwalker/markata-builder:<version>` (alias `ghcr.io/waylonwalker/markata-go-builder:<version>`)
+- Browser-enabled builder: `ghcr.io/waylonwalker/markata-browser-builder:<version>` (alias `ghcr.io/waylonwalker/markata-go-browser-builder:<version>`)
+
+All three images MUST publish a matching `:latest` tag for the most recent stable release.
+
+When Chromium mode cannot find a browser, the error MUST name the browser-enabled builder image, because the standard builder image does not include Chromium.
 
 ## Minimal Image
 
@@ -43,8 +48,6 @@ The builder image MUST include:
 ### Optional Tools
 
 The builder image MAY include:
-
-- `chromium` (for Mermaid Chromium rendering via Go-native chromedp)
 - `git`
 - `libavif-apps` (provides `avifenc`)
 - `libwebp-tools` (provides `cwebp`)
@@ -53,7 +56,7 @@ The builder image MAY include:
 - `openssh-client` (for rsync over SSH)
 - `tzdata`
 
-Note: `nodejs`, `npm`, and `@mermaid-js/mermaid-cli` are NOT required. Mermaid rendering uses chromedp (Go CDP) directly, and pagefind is installed as a standalone musl-static binary.
+Native Mermaid rendering uses an in-process Go SVG renderer and does not need Chromium, Node.js, npm, or mmdc. The standard builder MUST NOT install Chromium. The separate optional browser-enabled builder MUST install Chromium for explicit compatibility-mode rendering (Mermaid or Excalidraw `mode = "chromium"`), and MAY otherwise inherit all builder-runtime tools. Pagefind is installed as a standalone musl-static binary.
 
 ### Behavior
 
@@ -66,7 +69,7 @@ Note: `nodejs`, `npm`, and `@mermaid-js/mermaid-cli` are NOT required. Mermaid r
 ## Tagging and Versioning
 
 - All container tags MUST follow semantic versioning.
-- The builder and minimal images MUST use the same tag for a given release.
+- All three images MUST use the same tag for a given release.
 - `:latest` MUST point to the most recent stable release.
 
 ## Helm Site Server
