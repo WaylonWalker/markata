@@ -193,12 +193,6 @@ build = false
 `
 }
 
-// GenerateMutationScenario is the descriptive-name alias for
-// GeneratedMutationScenario.
-func GenerateMutationScenario(cfg FixtureConfig, count int) FixtureState {
-	return GeneratedMutationScenario(cfg, count)
-}
-
 // CopyFixture recursively copies regular files and symlinks without following
 // links. Existing destination content is replaced, but source is never changed.
 // Regular-file modification times are preserved so cache decisions see the same

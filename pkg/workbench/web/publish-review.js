@@ -421,7 +421,7 @@
       dialog.querySelector('#'+id).srcdoc='<!doctype html><html><body><p>Preparing current comparison…</p></body></html>';
     }
     dialog.querySelector('[data-publish-mode="rich"]').disabled=false;
-    dialog.querySelector('#publish-confirm').hidden=false;
+    dialog.querySelector('#publish-confirm').hidden=true;
     dialog.querySelector('#publish-confirm').disabled=true;
     dialog.querySelector('#publish-back').textContent='Back to editing';
     const commitPushBtn=dialog.querySelector('#publish-commit-and-push');
@@ -466,7 +466,14 @@
       const fields=frontmatter(data.current);
       dialog.querySelector('#publish-mark-public').hidden=fields.published==='true' && fields.draft!=='true';
       const commitDisabled=!data.changed || fields.published!=='true' || fields.draft==='true';
+      dialog.querySelector('#publish-confirm').hidden=!data.can_commit_locally;
       dialog.querySelector('#publish-confirm').disabled=commitDisabled;
+      dialog.querySelector('#publish-message-help').textContent=data.can_commit_locally
+        ? 'Used for the local commit. Nothing is pushed from this action.'
+        : 'Used when Publish post sends this page to origin.';
+      dialog.querySelector('#publish-action-help').textContent=data.can_commit_locally
+        ? 'A Git commit is not a verified deployment.'
+        : 'Publish post sends this page to origin. Check live status to verify deployment.';
       const commitPushBtn2=dialog.querySelector('#publish-commit-and-push');
       if(commitPushBtn2)commitPushBtn2.disabled=fields.published!=='true' || fields.draft==='true';
       dialog.querySelector('#publish-commit-message').value=`Publish: ${path}`;
@@ -482,7 +489,9 @@
       if(noChanges){
         setNotice('Your saved file matches the local commit. You can still send it to the site.','info');
       }else{
-        setNotice('Source diff ready. Choose Rendered diff or Side by side to load the full page render. A commit alone does not deploy.','info');
+        setNotice(data.can_commit_locally
+          ? 'Source diff ready. Choose Rendered diff or Side by side to load the full page render. A commit alone does not deploy.'
+          : 'Source diff ready. Choose Rendered diff or Side by side to load the full page render, then Publish post.','info');
       }
     }catch(error){
       if(generation!==reviewGeneration || !dialog.open) return;
@@ -1823,10 +1832,10 @@
     '<div id="publish-view-rich" role="tabpanel" aria-labelledby="publish-tab-rich" data-publish-view="rich" hidden><p class="publish-rich-help">Structural comparison: inline changes for text, before/after blocks for complex elements. Use Side by side for exact rendering.</p><iframe id="publish-rich-frame" title="Unified rendered Markdown change annotations" sandbox="allow-scripts"></iframe></div>'+
     '<div id="publish-view-pierre" role="tabpanel" aria-labelledby="publish-tab-pierre" data-publish-view="pierre" hidden><div class="publish-pierre-actions"><span>Pierre source diff</span><button type="button" data-pierre-layout="unified" class="active">Unified</button><button type="button" data-pierre-layout="split">Split</button></div><p id="publish-pierre-error" role="status" hidden></p><div id="publish-pierre-host"></div></div>'+
     '<div id="publish-view-source" role="tabpanel" aria-labelledby="publish-tab-source" data-publish-view="source" hidden><div id="publish-source-diff" role="region" tabindex="0" aria-label="Unified Markdown source diff"></div></div>'+
-    '<div id="publish-view-message" role="tabpanel" aria-labelledby="publish-tab-message" data-publish-view="message" hidden><label for="publish-commit-message">Commit message</label><textarea id="publish-commit-message" rows="4" maxlength="4000" spellcheck="true"></textarea><p class="publish-message-help"><span id="publish-message-count">0 / 4000 bytes</span> Used for the local commit. Nothing is pushed from this screen.</p></div></div>'+
+    '<div id="publish-view-message" role="tabpanel" aria-labelledby="publish-tab-message" data-publish-view="message" hidden><label for="publish-commit-message">Commit message</label><textarea id="publish-commit-message" rows="4" maxlength="4000" spellcheck="true"></textarea><p class="publish-message-help"><span id="publish-message-count">0 / 4000 bytes</span> <span id="publish-message-help">Used for the local commit. Nothing is pushed from this action.</span></p></div></div>'+
     '<div id="publish-discard-warning" hidden role="status"></div>'+
     '<div id="publish-discard-confirmation" hidden role="alertdialog" aria-label="Confirm discard"><p id="publish-discard-description">Restore this document to its last committed version? This removes your reviewed unpublished changes, without changing Git history.</p><button type="button" id="publish-discard-cancel">Cancel</button><button type="button" id="publish-discard-accept">Discard reviewed changes</button></div>'+
-    '<footer class="publish-actions"><span>A Git commit is not a verified deployment.</span><button type="button" id="publish-discard" hidden>Discard changes…</button><button type="button" id="publish-back">Back to editing</button><button type="button" id="publish-mark-public" hidden>Mark as public</button><button type="button" id="publish-take-origin" hidden>Use origin version</button><button type="button" id="publish-keep-mine" hidden>Publish my version</button><button type="button" id="publish-confirm" disabled>Commit selected page</button><button type="button" id="publish-commit-and-push" disabled>Publish post</button><button type="button" id="publish-push" hidden>Push to origin</button><button type="button" id="publish-live-check" hidden>Check live status</button></footer>';
+    '<footer class="publish-actions"><span id="publish-action-help">A Git commit is not a verified deployment.</span><button type="button" id="publish-discard" hidden>Discard changes…</button><button type="button" id="publish-back">Back to editing</button><button type="button" id="publish-mark-public" hidden>Mark as public</button><button type="button" id="publish-take-origin" hidden>Use origin version</button><button type="button" id="publish-keep-mine" hidden>Publish my version</button><button type="button" id="publish-confirm" hidden disabled>Commit selected page</button><button type="button" id="publish-commit-and-push" disabled>Publish post</button><button type="button" id="publish-push" hidden>Push to origin</button><button type="button" id="publish-live-check" hidden>Check live status</button></footer>';
     document.body.append(doc);dialog=doc;notice=doc.querySelector('#publish-notice');panels=doc.querySelector('#publish-body');
     button.addEventListener('click',quickPublish);
     // Keep detailed review discoverable without making it a publish prerequisite.

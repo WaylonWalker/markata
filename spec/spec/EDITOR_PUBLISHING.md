@@ -42,8 +42,32 @@ and contradictory publication flags. YAML boolean values MUST be recognized
 case-insensitively. An already public, non-draft page MUST NOT offer Mark as
 public. Content changes need a full source comparison.
 The review MUST provide a Commit message tab showing the exact message used for
-the local Git commit. The user MUST be able to edit it, and the server MUST use
-the supplied message for that commit.
+the selected publish action. The user MUST be able to edit it, and the server
+MUST use the supplied message for that commit.
+
+In a hosted editor, Review MUST offer the single-post Publish post action and
+MUST hide the local Commit selected page action. Hosted requests to local
+commit, push, and sync endpoints MUST be rejected, even from a stale browser
+tab. Local editors MAY retain those advanced Git actions. Isolated publication
+MUST NOT change the builder's checked-out branch.
+
+The hosted editor and Git publisher MUST use a persistent authoring checkout
+separate from Builder Admin's source checkout when isolated workspace mode is
+enabled. The editor MAY leave unsent drafts and local Git history in its own
+checkout. Builder Admin MUST build only from its source checkout. Publication
+MUST create an origin commit for the reviewed post without changing either
+checkout's branch or index. A new authoring volume MAY be bootstrapped from a
+legacy shared checkout once. Bootstrap MUST retain a complete copy of its Git
+history and working files, then start the active checkout at the configured
+origin branch with any local-only posts and unsent drafts overlaid as workspace
+changes. Repeated pod starts MUST use the already bootstrapped authoring
+checkout instead of copying over it.
+When enabled, hosted origin sync MUST fetch the configured branch through the
+credential-isolated publisher, fast-forward the authoring branch only when its
+HEAD is an ancestor of origin, and preserve working drafts. An overlapping
+draft or divergent local history MUST leave the checkout unchanged and record
+an error for the operator. Sync MUST NOT create a local publication commit or
+push any content.
 
 ## Workspace-wide Changes review queue
 
@@ -457,7 +481,8 @@ are editor-writable and could otherwise show verification a different commit
 graph. Every publisher Git command MUST also set `GIT_NO_REPLACE_OBJECTS=1` and
 `GIT_GRAFT_FILE=/dev/null`. Remaining local plumbing in the checkout
 (`rev-parse`, `symbolic-ref`, `config --get`, `update-ref`) MUST NOT contact a
-remote.
+remote. The publisher MUST parse Git stdout independently of stderr diagnostics
+and treat a nonzero exit status as a failed command.
 
 The publisher MUST log each accepted or rejected push with the branch, short
 commit ID, and outcome. Logs MUST NOT include document source, authentication

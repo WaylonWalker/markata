@@ -25,6 +25,11 @@ Lighthouse scores. It is a deterministic, fast signal for agents and authors.
   diagnostics are enabled.
 - The analysis does not request external resources and must not treat HTML
   markup counts as actual network requests.
+- Generated HTML files are read and analyzed with a bounded worker pool. The
+  concurrency limit must remain finite on large hosts and use at least one
+  worker on low-core hosts. Scanning must preserve the report contents,
+  descending-size/path ordering, and deterministic actionable errors when a
+  generated page cannot be read.
 - A page can exceed a raw HTML budget because of shared template markup or
   unique page content. Use representative compressed responses and browser
   resource timing to estimate transfer costs; do not infer network weight from

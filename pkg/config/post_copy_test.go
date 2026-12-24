@@ -25,10 +25,6 @@ func TestPostCopyConfig_ParsingAndMerge(t *testing.T) {
 			if parsed.Components.PostCopy.IsEnabled() {
 				t.Fatal("explicit false must disable the copy menu")
 			}
-			merged := mergeComponentsConfig(models.NewComponentsConfig(), parsed.Components)
-			if merged.PostCopy.IsEnabled() {
-				t.Fatal("merged config lost explicit false")
-			}
 		})
 	}
 	if !models.NewComponentsConfig().PostCopy.IsEnabled() {

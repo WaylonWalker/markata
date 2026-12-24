@@ -3,6 +3,7 @@ package plugins
 import (
 	"bytes"
 	"encoding/xml"
+	"errors"
 	"io"
 	"strings"
 
@@ -10,28 +11,40 @@ import (
 	"github.com/yuin/goldmark/util"
 )
 
-const mathMLNamespace = "http://www.w3.org/1998/Math/MathML"
-const maxMathSourceBytes = 4096
-const maxMathOutputBytes = 256 * 1024
+const (
+	mathMLNamespace    = "http://www.w3.org/1998/Math/MathML"
+	maxMathSourceBytes = 4096
+	maxMathOutputBytes = 256 * 1024
+
+	// mathFenceLanguage is the code fence info string that opts into MathML.
+	mathFenceLanguage = "math"
+
+	// MathML names that collide with unrelated string constants elsewhere in
+	// the package; named here so the allowlists stay self-describing.
+	mathMLRootElement = "math"
+	mathMLNoneElement = "none"
+	mathMLAccentAttr  = "accent"
+	mathMLWidthAttr   = "width"
+)
 
 // Only renderer-generated presentation MathML from the pinned library is
 // accepted. This intentionally rejects styling, links, annotations, foreign
 // content, and unfamiliar elements rather than expanding the HTML trust policy.
 var mathMLElements = map[string]bool{
-	"math": true, "mrow": true, "mi": true, "mn": true, "mo": true,
+	mathMLRootElement: true, "mrow": true, "mi": true, "mn": true, "mo": true,
 	"mtext": true, "mspace": true, "mfrac": true, "msqrt": true, "mroot": true,
 	"msub": true, "msup": true, "msubsup": true, "munder": true, "mover": true,
 	"munderover": true, "mtable": true, "mtr": true, "mtd": true,
-	"mstyle": true, "mmultiscripts": true, "mprescripts": true, "none": true,
+	"mstyle": true, "mmultiscripts": true, "mprescripts": true, mathMLNoneElement: true,
 	"mpadded": true, "mphantom": true,
 }
 
 var mathMLAttributes = map[string]bool{
 	"display": true, "displaystyle": true, "scriptlevel": true,
 	"stretchy": true, "symmetric": true, "movablelimits": true,
-	"largeop": true, "accent": true, "accentunder": true, "fence": true,
+	"largeop": true, mathMLAccentAttr: true, "accentunder": true, "fence": true,
 	"separator": true, "form": true, "lspace": true, "rspace": true,
-	"minsize": true, "maxsize": true, "width": true, "height": true,
+	"minsize": true, "maxsize": true, mathMLWidthAttr: true, "height": true,
 	"depth": true, "linethickness": true, "mathvariant": true, "columnalign": true,
 }
 
@@ -39,7 +52,7 @@ func safeMathMLStart(node xml.StartElement, depth int) bool {
 	if node.Name.Space != mathMLNamespace || !mathMLElements[node.Name.Local] {
 		return false
 	}
-	if (depth == 0) != (node.Name.Local == "math") {
+	if (depth == 0) != (node.Name.Local == mathMLRootElement) {
 		return false
 	}
 	seen := make(map[xml.Name]bool, len(node.Attr))
@@ -74,7 +87,7 @@ func safeGeneratedMathML(data []byte) bool {
 	depth, roots := 0, 0
 	for {
 		token, err := decoder.Token()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return depth == 0 && roots == 1
 		}
 		if err != nil {

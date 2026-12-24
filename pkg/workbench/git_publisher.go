@@ -799,7 +799,8 @@ func (s *gitPublisherService) execGit(ctx context.Context, dir string, env, args
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
 	cmd.Env = env
-	output, err := cmd.CombinedOutput()
+	// Keep Git advice on stderr out of the machine-readable response.
+	output, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("git operation failed: %w", err)
 	}

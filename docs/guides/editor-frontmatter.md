@@ -6,6 +6,11 @@ tags: [documentation, editor, frontmatter]
 ---
 
 
+Edit post frontmatter visually via the workbench **Properties** drawer (`Ctrl/Cmd+Alt+Shift+M`) while keeping the raw YAML header folded out of the way.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to open the Properties drawer, update common frontmatter fields (`title`, `tags`, `published`, `draft`), and see exactly what gets written back to YAML.
+
 In the Markata workbench, **Properties** (beside the current file name) opens the
 visual frontmatter editor. You can also use the command palette
 (**Page: Edit Properties**) or **Ctrl/Cmd+Alt+Shift+M**.

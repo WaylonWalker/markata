@@ -42,14 +42,15 @@ var (
 // <pre><code class="language-x"> markup. Chroma has lexers for some of them
 // (csv), so they are routed around the highlighter entirely.
 var pluginFenceLanguages = map[string]bool{
-	"k8s-cluster":  true,
-	"k8s-view":     true,
-	"k8s-topology": true,
-	"k8s-action":   true,
-	"csv":          true,
-	"chartjs":      true,
-	"mermaid":      true,
-	"math":         true,
+	"k8s-cluster":     true,
+	"k8s-view":        true,
+	"k8s-topology":    true,
+	"k8s-action":      true,
+	"k8s-traffic":     true,
+	"csv":             true,
+	"chartjs":         true,
+	"mermaid":         true,
+	mathFenceLanguage: true,
 }
 
 // KindPluginFence is the AST node kind for fences handed to other plugins.
@@ -88,7 +89,7 @@ func (r *pluginFenceRenderer) render(w util.BufWriter, source []byte, node ast.N
 	if !ok {
 		return ast.WalkStop, fmt.Errorf("unexpected node type %T for plugin fence", node)
 	}
-	if string(n.lang) == "math" {
+	if string(n.lang) == mathFenceLanguage {
 		if entering {
 			renderMathFence(w, source, n)
 		}
@@ -126,7 +127,7 @@ func (t *codeFenceTransformer) Transform(node *ast.Document, reader text.Reader,
 			return ast.WalkContinue, nil
 		}
 		info := strings.TrimSpace(string(fence.Info.Segment.Value(source)))
-		if lang := strings.ToLower(string(fence.Language(source))); pluginFenceLanguages[lang] {
+		if lang := strings.ToLower(string(fence.Language(source))); pluginFenceLanguages[lang] || strings.HasPrefix(lang, "k8s-") {
 			replacements = append(replacements, fence)
 			return ast.WalkContinue, nil
 		}

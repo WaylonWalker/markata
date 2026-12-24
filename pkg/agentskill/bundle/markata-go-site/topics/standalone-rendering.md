@@ -1,0 +1,82 @@
+# Standalone Rendering and Embedding
+
+Use this topic when Markata Markdown must render **outside a site build**:
+the `markata-go render` CLI, the Python renderer wheels, the Go workbench, or
+browser-local WASM. For a quick preview of one Markdown file, prefer
+`markata-go serve FILE.md` (see `topics/visualize-session.md`); this topic is
+for integrations. Items marked *source checkout* need a clone of the Markata
+repository rather than an installed binary.
+
+## Render CLI and Python applications
+
+`markata-go render --json` reads Markdown from stdin and returns HTML, feature
+signals, and ordered assets without building a site. `--inline-assets` includes
+bundled CSS/JS (including Mermaid and Chart.js). The official Python wheels expose
+`from markata import render, render_async`; use `render_async` in async FastAPI
+handlers and `result.document()` for a complete HTML response. For existing
+layouts, insert the fragment inside `.post-content` and include both asset tag
+fields. See <https://markata.dev/docs/guides/python-renderer/> for asset serving and API scope.
+Run `markata-go render --capabilities` to inspect the versioned standalone renderer
+contract before building an integration. This command returns JSON without reading
+stdin. Its feature list does not describe the full site build or a workspace.
+For repeated independent renders in an integration, use `markata-go render --stdio`
+and send one JSON request per line. Provide a unique `id`, `op: "render"`, and
+`source`; set `unsafe`, `inline_assets`, and `asset_base` inside per-request
+`options`. Read one JSON response per nonempty request line and stop with
+`op: "shutdown"`. This transport does not load a site workspace.
+
+For application integrations, `markata.appearance()` provides the site's picker and
+asset catalog. Use `result.document(appearance=...)` for site article layout instead
+of copying templates or modifying rendered HTML. Standalone rendering includes
+bundled Lucide icons. CodeMirror and application editing behavior stay application-side.
+
+## Browser-local WASM and the Go workbench
+
+For browser-only Markdown apps (*source checkout*), build `scripts/wasm-workbench.py --output DIR`.
+Use its persistent `worker.js` rather than a rendering server. Wait for `ready`,
+then send `{source, revision}`. Accept only the newest result. Serve the generated
+`appearance/` assets and the matching `wasm_exec.js` beside `markata.wasm`.
+Raw HTML is disabled; site-dependent plugins still require a full site build.
+Wait for the demo's **Ready offline** status before testing offline reload.
+See <https://markata.dev/docs/guides/wasm-workbench/> for hosting headers and browser checks.
+
+For a server backed Go editor (*source checkout*), run
+`go run ./cmd/markata-workbench` from the Markata repository. The default URL is `http://127.0.0.1:8766/`; use
+`--listen 127.0.0.1:8767` when that port is occupied. Applications can embed
+`workbench.New()` from `pkg/workbench` at an origin root. It renders in process,
+serves local appearance assets, and preserves drafts in browser storage.
+This trusted local editor enables authored HTML inside a sandboxed preview.
+It does not load a site's configuration or run its full build lifecycle.
+See <https://markata.dev/docs/guides/go-workbench/> for the HTTP contract and embedding example.
+
+The Go workbench follows the Python preview protocol: request the full document
+once, then set `include_document: false` and update the existing sandboxed frame
+with `html`, `feature_head_html`, and `body_end_html`. Keep shared appearance
+styles loaded between edits. Do not replace the iframe document on each render.
+
+For renderer integration benchmarks (*source checkout*), reuse the benchmark site post and rendering fixtures.
+Run `python python/benchmark_editor.py` with an installed wheel and FastAPI dependencies.
+See <https://markata.dev/docs/guides/renderer-integration-benchmarks/> for timing boundaries and host-specific results.
+
+For Go HTTP benchmarks, build `cmd/markata-workbench` and run
+`python python/benchmark_go_editor.py --binary /path/to/markata-workbench`.
+Use the same fixture hashes as the Python report. Keep cache misses separate
+from repeated cached renders, and distinguish linked assets from inline assets.
+See the integration benchmark guide for timing boundaries and stacking order.
+
+For comparable WASM fixture measurements, serve the browser workbench and run
+`uv run --with playwright python scripts/benchmark-wasm.py --output /tmp/wasm-benchmark.json`.
+The report measures worker rendering, excluding startup, transfer, layout, and paint.
+Keep these timings separate from HTTP latency.
+
+The Python, Go, and WASM workbenches share typography, import/export, draft save
+feedback, keymaps, and a 200,000 UTF-8 byte limit. Keep their editor UI consistent.
+Preserve separate runtime transports, offline support, and documented raw HTML
+policies. Browser storage belongs to each origin, including its port; compare
+fonts with matching appearance settings. See the integration benchmark guide's
+shared editor feature table before treating runtime differences as defects.
+
+Official renderer wheels include readable Lucide/Feather notices in dist-info/licenses.
+Executable installed wheels can render from read-only site-packages. Preserve
+the executable bit when packaging; prefer the persistent Go server for frequent
+interactive renders. See the Python renderer guide for packaging and size details.

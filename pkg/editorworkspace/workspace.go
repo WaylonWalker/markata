@@ -198,6 +198,69 @@ func (w *Workspace) ReadImage(name string) ([]byte, error) {
 	return data, nil
 }
 
+// ReadModel serves an enabled model format from the configured published asset
+// root. The nested os.Root keeps symlink resolution contained even if a file
+// changes between validation and opening it.
+func (w *Workspace) ReadModel(name string) ([]byte, error) {
+	cfg, err := w.Config()
+	if err != nil {
+		return nil, err
+	}
+	return w.readModel(name, cfg)
+}
+
+func (w *Workspace) readModel(name string, cfg *models.Config) ([]byte, error) {
+	name = filepath.FromSlash(name)
+	if !filepath.IsLocal(name) || !strings.EqualFold(filepath.Ext(name), ".stl") {
+		return nil, fmt.Errorf("invalid or unsupported model path")
+	}
+	assetsDir := "static"
+	if cfg != nil && cfg.AssetsDir != "" {
+		assetsDir = filepath.FromSlash(cfg.AssetsDir)
+	}
+	if !filepath.IsLocal(assetsDir) || filepath.Clean(assetsDir) == "." {
+		return nil, fmt.Errorf("invalid model assets directory")
+	}
+	workspaceRoot, err := os.OpenRoot(w.root)
+	if err != nil {
+		return nil, err
+	}
+	defer workspaceRoot.Close()
+	assetRoot, err := workspaceRoot.OpenRoot(assetsDir)
+	if err != nil {
+		return nil, err
+	}
+	defer assetRoot.Close()
+	const maxModelBytes = 64 << 20
+	info, err := assetRoot.Stat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxModelBytes {
+		return nil, fmt.Errorf("model must be a regular file no larger than 64 MiB")
+	}
+	file, err := assetRoot.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err = file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxModelBytes {
+		return nil, fmt.Errorf("model must be a regular file no larger than 64 MiB")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxModelBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxModelBytes {
+		return nil, fmt.Errorf("model exceeds 64 MiB")
+	}
+	return data, nil
+}
+
 // Paths discovers source paths without reading or parsing document bodies.
 func (w *Workspace) Paths() ([]File, error) {
 	m, err := w.manager()

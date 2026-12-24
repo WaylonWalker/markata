@@ -314,6 +314,23 @@ These are illustrative values, not live telemetry.
 
 :::
 
+## Recorded terminal transcript
+
+Illustrative test failure, not real CI telemetry:
+
+::: md-terminal {data-label="Unit tests" data-exit-code="1" data-duration-ms="1234"}
+
+```bash title="Command"
+go test ./...
+```
+
+```text title="Output"
+FAIL  example/pkg
+exit status 1
+```
+
+:::
+
 ## Native display mathematics
 
 The quadratic formula, rendered without a client-side math library:

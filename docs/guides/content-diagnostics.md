@@ -10,6 +10,23 @@ tags:
 ---
 
 
+Inspect the sanitized build diagnostics artifact (`<output_dir>/.markata/diagnostics.json`) emitted after full builds to audit content status, template cache decisions, publish I/O, and private-post handling.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to inspect `.markata/diagnostics.json`, interpret stable fields and reason codes, debug template cache and publish I/O decisions, and understand encryption and privacy guarantees.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Inspecting & Schema | Reading the artifact, stable fields, reason codes | [Inspect the artifact](#inspect-the-artifact) · [Stable fields and reason codes](#stable-fields-and-reason-codes) |
+| Build & Cache Decisions | Template cache decisions, publish I/O diagnostics | [Template cache decisions](#template-cache-decisions) · [Publish I/O diagnostics](#publish-io-diagnostics) |
+| Privacy & Encryption | Unchanged private posts, encryption changes, privacy behavior | [Unchanged private posts and encryption changes](#unchanged-private-posts-and-encryption-changes) · [Privacy and publication behavior](#privacy-and-publication-behavior) |
+
+:::
+
 After a successful full build completes, markata-go writes a
 sanitized diagnostics artifact below the configured output directory:
 

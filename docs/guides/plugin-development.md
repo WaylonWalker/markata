@@ -9,9 +9,56 @@ tags:
   - development
 ---
 
-## Plugin Development Guide
+Build custom Go plugins for markata-go using the **9-stage lifecycle**—hooking into configuration, loading, transformation, rendering, collection, and output writing with explicit priorities and concurrent processing.
 
-This guide explains how to create plugins for markata-go, a comprehensive, extendable static site generator written in Go.
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to understand the 9-stage lifecycle and plugin interfaces, build and test a basic or full-featured plugin, control execution priority, access `Manager`, extend config, register plugins, and follow error-handling best practices.
+
+::: md-grid {data-columns="3" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-workflow: 9-stage lifecycle
+
+Hook into Configure, Validate, Glob, Load, Transform, Render, Collect, Write, and Cleanup.
+
+[The 9-Stage Lifecycle](#the-9-stage-lifecycle) · [Plugin Interfaces](#plugin-interfaces)
+
+::::
+
+:::: md-card
+
+### :lucide-code: Build & configure
+
+Create plugins, set stage priorities, access `Manager`, extend config, and mutate posts safely.
+
+[Creating a Basic Plugin](#creating-a-basic-plugin) · [Complete Example Plugin](#complete-example-plugin)
+
+::::
+
+:::: md-card
+
+### :lucide-check-circle: Test & register
+
+Write unit/integration tests, register plugins, handle errors, and follow concurrency best practices.
+
+[Testing Plugins](#testing-plugins) · [Registering Plugins](#registering-plugins)
+
+::::
+
+:::
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Architecture | Philosophy, plugin architecture, 9-stage lifecycle, plugin interfaces | [Philosophy](#philosophy) · [The 9-Stage Lifecycle](#the-9-stage-lifecycle) · [Plugin Interfaces](#plugin-interfaces) |
+| Authoring | Basic plugin, priority & ordering, accessing `Manager`, extending config, working with posts | [Creating a Basic Plugin](#creating-a-basic-plugin) · [Plugin Priority and Ordering](#plugin-priority-and-ordering) · [Accessing the Manager](#accessing-the-manager) · [Extending Configuration](#extending-configuration) |
+| Full Example & Quality | Complete example plugin, testing, registration, error handling, best practices | [Complete Example Plugin](#complete-example-plugin) · [Testing Plugins](#testing-plugins) · [Registering Plugins](#registering-plugins) · [Best Practices](#best-practices) |
+
+:::
 
 ## Philosophy
 

@@ -6,3 +6,6 @@ pkg/servecontrol/pierre-diffs/*.js binary
 
 # Preserve the reproducibly bundled Kubernetes lab engine.
 pkg/plugins/kubernetes_lab_assets/engine.mjs binary
+
+# assetpack tests compare fixture bytes exactly. Do not convert line endings on checkout.
+internal/assetpack/testdata/** -text

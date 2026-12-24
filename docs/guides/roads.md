@@ -12,13 +12,21 @@ tags:
 ---
 
 
-A road is a path that draws itself as the reader scrolls. Each milestone on the
-path is a link from your post. Use roads for roadmaps, release histories,
-onboarding paths, project timelines, or any sequence that readers walk through.
+Turn any Markdown list of links into a scroll-drawn **road**—ideal for roadmaps, release histories, onboarding paths, project timelines, and git histories with zero config or custom templates.
 
-Roads are built in to the default theme. You need no template, config, or
-plugin. Write a [Markdown container](/docs/guides/markdown-containers/) named
-`road`, and put a list of links inside it.
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to build a `road` container, set fixed progress, pick from built-in road styles, render multiple roads per page, configure all options, and verify accessibility and JS-free fallbacks.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Basics & Styles | Quick start, fixed progress, choosing a visual style, multiple roads | [Quick start](#quick-start) · [Set fixed progress](#set-fixed-progress) · [Choose a style](#choose-a-style) · [More than one road](#more-than-one-road) |
+| Reference & Ops | All options, HTML alternative, accessibility/fallbacks, asset loading, troubleshooting | [Options](#options) · [Using HTML instead of a container](#using-html-instead-of-a-container) · [Accessibility and fallbacks](#accessibility-and-fallbacks) · [Troubleshooting](#troubleshooting) |
+
+:::
 
 ## Quick start
 

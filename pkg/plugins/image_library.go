@@ -41,11 +41,6 @@ func NewImageLibraryPlugin() *ImageLibraryPlugin {
 	return &ImageLibraryPlugin{engineCache: make(map[string]*templates.Engine)}
 }
 
-// NewImagesPlugin is a compatibility constructor for the short plugin name.
-func NewImagesPlugin() *ImageLibraryPlugin {
-	return NewImageLibraryPlugin()
-}
-
 // Name returns the unique plugin name.
 func (p *ImageLibraryPlugin) Name() string {
 	return "images"

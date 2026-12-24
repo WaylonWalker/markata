@@ -36,21 +36,6 @@ type Aesthetic struct {
 	SourcePath string `json:"-" yaml:"-" toml:"-"` // File path if loaded from file
 }
 
-// NewAesthetic creates a new empty aesthetic with initialized maps.
-func NewAesthetic(name string) *Aesthetic {
-	return &Aesthetic{
-		Name: name,
-		Tokens: Tokens{
-			Radius:     make(map[string]string),
-			Spacing:    &SpacingTokens{Scale: 1.0},
-			Border:     make(map[string]string),
-			Shadow:     make(map[string]string),
-			Typography: make(map[string]string),
-			Effects:    make(map[string]string),
-		},
-	}
-}
-
 // Get retrieves a token value by type and key.
 // Returns empty string if not found.
 func (a *Aesthetic) Get(tokenType, tokenKey string) string {

@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -52,9 +51,6 @@ const (
 	workbenchLightMode          = "light"
 	workbenchDarkMode           = "dark"
 )
-
-//go:embed web
-var web embed.FS
 
 const maxSource = 200000
 
@@ -353,6 +349,26 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		serve(w, r, "favicon.ico", data)
+	case r.URL.Path == "/workspace/model":
+		// Only the authenticated parent editor may fetch workspace model bytes.
+		// No wildcard CORS: the isolated preview uses a parent-mediated bridge.
+		reader, ok := h.workspace.(interface {
+			ReadModel(string) ([]byte, error)
+		})
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		name := r.URL.Query().Get("path")
+		data, err := reader.ReadModel(name)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", "attachment")
+		http.ServeContent(w, r, path.Base(name), time.Time{}, bytes.NewReader(data))
 	case strings.HasPrefix(r.URL.Path, "/images/"):
 		// Inline gallery Markdown uses /images/... while the cover image is
 		// rendered through /workspace/image. Both must use the same contained
@@ -538,23 +554,31 @@ func (h *Handler) prepareRender(r *http.Request, req *renderRequest) (*renderRes
 	markdown := renderWorkbenchEmbeds(*req.Markdown, index, h.root)
 	markdown = renderWorkbenchWikilinks(markdown, index)
 	markdown, sourceAnchors := markSourceContainers(markdown)
-	frontmatterPreview := renderFrontmatterPreview(frontmatterSource(req), markdown)
+	frontmatterPreview := h.renderSiteFrontmatterPreview(frontmatterSource(req), markdown, req.SourcePath)
 	// Index revisions change while the first preview is open. Plain Markdown
 	// has no workspace references, so an index update does not invalidate it.
 	if !strings.Contains(*req.Markdown, "[[") && !strings.Contains(*req.Markdown, "![embed](") {
 		revision = 0
 	}
-	cacheKey := fmt.Sprintf("%d\x00%s", revision, markdown)
+	cacheKey := fmt.Sprintf("%d\x00%s\x00%s", revision, req.KubernetesLabs, markdown)
 	result := h.lastResult
 	cached := result != nil && h.lastSource == cacheKey
 	if !cached {
 		var err error
-		result, err = h.renderer.Render(markdown)
+		renderer := h.renderer
+		if req.KubernetesLabs != "" && req.KubernetesLabs != "off" {
+			renderer = plugins.NewStandaloneRenderer(plugins.StandaloneOptions{
+				Config: h.siteConfig, Unsafe: true, AssetBase: "/appearance", MermaidMode: "client",
+				KubernetesLabs: req.KubernetesLabs, InlineAssets: req.KubernetesLabs == "interactive",
+			})
+		}
+		result, err = renderer.Render(markdown)
 		if err != nil {
 			return nil, err
 		}
 		for _, asset := range result.Assets {
-			if !strings.HasPrefix(asset.ID, "generated-") && asset.Content != "" {
+			if !strings.HasPrefix(asset.ID, "generated-") && asset.Content != "" &&
+				!strings.HasPrefix(asset.ID, "assets/kubernetes-lab/") {
 				h.assets[asset.ID] = []byte(asset.Content)
 			}
 		}
@@ -584,8 +608,10 @@ func frontmatterSource(req *renderRequest) string {
 type renderRequest struct {
 	Markdown          *string           `json:"markdown"`
 	FrontmatterSource *string           `json:"frontmatter_source,omitempty"`
+	SourcePath        string            `json:"source_path,omitempty"`
 	Appearance        map[string]string `json:"appearance"`
 	IncludeDocument   *bool             `json:"include_document"`
+	KubernetesLabs    string            `json:"kubernetes_labs,omitempty"`
 }
 
 // renderResponse matches the Python reference's full-document/fragment contract.
@@ -741,6 +767,11 @@ func (h *Handler) decodeRequest(w http.ResponseWriter, r *http.Request) *renderR
 		fail(w, 400, "markdown must be a string")
 		return nil
 	}
+	if req.KubernetesLabs != "" && req.KubernetesLabs != "off" &&
+		req.KubernetesLabs != "static" && req.KubernetesLabs != "interactive" {
+		fail(w, 400, "kubernetes_labs must be off, static, or interactive")
+		return nil
+	}
 	if len(*req.Markdown) > maxSource {
 		fail(w, 413, "document exceeds 200000 UTF-8 bytes")
 		return nil
@@ -868,7 +899,8 @@ func isWorkspaceRoute(routePath, method string) bool {
 		return method == http.MethodGet
 	case routePath == "/workspace/new-post" || routePath == "/workspace/dropper-upload":
 		return method == http.MethodPost
-	case routePath == "/workspace/link-metadata" || routePath == "/workspace/prose/ignore-rule":
+	case routePath == "/workspace/link-metadata" || routePath == "/workspace/prose/ignore-rule" ||
+		routePath == "/workspace/prose/dictionary/add":
 		return method == http.MethodPost
 	case routePath == "/workspace/template-settings":
 		return method == http.MethodPost
@@ -1013,6 +1045,10 @@ func (h *Handler) serveWorkspace(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/workspace/prose/ignore-rule" {
 		h.serveProseIgnoreRule(w, r)
+		return
+	}
+	if r.URL.Path == "/workspace/prose/dictionary/add" {
+		h.serveProseDictionaryAdd(w, r)
 		return
 	}
 	if r.URL.Path == "/workspace/new-post" {
@@ -1246,6 +1282,12 @@ func (h *Handler) serveWorkspace(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
+	if h.hostedAuth != nil && (r.URL.Path == "/workspace/publish/commit" ||
+		r.URL.Path == "/workspace/publish/push" ||
+		r.URL.Path == "/workspace/publish/sync") {
+		fail(w, http.StatusForbidden, "hosted editor publishes directly to origin; refresh and use Publish post")
+		return
+	}
 	if r.URL.Path == "/workspace/publish/commit" {
 		h.workspaceWriteMu.Lock()
 		defer h.workspaceWriteMu.Unlock()

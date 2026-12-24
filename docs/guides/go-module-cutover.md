@@ -8,6 +8,21 @@ tags:
 ---
 
 
+Reference for Markata's canonical Go module path **`github.com/WaylonWalker/markata`** after the October 18, 2026 repository swap—including compatibility for existing users and source-install commands.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to see what changes (and what stays compatible) for existing CLI/Go users, install from the canonical module path, and review change control.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Module Cutover | Existing users, canonical source install, change control | [Existing users](#existing-users) · [Canonical source install](#canonical-source-install) · [Change control](#change-control) |
+
+:::
+
 The canonical Go source module for **Markata** (still on the 0.x line) is
 `github.com/WaylonWalker/markata`, following the October 18, 2026
 GitHub repository swap. It is independent of the original Python module,

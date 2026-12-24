@@ -58,12 +58,38 @@ Authors SHOULD use exact, undecorated colon-only lines as closers rather than de
 
 ## Nesting semantics
 
-Each container records the number of colons used by its opener.
+Each container records the number of colons used by its opener (its depth).
 
-- A colon-only marker with the same depth closes the current container and consumes the marker.
-- Authors SHOULD use a longer delimiter for each nested level and close each level with its matching delimiter.
+A colon-only line is resolved against the stack of open containers:
+
+1. It closes the nearest (innermost) open container whose depth equals the
+   line's colon count, and consumes the line.
+2. Closing a container also closes every container still open inside it
+   (implicit unwind). For example, `::::` while `:::: outer` holds an open
+   `::: inner` closes both.
+3. When no open container has that depth, the line closes the innermost open
+   container.
+4. Outside any open container, a colon-only line is ordinary paragraph text.
+
+Further requirements:
+
+- Both nesting orders MUST work: an outer container MAY use fewer colons than
+  its children (`::: md-columns` around `:::: md-stat`) or more colons
+  (`:::: md-scrolly` around `::: md-step`, the Pandoc/MyST convention).
+- Fences MUST resolve the same way with or without blank lines around them. A
+  closing line MUST close an open paragraph, list or other block inside the
+  container, so it never becomes paragraph text (the tight form).
+- An empty container, whose opener is followed directly by its closing line,
+  MUST close there and render an empty element, at every depth and with
+  attributes (`::: md-chapters {#rail}` then `:::`).
 - Content after a matching inner close MUST remain inside the still-open parent container.
-- Authors MUST NOT rely on a shorter parent marker to implicitly unwind deeper open containers; nested containers should be closed from the inside out.
+- Lines inside a fenced code block (backtick or tilde) nested in a container
+  are code. A colon-only line there MUST NOT close any container. Lines that
+  belong to an indented code block are also code.
+- Leading and trailing whitespace around a closing line is ignored.
+- A container still open at the end of the document closes there.
+- Authors SHOULD give each nesting level its own colon count and close
+  containers from the inside out. Siblings at the same level use the same count.
 
 Recommended example:
 
@@ -189,6 +215,17 @@ monospace kickers. `::: md-grid pending` gives cards dashed borders, transparent
 backgrounds and muted icons. These features MUST work without JavaScript and
 respect reduced-motion preferences.
 
+## Gauges
+
+`::: md-meter` and `::: md-progress` with finite `data-value` and `data-max`
+(0 ≤ value ≤ max, max > 0) and a nonempty `data-label` MUST render a native
+`<meter>` or `<progress>` element as the first child of the container. The
+element MUST carry the canonical numbers as `value` and `max` and the escaped
+`data-label` as `aria-label`. `data-label` MUST NOT be rendered as visible
+text: the visible caption is the container body, which MUST render unchanged.
+Authors who want the label or the value shown MUST write it in the body. With
+invalid or missing data, no element is emitted and the body renders unchanged.
+
 ## Sparklines
 
 `::: md-sparkline` with a `data-values` attribute of 2–500 finite numbers
@@ -206,7 +243,8 @@ decimals. Finite input values MUST produce finite coordinates even when the
 series range exceeds the largest representable float.
 
 The SVG `aria-label` MUST be `<label>: <n> points from <first> to <last>, low
-<low>, high <high>`, HTML-escaped. With invalid, missing or unlabeled data, no
+<low>, high <high>`, HTML-escaped. As with gauges, `data-label` MUST NOT be
+rendered as visible text. With invalid, missing or unlabeled data, no
 SVG is emitted and the container body MUST render unchanged. Other containers
 MUST NOT emit a sparkline, even with the same attributes. The default theme
 colors the line with `data-tone` like the other reporting components. It MUST
@@ -223,10 +261,23 @@ Implementations SHOULD test at minimum:
 5. bare colon-only markers are the documented closing form
 6. with raw HTML disabled, event-handler, `style` and dangerous-URL attributes
    are dropped while `data-*`, `aria-*` and component attributes are kept
+7. both nesting orders (outer longer and outer shorter) at two and three
+   levels, tight and blank-line separated, with siblings at one level
+8. colon-only lines inside backtick and tilde code fences in a container
+9. a closing line with trailing whitespace, an unclosed container at the end
+   of the document, and a fence that matches an outer container (unwind)
+10. empty containers, tight and blank-line, with attributes, and nested
+
+The rendering fixture `rendering-fixtures/nested-containers.md` holds these
+nesting cases and is checked by `TestNestedContainersFixture`.
 
 ## Searchable tables
 
 A `md-table` container with one direct simple table (one body, rectangular cells) opts in to client-side case-insensitive substring search across all cells or a selected column. It MUST preserve the source table, sorting, authored hidden rows, and complete no-JS/print output. Controls MUST be keyboard accessible, report the visible row count, and initialize idempotently during partial navigation and preview updates. Unsupported shapes remain readable ordinary tables. Search MUST NOT execute code, persist reader input, or make network requests.
+
+## Recorded terminal transcripts
+
+An `md-terminal` container MUST render a static summary with an escaped `data-label` or the default "Terminal transcript". When explicitly present and valid, `data-exit-code` (unsigned 8-bit decimal) and `data-duration-ms` (unsigned 32-bit decimal) MUST display canonical numeric text. Missing/invalid values MUST be omitted. The original Markdown body and code fences MUST remain unchanged, readable without JavaScript, and independently copyable. This is authored evidence, not verified execution; rendering MUST NOT execute commands or invoke a shell.
 
 ## Native display mathematics
 

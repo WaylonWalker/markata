@@ -10,21 +10,78 @@ tags:
 ---
 
 
-markata-go uses [pongo2](https://github.com/flosch/pongo2), a Django/Jinja2-like template engine for Go. This guide covers everything you need to know about creating and customizing templates.
+markata-go uses [pongo2](https://github.com/flosch/pongo2), a Django/Jinja2-like template engine for Go, to render posts, feeds, partials, and text formats with inheritance, filters, and warm-build HTML caching.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to override built-in templates in `templates/`, access `post`, `config`, and `feed` context variables, format output with built-in filters, extend `base.html` with `{{ block.Super() }}`, build Microformats2 and plain-text/ANSI templates, and copy complete starter layouts.
+
+## Quick Start
+
+Override any built-in template by placing a matching file in `templates/`—for example, `templates/post.html`:
+
+```html
+{% extends "base.html" %}
+
+{% block title %}{{ post.Title }} | {{ config.Title }}{% endblock %}
+
+{% block content %}
+<article class="post h-entry">
+    <h1 class="p-name">{{ post.Title }}</h1>
+    <div class="e-content">{{ body|safe }}</div>
+</article>
+{% endblock %}
+```
+
+::: md-grid {data-columns="3" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-code-2: Syntax & filters
+
+Variables, attribute access, conditionals, loops, and built-in date, string, URL, and HTML filters.
+
+[Template syntax](#template-syntax) · [Built-in filters](#built-in-filters)
+
+::::
+
+:::: md-card
+
+### :lucide-database: Context variables
+
+Full reference for `post`, `config`, and `feed` objects passed into templates.
+
+[Available variables](#available-variables) · [Post vs Feed](#post-vs-feed-templates)
+
+::::
+
+:::: md-card
+
+### :lucide-layers: Inheritance & partials
+
+Extend `base.html` with `{{ block.Super() }}`, include partials, and copy complete starter templates.
+
+[Template inheritance](#template-inheritance) · [Complete examples](#complete-examples)
+
+::::
+
+:::
 
 ## Table of Contents
 
-- [Overview](#overview)
-- [Cached HTML on Warm Builds](#cached-html-on-warm-builds)
-- [Template Location](#template-location)
-- [Template Syntax](#template-syntax)
-- [Available Variables](#available-variables)
-- [Built-in Filters](#built-in-filters)
-- [Template Inheritance](#template-inheritance)
-- [Including Partials](#including-partials)
-- [Post vs Feed Templates](#post-vs-feed-templates)
-- [Custom Templates Per Post](#custom-templates-per-post)
-- [Complete Examples](#complete-examples)
+Filter this table to jump to any template topic:
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Foundations | Overview, warm-build HTML caching, template search order | [Overview](#overview) · [Cached HTML on Warm Builds](#cached-html-on-warm-builds) · [Template Location](#template-location) |
+| Language & Data | Variables, filters, control flow, `post`/`config`/`feed` context, built-in filters | [Template Syntax](#template-syntax) · [Available Variables](#available-variables) · [Built-in Filters](#built-in-filters) |
+| Composition | `base.html` inheritance, `{{ block.Super() }}`, `{% include %}` partials | [Template Inheritance](#template-inheritance) · [Including Partials](#including-partials) |
+| Page Types | Post vs feed templates, per-post frontmatter overrides, reveal.js slides, landing pages | [Post vs Feed Templates](#post-vs-feed-templates) · [Custom Templates Per Post](#custom-templates-per-post) |
+| Starter Templates | Complete `base.html`, `post.html`, `feed.html`, card/header/footer partials, card media helpers | [Complete Examples](#complete-examples) |
+| Formats & Polish | Microformats2 (`h-entry`/`h-feed`), plain-text & ANSI templates, best practices | [Microformats2 Support](#microformats2-support) · [Text Templates](#text-templates) · [Tips and Best Practices](#tips-and-best-practices) |
+
+:::
 
 ---
 
@@ -396,13 +453,13 @@ Template inheritance lets you create a base layout that child templates extend.
 {% endblock %}
 ```
 
-### Using `{{ block.super }}`
+### Using `{{ block.Super() }}`
 
-Include parent block content with `{{ block.super }}`:
+Include parent block content with `{{ block.Super() }}` (capital `S` with parentheses in pongo2):
 
 ```html
 {% block scripts %}
-{{ block.super }}
+{{ block.Super() }}
 <script src="/js/post.js"></script>
 {% endblock %}
 ```
@@ -554,6 +611,11 @@ Feed templates render lists/archives of posts. They receive `feed`, `page`, and 
 
 ## Custom Templates Per Post
 
+For unsaved drafts in the Go editor, you can add
+`templates/editor/<resolved-html-template>` as a metadata fragment above the
+Markdown body. See [Template-aware draft preview](./editor-template-preview.md)
+for context, safety limits, and fallback rules.
+
 Override the default template for specific posts using the `template` frontmatter field.
 
 ### Simple Override
@@ -649,6 +711,12 @@ If a specified template doesn't exist, markata-go falls back to:
 
 ## Complete Examples
 
+Browse complete, production-ready templates for each layer of a site:
+
+::: md-tabs {data-label="Template file" style="boxed"}
+
+:::: md-tab {label="base.html"}
+
 ### base.html
 
 ```html
@@ -711,6 +779,10 @@ If a specified template doesn't exist, markata-go falls back to:
 </body>
 </html>
 ```
+
+::::
+
+:::: md-tab {label="post.html"}
 
 ### post.html
 
@@ -813,6 +885,10 @@ If a specified template doesn't exist, markata-go falls back to:
 {% endblock %}
 ```
 
+::::
+
+:::: md-tab {label="feed.html"}
+
 ### feed.html
 
 ```html
@@ -899,6 +975,10 @@ If a specified template doesn't exist, markata-go falls back to:
 {% endblock %}
 ```
 
+::::
+
+:::: md-tab {label="partials/card.html"}
+
 ### Card Media Helpers
 
 OG, feed, and embed cards share the same media helpers so the image/video preview feels identical everywhere. When rendering card media:
@@ -954,6 +1034,10 @@ Only relative URLs and hosts on the default allowlist (`dropper.wayl.one`, `drop
 </article>
 ```
 
+::::
+
+:::: md-tab {label="partials/header.html"}
+
 ### partials/header.html
 
 ```html
@@ -983,6 +1067,10 @@ Only relative URLs and hosts on the default allowlist (`dropper.wayl.one`, `drop
     </div>
 </header>
 ```
+
+::::
+
+:::: md-tab {label="partials/footer.html"}
 
 ### partials/footer.html
 
@@ -1015,11 +1103,15 @@ Only relative URLs and hosts on the default allowlist (`dropper.wayl.one`, `drop
         </div>
 
         <div class="footer-bottom">
-            <p>&copy; {{ config.Author }}. Built with <a href="https://github.com/example/markata-go">markata-go</a>.</p>
+            <p>&copy; {{ config.Author }}. Built with <a href="https://github.com/WaylonWalker/markata-go">markata-go</a>.</p>
         </div>
     </div>
 </footer>
 ```
+
+::::
+
+:::
 
 ---
 
@@ -1178,7 +1270,26 @@ Duplicate URLs reuse the same reference number. When link text is the same as th
 
 ## See Also
 
-- [[configuration-guide|Configuration Guide]] - Configure template settings
-- [[feeds-guide|Feeds Guide]] - Learn about the feed system
-- [[themes-and-styling|Themes Guide]] - Create and customize themes
-- [pongo2 Documentation](https://github.com/flosch/pongo2) - Full template engine reference
+::: md-grid {data-columns="2" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-settings: Configuration & feeds
+
+Configure `templates_dir`, theme overrides, and feed template bindings.
+
+[[configuration-guide|Configuration Guide]] · [[feeds-guide|Feeds Guide]]
+
+::::
+
+:::: md-card
+
+### :lucide-palette: Themes & engine docs
+
+Pair templates with color palettes and explore the full pongo2 syntax reference.
+
+[[themes-and-styling|Themes Guide]] · [pongo2 Documentation](https://github.com/flosch/pongo2)
+
+::::
+
+:::

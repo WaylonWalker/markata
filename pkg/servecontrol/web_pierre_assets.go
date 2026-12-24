@@ -1,13 +1,9 @@
 package servecontrol
 
 import (
-	"embed"
 	"io/fs"
 	"net/http"
 )
-
-//go:embed pierre-diffs/*
-var pierreDiffAssets embed.FS
 
 func pierreDiffAssetsHandler() http.Handler {
 	assets, err := fs.Sub(pierreDiffAssets, "pierre-diffs")

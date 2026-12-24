@@ -51,6 +51,7 @@ Required trigger sources:
 - rollback action
 - signed GitHub or Forgejo push webhook after a successful source update
 - Helm startup/leadership acquisition when the running Builder commit differs from the latest successful build; this MUST go through the serialized queue rather than a direct build
+- source catch-up on leadership and on a short interval when webhook support and source sync before build are both enabled, so a missed push delivery cannot leave the live release behind the configured branch
 
 A build queued because the Builder commit changed MUST use a clean Markata build so
 cached rendered pages cannot hide output changes in the new executable. Explicit
@@ -148,9 +149,29 @@ MUST use separate builder-admin instances with independent source checkouts, sit
 secrets, and branch configuration.
 
 For an accepted matching push, the active leader MUST run `git -C <source-dir> pull --ff-only origin <branch>`.
-It MUST enqueue a build only when the checked-out commit changes. Pull failures and non-fast-forward
-updates MUST not enqueue a build. The corresponding build record MUST use trigger type `webhook`
-and retain provider, repository, branch, commit, and delivery metadata when supplied.
+It MUST skip the build only when the checked-out commit is unchanged AND the live release was already
+built from that same revision. A missed delivery, a restart that fast-forwards the checkout before
+Builder Admin starts, or a failed build after a successful pull MUST still publish once the checkout
+matches the live source again. Pull failures and non-fast-forward updates MUST not replace the live
+release. The corresponding build record MUST use trigger type `webhook` and retain provider,
+repository, branch, commit, and delivery metadata when supplied.
+
+When webhook support and source sync before build are both enabled, the active leader MUST enqueue
+the same fast-forward-and-publish check on leadership and at least every two minutes thereafter.
+Catch-up MUST use the serialized queue, MUST leave the current release in place when the build fails,
+and MUST record trigger type `source-catch-up`. Every build record MUST carry the checkout revision
+captured before any build step can fail. Every rollback record MUST record the checkout HEAD at
+rollback time as `checkout_commit`, distinct from release source provenance. Catch-up MUST NOT
+rebuild an unchanged checkout when the most recent relevant history record is either:
+
+- a build with a known source revision that ran against that same revision and failed, or
+- a successful rollback whose recorded checkout HEAD equals the current HEAD; a rollback record
+  without a recorded HEAD MUST be treated as matching.
+
+Failed rollbacks and records without a revision, such as pull failures, are not relevant. Catch-up
+MUST resume once HEAD moves to a different revision. This uses persisted build history, so a restart
+does not retry a failed revision or undo a rollback. Webhook deliveries and manual or forced builds
+MUST still build the current revision.
 
 Filesystem changes remain visible to the source watcher while a webhook pull runs. This prioritizes
 local author edits over deduplicating watcher events: a concurrent or delayed filesystem change MAY
@@ -591,6 +612,13 @@ an existing checkout MUST be fast-forwarded to that branch before the service st
 directory without a Git checkout MUST fail without deleting its contents. The init step MUST NOT
 receive webhook secrets; subsequent signed push events remain responsible for source updates and
 queued builds.
+The init step MUST fail if the existing checkout has local commits or tracked
+changes that prevent a fast-forward. It MUST NOT reset or overwrite them.
+When source sync before build is enabled, every queued build MUST try a
+fast-forward pull before checking for a no-op or building. A failed pull MUST
+record a failed build rather than report a successful build of stale source.
+Webhook and catch-up requests MAY skip the build when the pull finds no new
+revision and the live release already matches that revision.
 
 When the backing filesystem creates reserved root entries such as `lost+found`, the chart MUST
 place the checkout in a dedicated child directory and mount that checkout as the builder source.

@@ -10,6 +10,22 @@ tags:
   - plugins
 ---
 
+Complete reference for all **Markata-Go built-in and optional plugins**—organized by the 9 lifecycle stages (Glob, Load, Transform, Render, Collect, Write, Cleanup), default execution order, disabling plugins, and custom plugin authoring.
+
+!!! abstract "What you'll do & what you get"
+    Use this reference to look up any built-in plugin's stage, TOML configuration (`[markata-go.*]`), behavior, and examples—or jump directly to optional plugins, default order, or custom plugin development.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Core Pipeline Stages | Lifecycle overview, Glob, Load, Transform, Render, Collect, Write, Cleanup | [Plugin Lifecycle Overview](#plugin-lifecycle-overview) · [Glob Stage](#glob-stage) · [Load Stage](#load-stage) · [Transform Stage](#transform-stage) · [Render Stage](#render-stage) · [Collect Stage](#collect-stage) · [Write Stage](#write-stage) · [Cleanup Stage](#cleanup-stage) |
+| Ordering & Extending | Default plugin order, optional plugins, disabling plugins, creating custom plugins | [Default Plugin Order](#default-plugin-order) · [Optional Plugins](#optional-plugins) · [Disabling Plugins](#disabling-plugins) · [Creating Custom Plugins](#creating-custom-plugins) |
+
+:::
+
 ## Built-in Plugins Reference
 
 This reference documents all built-in plugins that ship with markata-go. Plugins are organized by their lifecycle stage.
@@ -131,7 +147,7 @@ inventory should enumerate every supported asset below `assets_dir`.
 
 **Configuration (TOML):**
 ```toml
-[markata]
+[markata-go]
 glob_patterns = ["**/*.md"]  # Patterns to match
 
 [markata-go.glob]
@@ -146,7 +162,7 @@ use_gitignore = true  # Respect .gitignore patterns
 
 **Example:**
 ```toml
-[markata]
+[markata-go]
 glob_patterns = [
     "posts/**/*.md",
     "pages/*.md",
@@ -330,7 +346,7 @@ custom_field: custom value
 
 **Configuration (TOML):**
 ```toml
-[markata]
+[markata-go]
 description_max_length = 160  # Maximum characters (default: 160)
 ```
 
@@ -685,7 +701,7 @@ jinja: true
 
 **Configuration (TOML):**
 ```toml
-[markata]
+[markata-go]
 wikilinks_warn_broken = true  # Warn about broken links (default: true)
 ```
 
@@ -733,7 +749,7 @@ Jump to <a href="/getting-started/#installation">Getting Started</a> for setup s
 
 **Configuration (TOML):**
 ```toml
-[markata]
+[markata-go]
 toc_min_level = 2  # Minimum heading level (default: 2, h2)
 toc_max_level = 4  # Maximum heading level (default: 4, h4)
 ```
@@ -792,20 +808,20 @@ type TocEntry struct {
 
 **Configuration (TOML):**
 ```toml
-[seo]
+[markata-go.seo]
 twitter_handle = "yourusername"           # Twitter/X handle (without @)
 default_image = "/images/default-og.jpg"  # Fallback social image
 logo_url = "/images/logo.png"             # Site logo for Schema.org
 
-[seo.structured_data]
+[markata-go.seo.structured_data]
 enabled = true  # Enable/disable (default: true)
 
-[seo.structured_data.default_author]
+[markata-go.seo.structured_data.default_author]
 type = "Person"
 name = "Author Name"
 url = "https://example.com/about"
 
-[seo.structured_data.publisher]
+[markata-go.seo.structured_data.publisher]
 type = "Organization"
 name = "Site Name"
 url = "https://example.com"
@@ -931,7 +947,7 @@ tags: ["tag1", "tag2"]        # Become keywords
 
 **Disabling structured data:**
 ```toml
-[seo.structured_data]
+[markata-go.seo.structured_data]
 enabled = false
 ```
 
@@ -1092,7 +1108,7 @@ Custom types can be styled with site CSS.
 **Configuration (TOML):**
 
 ```toml
-[markdown.extensions]
+[markata-go.markdown.extensions]
 typographer = true       # Smart quotes, dashes, ellipses (default: true)
 definition_list = true   # PHP Markdown Extra definition lists (default: true)
 footnote = true          # PHP Markdown Extra footnotes (default: true)
@@ -1157,13 +1173,13 @@ All extensions are enabled by default. To disable any:
 
 ```toml
 # Disable specific extensions
-[markdown.extensions]
+[markata-go.markdown.extensions]
 typographer = false       # Use straight quotes instead
 definition_list = false   # Disable definition lists
 footnote = false          # Disable footnotes
 
 # Or disable all three
-[markdown.extensions]
+[markata-go.markdown.extensions]
 typographer = false
 definition_list = false
 footnote = false
@@ -1179,7 +1195,7 @@ footnote = false
 
 **Configuration (TOML):**
 ```toml
-[markata]
+[markata-go]
 templates_dir = "templates"  # Templates directory (default: "templates")
 theme = "default"            # Theme name (default: "default")
 
@@ -1346,12 +1362,24 @@ the page. Drag to tumble freely without pole locking. Use the view cube to snap
 to six faces or eight isometric corners. Dragging the cursor down tilts the
 camera upward; dragging up tilts it downward, following CAD conventions. Press
 **0** for isometric, **1** for front, **2** for
-top, or **3** for right. Select **Fit view** or press **F** to frame the model.
-Choose one of the five mouse navigation layouts in the footer; it highlights
-the active chord. Select **Full screen** to expand the viewer. Scroll or press
+top, or **3** for right. Choose one of the five mouse navigation layouts below
+the viewer, then expand **Help** to see its mouse chords and the active chord.
+Use **Home** to restore the isometric view. The stage overlay provides **Fit**,
+**Full screen**, and **Close**; press **F** to frame the model. Scroll or press
 **+**/**−** to zoom. Dropper must allow the
-page origin through CORS. This works in site builds and editor previews. Local
-STL files and files on untrusted hosts stay as ordinary image links.
+page origin through CORS. This works in site builds and editor previews.
+
+Published site assets and direct HTTP(S) URLs use the same viewer without a
+Dropper poster:
+
+```markdown
+![Part name](/assets/models/part.stl)
+![Part name](https://models.example.com/part.stl)
+```
+
+The trigger shows the alt text, and readers without JavaScript get a link to
+the original file. A remote host must allow the page origin through CORS. STL is
+the only enabled format; images of other model formats stay ordinary images.
 
 **Behavior:**
 1. Scans `ArticleHTML` for `<img>` tags after markdown rendering
@@ -1361,6 +1389,7 @@ STL files and files on untrusted hosts stay as ordinary image links.
 5. Automatically detects MIME type from file extension
 6. Derives a `.webp` poster for trusted video URLs on every supported video format
 7. Converts trusted Dropper STL images to WebP posters with a click-to-load browser viewer
+   and converts local or direct STL URLs to a text trigger with a `<noscript>` file link
 8. Provides free CAD-style tumble, a clickable view cube, and fit-to-model controls in the STL viewer
 
 **HTML output:**
@@ -2403,12 +2432,12 @@ This adds a `data-preview-screenshot` attribute for external screenshot generati
 **Configuration (TOML):**
 
 ```toml
-[encryption]
+[markata-go.encryption]
 enabled = true
 default_key = "default"
 decryption_hint = "Contact me for access"
 
-[encryption.private_tags]
+[markata-go.encryption.private_tags]
 diary = "personal"
 ```
 
@@ -3157,7 +3186,7 @@ single-page builds.
 
 **Configuration (TOML):**
 ```toml
-[markata]
+[markata-go]
 theme = "default"  # Theme name for theme static files
 ```
 
@@ -3310,13 +3339,13 @@ Variables are automatically available in your CSS:
 **Configuration (TOML):**
 ```toml
 # Explicit theme setting
-[markdown.highlight]
+[markata-go.markdown.highlight]
 theme = "github-dark"  # Chroma theme name
 ```
 
 Or use palette-native syntax colors:
 ```toml
-[theme]
+[markata-go.theme]
 palette = "catppuccin-mocha"  # Uses the palette's code-* component colors
 ```
 
@@ -4586,14 +4615,14 @@ pluginList, _ := plugins.PluginsByNames([]string{
 
 **Configuration (TOML):**
 ```toml
-[search]
+[markata-go.search]
 enabled = true              # Enable/disable search (default: true)
 position = "navbar"         # Search UI position: navbar, sidebar, footer, custom
 placeholder = "Search..."   # Search input placeholder text
 show_images = true          # Show thumbnails in results (default: true)
 excerpt_length = 200        # Characters for result excerpts (default: 200)
 
-[search.pagefind]
+[markata-go.search.pagefind]
 bundle_dir = "_pagefind"    # Output directory for search index (default)
 root_selector = ""          # CSS selector for searchable content (optional)
 exclude_selectors = []      # CSS selectors to exclude from indexing
@@ -4663,7 +4692,7 @@ The base template includes the search component:
 
 **Disabling search:**
 ```toml
-[search]
+[markata-go.search]
 enabled = false
 ```
 
@@ -4888,7 +4917,23 @@ See [[plugin-development|Plugin Development Guide]] for complete instructions.
 
 The optional `experimental_kubernetes_labs` hook resolves named clusters in a
 single Markdown article and publishes the fixed selector simulation assets.
-Enable it for local fixture work. See the [selector lab guide](/docs/guides/kubernetes-selector-lab/).
+Enable it for local fixture work. See the [selector lab guide](/docs/guides/kubernetes-selector-lab/)
+and [readiness lab guide](/docs/guides/kubernetes-readiness-lab/).
+
+For finite scheduled work, the self-contained `k8s-cronjob` fence accepts
+`name`, optional `title`, UTC minute `schedule`, `suspend`,
+`startingDeadlineSeconds` (0–120), `maxMissedRuns` (1–2), `maxRuns` (1–5),
+both successful/failed Jobs history limits (0–5), and `outcome` success/failure.
+It fixes Forbid concurrency and a single-attempt job-v1 template. Up to three
+question views share one article scope; at most two engines can be live across
+CronJob, Job and native labs. Reset a finished scene to release a slot after
+confirmed cleanup. No nested scope roots or recursive disposal are supported.
+The six-model/six-Pod generation budgets are unchanged.
+Visible clocks, schedule decisions and Job status are **Markata models**;
+Pod phases and exit codes are observed native engine evidence. No native
+CronJob, full cron/timezone, arbitrary image or garbage-collection claim.
+See [CronJob labs](/docs/guides/kubernetes-cronjob-lab/) for the three-scene
+lesson, clock stepping, deadline, suspend and history semantics.
 
 `k8s-topology` accepts `cluster` and optional plain-text `title`. It renders
 the adapter's observed Pod snapshots, reported node names, Service selector,
@@ -4897,3 +4942,41 @@ views and actions that use the same cluster name. Endpoint counts do not
 identify target Pods, and selector matching is labelled as expected. This
 fixed-fixture component does not display Deployment ownership, probes, Events,
 logs, latency, or real cluster state.
+
+`k8s-readiness` accepts `baseline`, `probe`, and an optional plain-text
+`title`. Both cluster definitions must use `fixture: readiness-probe`. It
+renders the verified fixed probe comparison with Start, Send request,
+Fail readiness probe, Restore readiness probe, and Reset experiment controls.
+Each lane shows the configured probe input separately from the observed Pod
+and EndpointSlice fields. A readiness `k8s-view` shows the same per-cluster
+Pod, probe, EndpointSlice, and request state. See the [readiness lab
+guide](/docs/guides/kubernetes-readiness-lab/) for the authoring example and
+limits. Arbitrary probe configuration, manifests, commands, and real cluster
+access are not supported.
+
+`k8s-scene` accepts `cluster`, `moment` (`lifecycle`, `traffic`, `probe`, or
+`compare`), an optional plain-text `title`, and, for `compare` only, a
+`baseline` cluster. Scene clusters must use `fixture: readiness-pair` (two
+Pods with per-Pod readiness probes). Those clusters work only with
+`k8s-scene`, and a scene cluster cannot also be a `k8s-readiness` lane. Each
+scene animates observed Pod, node, kubelet probe, EndpointSlice, and request
+evidence beside an exact excerpt of the fixture YAML. Scenes for one cluster
+share its state, traffic, and Start over control. See the [readiness lab
+guide](/docs/guides/kubernetes-readiness-lab/#tell-the-story-with-motion-scenes).
+
+`k8s-workspace` renders the combined compatibility view for a fixed selector
+fixture. Set `part: map` to place only its observed resource map. The separate
+`k8s-yaml` and `k8s-kubectl` fences render the admitted editor and simulated
+read-only command panel independently. Give each fence the same `cluster` and
+`fixture: selector-match` values to share one article-scoped store.
+
+The editor admits only the fixed Deployment and Service documents, in block
+style or the original compact flow-map form, with Deployment replicas written
+as unsigned base-10 digits from 1–5 and Service selector app `web` or `missing`.
+Extra fields and documents are rejected. The command adapter supports only
+documented `get` and `describe pod` forms; it is not the official kubectl
+binary. Pod list rows use compact NAME, READY, and STATUS columns. `describe`
+includes the observed Pod node and UID. Reset clears each shared placement to
+the stopped baseline. See the
+[selector lab guide](/docs/guides/kubernetes-selector-lab/) for the full
+workflow and limitations.

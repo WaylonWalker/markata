@@ -168,12 +168,9 @@ func addSyntheticGroupedPost(m *lifecycle.Manager, prefix, slugPart, title, desc
 	})
 }
 
-func buildAutoFeedConfigs(groups []autoStringGroup, prefix, titleFormat, descriptionFormat string, filterFn func([]string) string, formats models.FeedFormats, robots string, changedSlugs map[string]bool) []models.FeedConfig {
+func buildAutoFeedConfigs(groups []autoStringGroup, prefix, titleFormat, descriptionFormat string, filterFn func([]string) string, formats models.FeedFormats, robots string) []models.FeedConfig {
 	feeds := make([]models.FeedConfig, 0, len(groups))
 	for _, group := range groups {
-		if changedSlugs != nil && !changedSlugs[group.SlugPart] {
-			continue
-		}
 		slug := prefix + "/" + group.SlugPart
 		feeds = append(feeds, models.FeedConfig{
 			Slug:        slug,
@@ -440,31 +437,7 @@ func (p *AutoFeedsPlugin) generateTagFeeds(posts []*models.Post, config AutoFeed
 	for _, group := range groups {
 		stringGroups = append(stringGroups, group.autoStringGroup)
 	}
-	feeds := buildAutoFeedConfigs(stringGroups, prefix, "Posts tagged: %s", "All posts with the tag %q", buildTagFilterExpression, config.Formats, config.Robots, nil)
-	for i := range feeds {
-		slug := strings.TrimPrefix(feeds[i].Slug, prefix+"/")
-		if privateTagSlugs[slug] {
-			feeds[i].IncludePrivate = true
-		}
-	}
-	return feeds
-}
-
-func (p *AutoFeedsPlugin) generateTagFeedsForChanged(posts []*models.Post, config AutoFeedTypeConfig, changedSet, privateTagSlugs map[string]bool) []models.FeedConfig {
-	if len(changedSet) == 0 {
-		return nil
-	}
-	changedSlugs := collectChangedTagSlugs(posts, changedSet)
-	if len(changedSlugs) == 0 {
-		return nil
-	}
-	groups := collectAutoTagGroups(posts)
-	prefix := autoFeedSlugPrefix(config.SlugPrefix, defaultTagsPrefix)
-	stringGroups := make([]autoStringGroup, 0, len(groups))
-	for _, group := range groups {
-		stringGroups = append(stringGroups, group.autoStringGroup)
-	}
-	feeds := buildAutoFeedConfigs(stringGroups, prefix, "Posts tagged: %s", "All posts with the tag %q", buildTagFilterExpression, config.Formats, config.Robots, changedSlugs)
+	feeds := buildAutoFeedConfigs(stringGroups, prefix, "Posts tagged: %s", "All posts with the tag %q", buildTagFilterExpression, config.Formats, config.Robots)
 	for i := range feeds {
 		slug := strings.TrimPrefix(feeds[i].Slug, prefix+"/")
 		if privateTagSlugs[slug] {
@@ -478,7 +451,7 @@ func (p *AutoFeedsPlugin) generateTagFeedsForChanged(posts []*models.Post, confi
 func (p *AutoFeedsPlugin) generateCategoryFeeds(posts []*models.Post, config AutoFeedTypeConfig) []models.FeedConfig {
 	groups := collectAutoCategoryGroups(posts)
 	prefix := autoFeedSlugPrefix(config.SlugPrefix, defaultCategoriesPrefix)
-	return buildAutoFeedConfigs(groups, prefix, "Category: %s", "All posts in the %q category", buildCategoryFilterExpression, config.Formats, config.Robots, nil)
+	return buildAutoFeedConfigs(groups, prefix, "Category: %s", "All posts in the %q category", buildCategoryFilterExpression, config.Formats, config.Robots)
 }
 
 // generateArchiveFeeds creates feed configurations for year and month archives.
@@ -751,22 +724,6 @@ func collectAutoCategoryGroups(posts []*models.Post) []autoStringGroup {
 	sort.Slice(result, func(i, j int) bool {
 		return result[i].SlugPart < result[j].SlugPart
 	})
-	return result
-}
-
-func collectChangedTagSlugs(posts []*models.Post, changedSet map[string]bool) map[string]bool {
-	result := make(map[string]bool)
-	for _, post := range posts {
-		if !changedSet[post.Slug] {
-			continue
-		}
-		for _, tag := range post.Tags {
-			slug := slugify(tag)
-			if slug != "" {
-				result[slug] = true
-			}
-		}
-	}
 	return result
 }
 

@@ -25,6 +25,11 @@ build:
 build-markata:
     go build -ldflags '{{ldflags}}' -o markata ./cmd/markata
 
+# Build a release-sized binary: compressed embedded assets and -trimpath, as GoReleaser does
+build-release:
+    go run ./internal/assetpack/cmd/assetpack
+    go build -trimpath -tags markata_packedassets -ldflags '{{ldflags}}' -o {{project}} {{main}}
+
 # Build with race detector (slower but catches race conditions)
 build-race:
     go build -race -ldflags '{{ldflags}}' -o {{project}} {{main}}
@@ -52,6 +57,7 @@ install *args:
 clean:
     rm -f {{project}}
     rm -rf dist/
+    rm -f pkg/*/*.assetpack.zip
     go clean -cache -testcache
 
 # ─────────────────────────────────────────────────────────────────────────────

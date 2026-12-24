@@ -107,6 +107,41 @@ def check_excalidraw_fence_controls(page):
     expect(page.get_by_role('alert').filter(has_text='no matching cached Excalidraw SVG')).not_to_be_visible()
 
 
+def check_kubernetes_labs(page, preview):
+    source = "```k8s-cluster\nname: demo\nfixture: selector-match\n```\n\n```k8s-view\ncluster: demo\n```\n"
+    page.evaluate("""source => document.querySelector('.CodeMirror').CodeMirror.setValue(source)""", source)
+    expect(preview.locator('code.language-k8s-cluster')).to_be_visible(timeout=60000)
+    page.locator('#kubernetes-labs').select_option('static')
+    expect(preview.locator('[data-markata-k8s-scope]')).to_be_visible(timeout=60000)
+    expect(preview.locator('markata-k8s-view')).to_have_count(0)
+    page.locator('#kubernetes-labs').select_option('interactive')
+    view = preview.locator('markata-k8s-view')
+    expect(view).to_be_visible(timeout=60000)
+    start = view.locator('button[data-operation="start"]')
+    expect(start).to_be_enabled(timeout=60000)
+    start.click()
+    expect(view).to_contain_text("Cluster started", timeout=60000)
+    preview.locator('[data-markata-k8s-scope]').evaluate("""root => {
+      window.__labDisposed = false;
+      let failOnce = true;
+      const api = window.markataKubernetesLabs;
+      window.markataKubernetesLabs = {...api, dispose: async root => {
+        if(failOnce){failOnce=false;throw new Error('Test cleanup failure');}
+        await api.dispose(root); window.__labDisposed = true;
+      }};
+    }""")
+    page.locator('#kubernetes-labs').select_option('off')
+    expect(page.locator('#error')).to_contain_text('Test cleanup failure', timeout=60000)
+    expect(view).to_contain_text("Cluster started")
+    expect(preview.locator('code.language-k8s-cluster')).to_have_count(0)
+    page.locator('#kubernetes-labs').select_option('static')
+    expect(preview.locator('markata-k8s-view')).to_have_count(0, timeout=60000)
+    page.locator('#kubernetes-labs').select_option('off')
+    expect(preview.locator('code.language-k8s-cluster')).to_be_visible(timeout=60000)
+    assert preview.locator('.post-content').evaluate('() => window.__labDisposed')
+    expect(page.locator('#error')).to_be_hidden()
+
+
 def check(browser, url, excalidraw=False):
     context = browser.new_context(accept_downloads=True)
     context.tracing.start(screenshots=True, snapshots=True, sources=True)
@@ -121,6 +156,10 @@ def check(browser, url, excalidraw=False):
         assert favicon.status == 200, f'{favicon_url} returned {favicon.status}'
         assert favicon.body() == (ROOT / 'pkg/workbench/web/favicon.ico').read_bytes()
         preview = page.frame_locator('#preview')
+        expect(preview.locator('h1')).to_be_visible(timeout=60000)
+        initial_source = page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getValue()")
+        check_kubernetes_labs(page, preview)
+        page.evaluate("source => document.querySelector('.CodeMirror').CodeMirror.setValue(source)", initial_source)
         expect(preview.locator('h1')).to_be_visible(timeout=60000)
         check_commands(page, preview)
         if excalidraw:
@@ -211,7 +250,11 @@ def main():
                 raise RuntimeError('Go workbench did not start within 30 seconds')
         finally:
             startup_timeout.cancel()
-        server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(args.wasm_output)))
+        class AssetHandler(SimpleHTTPRequestHandler):
+            def end_headers(self):
+                self.send_header('Access-Control-Allow-Origin', '*')
+                super().end_headers()
+        server = ThreadingHTTPServer(('127.0.0.1', 0), partial(AssetHandler, directory=str(args.wasm_output)))
         stack.callback(server.server_close)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         stack.callback(server.shutdown)

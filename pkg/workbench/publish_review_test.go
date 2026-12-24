@@ -83,11 +83,32 @@ func TestPublishReviewUsesExactCommittedSourceNotWorkingIndex(t *testing.T) {
 	if got.CanPublish || got.BaselineKind != "last-committed" {
 		t.Fatalf("must not advertise a deployment: %+v", got)
 	}
+	if !got.CanCommitLocally {
+		t.Fatal("local review should allow a local Git commit")
+	}
 	if got.LastSentSource != nil {
 		t.Fatalf("post without a receipt must use local HEAD for gutter: %+v", got)
 	}
 	if got.Head == "" || strings.Contains(got.Head, "\n") {
 		t.Fatalf("bad HEAD: %q", got.Head)
+	}
+	if err := handler.EnableHostedAuth(HostedAuthConfig{
+		PublicOrigin:      "https://edit.waylonwalker.com",
+		TrustedProxyCIDRs: []string{"10.42.0.0/24"},
+		RequiredScope:     "markata-editor:admin",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	recorder = httptest.NewRecorder()
+	handler.servePublishReview(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("hosted review status %d: %s", recorder.Code, recorder.Body.String())
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.CanCommitLocally {
+		t.Fatal("hosted review must not offer a local Git commit")
 	}
 }
 
