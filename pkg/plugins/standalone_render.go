@@ -122,6 +122,7 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 		options.KubernetesLabs != labModeStatic && options.KubernetesLabs != labModeInteractive {
 		return nil, fmt.Errorf("unsupported standalone Kubernetes labs mode %q", options.KubernetesLabs)
 	}
+	source = prepareStandaloneSource(source, options.Config)
 	post := &models.Post{Content: source, Extra: map[string]interface{}{}}
 	article, err := p.renderArticleHTML(source)
 	if err != nil {
@@ -136,6 +137,7 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 		}
 	}
 	r := &StandaloneResult{omitAssetContent: options.OmitAssetContent, inlineAssets: options.InlineAssets, SchemaVersion: StandaloneSchemaVersion, Features: map[string]bool{featureFenceMermaid: false, featureFenceChartJS: false, excalidrawName: false, standaloneFeatureSTLModel: false}, Assets: []RenderAsset{}, ExternalURLs: []string{}}
+	r.applyStandaloneTransforms(post, options.Config)
 	if err := r.renderDiagrams(post, options); err != nil {
 		return nil, err
 	}

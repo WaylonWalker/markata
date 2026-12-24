@@ -43,6 +43,7 @@ This prints a JSON description without reading document stdin or rendering Markd
 - `formats`, `options`, `features`, `diagram_modes`, `asset_modes`: currently supported capabilities; values are conservative and deterministic.
 - `loads_site_config`: false until configuration is explicitly supported in standalone rendering.
 - `external_url_audit`: false until authored and generated resource references are fully audited.
+- `site_only_features`: Markdown features that need other site posts or site configuration. Standalone output renders their syntax as plain text instead of raw Markdown (see [PYTHON_RENDERER.md](PYTHON_RENDERER.md#feature-parity-with-the-site-build)). This is an additive field.
 
 The standalone renderer supports **native Go SVG Mermaid by default** (or explicit `client` mode) and client-mode Chart.js. Other Mermaid modes (`cli` and `chromium`) remain site-builder-only.
 

@@ -185,26 +185,38 @@ func (p *MDVideoPlugin) processPost(post *models.Post) error {
 		return nil
 	}
 
-	// Normalize raw video tags as well as Markdown image syntax converted below.
-	if strings.Contains(strings.ToLower(post.ArticleHTML), "<video") {
-		post.ArticleHTML = videoBlockRegex.ReplaceAllStringFunc(post.ArticleHTML, func(block string) string {
-			tag := videoTagRegex.FindString(block)
-			if tag == "" {
-				return block
-			}
-			normalized := p.normalizeVideoTag(post, tag, block)
-			return strings.Replace(block, tag, normalized, 1)
-		})
-	}
-
+	p.normalizeVideoTags(post)
 	if !strings.Contains(post.ArticleHTML, "<img") {
 		return nil
 	}
 
 	// Replace Dropper-hosted STL images before checking for video extensions.
 	post.ArticleHTML = replaceDropperSTLImages(post.ArticleHTML)
+	p.replaceVideoImages(post)
+	return nil
+}
 
-	// Replace img tags that have video extensions
+// normalizeVideoTags applies the video defaults to raw <video> elements.
+func (p *MDVideoPlugin) normalizeVideoTags(post *models.Post) {
+	if !strings.Contains(strings.ToLower(post.ArticleHTML), "<video") {
+		return
+	}
+	post.ArticleHTML = videoBlockRegex.ReplaceAllStringFunc(post.ArticleHTML, func(block string) string {
+		tag := videoTagRegex.FindString(block)
+		if tag == "" {
+			return block
+		}
+		normalized := p.normalizeVideoTag(post, tag, block)
+		return strings.Replace(block, tag, normalized, 1)
+	})
+}
+
+// replaceVideoImages converts images with video file extensions into <video>
+// elements. STL model images are handled separately by replaceDropperSTLImages.
+func (p *MDVideoPlugin) replaceVideoImages(post *models.Post) {
+	if !strings.Contains(post.ArticleHTML, "<img") {
+		return
+	}
 	result := imgTagRegex.ReplaceAllStringFunc(post.ArticleHTML, func(match string) string {
 		// Extract src attribute
 		srcMatch := srcAttrRegex.FindStringSubmatch(match)
@@ -230,7 +242,6 @@ func (p *MDVideoPlugin) processPost(post *models.Post) error {
 	})
 
 	post.ArticleHTML = result
-	return nil
 }
 
 // replaceDropperSTLImages turns trusted Dropper STL images into lightweight

@@ -45,7 +45,7 @@ Read only the files the task needs. Paths are relative to this skill.
 | --- | --- |
 | `topics/visualize-session.md` | "visualize this session", "visualize this", or "make a visual post": create, serve, and open. A source-only or single-file request skips the preview. |
 | `topics/visual-authoring.md` | Any visual, diagram, dashboard, scorecard, roadmap, or "make it scannable" request. Read it **before** `topics/rich-markdown.md`: it says which primitives to compose and how to pace them. |
-| `topics/rich-markdown.md` | Syntax for icons, cards, feature rows, tabs, metrics, searchable tables, checklists, and terminal transcripts. |
+| `topics/rich-markdown.md` | Syntax for icons, cards, feature rows, tabs, metrics, searchable tables, checklists, callouts (`!!!` admonitions and `> [!NOTE]` alerts), and terminal transcripts. |
 | `topics/chart-authoring.md` | Numbers to plot: bar, line, area, stacked, doughnut, scatter, or time series. Author real `chartjs` JSON with the no-JS table fallback. |
 | `topics/roads.md` | Timelines, roadmaps, step paths, or branch histories in a post. |
 | `topics/analytics-storytelling.md` | Analytics pages and data stories built from the site's own content. |
@@ -54,7 +54,7 @@ Read only the files the task needs. Paths are relative to this skill.
 | `examples/evidence-led-history.md` | A sourced, multi-period project history that separates verified outcomes from ongoing work. |
 | `topics/kubernetes-labs.md` | Experimental `k8s-*` teaching-lab fences only. |
 | `topics/stl-models.md` | Embedding a 3D STL model from a Dropper host. |
-| `topics/standalone-rendering.md` | Rendering Markata Markdown outside a site build: `markata-go render`, Python wheels, the Go workbench, WASM. |
+| `topics/standalone-rendering.md` | Rendering Markata Markdown outside a site build: `markata-go render`, Python wheels, the Go workbench, WASM, and which features are site-only. |
 | `topics/writing-frontmatter.md` | Creating posts or editing frontmatter. |
 | `topics/first-setup.md` | A new site or a first-time, bring-your-own-agent setup. `markata-go --skill` prints the same guide. |
 | `topics/configuration.md` | Reading, changing, or debugging config. |

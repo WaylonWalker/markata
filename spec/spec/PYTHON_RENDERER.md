@@ -11,8 +11,41 @@ the rich output an HTML sanitizer; applications must sanitize untrusted content.
 
 Core theme styles are included, with conditional code/Chroma, admonition,
 Mermaid, road, sortable-table, and interactive-checklist assets. Mermaid and Chart.js use the existing render plugins.
-Only rendering plugins run: site-dependent wikilinks, embeds, image processing,
-and other build lifecycle features are outside this API. Any external browser dependencies must be explicitly listed in `external_urls`;
+
+### Feature parity with the site build
+
+Every site-build Markdown transform that needs no other post, site
+configuration, or network access MUST render the same markup in standalone
+output. Each one reports a result feature boolean, listed in
+`--capabilities`:
+
+| Syntax | Feature | Standalone output |
+| --- | --- | --- |
+| ` ```csv ` fence | `csv` | The site's `csv-table` table |
+| ` ```contribution-graph ` fence with `data` | `contribution_graph` | Native SVG only. Without `data`, or with a layout that needs Cal-Heatmap, an inline error. No script. |
+| `![alt](clip.mp4)` and raw `<video>` | `video` | The site's `md-video` element with `preload="none"` |
+| `![[file.png]]` attachment | (images/video) | A Markdown image with the authored relative path, with no `/static/` prefix |
+| `::: wa-qr` / `::: wa-qr-code` | `qr` | Inline SVG QR code (no Web Awesome runtime) |
+| `::: wa-details` | `details` | Native `<details>` |
+| `> [!NOTE]` and other alerts | `admonitions` | The admonition markup ([CONTENT.md](CONTENT.md#github-style-alerts)) |
+| YouTube URL alone in a paragraph | `youtube`, `embed_cards` | Offline link card, with no iframe |
+| `![embed](url)`, `[!embed](url)` | `embed_cards` | Offline link card (`External Link` and domain), with no Open Graph or oEmbed fetch |
+
+Network-dependent features MUST NOT fetch at render time or load remote
+content when the page opens. They render the site's metadata-failure
+fallback card, which links to the original URL.
+
+Features that need other posts or site configuration are listed in
+`site_only_features`. Their syntax MUST NOT appear raw in the output:
+`[[target|label]]` and `![[slug]]` render as
+`<span class="md-site-only" data-site-only="wikilink|internal_embed" data-target="…">label</span>`
+and set `site_only_fallbacks`. Hashtags, mentions, glossary terms, hover cards,
+link avatars, image zoom, Jinja Markdown, and the template table of contents
+render as their plain text. Syntax inside code, links, and scripts is never
+rewritten. A site plugin disabled through `Config.Extra` (`enabled = false`)
+is also skipped in standalone output.
+
+Image processing and other build lifecycle features are outside this API. Any external browser dependencies must be explicitly listed in `external_urls`;
 rendering never downloads assets. `--inline-assets` embeds bundled styles/scripts into the returned tag
 strings. Otherwise `--asset-base` supplies their serving prefix; content is still
 returned so applications can serve or cache assets. Generated script ordering

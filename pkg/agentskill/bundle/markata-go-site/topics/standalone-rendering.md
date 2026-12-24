@@ -25,6 +25,23 @@ and send one JSON request per line. Provide a unique `id`, `op: "render"`, and
 `options`. Read one JSON response per nonempty request line and stop with
 `op: "shutdown"`. This transport does not load a site workspace.
 
+### What renders outside a site build
+
+Standalone output matches the site build for pure Markdown transforms:
+`csv` and `contribution-graph` fences (the graph needs inline `data`),
+`![](clip.mp4)` video, `![[file.png]]` attachments (path kept as written),
+`::: wa-qr` (inline SVG) and `::: wa-details` (native `<details>`),
+`> [!NOTE]` alerts, admonitions, Mermaid, Chart.js, roads, and `md-*`
+containers. Rendering never uses the network: YouTube links and
+`![embed](url)` become offline link cards with the domain only.
+
+Wikilinks, `![[post]]` embeds, glossary terms, hashtags, mentions, hover
+cards, link avatars, image zoom, Jinja Markdown, and the table of contents need
+other posts or site configuration. They render as plain text, never raw syntax,
+and appear in `site_only_features` from `--capabilities`. When a document must
+also render through the Python wheel, prefer ordinary `[text](url)` links, and
+check `features["site_only_fallbacks"]` to find unresolved wikilinks.
+
 For application integrations, `markata.appearance()` provides the site's picker and
 asset catalog. Use `result.document(appearance=...)` for site article layout instead
 of copying templates or modifying rendered HTML. Standalone rendering includes

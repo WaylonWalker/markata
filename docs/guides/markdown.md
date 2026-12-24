@@ -77,7 +77,7 @@ Filter this table to jump to any Markdown feature:
 | Core & GFM | Headings, lists, links, images, tables, searchable tables, task lists, autolinks | [Basic Markdown](#basic-markdown) · [Extended Markdown (GFM)](#extended-markdown-gfm) |
 | Typography & Blocks | Smart quotes, definition lists, CJK line breaks, figures, blockquote attribution | [Smart Quotes](#smart-quotes-typographer) · [Definition Lists](#definition-lists) · [Figures](#figures) · [Blockquote Attribution](#blockquote-attribution) |
 | Code & Attributes | Syntax highlighting, copy controls, terminal transcripts, `{.class #id}` syntax | [Code Blocks](#code-blocks) · [Attribute Syntax](#attribute-syntax) |
-| Callouts & Links | `!!!`/`???` admonitions, marginal asides, `[[wikilinks]]`, hover cards | [Admonitions](#admonitions) · [Wikilinks](#wikilinks) · [Hover Cards](#hover-cards) |
+| Callouts & Links | `!!!`/`???` admonitions, `> [!NOTE]` alerts, marginal asides, `[[wikilinks]]`, hover cards | [Admonitions](#admonitions) · [Wikilinks](#wikilinks) · [Hover Cards](#hover-cards) |
 | Navigation & Notes | Automatic TOC, heading anchor IDs, footnotes & inline footnotes | [Table of Contents](#table-of-contents-1) · [Heading Anchors](#heading-anchors) · [Footnotes](#footnotes) |
 | Media | GLightbox zoom, per-image/post/site toggles, galleries, keyboard & touch | [Image Zoom / Lightbox](#image-zoom-lightbox) |
 
@@ -1751,6 +1751,64 @@ Use `???` for collapsed (closed by default) or `???+` for expanded (open by defa
   Click to collapse.</p>
 </details>
 ```
+
+### GitHub-style Alerts
+
+You can also write admonitions with the alert syntax that GitHub and most
+chat interfaces render. Markata turns them into the matching admonition, with
+the same styling:
+
+**Input:**
+
+```markdown
+> [!NOTE]
+> Useful information that users should know.
+
+> [!TIP]
+> Helpful advice for doing things better.
+
+> [!IMPORTANT]
+> Key information users need to know.
+
+> [!WARNING] Back up first
+> Urgent info that needs immediate attention.
+
+> [!CAUTION]
+> Advises about risks or negative outcomes.
+```
+
+**Live examples:**
+
+> [!NOTE]
+> Useful information that users should know.
+
+> [!WARNING] Back up first
+> Urgent info that needs immediate attention.
+
+**Output:**
+
+```html
+<div class="admonition note">
+  <p class="admonition-title">Note</p>
+  <p>Useful information that users should know.</p>
+</div>
+```
+
+Rules:
+
+- The five types are `NOTE`, `TIP`, `IMPORTANT`, `WARNING`, and `CAUTION`.
+  Upper or lower case both work.
+- The marker must be the first line of the quote. The default title is the
+  type name, for example `Note`.
+- Text after the marker replaces the title, as in Obsidian
+  (`> [!WARNING] Back up first`). GitHub ignores this text, so do not use it
+  if the file must also look correct on GitHub.
+- Lists, code blocks, and nested quotes inside the alert work as usual.
+- Other markers such as `> [!FOO]` stay normal blockquotes.
+- Alerts render the same way in `markata-go build`, `markata-go render`, and
+  the [Python renderer](python-renderer.md).
+
+Use `!!!` admonitions when you need other types, collapsible blocks, or asides.
 
 ### Nested Content in Admonitions
 

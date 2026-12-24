@@ -9,12 +9,21 @@
     "chartjs",
     "checklists",
     "code",
+    "contribution_graph",
+    "csv",
+    "details",
+    "embed_cards",
     "excalidraw",
     "figures",
+    "github_alerts",
     "kubernetes_labs",
     "mermaid",
+    "qr",
     "roads",
-    "tables"
+    "site_only_fallbacks",
+    "tables",
+    "video",
+    "youtube"
   ],
   "diagram_modes": {
     "chartjs": ["client"],
@@ -24,5 +33,17 @@
   "asset_modes": ["inline", "linked"],
   "loads_site_config": false,
   "external_url_audit": false,
-  "kubernetes_labs_modes": ["off", "static", "interactive"]
+  "kubernetes_labs_modes": ["off", "static", "interactive"],
+  "site_only_features": [
+    "glossary",
+    "hashtags",
+    "hover_cards",
+    "image_zoom",
+    "internal_embeds",
+    "jinja_md",
+    "link_avatars",
+    "mentions",
+    "toc",
+    "wikilinks"
+  ]
 }

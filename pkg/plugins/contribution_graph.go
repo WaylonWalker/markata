@@ -172,6 +172,11 @@ func (p *ContributionGraphPlugin) processPost(m *lifecycle.Manager, post *models
 
 		data := graphConfig["data"]
 		if data == nil {
+			if m == nil {
+				// Standalone rendering has no site posts to count.
+				return fmt.Sprintf(`<div class="%s contribution-graph-error"><p>Contribution Graph Error: %s</p></div>`,
+					html.EscapeString(p.config.ContainerClass), "add a \"data\" array; post activity is only available in a site build")
+			}
 			data = p.buildContributionData(m, optionsMap)
 		}
 

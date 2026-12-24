@@ -297,6 +297,10 @@ func (e *AdmonitionExtension) Extend(m goldmark.Markdown) {
 		parser.WithBlockParsers(
 			util.Prioritized(NewAdmonitionParser(), 100),
 		),
+		// GitHub-style alerts (> [!NOTE]) become admonitions with the same markup.
+		parser.WithASTTransformers(
+			util.Prioritized(&githubAlertTransformer{}, -80),
+		),
 	)
 	m.Renderer().AddOptions(
 		renderer.WithNodeRenderers(

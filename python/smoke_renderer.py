@@ -17,6 +17,19 @@ class AssetParser(HTMLParser):
 AssetParser().feed(result.head_html + result.body_end_html)
 assert '<style>' in result.head_html
 assert '<!doctype html>' in result.document()
+parity = render(
+    '> [!WARNING]\n> Careful.\n\n```csv\na,b\n1,2\n```\n\n![Demo](clip.mp4)\n\n'
+    '::: wa-qr {value="https://markata.dev"}\n:::\n\nSee [[some-post|Some post]].\n\n'
+    'https://youtu.be/dQw4w9WgXcQ',
+    inline_assets=True,
+)
+assert '<div class="admonition warning">' in parity.html
+assert parity.features['csv'] and parity.features['video'] and parity.features['qr']
+assert parity.features['youtube'] and parity.features['site_only_fallbacks']
+assert '[[' not in parity.html and '[!WARNING]' not in parity.html and '<iframe' not in parity.html
+assert parity.external_urls == ()
+AssetParser().feed(parity.head_html + parity.body_end_html)
+print('Site-parity Markdown transforms render offline through the wheel.')
 async_result = asyncio.run(render_async('# Async'))
 assert 'Async' in async_result.html
 print('Python sync/async renderer and inline browser dependencies verified.')

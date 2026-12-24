@@ -55,6 +55,25 @@ the post.
    it; custom `preserve` lists replace the defaults. Verify the *published*
    code.css still has `.md-code-copy` and `.md-code-enhanced` positioning.
 
+## Callouts and alerts
+
+For a note, tip, or warning, either syntax renders the same styled admonition:
+
+```markdown
+> [!WARNING]
+> Back up the database first.
+
+!!! warning "Back up first"
+    Back up the database first.
+```
+
+The GitHub alert form (`NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`) also
+reads correctly on GitHub and in chat interfaces, so prefer it in files that
+are read outside Markata. Use `!!!` for other types (`danger`, `example`,
+`abstract`, ...), `???` for collapsible blocks, and `!!! aside` for margin notes.
+Text after the alert marker (`> [!TIP] Title`) sets a custom title in Markata,
+but GitHub does not show it.
+
 ## Native Markdown tabs
 
 For install alternatives and code examples in different languages, prefer

@@ -20,7 +20,7 @@ Render Markata Markdown directly from **Python and FastAPI** using the bundled G
 
 | Area | Topics covered | Jump to |
 |---|---|---|
-| Python & FastAPI API | Fragments and signals, serving assets separately, scope and trusted content | [Fragments and signals](#fragments-and-signals) · [Serve assets separately](#serve-assets-separately) · [Scope and trusted content](#scope-and-trusted-content) |
+| Python & FastAPI API | Fragments and signals, serving assets separately, scope and trusted content | [Fragments and signals](#fragments-and-signals) · [Serve assets separately](#serve-assets-separately) · [Scope and trusted content](#scope-and-trusted-content) · [Site-only features](#site-only-features) |
 | Protocol & Assets | CLI protocol, appearance controls, installation size and offline icons | [CLI protocol](#cli-protocol) · [Reuse the site's appearance controls](#reuse-the-sites-appearance-controls) · [Installation size and offline icons](#installation-size-and-offline-icons) |
 
 :::
@@ -245,10 +245,57 @@ CORS, so inline modules may be simpler. The host's own Go/WASM worker needs its
 separate worker/WASM CSP policy. These are lab requirements, not a guarantee
 about unrelated authored links, images, or other rendering features.
 
+### What renders the same as a site build
+
 Supported: Markata's Markdown extensions, syntax highlighting, containers,
-admonitions, Mermaid, Chart.js, roads, sortable tables, and opt-in checklists. Rendering does not run a site build;
-site-dependent link resolution, embeds, image transforms, and other lifecycle
-plugins are outside this API.
+admonitions and [GitHub-style alerts](markdown.md#github-style-alerts), Mermaid,
+Chart.js, roads, sortable tables, and opt-in checklists. These site-build
+transforms also render the same way, with no extra CSS or JavaScript assets:
+
+::: md-table
+
+| Markdown | `features` key | Standalone output |
+|---|---|---|
+| ` ```csv ` fence | `csv` | A styled `csv-table` table |
+| ` ```contribution-graph ` fence | `contribution_graph` | Native SVG heatmap. You must supply `data`. |
+| `![Demo](clip.mp4)` | `video` | `<video controls preload="none">`. It loads only when the reader presses play. |
+| `![[images/diagram.png]]` | (image) | An image with the path as written, with no `/static/` prefix |
+| `::: wa-qr {value="https://…"}` | `qr` | An inline SVG QR code, with no Web Awesome runtime |
+| `::: wa-details {summary="…"}` | `details` | A native `<details>` element |
+| `https://youtu.be/…` alone in a paragraph | `youtube` | An offline link card, with no iframe |
+| `![embed](https://…)` | `embed_cards` | An offline link card that shows the domain |
+
+:::
+
+Standalone rendering never uses the network. Link cards show the domain, not
+the page title, because the renderer does not fetch Open Graph or oEmbed
+metadata. YouTube links show the same kind of card, so the page makes no
+request to YouTube until the reader follows the link.
+
+### Site-only features
+
+These features need other posts or the site configuration, so they work only
+in `markata-go build`. Standalone output shows them as readable text, never as
+raw syntax. `markata render --capabilities` lists them in `site_only_features`.
+
+::: md-table
+
+| Feature | Standalone output |
+|---|---|
+| Wikilinks `[[slug\|Label]]` | The label as plain text in `<span class="md-site-only" data-site-only="wikilink">` |
+| Post embeds `![[slug]]` | The label as plain text in `<span class="md-site-only" data-site-only="internal_embed">` |
+| Hashtags, `@mentions`, glossary terms | Plain text |
+| Hover cards, link avatars, image zoom | Ordinary links and images |
+| Jinja Markdown and the template table of contents | Not processed |
+
+:::
+
+`features["site_only_fallbacks"]` is true when a wikilink or post embed was
+shown as text. Use it to warn authors that links will not resolve. Syntax
+inside code is never changed. A site plugin that is disabled in a workspace
+configuration (for example `[markata-go.csv_fence] enabled = false`) is also
+skipped in standalone output. Rendering does not run a site build; image
+transforms and other lifecycle plugins are outside this API.
 
 Raw authored HTML is disabled by default. In that mode, container attribute
 blocks also drop event handlers, `style`, and script URLs (see

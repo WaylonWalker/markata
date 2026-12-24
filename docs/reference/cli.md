@@ -2730,8 +2730,10 @@ Host applications serve these assets and insert the controls in their own layout
 
 `markata render --capabilities` emits the standalone renderer's versioned JSON
 contract without reading stdin. Check its `features`, `diagram_modes`, and
-`asset_modes` before selecting an integration path. The report describes the
-standalone renderer, not site-build plugins or a selected workspace. Do not
+`asset_modes` before selecting an integration path. `site_only_features` lists
+syntax, such as wikilinks, that renders as plain text outside a site build. The
+report describes the standalone renderer, not site-build plugins or a selected
+workspace. Do not
 combine this flag with `--appearance` or `--workspace`.
 
 Use `markata render --stdio` for a long-running JSON Lines session. Send one
