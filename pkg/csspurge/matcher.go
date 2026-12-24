@@ -294,6 +294,10 @@ func DefaultPreservePatterns() []string {
 		// JavaScript-added classes
 		"js-*",
 
+		// theme-bootstrap.html adds html.js before first paint; core CSS uses
+		// it to reveal JavaScript-only controls without a layout shift.
+		"js",
+
 		// HTMX framework classes
 		"htmx-*",
 
@@ -397,6 +401,10 @@ func DefaultPreserveAttributes() []string {
 		"data-text-size",
 		"data-mode",
 		"data-color-scheme",
+
+		// scroll-regions.js marks scrollable code blocks and tables that it
+		// made keyboard focusable; core CSS draws their focus ring.
+		"data-markata-scroll-region",
 
 		// Road styles are selected by roads.js at runtime
 		"data-road",

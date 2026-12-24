@@ -364,7 +364,7 @@ Use `human_date` for visible HTML dates so cards, post bylines, archive views, a
 | `escape` | `{{ text\|escape }}` | HTML escape (default behavior) |
 | `plaintext` | `{{ html\|plaintext }}` | Convert HTML to clean plain text (entities decoded, tags stripped, links as footnotes) |
 | `summary` | `{{ post.content\|summary:300 }}` | One-line, HTML-escaped excerpt for cards: drops code blocks, tables, figures and scripts, strips tags, collapses whitespace, truncates with `…` (default 300 chars). Safe to embed in Markdown via `render_feed` because it never contains blank lines or raw HTML |
-| `pin_preview` | `{% with post\|pin_preview as preview %}{{ preview.image }} / {{ preview.commentary }}{% endwith %}` | Cover image and authored commentary from existing post fields and rendered embeds. Makes no metadata requests; see [Pins](./pins.md) for selection rules. |
+| `pin_preview` | `{% with post\|pin_preview as preview %}{{ preview.image }} / {{ preview.commentary }}{% endwith %}` | Cover image and authored commentary from existing post fields and rendered embeds. Makes no metadata requests; see [Pins](/docs/guides/pins/) for selection rules. |
 | `linebreaks` | `{{ text\|linebreaks }}` | Convert newlines to `<p>` and `<br>` |
 | `linebreaksbr` | `{{ text\|linebreaksbr }}` | Convert newlines to `<br>` |
 
@@ -463,6 +463,80 @@ Include parent block content with `{{ block.Super() }}` (capital `S` with parent
 <script src="/js/post.js"></script>
 {% endblock %}
 ```
+
+### Keep interactive components working in custom layouts
+
+A custom page or layout template that renders `{{ body }}` should include the
+shared content-assets partial in its `meta` block:
+
+```html
+{% block meta %}
+{{ block.Super() }}
+{% include "partials/content-assets.html" %}
+{% endblock %}
+```
+
+The partial adds each script only when the page body needs it: table sorting
+and the `md-table` search box, the "Load interactive 3D view" button for STL
+models, and Kubernetes lab assets. Every built-in layout (`post.html`, `docs`,
+`blog`, `landing`, and `bare`) uses it. Private (encrypted) posts always get
+the table and 3D model scripts, because their content is only visible after
+the browser decrypts it. The reveal.js `slides.html` template does not use the
+partial. Checklists, tabs, roads, and code controls load from `base.html`, so
+they work in any template that extends it.
+
+### SEO and social tags come from `base.html`
+
+Any template that extends `base.html` and renders one post gets the canonical
+link, Open Graph and Twitter tags, and JSON-LD from the `seo_meta` block. You
+do not need to copy them into a custom layout, and you should not: the tags
+would appear twice. The block uses `partials/seo-meta.html`.
+
+To write your own tags for a page type, override the block:
+
+```html
+{% block seo_meta %}
+<link rel="canonical" href="{{ config.url }}{{ post.href }}">
+<meta property="og:title" content="{{ post.title_text }}">
+{% endblock %}
+```
+
+Use `{% block seo_meta %}{% endblock %}` to emit none. Feed templates include
+`partials/feed-seo-meta.html`, which gives page 2 and later pages their own
+URL, a "Page N" title, and a matching JSON-LD `url`.
+
+#### Upgrading a template copied from an older `post.html`
+
+Before this change, `post.html` printed its own canonical link, Open Graph,
+Twitter and JSON-LD tags. If your site's `templates/` has a copy of that file,
+or a layout built from it, those tags now appear twice. The build warns about
+it:
+
+```text
+[templates] templates/post.html prints its own canonical link, and base.html now adds canonical, Open Graph, Twitter and JSON-LD tags too; ...
+```
+
+Fix it in one of two ways:
+
+1. Delete the copied tags from your template's `meta` block and let
+   `base.html` emit them. This is the recommended fix.
+2. Keep your own tags and turn off the shared ones in that template:
+
+   ```html
+   {% block seo_meta %}{% endblock %}
+   ```
+
+### Controls that need JavaScript
+
+Mark a button that does nothing without JavaScript with `data-requires-js`:
+
+```html
+<button type="button" class="copy-button" data-requires-js>Copy</button>
+```
+
+The theme hides it for visitors without JavaScript and when the page is
+printed. Visitors with JavaScript see it from the first frame, with no layout
+shift.
 
 ---
 
@@ -613,7 +687,7 @@ Feed templates render lists/archives of posts. They receive `feed`, `page`, and 
 
 For unsaved drafts in the Go editor, you can add
 `templates/editor/<resolved-html-template>` as a metadata fragment above the
-Markdown body. See [Template-aware draft preview](./editor-template-preview.md)
+Markdown body. See [Template-aware draft preview](/docs/guides/editor-template-preview/)
 for context, safety limits, and fallback rules.
 
 Override the default template for specific posts using the `template` frontmatter field.
@@ -1281,7 +1355,7 @@ Duplicate URLs reuse the same reference number. When link text is the same as th
 
 Configure `templates_dir`, theme overrides, and feed template bindings.
 
-[[configuration-guide|Configuration Guide]] · [[feeds-guide|Feeds Guide]]
+[[docs/guides/configuration|Configuration Guide]] · [[docs/guides/feeds|Feeds Guide]]
 
 ::::
 
@@ -1291,7 +1365,7 @@ Configure `templates_dir`, theme overrides, and feed template bindings.
 
 Pair templates with color palettes and explore the full pongo2 syntax reference.
 
-[[themes-and-styling|Themes Guide]] · [pongo2 Documentation](https://github.com/flosch/pongo2)
+[[docs/guides/themes|Themes Guide]] · [pongo2 Documentation](https://github.com/flosch/pongo2)
 
 ::::
 

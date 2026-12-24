@@ -34,7 +34,7 @@ python3 scripts/wasm-workbench.py --serve
 Open <http://127.0.0.1:8766/>. Go and Python 3 are build requirements.
 The browser downloads the Go runtime once. No Python package, Node build,
 CDN, or rendering API is required. Port 8765 remains available for the
-[FastAPI editor](fastapi-editor).
+[FastAPI editor](/docs/guides/fastapi-editor/).
 
 Write Markdown on the left and read its preview on the right. The editor
 supports Vim, Emacs, Sublime, and default keymaps. Use the appearance picker
@@ -74,7 +74,7 @@ The opaque-origin static preview loads linked modules through the host's CORS
 asset endpoint; the native Go workbench inlines the lab engine before the
 article module and keeps lab previews on its authoritative Go renderer.
 
-See the [end-to-end embedding example](python-renderer/#embed-an-experimental-kubernetes-lab)
+See the [end-to-end embedding example](/docs/guides/python-renderer/#embed-an-experimental-kubernetes-lab)
 for `asset_base`, mounting `data-markata-k8s-scope`, `dispose(root)`, notices,
 and CSP. Labs work with `connect-src 'none'`, without eval or blob URLs.
 Your Go worker's Worker/WebAssembly permissions remain a separate CSP concern.
@@ -193,6 +193,6 @@ See [shared editor features and runtime differences](/docs/guides/renderer-integ
 
 Select **Commands** or press **Ctrl+Shift+P** (**Cmd+Shift+P** on macOS).
 Search for special syntax, then press **Enter** to insert it at your selection.
-See the [command palette guide](editor-command-palette.md) for the catalog and keyboard controls.
+See the [command palette guide](/docs/guides/editor-command-palette/) for the catalog and keyboard controls.
 
 Open the workbench with `?example` to load a Markdown example and open the command palette.

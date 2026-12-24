@@ -39,4 +39,4 @@ and `<output>/.markata/diagnostics.json` report the executor as `legacy`.
 
 The serial DAG executor ran at the same speed as a normal build, and its
 parallel phase never landed. For faster builds, use `--fast` or
-`serve --incremental`. See [[cli-reference|CLI Reference]].
+`serve --incremental`. See [[docs/reference/cli|CLI Reference]].

@@ -430,11 +430,23 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   assert.equal(await evaluate(`${topologyViews}[0].querySelectorAll(".k8s-topology__pod-selection").length`), 0);
   assert.equal(await evaluate(`${topologyViews}[0].querySelectorAll(".k8s-topology__node").length`), 2);
   assert.equal(await evaluate(`${topologyViews}[0].querySelector(".k8s-topology__node-summary").textContent`), "2 of 3 simulated nodes are named in Pod snapshots.");
-  const mutedContrast = await evaluate(`(()=>{
-    const color = value => value.match(/[\\d.]+/g).map(Number).slice(0, 3).map(channel => {
-      channel /= 255;
-      return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
-    });
+  const mutedContrast = await evaluate(`(async()=>{
+    // Enabling a control starts a background-color transition; measure the
+    // settled colors, not an interpolated frame.
+    await Promise.all(document.getAnimations().filter(animation => animation instanceof CSSTransition).map(animation => animation.finished.catch(() => {})));
+    // Computed colors can be color(srgb ...), oklab(...) or rgb(...) depending
+    // on color-mix and transitions; resolve them to sRGB bytes via a canvas.
+    const context = document.createElement("canvas").getContext("2d", {willReadFrequently: true});
+    const color = value => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = "#000";
+      context.fillStyle = value;
+      context.fillRect(0, 0, 1, 1);
+      return Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3)).map(channel => {
+        channel /= 255;
+        return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+      });
+    };
     const luminance = value => { const [r,g,b] = color(value); return .2126*r + .7152*g + .0722*b; };
     const ratio = (foreground, background) => { const a=luminance(foreground), b=luminance(background); return (Math.max(a,b)+.05)/(Math.min(a,b)+.05); };
     const background = element => {

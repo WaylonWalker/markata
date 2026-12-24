@@ -5,7 +5,8 @@
 {% with cover_val|media_url:post.video as media_src %}
 <article class="card card-article h-entry{% if media_src %} has-cover{% endif %}">
 {% if media_src %}
-<a href="{{ post.href }}" class="card-cover u-url">
+{# The title link below names the post; the cover repeats it for pointer users only. #}
+<a href="{{ post.href }}" class="card-cover u-url" aria-hidden="true" tabindex="-1">
 {% if media_src|is_video %}{% set poster_candidate = post | poster_url:media_src %}<video class="card-cover-img u-video" muted loop playsinline preload="none" data-adaptive-preview width="220" height="160"{% if poster_candidate %} poster="{{ poster_candidate | with_size:"600" }}"{% endif %}>
 <source src="{{ media_src|with_size:"600" }}"{% with media_src|video_mime as mime %}{% if mime %} type="{{ mime }}"{% endif %}{% endwith %}>
 </video>

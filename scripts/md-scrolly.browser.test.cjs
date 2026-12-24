@@ -545,9 +545,12 @@ test('a scrolly removed from the page fires no more events', async () => {
 });
 
 // Sticky bands sit under the site header only when it really sticks. The
-// docs layout marks its header .site-header--sticky, but search.css (loaded
-// later in base.html) makes it position: relative, so it scrolls away.
-const siteCSS = names => names.map(read).join('\n');
+// docs layout marks its header .site-header--sticky. search.css (loaded later
+// in base.html) must not reset that position (#2437), but a site stylesheet
+// can still make the header scroll away, and then bands sit flush at the top.
+const siteCSS = (names, extra = '') => names.map(read).join('\n') + extra;
+const unstickHeader = '\n.site-header { position: relative; }';
+const allSiteCSS = ['css/variables.css', 'css/main.css', 'css/components.css', 'css/layouts.css', 'css/md-scrolly.css', 'css/search.css'];
 const docsPage = (styles, script) => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>${styles}</style></head><body><div class="layout layout--docs">
 <header class="site-header site-header--minimal site-header--sticky" style="height:64px"><a href="/">Docs</a></header>
@@ -556,16 +559,17 @@ const docsPage = (styles, script) => `<!doctype html><html><head><meta name="vie
 Band</h2><p>Lede.</p></div><div class="md-section-body">${filler('200vh')}</div></section>${filler('100vh')}
 </article></main></div>${script ? `<script>${js}</script>` : ''}</body></html>`;
 
-for (const [label, files, want] of [
-  ['docs layout, header scrolls away (search.css after layouts.css)', ['css/variables.css', 'css/main.css', 'css/components.css', 'css/layouts.css', 'css/md-scrolly.css', 'css/search.css'], 'flush'],
-  ['header really sticky (no search.css)', ['css/variables.css', 'css/main.css', 'css/components.css', 'css/layouts.css', 'css/md-scrolly.css'], 'under'],
+for (const [label, files, extra, want] of [
+  ['docs layout, header stays sticky (search.css after layouts.css)', allSiteCSS, '', 'under'],
+  ['header really sticky (no search.css)', ['css/variables.css', 'css/main.css', 'css/components.css', 'css/layouts.css', 'css/md-scrolly.css'], '', 'under'],
+  ['site stylesheet makes the header scroll away', allSiteCSS, unstickHeader, 'flush'],
 ]) {
   for (const viewport of [{width: 1280, height: 800}, {width: 390, height: 844}]) {
     test(`sticky band, ${label}, ${viewport.width}px`, async () => {
       const browser = await launch();
       try {
         const page = await browser.newPage({viewport});
-        await page.setContent(docsPage(siteCSS(files), true));
+        await page.setContent(docsPage(siteCSS(files, extra), true));
         await frames(page);
         const box = await page.evaluate(async () => {
           const section = document.getElementById('band-section');

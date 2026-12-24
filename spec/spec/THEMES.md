@@ -165,16 +165,64 @@ Built-in theme CSS MUST follow these rules:
 - Viewport-height sizing MUST use `svh` for `min-height` and `dvh` for
   `height`/`max-height`, each after a `vh` fallback, so mobile browser chrome
   does not hide the page bottom or overflow drawers.
-- `base.html` MUST keep a `<meta name="theme-color">` in sync with the rendered
-  page background, updating when `data-theme`, `data-palette`, or the root
-  class changes, when a stylesheet loads, and after a view-transition
-  navigation.
+- `base.html` MUST render static browser chrome colors: one
+  `<meta name="theme-color" media="(prefers-color-scheme: light)">` and one
+  `media="(prefers-color-scheme: dark)"` tag from the effective light and dark
+  palettes' page background (`palette_light_background`,
+  `palette_dark_background`, published by `palette_css`; a rendering-contract
+  palette's projected background wins when that CSS is active), followed by an
+  unconditional tag for `fallback_mode`. `js/theme-color.js` MUST NOT read
+  computed styles while the page loads. When the page matches those tags (the
+  resolved mode equals the system scheme, or the fallback without one, and the
+  palette is the configured default) it does nothing. Otherwise it reads the
+  painted background once the browser is idle, and again in an animation frame
+  when `data-theme`, `data-palette`, or the root class changes, when a
+  stylesheet loads, and after a view-transition navigation.
+
+### First-paint stability and JavaScript-only controls
+
+- The theme bootstrap MUST add the `js` class to `<html>` before any
+  stylesheet. Controls that do nothing without JavaScript (the appearance
+  picker, copy-post menu, share copy buttons, keyboard-shortcuts trigger,
+  sidebar toggles and feed cycle buttons, the docs menu toggle, adaptive
+  loading, tag sort buttons) MUST carry `data-requires-js`. Core CSS hides
+  them for `html:not(.js)` and in print, together with code copy buttons.
+  CSS purge MUST preserve the `js` class, and `view-transitions.js` MUST keep
+  it (with `dark`) when it syncs `<html class>` to the next page.
+- A stylesheet loaded after first paint (`media="print"` swapped on load) MUST
+  NOT size or position anything visible at first paint. `search.css` holds only
+  the Pagefind result UI; the header, the closed search trigger and its
+  `#pagefind-search:empty` placeholder are styled in `components.css`. No
+  search rule may set `.site-header` `position`: layout classes own it, so
+  `site-header--sticky` sticks whether or not search is enabled (#2437).
+- `js/scroll-regions.js` (loaded when the page has code, a table, a diagram or
+  a feed) MUST give each `.post-content` or `.card-content` `pre`, `table` or
+  `.mermaid` that scrolls horizontally, and has no focusable descendant,
+  `tabindex="0"` and an accessible name: `role="region"` plus a unique
+  `aria-label` ("Code block N: <title> (<lang>)", "Diagram N", numbered in
+  page order, because region landmarks need distinct names) for blocks, and an
+  `aria-label` from
+  the caption or first header for tables, which keep their table role. It
+  marks what it changed with `data-markata-scroll-region` and undoes exactly
+  that when the element stops scrolling. Numbers are assigned once per scan in
+  page order, and blocks removed by a view-transition swap are unobserved. Elements that fit get no tab stop.
+  Focus is visible through `[data-markata-scroll-region]:focus-visible`.
+- Hover-card triggers (`[data-hover-title]`, `[data-hover-description]`),
+  wikilinks and `.glossary-term` links MUST show a 2px focus outline; a tint
+  alone is not a focus indicator.
+- Links in `.post-content` prose MUST be underlined (`:where(.post-content) a`
+  in the base layer) so they are distinguishable without color (WCAG 1.4.1,
+  #2434). Class-styled links keep their own decoration.
 
 ### Contrast Guarantees
 
 - Default theme text in compact UI surfaces such as home metadata, card metadata, and admonition titles MUST use text tokens that maintain WCAG 2.1 AA contrast at their rendered size.
 - Generic container classes such as `warning`, `note`, `info`, `success`, `error`, and `danger` MUST NOT override the palette-specific surface or foreground styles of `.admonition` elements that share those class names. Admonition body text and titles MUST maintain WCAG 2.1 AA contrast against their rendered palette surface.
 - Built-in palette regression tests MUST validate the default theme's concrete foreground/background combinations, not only abstract palette token pairs, so regressions in selector usage are caught across every shipped palette.
+- Every generated palette block MUST also define `--color-on-primary-dark` for the hover fill (`--color-primary-dark`), used by `.btn--primary:hover`. When `[theme.variables]` overrides `--color-primary` or `--color-primary-dark` with a hex color and does not set the matching `--color-on-*`, the override block MUST derive it the same way. Tests MUST check the rendered label against the painted fill for every shipped palette, at rest and on hover.
+- Every generated palette block MUST define `--color-on-primary`, the label color for text on a `--color-primary` fill. It is the palette background or text color with the higher contrast when that reaches 4.5:1, otherwise black or white, whichever contrasts more (`palettes.ReadableOn`). `.btn--primary` MUST use it instead of a fixed white, which measured 1.9:1 on light accents.
+- Muted text MUST NOT be faded with `opacity`. `--color-text-muted` is contrast-checked at full opacity; tag counts at 0.7 opacity measured 3.12:1 and sidebar labels and byline roles at 0.85 measured 4.0 to 4.1:1.
+- The pressed feed view switch button MUST keep its label at 4.5:1; its fill mixes 10% accent into `--color-background` (the color `--color-text` is checked against), with `--color-text` as the label color.
 
 ---
 
@@ -1058,8 +1106,8 @@ palettes/
 
 If no palette is specified in configuration:
 - **Default palette:** `default-light` is used
-- **Mode fallback:** If no explicit user preference is saved, markata-go uses `theme.fallback_mode` (default: `"dark"`)
-- **User preference wins:** Light mode is only used when the visitor explicitly selects light mode
+- **Mode order:** A stored visitor choice wins. Without one, the operating system preference (`prefers-color-scheme: light` or `dark`) applies. `theme.fallback_mode` (default: `"dark"`) is used only when neither is available
+- **Single-palette sites:** When the effective light and dark palettes are the same, the system preference is not consulted; the stored choice or `fallback_mode` decides, so `data-theme` always agrees with the palette
 
 ```toml
 [markata-go.theme]
@@ -1663,9 +1711,15 @@ A blocking inline script in `<head>`, before any stylesheet, reads
 `localStorage` (`color-mode`, `theme-palette-<mode>`, `theme-aesthetic`,
 `theme-fontpack`), resolves `seasonal` to today's palette, and sets `data-theme`, `data-palette`, `data-aesthetic`, and
 `data-fontpack` on `<html>` (recording the page's own pack in
-`window.__markataPageFontpack` first). Without a stored mode, the site's
-`fallback_mode` (default `dark`) is used; the OS preference is ignored so the
-site is dark by default. `color-scheme` follows `data-theme`. It falls
+`window.__markataPageFontpack` first). Without a stored mode, the script checks
+`matchMedia('(prefers-color-scheme: light)')`, then `(prefers-color-scheme:
+dark)`, and uses the site's `fallback_mode` (default `dark`) only when neither
+matches. It consults the system preference only when the effective light and
+dark palettes differ; a single-palette site uses `fallback_mode`. It resolves the mode before reading the per-mode palette pick, so a
+visitor never sees the other mode first. It exposes the check as
+`window.__markataSystemColorMode()`. Runtime scripts (`layout.js`,
+`palette-switcher.js`) MUST start from the resolved `data-theme` and MUST NOT
+store a mode the visitor did not choose. `color-scheme` follows `data-theme`. It falls
 back to the configured light/dark palettes (`window.__markataThemeDefaults`)
 when nothing is stored; the runtime discards stored palettes missing from the
 manifest and ignores legacy keys (`selected-palette`, `selected-family`,

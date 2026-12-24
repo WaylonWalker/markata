@@ -452,13 +452,13 @@ While config controls behavior, CSS controls visual appearance:
 }
 ```
 
-See [[view-transitions|View Transitions Guide]] for CSS customization examples.
+See [[docs/guides/view-transitions|View Transitions Guide]] for CSS customization examples.
 
 ## Related Documentation
 
-- [[view-transitions|View Transitions Guide]] - Main documentation
-- [[performance|Performance]] - Performance tips
-- [[configuration|Configuration]] - General markata-go configuration
+- [[docs/guides/view-transitions|View Transitions Guide]] - Main documentation
+- [[docs/guides/performance|Performance]] - Performance tips
+- [[docs/guides/configuration|Configuration]] - General markata-go configuration
 
 ## Example Configurations
 

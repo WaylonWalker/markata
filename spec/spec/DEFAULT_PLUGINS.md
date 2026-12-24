@@ -668,6 +668,21 @@ Section with text: [[other-post-slug#section-id|See this section]]
 3. If found: `<a href="{post.href}#{fragment}">{text or post.title}</a>` (fragment omitted if empty)
 4. If not found: Leave as `[[link]]` or wrap with broken-link class
 
+**Unresolved wikilinks:** an unresolved wikilink MUST NOT fail the build, and
+it MUST NOT be silent. Unless `wikilinks_warn_broken = false`, each unresolved
+wikilink MUST:
+
+- append `broken wikilink: [[slug]]` to the post's `wikilink_warnings`;
+- record one content diagnostic with code `broken-wikilink`, severity
+  `warning`, the source path, and the source line when known. The build
+  summary counts it under `Warnings` and prints it as
+  `Content warning: <path>:<line> broken-wikilink: <message>`.
+
+Wikilinks inside fenced code blocks are not resolved. Wikilink syntax inside
+any code (fenced blocks, including indented fences in admonitions and lists,
+and inline code spans) never warns, because code samples such as
+`` `[[markata-go.feeds]]` `` show the syntax literally.
+
 **Hook behavior:**
 
 This plugin runs after `render_markdown` due to late priority.
@@ -687,6 +702,44 @@ for post in core.filter("not skip"):
         config
     )
 ```
+
+---
+
+### `hashtag_tags`
+
+**Stage:** `transform` (late priority, after tags are final)
+
+**Purpose:** Turn a standalone `#tag` in prose into a link to `/tags/<slug>/`
+when `tag` is a known, public tag of a published post. Unknown tags stay plain
+text. The plugin does not change the post's own tags.
+
+**Configuration:**
+```toml
+[markata-go]
+hashtag_tags_css_class = "hashtag-tag"   # CSS class on generated links
+```
+
+**Matching:** a hashtag is `#` followed by a letter or digit, then letters,
+digits, `_` or `-`, ending on a letter or digit. It MUST start the line or
+follow a character that is not a word character, `#`, `&`, or `/`. So
+`a/#tag` (a URL path fragment) and `&#39;` (an entity) never match.
+
+**Protected regions:** the plugin MUST NOT rewrite a `#` inside:
+
+| Region | Example |
+| --- | --- |
+| Fenced code blocks (backtick or tilde fences, closed by a matching fence) | ```` ```\n#tag\n``` ```` |
+| Inline code spans of any backtick length | `` `#tag` `` |
+| Inline links and images: text, destination and title | `[see #tag](/docs/x/#tag)` |
+| Reference link definitions | `[ref]: /docs/x/#tag` |
+| Autolinks and raw URLs (`scheme://…`, `www.…`) | `<https://x.dev/#tag>`, `https://x.dev/#tag` |
+| HTML tags, including every attribute value | `<a href="#tag">` |
+| Content of raw HTML `a`, `code`, `pre`, `script`, `style`, `textarea` elements | `<code>#tag</code>` |
+| HTML comments | `<!-- #tag -->` |
+| Attribute blocks | `## Heading {#tag}` |
+
+A standalone hashtag in prose, list items, table cells, headings and
+blockquotes MUST still become a link.
 
 ---
 

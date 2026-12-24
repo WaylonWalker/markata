@@ -75,7 +75,7 @@ for each PUT: use the exact `version` returned by GET, then update that version
 from every successful write response. A missing token returns 428; a mismatched
 token returns 409 and does not replace newer disk content. POST file creation
 uses a separate creation path and does not require a previous version.
-See the [Go editor guide](./go-workbench/) and [Python editor guide](./fastapi-editor/).
+See the [Go editor guide](/docs/guides/go-workbench/) and [Python editor guide](/docs/guides/fastapi-editor/).
 
 ## Site defaults
 

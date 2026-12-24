@@ -115,6 +115,7 @@ func registerFilters() {
 		pongo2.ReplaceFilter("date", filterDate)
 
 		// String manipulation filters
+		pongo2.RegisterFilter("json_string", filterJSONString)
 		pongo2.RegisterFilter("slugify", filterSlugify)
 		pongo2.RegisterFilter("truncate", filterTruncate)
 		pongo2.RegisterFilter("truncatewords", filterTruncateWords)
@@ -248,6 +249,23 @@ func filterDateFormat(in, param *pongo2.Value) (*pongo2.Value, *pongo2.Error) {
 // FormatHumanDate formats a time value for visible HTML text.
 func FormatHumanDate(t time.Time) string {
 	return t.Format(HumanDateFormat)
+}
+
+// filterJSONString renders its input as a quoted JSON string for JSON-LD
+// and other inline <script> data. encoding/json escapes "<", ">", "&",
+// U+2028 and U+2029 as \u sequences, so the value cannot close the script
+// element, and leaves other characters (emoji, accents) as UTF-8. escapejs
+// is wrong here: it emits \uXXXX for each UTF-16 unit of non-ASCII text in a
+// form JSON parsers reject for astral characters such as emoji.
+//
+//	"name": {{ feed.title | json_string }}
+//	"name": {% filter json_string %}{{ title|safe }} – Page 2{% endfilter %}
+func filterJSONString(in, _ *pongo2.Value) (*pongo2.Value, *pongo2.Error) {
+	encoded, err := json.Marshal(in.String())
+	if err != nil {
+		return nil, &pongo2.Error{Sender: "filter:json_string", OrigError: err}
+	}
+	return pongo2.AsSafeValue(string(encoded)), nil
 }
 
 func filterHumanDate(in, _ *pongo2.Value) (*pongo2.Value, *pongo2.Error) {
