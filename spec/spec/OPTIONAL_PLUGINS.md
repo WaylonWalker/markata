@@ -435,6 +435,14 @@ charts, successful Chart.js initialization collapses the details element itself
 Legacy scripts are unchanged, including their ineffective attempt to collapse
 the wrapper div.
 
+Standalone rendering (`markata render`, Python, stdio) uses the same
+`data_display` values through its `chart_table` option: `open` is `"open"`,
+`closed` is `"collapsed"`, and the default `auto` uses the supplied site
+configuration's `data_display`, or `"collapsed"` when no site configuration is
+supplied. The site build default stays `"open"`; only configuration-free
+standalone renders default to a closed table. See
+[RENDERER_CONTRACT.md](RENDERER_CONTRACT.md#implemented-chart-data-disclosure-option).
+
 **Output:**
 
 ```html

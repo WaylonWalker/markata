@@ -1,5 +1,6 @@
 """Tests for FastAPI-owned persistent rendering without requiring a Go build."""
 import asyncio
+import json
 import os
 import sys
 import unittest
@@ -24,6 +25,16 @@ for line in sys.stdin:
     if operation == "capabilities":
         response = {"id": request["id"], "ok": True,
                     "capabilities": {"schema_version": 1}}
+    elif operation == "assets":
+        response = {"id": request["id"], "ok": True,
+                    "result": {"schema_version": 1, "html": "",
+                               "features": {name: True for name in request["features"]},
+                               "assets": [], "external_urls": [],
+                               "head_html": json.dumps(request["options"]),
+                               "body_end_html": ",".join(request["features"])}}
+        if "sparkles" in request["features"]:
+            response = {"id": request["id"], "ok": False,
+                        "error": {"code": "unknown_feature", "message": "valid features: chartjs"}}
     elif operation == "render":
         source = request["source"]
         if source == "CRASH":
@@ -36,6 +47,8 @@ for line in sys.stdin:
         else:
             if source == "OPTIONS":
                 source = request["options"]["kubernetes_labs"]
+            if source == "CHART_TABLE":
+                source = request["options"]["chart_table"]
             response = {"id": request["id"], "ok": True,
                         "result": {"schema_version": 1,
                                    "html": f"<p>{os.getpid()}:{source}</p>",
@@ -63,6 +76,32 @@ class PoolTest(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(ValueError, "kubernetes_labs"):
                     await renderer.render("OPTIONS", kubernetes_labs=mode)
             self.assertIn(":off</p>", (await renderer.render("OPTIONS")).html)
+
+    async def test_chart_table_option(self):
+        async with pool() as renderer:
+            for mode in ("auto", "open", "closed"):
+                result = await renderer.render("CHART_TABLE", chart_table=mode)
+                self.assertIn(":" + mode + "</p>", result.html)
+            self.assertIn(":auto</p>", (await renderer.render("CHART_TABLE")).html)
+            for mode in ("", "collapsed", None):
+                with self.assertRaisesRegex(ValueError, "chart_table"):
+                    await renderer.render("CHART_TABLE", chart_table=mode)
+
+    async def test_assets_operation(self):
+        async with pool() as renderer:
+            result = await renderer.assets(["chartjs", "mermaid"], inline=True,
+                                           asset_base="/md", mermaid_mode="client")
+            self.assertEqual(result.html, "")
+            self.assertEqual(result.body_end_html, "chartjs,mermaid")
+            self.assertEqual(json.loads(result.head_html), {
+                "inline_assets": True, "asset_base": "/md",
+                "mermaid_mode": "client", "kubernetes_labs": "off"})
+            with self.assertRaisesRegex(RenderError, "unknown_feature.*valid features"):
+                await renderer.assets(["sparkles"])
+            with self.assertRaises(TypeError):
+                await renderer.assets("chartjs")
+            # The worker survives an asset error.
+            self.assertEqual((await renderer.assets()).body_end_html, "")
 
     async def test_reuses_warm_process(self):
         async with pool() as renderer:
@@ -135,6 +174,25 @@ class PoolTest(unittest.IsolatedAsyncioTestCase):
                    {"command": []}]:
             with self.assertRaises(ValueError):
                 RendererPool(**kw)
+
+
+@unittest.skipUnless(os.environ.get("MARKATA_TEST_RENDERER"), "set MARKATA_TEST_RENDERER to a built markata-go binary")
+class RealPoolContractTest(unittest.IsolatedAsyncioTestCase):
+    async def test_assets_equal_render_assets_over_stdio(self):
+        chart = '```chartjs\n{"type":"bar","data":{"labels":["A"],"datasets":[{"data":[1]}]}}\n```\n'
+        source = "!!! note\n    Hi\n\n" + chart + "\n```mermaid\nflowchart TD\n A-->B\n```\n"
+        command = [os.environ["MARKATA_TEST_RENDERER"], "render", "--stdio"]
+        async with RendererPool(workers=1, command=command) as renderer:
+            page = await renderer.render(source, mermaid_mode="client")
+            self.assertIn('<details class="chartjs-data">', page.html)
+            opened = await renderer.render(source, mermaid_mode="client", chart_table="open")
+            self.assertIn('<details class="chartjs-data" open>', opened.html)
+            features = [name for name, on in page.features.items() if on]
+            query = await renderer.assets(features, mermaid_mode="client")
+            expected = tuple(a for a in page.assets if not a["id"].startswith("generated-"))
+            self.assertEqual(query.assets, expected)
+            with self.assertRaisesRegex(RenderError, "unknown_feature"):
+                await renderer.assets(["sparkles"])
 
 
 if __name__ == "__main__":

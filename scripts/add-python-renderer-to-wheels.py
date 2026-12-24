@@ -38,7 +38,7 @@ def add_renderer(wheel: Path) -> None:
                 ):
                     continue
                 if item.filename == "markata/__init__.py":
-                    imports = b"from .rendering import Appearance, appearance, RenderError, RenderResult, render, render_async, workspace_files"
+                    imports = b"from .rendering import Appearance, appearance, assets, RenderError, RenderResult, render, render_async, workspace_files"
                     if imports not in content:
                         content += b"\n" + imports + b"\n"
                     if b"from .pool import RendererPool" not in content:

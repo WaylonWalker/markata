@@ -29,6 +29,9 @@ type StandaloneOptions struct {
 	MermaidMode string
 	// KubernetesLabs selects "off" (default), "static", or experimental "interactive".
 	KubernetesLabs string
+	// ChartTable sets the initial state of chart data fallbacks: "auto"
+	// (default; the site config's chartjs data_display, else closed), "open", or "closed".
+	ChartTable string
 	// OmitAssetContent keeps bundled assets linked and omits their bytes.
 	// Browser hosts must export and serve the native presentation bundle.
 	OmitAssetContent bool
@@ -119,9 +122,12 @@ func NewStandaloneRenderer(options StandaloneOptions) *StandaloneRenderer {
 // Render renders one independent document with fresh IDs and feature signals.
 func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, error) {
 	p, options := renderer.parser, renderer.options
-	if options.KubernetesLabs != "" && options.KubernetesLabs != labModeOff &&
-		options.KubernetesLabs != labModeStatic && options.KubernetesLabs != labModeInteractive {
-		return nil, fmt.Errorf("unsupported standalone Kubernetes labs mode %q", options.KubernetesLabs)
+	if err := validateStandaloneKubernetesLabs(options.KubernetesLabs); err != nil {
+		return nil, err
+	}
+	chartDisplay, err := standaloneChartDataDisplay(options)
+	if err != nil {
+		return nil, err
 	}
 	post := &models.Post{Content: source, Extra: map[string]interface{}{}}
 	article, err := p.renderArticleHTML(source)
@@ -142,7 +148,7 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 		post.ArticleHTML = replaceModelImages(post.ArticleHTML, modelOptions)
 	}
 	r := &StandaloneResult{omitAssetContent: options.OmitAssetContent, inlineAssets: options.InlineAssets, SchemaVersion: StandaloneSchemaVersion, Features: map[string]bool{featureFenceMermaid: false, featureFenceChartJS: false, excalidrawName: false, standaloneFeatureSTLModel: false}, Assets: []RenderAsset{}, ExternalURLs: []string{}}
-	if err := r.renderDiagrams(post, options); err != nil {
+	if err := r.renderDiagrams(post, options, chartDisplay); err != nil {
 		return nil, err
 	}
 	r.Features["kubernetes_labs"], r.Features["kubernetes_labs_error"] = false, false
@@ -155,7 +161,7 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 	post.Extra = map[string]interface{}{}
 	p.detectCSSRequirements(post)
 	r.HTML = expandStandaloneIcons(post.ArticleHTML)
-	r.Features[standaloneFeatureSTLModel] = strings.Contains(r.HTML, `data-markata-stl-model`)
+	r.Features[standaloneFeatureSTLModel] = len(standaloneModelAssets(r.HTML)) > 0
 	r.detectEnhancements()
 	for signal, feature := range map[string]string{
 		"needs_code_css": standaloneFeatureCode, "needs_admonitions_css": standaloneFeatureAdmonitions,
@@ -170,11 +176,23 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 	if labHTML != "" {
 		r.HTML = labHTML
 	}
-	if r.Features["kubernetes_labs"] && options.KubernetesLabs == labModeInteractive {
-		if err := r.addLabAssets(options); err != nil {
-			return nil, err
-		}
+	if err := r.addLabFeatureAssets(options); err != nil {
+		return nil, err
 	}
+	r.writeTags(options)
+	return r, nil
+}
+
+// addLabFeatureAssets adds the interactive lab runtime when the lab feature is on.
+func (r *StandaloneResult) addLabFeatureAssets(options StandaloneOptions) error {
+	if r.Features["kubernetes_labs"] && options.KubernetesLabs == labModeInteractive {
+		return r.addLabAssets(options)
+	}
+	return nil
+}
+
+// writeTags renders the ordered asset manifest into head and body-end tags.
+func (r *StandaloneResult) writeTags(options StandaloneOptions) {
 	for _, asset := range r.Assets {
 		tag := asset.tag(options)
 		if asset.Placement == "head" {
@@ -183,16 +201,17 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 			r.BodyEndHTML += tag + "\n"
 		}
 	}
-	return r, nil
 }
 
-func (r *StandaloneResult) renderDiagrams(post *models.Post, options StandaloneOptions) error {
-	if err := r.renderExcalidraw(post, options); err != nil {
-		return fmt.Errorf("render excalidraw: %w", err)
+func validateStandaloneKubernetesLabs(mode string) error {
+	if mode != "" && mode != labModeOff && mode != labModeStatic && mode != labModeInteractive {
+		return fmt.Errorf("unsupported standalone Kubernetes labs mode %q", mode)
 	}
-	mermaid := NewMermaidPlugin()
-	mermaid.config.Lightbox = false
-	mermaid.escapeClientSource = true
+	return nil
+}
+
+// standaloneMermaidMode resolves the explicit, configured, or build-default Mermaid mode.
+func standaloneMermaidMode(options StandaloneOptions) (string, error) {
 	mode := options.MermaidMode
 	if mode == "" && options.Config != nil && options.Config.Extra != nil {
 		switch raw := options.Config.Extra["mermaid"].(type) {
@@ -216,7 +235,21 @@ func (r *StandaloneResult) renderDiagrams(post *models.Post, options StandaloneO
 		}
 	}
 	if mode != mermaidModeClient && mode != mermaidModeGo {
-		return fmt.Errorf("unsupported standalone Mermaid mode %q", mode)
+		return "", fmt.Errorf("unsupported standalone Mermaid mode %q", mode)
+	}
+	return mode, nil
+}
+
+func (r *StandaloneResult) renderDiagrams(post *models.Post, options StandaloneOptions, chartDisplay string) error {
+	if err := r.renderExcalidraw(post, options); err != nil {
+		return fmt.Errorf("render excalidraw: %w", err)
+	}
+	mermaid := NewMermaidPlugin()
+	mermaid.config.Lightbox = false
+	mermaid.escapeClientSource = true
+	mode, err := standaloneMermaidMode(options)
+	if err != nil {
+		return err
 	}
 	mermaid.config.Mode = mode
 	if mode == mermaidModeGo {
@@ -246,12 +279,13 @@ func (r *StandaloneResult) renderDiagrams(post *models.Post, options StandaloneO
 	}
 	if mermaidScript != "" {
 		r.Features["mermaid"] = true
-		if err := r.addBundled("assets/vendor/mermaid/mermaid.min.js", standaloneScriptKind, "body_end"); err != nil {
+		if err := r.addBundled(standaloneMermaidLibrary, standaloneScriptKind, "body_end"); err != nil {
 			return err
 		}
 		r.collectScripts(mermaidScript)
 	}
 	chart := NewChartJSPlugin()
+	chart.config.DataDisplay = chartDisplay
 	chart.scriptCollector = func(fragment string) { r.collectScripts(fragment) }
 	if err := chart.processPost(post); err != nil {
 		return fmt.Errorf("render chartjs: %w", err)
@@ -356,12 +390,12 @@ func (r *StandaloneResult) addPresentationAssets() error {
 			}
 		}
 	}
-	if modelAssets := standaloneModelAssets(r.HTML); len(modelAssets) > 0 {
+	if r.Features[standaloneFeatureSTLModel] {
 		kind := "resource"
 		if r.inlineAssets {
 			kind = standaloneScriptKind
 		}
-		for _, name := range modelAssets {
+		for _, name := range standaloneSTLModelAssets() {
 			if err := r.addBundled(name, kind, "body_end"); err != nil {
 				return err
 			}
@@ -378,18 +412,17 @@ func (r *StandaloneResult) addPresentationAssets() error {
 // Preserve the legacy STL feature and markup for older standalone consumers.
 // Adapter paths are constants, never derived from authored format attributes.
 func standaloneModelAssets(articleHTML string) []string {
-	const vendor = "assets/vendor/three-r128/"
-	assets := []string{}
 	if strings.Contains(articleHTML, `data-markata-stl-model`) ||
 		(strings.Contains(articleHTML, `data-markata-model`) && strings.Contains(articleHTML, `data-model-format="stl"`)) {
-		assets = append(assets, vendor+"STLLoader.js")
+		return standaloneSTLModelAssets()
 	}
-	if len(assets) == 0 {
-		return nil
-	}
-	shared := make([]string, 0, 3+len(assets))
-	shared = append(shared, vendor+"three.min.js", vendor+"OrbitControls.js", vendor+"BufferGeometryUtils.js")
-	return append(shared, assets...)
+	return nil
+}
+
+// standaloneSTLModelAssets lists the shared Three.js runtime and the STL adapter.
+func standaloneSTLModelAssets() []string {
+	const vendor = "assets/vendor/three-r128/"
+	return []string{vendor + "three.min.js", vendor + "OrbitControls.js", vendor + "BufferGeometryUtils.js", vendor + "STLLoader.js"}
 }
 
 func (r *StandaloneResult) addBundled(name, kind, placement string) error {

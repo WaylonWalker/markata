@@ -9,6 +9,7 @@ import hashlib
 import os
 import stat
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from html import escape
 from pathlib import Path
@@ -270,24 +271,53 @@ def _validate_kubernetes_labs(mode: str) -> None:
         raise ValueError("kubernetes_labs must be off, static, or interactive")
 
 
+def _validate_chart_table(mode: str) -> None:
+    if mode not in ("auto", "open", "closed"):
+        raise ValueError("chart_table must be auto, open, or closed")
+
+
+def _feature_names(features: Iterable[str]) -> list[str]:
+    if isinstance(features, (str, bytes)):
+        raise TypeError("features must be an iterable of feature names, not a single string")
+    names = list(features)
+    for name in names:
+        if not isinstance(name, str):
+            raise TypeError("feature names must be strings")
+        if "," in name:
+            raise ValueError(f"feature names cannot contain commas: {name!r}")
+    return names
+
+
+def _render_command(inline_assets: bool, asset_base: str, unsafe: bool, mermaid_mode: str,
+                    kubernetes_labs: str, chart_table: str, workspace: str | None) -> list[str]:
+    if mermaid_mode not in ("client", "go"):
+        raise ValueError("mermaid_mode must be client or go")
+    _validate_kubernetes_labs(kubernetes_labs)
+    _validate_chart_table(chart_table)
+    command = _command(inline_assets, asset_base, unsafe)
+    command += ["--mermaid-mode", mermaid_mode]
+    command += ["--kubernetes-labs", kubernetes_labs]
+    command += ["--chart-table", chart_table]
+    if workspace is not None:
+        command += ['--workspace', str(workspace)]
+    return command
+
+
 def render(markdown: str, *, inline_assets: bool = False,
            asset_base: str = "/markata-assets", unsafe: bool = False,
            mermaid_mode: str = "go", kubernetes_labs: str = "off",
+           chart_table: str = "auto",
            timeout: float = 30, workspace: str | None = None) -> RenderResult:
     """Render using one bundled Go process; input is passed over stdin, never a shell.
 
     For a standalone response, use inline_assets=True and result.document().
     Otherwise serve bundled asset contents from result.assets below asset_base.
+    chart_table sets each chart data table's initial state: "auto" (the
+    workspace's chartjs data_display, else closed), "open", or "closed".
     Rich Markdown output is not an HTML sanitizer. Sanitize untrusted input/output.
     """
-    if mermaid_mode not in ("client", "go"):
-        raise ValueError("mermaid_mode must be client or go")
-    _validate_kubernetes_labs(kubernetes_labs)
-    command = _command(inline_assets, asset_base, unsafe)
-    command += ["--mermaid-mode", mermaid_mode]
-    command += ["--kubernetes-labs", kubernetes_labs]
-    if workspace is not None:
-        command += ['--workspace', str(workspace)]
+    command = _render_command(inline_assets, asset_base, unsafe, mermaid_mode,
+                              kubernetes_labs, chart_table, workspace)
     try:
         process = subprocess.run(command, input=markdown.encode("utf-8"),
                                  capture_output=True, timeout=timeout, check=False)
@@ -299,16 +329,11 @@ def render(markdown: str, *, inline_assets: bool = False,
 async def render_async(markdown: str, *, inline_assets: bool = False,
                        asset_base: str = "/markata-assets", unsafe: bool = False,
                        mermaid_mode: str = "go", kubernetes_labs: str = "off",
+                       chart_table: str = "auto",
                        timeout: float = 30, workspace: str | None = None) -> RenderResult:
     """Render without blocking an ASGI event loop; reap the process on cancellation."""
-    if mermaid_mode not in ("client", "go"):
-        raise ValueError("mermaid_mode must be client or go")
-    _validate_kubernetes_labs(kubernetes_labs)
-    command = _command(inline_assets, asset_base, unsafe)
-    command += ["--mermaid-mode", mermaid_mode]
-    command += ["--kubernetes-labs", kubernetes_labs]
-    if workspace is not None:
-        command += ['--workspace', str(workspace)]
+    command = _render_command(inline_assets, asset_base, unsafe, mermaid_mode,
+                              kubernetes_labs, chart_table, workspace)
     try:
         process = await asyncio.create_subprocess_exec(
             *command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
@@ -329,6 +354,36 @@ async def render_async(markdown: str, *, inline_assets: bool = False,
             raise RenderError(f"Markata render timed out after {timeout}s") from error
         raise
     return _result(stdout, stderr, process.returncode)
+
+
+def assets(features: Iterable[str] = (), *, inline: bool = False,
+           asset_base: str = "/markata-assets", mermaid_mode: str = "go",
+           kubernetes_labs: str = "off", timeout: float = 30,
+           workspace: str | None = None) -> RenderResult:
+    """Return the reusable CSS and JS for standalone features without rendering.
+
+    The result has an empty html. Its assets equal the assets of any render
+    whose true features are the same names, minus that render's per-document
+    generated-* initializer scripts. head_html and body_end_html are inline
+    tags when inline=True and links below asset_base otherwise. Unknown names
+    raise RenderError listing the valid names (see `markata render --capabilities`).
+    """
+    names = _feature_names(features)
+    if mermaid_mode not in ("client", "go"):
+        raise ValueError("mermaid_mode must be client or go")
+    _validate_kubernetes_labs(kubernetes_labs)
+    command = _command(inline, asset_base, False)
+    command += ["--assets-only", "--mermaid-mode", mermaid_mode, "--kubernetes-labs", kubernetes_labs]
+    if names:
+        command += ["--features", ",".join(names)]
+    if workspace is not None:
+        command += ['--workspace', str(workspace)]
+    try:
+        process = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
+                                 timeout=timeout, check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise RenderError(f"Markata asset query failed: {error}") from error
+    return _result(process.stdout, process.stderr, process.returncode)
 
 
 def workspace_files(root: str = ".", *, path: str | None = None, metadata: bool = True, timeout: float = 30) -> dict:

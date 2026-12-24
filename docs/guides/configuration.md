@@ -3313,6 +3313,11 @@ The summary stays usable without JavaScript. See
 [chart figures and fallbacks](markdown-chart-fallback.md) for titles, captions,
 and examples.
 
+The standalone renderer (`markata render`, the Python wheel) reads this setting
+when you pass a workspace. Without one, its tables start closed. Its
+`chart_table` option (`--chart-table`) overrides both; see the
+[Python renderer guide](python-renderer.md#chart-data-tables).
+
 ## Video loading preferences
 
 ```toml

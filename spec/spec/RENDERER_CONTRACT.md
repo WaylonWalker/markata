@@ -199,6 +199,48 @@ behavior, safe errors, CSP, and same-root preview replacement. This
 specification does not change current capability fixtures or user docs;
 those ship with the implementing slices.
 
+## Implemented: asset query
+
+```shell
+markata render --assets-only --features chartjs,mermaid --mermaid-mode client [--inline-assets] [--asset-base URL]
+```
+
+`--assets-only` returns the reusable assets for a feature set without reading
+stdin or rendering Markdown. Output is always one schema-v1 standalone result
+(`--json` is accepted and has no further effect): `html` is empty,
+`external_urls` is empty, `features` maps every capability feature to whether
+it was requested, and `assets`, `head_html` and `body_end_html` have their
+render meanings. The stdio transport exposes the same query as the `assets`
+operation.
+
+- `--features` is a comma-separated or repeated list. An empty list returns
+  the core theme styles that every render includes. `--features` without
+  `--assets-only` is an error.
+- Valid names are exactly the capability `features`. An unknown name fails
+  with a message that names it and lists every valid name, sorted.
+- `--asset-base`, `--inline-assets`, `--mermaid-mode`, `--kubernetes-labs`
+  and `--workspace` have their render meanings. `--appearance`,
+  `--capabilities` and `--stdio` cannot be combined with `--assets-only`.
+- Selection MUST use the same code as rendering. For every render result `r`
+  with the same options, the query for the features that are true in `r`
+  MUST equal `r.assets` without `generated-*` initializers, in the same order.
+  Initializers stay per document; hosts get them from each render.
+
+## Implemented: chart data disclosure option
+
+`--chart-table auto|open|closed` (stdio and Python `chart_table`) sets the
+initial `open` state of chart data fallbacks. The default is `auto`. A chart's
+own `data_display` key overrides it. `open` and `closed` equal the chartjs
+plugin's `data_display = "open"` and `"collapsed"`. `auto` follows the supplied
+site configuration (`[markata-go.chartjs] data_display`, default `"open"`), and
+is `closed` when no site configuration is supplied. This keeps workbench and
+`--workspace` previews identical to the site build, and gives configuration-
+free hosts a closed table. Invalid values fail the render before any output.
+
+Capability discovery advertises `chart_table` in `options`, the supported
+`chart_table_modes`, and the `tabs` and `stl_model` features, which the base
+renderer already signalled but did not list. These are additive.
+
 ## Compatibility and verification gates
 
 - Run the capability fixture and standalone render tests when changing capabilities or the result schema.

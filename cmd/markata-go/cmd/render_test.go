@@ -3,6 +3,8 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -157,5 +159,95 @@ func TestRenderCommand_StdioWorkspace(t *testing.T) {
 	}
 	if !response.OK || response.Result == nil || !strings.Contains(response.Result.HTML, "Configured") {
 		t.Fatalf("workspace stdio render failed: %s", out.String())
+	}
+}
+
+func TestRenderCommand_AssetsOnly(t *testing.T) {
+	cmd := newRenderCommand()
+	cmd.SetIn(strings.NewReader("stdin must not be read"))
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--assets-only", "--features", "chartjs,mermaid", "--mermaid-mode", "client", "--inline-assets"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var result plugins.StandaloneResult
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	want, err := plugins.StandaloneAssets([]string{"chartjs", "mermaid"},
+		plugins.StandaloneOptions{MermaidMode: "client", InlineAssets: true, AssetBase: "/markata-assets", KubernetesLabs: "off"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.HTML != "" || len(result.Assets) != len(want.Assets) || result.BodyEndHTML != want.BodyEndHTML ||
+		!result.Features["chartjs"] || !result.Features["mermaid"] || result.Features["code"] {
+		t.Fatalf("unexpected assets-only result: %s", out.String())
+	}
+}
+
+func TestRenderCommand_AssetsOnlyErrors(t *testing.T) {
+	for _, tt := range []struct {
+		flags []string
+		want  string
+	}{
+		{[]string{"--assets-only", "--features", "chartjs,sparkles"}, "valid features: admonitions, anchors, chartjs"},
+		{[]string{"--features", "chartjs"}, "--features requires --assets-only"},
+		{[]string{"--assets-only", "--capabilities"}, "cannot be combined"},
+		{[]string{"--stdio", "--assets-only"}, "per-request JSON options"},
+		{[]string{"--stdio", "--chart-table", "open"}, "per-request JSON options"},
+	} {
+		cmd := newRenderCommand()
+		cmd.SetIn(strings.NewReader(""))
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetArgs(tt.flags)
+		if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Fatalf("flags %v: expected %q, got %v", tt.flags, tt.want, err)
+		}
+	}
+}
+
+func TestRenderCommand_ChartTable(t *testing.T) {
+	chart := "```chartjs\n{\"type\":\"bar\",\"data\":{\"labels\":[\"A\"],\"datasets\":[{\"data\":[1]}]}}\n```\n"
+	configured := t.TempDir()
+	if err := os.WriteFile(filepath.Join(configured, "markata-go.toml"),
+		[]byte("[markata-go.chartjs]\ndata_display = \"open\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name  string
+		flags []string
+		open  bool
+	}{
+		{"default", nil, false},
+		{"auto", []string{"--chart-table", "auto"}, false},
+		{"open", []string{"--chart-table", "open"}, true},
+		{"closed", []string{"--chart-table", "closed"}, false},
+		{"workspace_auto", []string{"--workspace", configured}, true},
+		{"workspace_closed", []string{"--workspace", configured, "--chart-table", "closed"}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cmd := newRenderCommand()
+			cmd.SetIn(strings.NewReader(chart))
+			var out bytes.Buffer
+			cmd.SetOut(&out)
+			cmd.SetArgs(tt.flags)
+			if err := cmd.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(out.String(), `<details class="chartjs-data" open>`); got != tt.open {
+				t.Fatalf("open = %v, want %v: %s", got, tt.open, out.String())
+			}
+			if !strings.Contains(out.String(), `<details class="chartjs-data"`) {
+				t.Fatalf("missing chart data fallback: %s", out.String())
+			}
+		})
+	}
+	cmd := newRenderCommand()
+	cmd.SetIn(strings.NewReader(chart))
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetArgs([]string{"--chart-table", "sideways"})
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "chart table") {
+		t.Fatalf("expected chart table error, got %v", err)
 	}
 }

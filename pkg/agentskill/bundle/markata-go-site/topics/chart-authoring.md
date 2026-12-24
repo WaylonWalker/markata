@@ -59,6 +59,8 @@ strings. The title does not enter the TOC; no page-local JS/CSS is needed.
 Optional top-level `"data_display": "collapsed"`
 starts the accessible data disclosure collapsed, overriding the site
 `[markata-go.chartjs] data_display` setting (`"open"` by default).
+Standalone renders without a workspace start it closed; use
+`chart_table="open"|"closed"` (`--chart-table`) there instead of rewriting HTML.
 All three metadata keys are stripped before Chart.js initialization.
 Short horizontal bar figures (up to four labels, `options.indexAxis: "y"`)
 automatically use a compact canvas; other charts retain normal sizing.

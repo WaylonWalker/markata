@@ -2793,10 +2793,40 @@ contract without reading stdin. Check its `features`, `diagram_modes`, and
 standalone renderer, not site-build plugins or a selected workspace. Do not
 combine this flag with `--appearance` or `--workspace`.
 
+### Chart data tables
+
+`--chart-table auto|open|closed` sets whether each chart's data table starts
+open. The default `auto` uses `[markata-go.chartjs] data_display` from the
+`--workspace` configuration (open unless set), and starts closed when there is
+no workspace. A closed table keeps its "Chart data" summary, which readers can
+open with the keyboard without JavaScript. A chart's own `data_display` JSON
+key always wins.
+
+```bash
+markata-go render --chart-table open < report.md
+```
+
+### Asset query
+
+`--assets-only` returns the CSS and JavaScript for a list of features without
+reading stdin or rendering a document:
+
+```bash
+markata-go render --assets-only --features chartjs,mermaid --mermaid-mode client --inline-assets
+```
+
+The JSON has the `--json` result shape with an empty `html`. Its `assets`,
+`head_html` and `body_end_html` equal those of a render that uses the same
+features, without that render's per-document `generated-*` initializer
+scripts. Valid names are the `features` from `--capabilities`; an unknown name
+fails and lists the valid names. The Mermaid library is included only with
+`--mermaid-mode client`. `--features` without `--assets-only` is an error.
+
 Use `markata render --stdio` for a long-running JSON Lines session. Send one
 JSON request per line with `id`, `op`, and, for rendering, `source`. Each
 nonempty request receives one JSON response line. Use `op: "capabilities"` to
-inspect support and `op: "shutdown"` to stop the process. Set render options
+inspect support, `op: "assets"` with a `features` list for an asset query,
+and `op: "shutdown"` to stop the process. Set render options
 per request in `options`, including `"kubernetes_labs":"interactive"`;
 the command rejects other render mode flags with `--stdio` (a host may pin
 site configuration using `--workspace`). The three lab modes share the existing

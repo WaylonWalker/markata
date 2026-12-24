@@ -1,0 +1,273 @@
+package plugins
+
+import (
+	"errors"
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/WaylonWalker/markata/pkg/models"
+)
+
+const (
+	assetTestChart   = "```chartjs\n{\"type\":\"bar\",\"data\":{\"labels\":[\"A\",\"B\"],\"datasets\":[{\"label\":\"Votes\",\"data\":[1,2]}]}}\n```\n"
+	assetTestMermaid = "```mermaid\nflowchart TD\n A-->B\n```\n"
+	assetTestLab     = "```k8s-cluster\nname: demo\nfixture: selector-match\n```\n\n```k8s-view\ncluster: demo\n```\n"
+)
+
+// reusableAssets drops a render's per-document initializer scripts.
+func reusableAssets(assets []RenderAsset) []RenderAsset {
+	out := []RenderAsset{}
+	for _, asset := range assets {
+		if !strings.HasPrefix(asset.ID, "generated-") {
+			out = append(out, asset)
+		}
+	}
+	return out
+}
+
+func trueFeatures(features map[string]bool) []string {
+	names := []string{}
+	for name, on := range features {
+		if on && name != "kubernetes_labs_error" {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+func assetIDs(assets []RenderAsset) []string {
+	ids := make([]string, len(assets))
+	for i, asset := range assets {
+		ids[i] = asset.ID
+	}
+	return ids
+}
+
+func TestStandaloneAssets_MatchesRender(t *testing.T) {
+	documents := map[string]string{
+		"plain":      "# Title\n\nText.\n",
+		"admonition": "!!! note\n    Hello\n",
+		"code":       "```go\nfmt.Println(1)\n```\n",
+		"table":      "| A | B |\n|---|---|\n|1|2|\n",
+		"checklist":  "::: md-checklist\n\n- [ ] Todo\n\n:::\n",
+		"tabs":       "::: md-tabs\n\n:::: md-tab {label=\"Shell\"}\nmarkata version\n::::\n:::\n",
+		"road":       "::: road\nHello\n:::\n",
+		"scrolly":    "::: md-scrolly\n:::: md-step\nA\n::::\n:::\n",
+		"stl_model":  "![Part](https://dropper.waylonwalker.com/file/part.stl)\n",
+		"chartjs":    assetTestChart,
+		"mermaid":    assetTestMermaid,
+		"lab":        assetTestLab,
+		"combined": "# Report\n\n!!! note\n    Hi\n\n" + assetTestChart + "\n" + assetTestMermaid +
+			"\n```python\nprint(1)\n```\n\n::: md-tabs\n\n:::: md-tab {label=\"A\"}\nA\n::::\n:::\n\n" +
+			"::: md-scrolly\n:::: md-step\nA\n::::\n:::\n",
+	}
+	variants := map[string]StandaloneOptions{
+		"linked_go":          {MermaidMode: mermaidModeGo},
+		"linked_client":      {MermaidMode: mermaidModeClient, AssetBase: "/static/md"},
+		"inline_client":      {MermaidMode: mermaidModeClient, InlineAssets: true},
+		"inline_go":          {MermaidMode: mermaidModeGo, InlineAssets: true},
+		"labs_interactive":   {MermaidMode: mermaidModeClient, KubernetesLabs: labModeInteractive},
+		"labs_inline":        {MermaidMode: mermaidModeClient, KubernetesLabs: labModeInteractive, InlineAssets: true},
+		"labs_static_linked": {MermaidMode: mermaidModeClient, KubernetesLabs: labModeStatic},
+	}
+	goAvailable := false
+	for _, mode := range availableMermaidModes() {
+		goAvailable = goAvailable || mode == mermaidModeGo
+	}
+	for variantName, options := range variants {
+		if options.MermaidMode == mermaidModeGo && !goAvailable {
+			continue
+		}
+		for docName, source := range documents {
+			t.Run(variantName+"/"+docName, func(t *testing.T) {
+				rendered, err := RenderStandalone(source, options)
+				if err != nil {
+					t.Fatal(err)
+				}
+				features := trueFeatures(rendered.Features)
+				queried, err := StandaloneAssets(features, options)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := reusableAssets(rendered.Assets)
+				if !reflect.DeepEqual(queried.Assets, want) {
+					t.Fatalf("assets for %v drifted from render\ngot:  %v\nwant: %v", features, assetIDs(queried.Assets), assetIDs(want))
+				}
+				if queried.HeadHTML != rendered.HeadHTML {
+					t.Fatalf("head tags drifted from render for %v", features)
+				}
+				if queried.HTML != "" || len(queried.ExternalURLs) != 0 || queried.SchemaVersion != StandaloneSchemaVersion {
+					t.Fatalf("assets-only result must have the render shape with empty HTML: %+v", queried)
+				}
+				for _, name := range features {
+					if !queried.Features[name] {
+						t.Fatalf("requested feature %s not reported: %v", name, queried.Features)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestStandaloneAssets_ExpectedLibraries(t *testing.T) {
+	tests := []struct {
+		name     string
+		features []string
+		options  StandaloneOptions
+		want     []string
+		absent   []string
+	}{
+		{"empty", nil, StandaloneOptions{}, []string{"css/variables.css", "css/main.css", "css/components.css"}, []string{"js/md-tabs.js"}},
+		{"chartjs", []string{"chartjs"}, StandaloneOptions{}, []string{"assets/vendor/chartjs/chart.min.js"}, []string{standaloneMermaidLibrary}},
+		{"mermaid_client", []string{"mermaid"}, StandaloneOptions{MermaidMode: mermaidModeClient}, []string{"css/mermaid.css", standaloneMermaidLibrary}, nil},
+		{"tabs_scrolly", []string{"tabs", "scrolly"}, StandaloneOptions{}, []string{"js/md-tabs.js", "js/md-scrolly.js", "css/md-scrolly.css"}, nil},
+		{"admonitions", []string{"admonitions"}, StandaloneOptions{}, []string{"css/admonitions.css"}, nil},
+		{"labs_static", []string{"kubernetes_labs"}, StandaloneOptions{KubernetesLabs: labModeStatic}, nil, []string{standaloneLabAssetPrefix + labArticleModule}},
+		{"labs_interactive", []string{"kubernetes_labs"}, StandaloneOptions{KubernetesLabs: labModeInteractive}, []string{standaloneLabAssetPrefix + labArticleModule}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := StandaloneAssets(tt.features, tt.options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids := strings.Join(assetIDs(result.Assets), " ")
+			for _, id := range tt.want {
+				if !strings.Contains(" "+ids+" ", " "+id+" ") {
+					t.Errorf("missing %s in %s", id, ids)
+				}
+			}
+			for _, id := range tt.absent {
+				if strings.Contains(" "+ids+" ", " "+id+" ") {
+					t.Errorf("unexpected %s in %s", id, ids)
+				}
+			}
+		})
+	}
+}
+
+func TestStandaloneAssets_InlineAndLinkedTags(t *testing.T) {
+	linked, err := StandaloneAssets([]string{"chartjs"}, StandaloneOptions{AssetBase: "/md-assets"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(linked.BodyEndHTML, `<script src="/md-assets/assets/vendor/chartjs/chart.min.js"></script>`) ||
+		!strings.Contains(linked.HeadHTML, `<link rel="stylesheet" href="/md-assets/css/main.css">`) {
+		t.Fatalf("linked tags missing: %s %s", linked.HeadHTML, linked.BodyEndHTML)
+	}
+	inline, err := StandaloneAssets([]string{"chartjs"}, StandaloneOptions{InlineAssets: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(inline.BodyEndHTML, "<script src=") || strings.Contains(inline.HeadHTML, "<link rel=") {
+		t.Fatal("inline mode emitted linked asset tags")
+	}
+	assertStandaloneInlineTags(t, inline.HeadHTML+inline.BodyEndHTML)
+	for _, asset := range append(linked.Assets, inline.Assets...) {
+		if asset.Content == "" {
+			t.Fatalf("asset %s lacks content", asset.ID)
+		}
+	}
+}
+
+func TestStandaloneAssets_UnknownFeatureListsValidNames(t *testing.T) {
+	_, err := StandaloneAssets([]string{"chartjs", "sparkles"}, StandaloneOptions{})
+	if !errors.Is(err, ErrUnknownStandaloneFeature) {
+		t.Fatalf("expected ErrUnknownStandaloneFeature, got %v", err)
+	}
+	if !strings.Contains(err.Error(), `"sparkles"`) {
+		t.Fatalf("error does not name the feature: %v", err)
+	}
+	for _, name := range GetStandaloneCapabilities().Features {
+		if !strings.Contains(err.Error(), name) {
+			t.Fatalf("error does not list valid feature %s: %v", name, err)
+		}
+	}
+	if _, err := StandaloneAssets([]string{"kubernetes_labs_error"}, StandaloneOptions{}); !errors.Is(err, ErrUnknownStandaloneFeature) {
+		t.Fatalf("diagnostic signals are not features: %v", err)
+	}
+}
+
+func TestStandaloneAssets_InvalidModes(t *testing.T) {
+	if _, err := StandaloneAssets(nil, StandaloneOptions{MermaidMode: "cli"}); err == nil {
+		t.Fatal("expected Mermaid mode error")
+	}
+	if _, err := StandaloneAssets(nil, StandaloneOptions{KubernetesLabs: "live"}); err == nil {
+		t.Fatal("expected Kubernetes labs mode error")
+	}
+}
+
+func TestRenderStandalone_ChartTable(t *testing.T) {
+	const open, closed = `<details class="chartjs-data" open>`, `<details class="chartjs-data">`
+	configured := func(chartjs map[string]interface{}) *models.Config {
+		extra := map[string]interface{}{}
+		if chartjs != nil {
+			extra["chartjs"] = chartjs
+		}
+		return &models.Config{Extra: extra}
+	}
+	tests := []struct {
+		name    string
+		source  string
+		options StandaloneOptions
+		want    string
+	}{
+		{"default_without_config_is_closed", assetTestChart, StandaloneOptions{}, closed},
+		{"auto_without_config_is_closed", assetTestChart, StandaloneOptions{ChartTable: "auto"}, closed},
+		{"open", assetTestChart, StandaloneOptions{ChartTable: "open"}, open},
+		{"closed", assetTestChart, StandaloneOptions{ChartTable: "closed"}, closed},
+		{"auto_follows_site_default", assetTestChart, StandaloneOptions{Config: configured(nil)}, open},
+		{"auto_follows_site_open", assetTestChart, StandaloneOptions{Config: configured(map[string]interface{}{"data_display": "open"})}, open},
+		{"auto_follows_site_collapsed", assetTestChart, StandaloneOptions{Config: configured(map[string]interface{}{"data_display": "collapsed"})}, closed},
+		{"explicit_overrides_site", assetTestChart, StandaloneOptions{ChartTable: "closed", Config: configured(map[string]interface{}{"data_display": "open"})}, closed},
+		{"chart_key_overrides_option", strings.Replace(assetTestChart, `{"type"`, `{"data_display":"open","type"`, 1), StandaloneOptions{ChartTable: "closed"}, open},
+		{"config_fallback_closed", "```chartjs\n{\"type\":\"scatter\",\"data\":{\"datasets\":[]}}\n```\n", StandaloneOptions{}, `<details class="chartjs-data"><summary>Chart configuration</summary>`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := RenderStandalone(tt.source, tt.options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(result.HTML, tt.want) {
+				t.Fatalf("expected %q in %s", tt.want, result.HTML)
+			}
+			// A closed table keeps a focusable summary for no-JS readers.
+			if !strings.Contains(result.HTML, "<summary>") {
+				t.Fatalf("chart fallback lost its summary: %s", result.HTML)
+			}
+		})
+	}
+	for _, options := range []StandaloneOptions{
+		{ChartTable: "collapsed"},
+		{Config: configured(map[string]interface{}{"data_display": "sideways"})},
+	} {
+		if _, err := RenderStandalone(assetTestChart, options); err == nil {
+			t.Fatalf("expected chart table error for %+v", options)
+		}
+	}
+	// Invalid modes fail even when the document has no chart.
+	if _, err := RenderStandalone("# Plain", StandaloneOptions{ChartTable: "closed-ish"}); err == nil ||
+		!strings.Contains(err.Error(), "chart table") {
+		t.Fatalf("expected chart table mode error, got %v", err)
+	}
+}
+
+func TestRenderStandalone_ClosedChartTableCollapsesAfterInit(t *testing.T) {
+	result, err := RenderStandalone(assetTestChart, StandaloneOptions{ChartTable: "closed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var init string
+	for _, asset := range result.Assets {
+		if strings.HasPrefix(asset.ID, "generated-") {
+			init += asset.Content
+		}
+	}
+	if !strings.Contains(init, "document.querySelector('#chartjs-1-data > details')") {
+		t.Fatalf("closed charts must target the disclosure itself: %s", init)
+	}
+}

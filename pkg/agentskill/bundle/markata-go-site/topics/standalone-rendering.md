@@ -25,6 +25,20 @@ and send one JSON request per line. Provide a unique `id`, `op: "render"`, and
 `options`. Read one JSON response per nonempty request line and stop with
 `op: "shutdown"`. This transport does not load a site workspace.
 
+To get the CSS and JavaScript for features without rendering, call
+`markata.assets(features=["chartjs", "mermaid"], inline=True, mermaid_mode="client")`
+(or `markata-go render --assets-only --features chartjs,mermaid`, or the stdio
+`assets` operation, or `RendererPool.assets()`). It returns the render result
+shape with empty `html`; its assets match a real render's, without the
+per-document `generated-*` initializer scripts. Do not render a probe document
+to fish vendor files out of `result.assets`. Unknown names fail and list the
+valid names from `--capabilities`.
+
+Chart data tables start closed in standalone renders without a workspace. Use
+`render(md, chart_table="open"|"closed"|"auto")` (`--chart-table`) to choose;
+do not rewrite `<details class="chartjs-data">` in the output. `auto` follows a
+workspace's `[markata-go.chartjs] data_display`.
+
 For application integrations, `markata.appearance()` provides the site's picker and
 asset catalog. Use `result.document(appearance=...)` for site article layout instead
 of copying templates or modifying rendered HTML. Standalone rendering includes

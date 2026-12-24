@@ -26,6 +26,48 @@ One process is launched per call; timeouts and cancellation terminate and reap i
 The async interface does not block the ASGI event loop. Protocol mismatch,
 missing executables, and renderer errors raise `RenderError`.
 
+## Implemented: asset query
+
+`markata.assets(features=[...], *, inline=False, asset_base="/markata-assets",
+mermaid_mode="go", kubernetes_labs="off", timeout=30, workspace=None)` returns
+the reusable CSS and JavaScript a page needs for the named standalone features,
+without rendering a document. It calls `markata render --assets-only` (see
+[RENDERER_CONTRACT.md](RENDERER_CONTRACT.md#implemented-asset-query)) and
+returns a `RenderResult` with an empty `html`. `assets` has the same ordered
+dictionaries as `RenderResult.assets`; `head_html` and `body_end_html` are the
+matching tags, inlined when `inline=True` and linked under `asset_base`
+otherwise. Asset `content` is present in both modes, as for `render()`.
+
+- `features` MUST be an iterable of feature-name strings. A bare string raises
+  `TypeError`, a name containing a comma raises `ValueError`, and an unknown
+  name raises `RenderError` whose message lists the valid names. Valid names
+  are the `features` of `markata render --capabilities`.
+- For any render result `r` made with the same `mermaid_mode`,
+  `kubernetes_labs`, `inline_assets`, and `asset_base`,
+  `assets(features=[name for name, on in r.features.items() if on])` MUST
+  return the assets of `r` without the per-document `generated-*`
+  initializer scripts, in the same order. `kubernetes_labs_error` is a
+  diagnostic signal, not a feature, and is not a valid name.
+- The Mermaid library is a reusable asset only in `mermaid_mode="client"`;
+  native `go` mode needs only `css/mermaid.css`.
+
+`RendererPool.assets()` takes the same arguments (except `workspace`, which is
+fixed when the pool starts) and sends the stdio `assets` operation.
+
+## Implemented: chart data disclosure
+
+`render()`, `render_async()`, and `RendererPool.render()` accept
+`chart_table="auto"|"open"|"closed"`, default `auto`, forwarded as
+`--chart-table` or the stdio `chart_table` option. Invalid values raise
+`ValueError` before a process starts. The option sets the initial state of each
+chart's `<details class="chartjs-data">` fallback; a chart's own
+`data_display` JSON key still wins. `open` and `closed` select the site
+plugin's `"open"` and `"collapsed"` values. `auto` uses the workspace's
+`[markata-go.chartjs] data_display` (default `"open"`) when site configuration
+is supplied, and `closed` otherwise. The standalone default is therefore
+closed, while the site build default stays open. A closed `<details>` keeps
+a visible, keyboard-operable summary without JavaScript.
+
 ## Specified extension: Kubernetes labs
 
 The shared
