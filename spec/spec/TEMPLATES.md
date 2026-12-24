@@ -47,8 +47,8 @@ maps read by another template execution.
 ## Cached HTML Restoration
 
 Warm builds MAY restore rendered article HTML and complete page HTML from the
-build cache in either the DAG or legacy pipeline. Restoration MUST be
-byte-identical to the cached content, including empty content, NUL bytes and
+build cache. Restoration MUST be byte-identical to the cached content,
+including empty content, NUL bytes and
 invalid UTF-8; it MUST NOT normalize, decode, truncate or otherwise transform
 the HTML. Byte-preserving disk restoration MUST NOT itself change cache keys,
 versions, paths or freshness checks (including the article content hash).

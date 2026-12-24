@@ -806,6 +806,7 @@ loop = true                        # GIF-like behavior
 muted = true                       # Required for autoplay
 playsinline = true                 # Inline on mobile
 preload = "none"
+model_navigation = "auto"          # 3D viewer default mouse layout
 ```
 
 **Configuration Fields:**
@@ -821,6 +822,7 @@ preload = "none"
 | `muted` | bool | `true` | Mute audio |
 | `playsinline` | bool | `true` | Play inline on iOS |
 | `preload` | string | `"none"` | Preload hint |
+| `model_navigation` | string | `"auto"` | Default 3D viewer layout: `auto`, `slicer`, `trackpad`, `solidworks`, `fusion`, `onshape`, `blender`, `tinkercad`, or `three`. Case-insensitive. A non-string or any other value is a configuration error, in builds and in standalone renders |
 
 **Behavior:**
 1. Find all `<img>` tags in `article_html` after markdown rendering
@@ -832,18 +834,24 @@ preload = "none"
 7. Convert trusted Dropper STL images to a 768 by 576 WebP poster button
 8. Load the STL and interactive viewer only after the reader selects the button
 9. Support free CAD-style tumble without pole locking for mouse drag
-10. Offer SolidWorks, Fusion, Blender, Tinkercad, and Web / Three.js mouse layouts
-11. Show the mouse layout selector and a collapsed Help panel below the viewer;
-    the panel lists the selected layout's chords and highlights active input
-12. Support arrow-key rotation, scroll or plus/minus zoom, `F` to fit, and `0`–`3` view shortcuts
+10. Offer Auto, Slicer, Trackpad / Touch, SolidWorks, Fusion, Onshape,
+    Blender, Tinkercad, and Web / Three.js mouse layouts (see **3D viewer input**)
+11. Show the mouse layout selector, a **Download STL** link (omitted for a
+    linked image), and a collapsed
+    Help panel below the viewer; the panel lists the active layout's chords and
+    highlights active input
+12. Support the keyboard map in **3D viewer input**
 13. Reverse vertical mouse drag delta to match CAD navigation conventions
 14. Show a clickable view cube with six orthographic faces and eight isometric corners
 15. Provide browser fullscreen and a viewport fallback
 16. Convert published local model assets (root-relative or page-relative URLs)
     and direct `http`/`https` model URLs of an enabled format to the same
-    widget, without a poster and with a `<noscript>` link to the original file
+    widget, without a poster
 17. Leave images of formats with no enabled adapter, and URLs with other
     schemes, protocol-relative URLs, user info, or control characters, unchanged
+18. Emit `<noscript><a href="…">Open original 3D model</a></noscript>` after
+    the trigger for every source except a linked image, which keeps its
+    authored link as the only link
 
 The poster uses `/fmt/file/{filename}.stl.webp`. The browser viewer fetches the
 source from `/file/{filename}.stl` after selection. The transform preserves
@@ -859,6 +867,149 @@ toolbar selects a mouse layout; its collapsed **Help** panel shows the chords
 and highlights active input when expanded. Fullscreen uses the browser API with
 a fixed viewport fallback.
 
+**3D viewer appearance:**
+
+- The poster trigger and the viewport share one aspect-ratio box
+  (`--md-model-aspect`: 4/3, or 1/1 at 640 px and below) so opening does not
+  jump. The trigger overlays a `3D · STL` badge (with the file size once
+  known) and the viewer adds a **Download** link over the poster.
+- While bytes stream, the poster stays in place under a progress bar driven
+  by `Content-Length`; the first rendered frame fades it out.
+- The Home pose matches the Dropper poster: front-left-top
+  (`[-2.1, -2.4, 1.8]`). The model material defaults to the poster blue.
+- Fit projects every model vertex (sampled above 120k) into view space for the
+  current camera orientation, centres the projected extent, and sizes the
+  frustum so the limiting dimension is 86% full. Perspective fit solves the
+  camera distance from the same projected points. This replaces the bounding
+  sphere fit, which left long parts about 50% full.
+- Lighting: a Z-up hemisphere light plus camera-relative key and rim lights, no
+  tone mapping, sRGB output. STL normals are crease-aware (30°), so hard CAD
+  edges stay sharp while curved tessellation stays smooth. Feature edges
+  (`EdgesGeometry`, 30°) and a soft contact shadow render by default; the
+  model URL query `edges=0` disables edges and `grid=1` adds a 10 mm grid.
+- The canvas is transparent over `--md-model-bg`. The viewer reads these
+  tokens from the widget and re-reads them when the root `class`, `style`,
+  `data-theme`, `data-palette`, or `data-aesthetic` attribute or the
+  `prefers-color-scheme` result changes, on the `palette-change` event, and
+  whenever a `<link rel="stylesheet">` finishes loading (palette-switcher.js
+  sets `data-palette` before the lazy palette sheet arrives):
+
+| Token | Default |
+|-------|---------|
+| `--md-model-bg` | `var(--color-background)` |
+| `--md-model-poster-bg` | `#090c13` (Dropper poster backdrop) |
+| `--md-model-color` | `#8fb3df` (Dropper poster blue) |
+| `--md-model-edge` | `rgba(15, 23, 42, 0.55)`; alpha sets opacity |
+| `--md-model-grid` | `var(--color-border)` |
+| `--md-model-shadow` | `rgba(0, 0, 0, 0.32)`; alpha sets opacity |
+| `--md-model-aspect` | `4 / 3`, `1 / 1` at ≤640 px |
+
+- When the image alt looks like a file name (a model extension, a UUID, or
+  `pasted-image`), the viewer labels the trigger and canvas from the enclosing
+  `<figcaption>` instead.
+
+**3D viewer lifecycle:**
+
+- Rendering is on demand: input, view transitions, damping, resize, and theme
+  changes request one frame. An idle viewer renders nothing.
+- An `IntersectionObserver` pauses offscreen viewers and releases their
+  engagement; a pending frame renders when the viewer returns.
+- At most two viewers are live at once. Opening a third returns the oldest to
+  its poster. Closing disposes the scene and calls `forceContextLoss()`.
+- On `webglcontextlost` the viewer cancels its pending frame and stops
+  scheduling frames. On `webglcontextrestored` it re-applies the theme tokens
+  and requests a frame, because on-demand rendering never redraws by itself.
+- After a `view-transition-complete` body swap, viewers no longer in the
+  document are disposed and new widgets are enhanced.
+- Hovering or focusing the trigger sends at most one `HEAD` request per model
+  URL for the size, and none once the model `GET` has started. The model bytes
+  are fetched only after selection.
+- A `Content-Encoding` other than `identity` makes `Content-Length` the encoded
+  size, so the viewer ignores it: progress is indeterminate. Cross-origin
+  responses can hide `Content-Encoding`, so progress also turns indeterminate
+  once received bytes exceed `Content-Length`. The size badge always ends on
+  the decoded byte count of the downloaded model.
+
+**3D viewer input:**
+
+Layout resolution, first match wins:
+
+1. The reader's explicit choice on this page (kept in memory, so it survives
+   blocked storage, closing, and eviction by the viewer cap), else the saved
+   choice in `localStorage["markata:3d-nav-layout"]`
+2. The widget's `data-model-navigation` (post frontmatter `model_navigation`,
+   else `[markata-go.md_video] model_navigation`, else `auto`)
+3. `auto`
+
+`auto` uses the mouse table below until the viewer sees trackpad or touch
+evidence, then uses the Trackpad / Touch table. Detection never changes a
+named layout. Picking **Auto (detect)** is itself a saved choice.
+
+| Layout | Orbit | Pan | Zoom |
+|--------|-------|-----|------|
+| Auto (mouse) | LMB, MMB | Shift/Ctrl+LMB, RMB, Shift+MMB | Wheel, Ctrl+MMB |
+| Slicer (Prusa, Bambu, Orca) | LMB | RMB, MMB | Wheel |
+| Trackpad / Touch | Drag, 1 finger | Shift+drag, right-drag, two-finger scroll, 2 fingers | Pinch, Ctrl+scroll |
+| SolidWorks | MMB | Ctrl+MMB | Shift+MMB, wheel |
+| Fusion | Shift+MMB | MMB | Ctrl+Shift+MMB, wheel |
+| Onshape | RMB | MMB, Ctrl+RMB | Wheel |
+| Blender | MMB | Shift+MMB | Ctrl+MMB, wheel |
+| Tinkercad | RMB | MMB | Ctrl+Shift+MMB, wheel |
+| Web / Three.js | LMB | Ctrl/Shift+LMB, RMB | MMB, wheel |
+
+Ctrl+wheel (trackpad pinch) zooms in every layout. Touch always uses one-finger
+orbit and two-finger pinch/pan.
+
+Device detection is probabilistic. The first guess is touch when
+`(pointer: coarse)` matches and `(any-pointer: fine)` does not, else mouse.
+Evidence then accumulates (positive = trackpad, capped at ±6; a device is
+confirmed at ±2):
+
+| Evidence | Device | Weight |
+|----------|--------|--------|
+| `deltaMode` lines or pages | mouse | 3 |
+| Ctrl+wheel with fractional or `< 40` delta (pinch) | trackpad | 3 |
+| Non-zero `deltaX` without Shift | trackpad | 3 |
+| Fractional `deltaY` | trackpad | 2 |
+| Integer `deltaY ≥ 50` (2 for multiples of 100 or 120) | mouse | 1–2 |
+| Integer `deltaY < 50` (2 when < 40 ms after the last wheel event) | trackpad | 1–2 |
+| A pressed middle button (`button === 1` or `buttons & 4`) | mouse | score ≤ −3 |
+| `pointerType === "touch"` | touch | immediate |
+
+**Scroll gate:** pointer engagement captures the wheel and touch. A viewer is
+engaged after a mouse click on the canvas, a tap on the canvas, full screen, or
+a mouse open. Keyboard focus, Enter, and a keyboard open engage keys only
+(`data-keys-engaged`): viewer shortcuts and arrow keys work, but the wheel
+still scrolls the page until a click or Ctrl+wheel. A touch tap that opens the
+viewer engages nothing. While released, the wheel scrolls the page and shows
+a quiet `Click to interact · Ctrl+scroll to zoom` chip; Ctrl+wheel still zooms;
+the canvas uses `touch-action: pan-y` and OrbitControls is disabled, so swipes
+scroll the page until a tap (under 500 ms, under 12 px of movement) engages
+it. Escape (outside full screen), focus leaving the widget, window blur, a tap
+outside the viewer, or scrolling offscreen releases pointer and keys. A mouse
+pointer leaving the stage for more than one second releases pointer
+engagement only; touch `pointerleave` (fired after every lift) never does. The viewer reports `data-engaged` on
+`.md-3d-model-viewer`.
+
+**Tips:** each tip appears at most once per session (`sessionStorage`
+`markata:3d-hints`) in a polite live region inside the stage. Tips are
+dismissible and never modal, and hide after 12 seconds:
+
+| Trigger | Tip |
+|---------|-----|
+| Unbound left-drag under a layout with no LMB orbit | This layout orbits with *chord*; offers **Use Slicer** and **Use Trackpad** |
+| First middle press under Web / Three.js | Offers **Use SolidWorks** and **Use Blender** |
+| Wheel mouse confirmed under Auto | Middle-drag orbits, Shift+middle-drag pans |
+| Trackpad confirmed under Auto | Drag, two-finger scroll, and pinch gestures |
+
+A tip button saves that layout as the reader's choice. Any explicit choice
+applies to every live viewer on the page at once.
+
+**Keyboard** (on the focused canvas): arrows rotate; Shift+arrows pan; `+`/`−`
+zoom; `0` iso, `1` front, `2` top, `3` right, `4` back, `5` left, `6` bottom;
+`F` fits; `?` toggles Help; Enter engages; Escape releases. Arrow keys are left
+to the page while the viewer is released.
+
 **STL Markdown syntax:**
 ```markdown
 ![Part name](https://dropper.waylonwalker.com/file/part.stl)
@@ -866,11 +1017,13 @@ a fixed viewport fallback.
 
 **STL example output:**
 ```html
-<div class="md-3d-model" data-markata-stl-model data-markata-model data-model-format="stl" data-model-source="dropper" data-model-url="https://dropper.waylonwalker.com/file/part.stl">
+<div class="md-3d-model" data-markata-stl-model data-markata-model data-model-format="stl" data-model-source="dropper" data-model-url="https://dropper.waylonwalker.com/file/part.stl" data-model-navigation="auto">
   <button class="md-3d-model-trigger" type="button" aria-expanded="false" aria-label="Load interactive 3D view of Part name">
     <img src="https://dropper.waylonwalker.com/fmt/file/part.stl.webp?height=576&amp;width=768" alt="Part name" width="768" height="576" loading="lazy" decoding="async">
-    <span>Load interactive 3D view</span>
+    <span class="md-3d-model-badge" aria-hidden="true">…cube icon…<span>3D &middot; STL</span><span data-markata-model-size></span></span>
+    <span class="md-3d-model-trigger-label">Load interactive 3D view</span>
   </button>
+  <noscript><a href="https://dropper.waylonwalker.com/file/part.stl">Open original 3D model</a></noscript>
   <div class="md-3d-model-viewer" hidden>
     <div class="md-3d-model-stage">
       <div class="md-3d-model-canvas" role="group" tabindex="0">…</div>
@@ -884,12 +1037,13 @@ a fixed viewport fallback.
     </div>
     <div class="md-3d-model-toolbar">
       <div class="md-3d-model-navigation" role="group" aria-label="Mouse navigation layout">
-        …navigation selector…
+        …navigation selector (auto, slicer, trackpad, solidworks, fusion, onshape, blender, tinkercad, three)…
       </div>
+      <a class="md-3d-model-download" href="https://dropper.waylonwalker.com/file/part.stl" download>Download STL</a>
       <details class="md-3d-model-help">
         <summary aria-label="Navigation help">Help</summary>
         <div class="md-3d-model-bindings" data-markata-nav-bindings role="list" aria-label="Mouse navigation shortcuts"></div>
-        <p>Hold the selected mouse chord and drag to orbit, pan, or zoom. Use the view cube or keys 0–3 for standard views, arrow keys to rotate, F to fit, and +/− to zoom.</p>
+        <p>…mouse, keyboard, and scroll-gate summary…</p>
       </details>
     </div>
     <p class="md-3d-model-status" role="status" aria-live="polite"></p>
@@ -905,8 +1059,7 @@ a fixed viewport fallback.
 ```
 
 A local or direct model renders the same widget with
-`data-model-source="direct"`, a text trigger (the alt text, or `3D model`), and
-`<noscript><a href="…">Open original 3D model</a></noscript>` after the trigger.
+`data-model-source="direct"` and a text trigger (the alt text, or `3D model`).
 The build does not read, fetch, or validate the file. The file must exist at
 the published URL. Relative URLs keep browser URL semantics, so `./part.stl`
 resolves against the published page URL and site subpaths still work.
@@ -920,6 +1073,7 @@ resolves against the published page URL and site subpaths still work.
 | `data-model-format` | `stl` | Registered adapter name; only enabled formats are emitted |
 | `data-model-source` | `dropper`, `direct` | Fetch policy: `dropper` adds the `markata_stl=1` cache key and sends credentials; `direct` uses `same-origin` credentials and no URL changes |
 | `data-model-url` | URL | Source model URL, HTML-escaped |
+| `data-model-navigation` | layout name | Author default layout: valid post frontmatter `model_navigation`, else `md_video.model_navigation`, else `auto`. Invalid frontmatter values are ignored |
 
 A widget with `data-markata-stl-model` and no `data-model-source` is treated as
 a Dropper widget.

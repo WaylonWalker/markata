@@ -2,29 +2,28 @@ package lifecycle
 
 import "testing"
 
-func TestBuildExecutorDefaultsToLegacy(t *testing.T) {
-	manager := NewManager()
-	if got := manager.BuildExecutor(); got != BuildExecutorLegacy {
+func TestBuildExecutor_AlwaysLegacy(t *testing.T) {
+	if got := NewManager().BuildExecutor(); got != BuildExecutorLegacy {
 		t.Fatalf("BuildExecutor() = %q, want %q", got, BuildExecutorLegacy)
 	}
-}
-
-func TestSetBuildExecutor(t *testing.T) {
-	manager := NewManager()
-	if err := manager.SetBuildExecutor(BuildExecutorDAG); err != nil {
-		t.Fatalf("SetBuildExecutor() = %v", err)
-	}
-	if got := manager.BuildExecutor(); got != BuildExecutorDAG {
-		t.Fatalf("BuildExecutor() = %q, want %q", got, BuildExecutorDAG)
-	}
-}
-
-func TestSetBuildExecutorRejectsUnknownIdentity(t *testing.T) {
-	manager := NewManager()
-	if err := manager.SetBuildExecutor(BuildExecutor("parallel-magic")); err == nil {
-		t.Fatal("SetBuildExecutor() accepted an unknown executor")
-	}
+	var manager *Manager
 	if got := manager.BuildExecutor(); got != BuildExecutorLegacy {
-		t.Fatalf("BuildExecutor() after rejected value = %q, want %q", got, BuildExecutorLegacy)
+		t.Fatalf("nil manager BuildExecutor() = %q, want %q", got, BuildExecutorLegacy)
+	}
+}
+
+func TestBuildExecutor_Valid(t *testing.T) {
+	for _, test := range []struct {
+		executor BuildExecutor
+		want     bool
+	}{
+		{BuildExecutorLegacy, true},
+		{BuildExecutorDAG, true},
+		{"", false},
+		{"parallel-magic", false},
+	} {
+		if got := test.executor.Valid(); got != test.want {
+			t.Errorf("BuildExecutor(%q).Valid() = %v, want %v", test.executor, got, test.want)
+		}
 	}
 }

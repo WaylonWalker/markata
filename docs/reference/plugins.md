@@ -1357,7 +1357,12 @@ loop = true                       # Loop video continuously (default: true)
 muted = true                      # Mute audio (default: true, required for autoplay)
 playsinline = true                # Play inline on mobile (default: true)
 preload = "none"                  # Preload hint: "none", "metadata", "auto" (default: "none")
+model_navigation = "auto"         # 3D viewer default layout: auto, slicer, trackpad, solidworks,
+                                  # fusion, onshape, blender, tinkercad, three (default: "auto")
 ```
+
+`model_navigation` seeds the 3D model viewer's mouse layout. Post frontmatter
+`model_navigation` overrides it, and a reader's saved choice overrides both.
 
 **Autoplay intent and loading policy**
 

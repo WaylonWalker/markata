@@ -1,12 +1,21 @@
 ---
-title: "Build DAG plugin ownership inventory"
-description: "This document is the conservative ownership audit for the feature-flagged DAG executor. It follows the resource vocabulary in pkg/builddag: site, files,..."
+title: "Build DAG plugin ownership inventory (archived)"
+description: "Archived ownership audit for the experimental DAG executor, which was retired in v0.17.0. Kept as a historical record."
 date: 2026-09-30
 published: true
 tags:
   - documentation
+  - archived
 ---
 
+
+!!! note "Archived"
+
+    This inventory is archived. The experimental DAG executor and `pkg/builddag`
+    were retired in v0.17.0, and the work it planned will not continue. The text
+    below is kept as a historical record. See the retired
+    [core specification](https://github.com/WaylonWalker/markata/blob/main/spec/spec/BUILD_DAG.md) for the reasons, and
+    [[docs/guides/dag-builds|the deprecation notice]] for what to do with `--dag`.
 
 This document is the conservative ownership audit for the feature-flagged DAG executor. It follows the resource vocabulary in `pkg/builddag`: `site`, `files`, `post`, `feed`, `cache`, `output`, `template`, `external`, and `plugin`.
 

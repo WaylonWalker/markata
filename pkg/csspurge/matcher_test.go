@@ -311,6 +311,28 @@ func TestDefaultPurgePreservesEditorialRoadEnhancements(t *testing.T) {
 	}
 }
 
+func TestDefaultPurgePreservesScrollyRuntimeState(t *testing.T) {
+	used := NewUsedSelectors()
+	used.Classes["md-scrolly"] = true
+	used.Classes["md-step"] = true
+	used.Classes["md-stage"] = true
+	css := `.md-scrolly[data-md-active] > .md-step.is-active { color: red; }
+.md-scrolly[data-md-active] > .md-stage { position: sticky; }
+.unused-scrolly-test { color: red; }`
+	out, _ := PurgeCSS(css, used, PurgeOptions{
+		Preserve:           DefaultPreservePatterns(),
+		PreserveAttributes: DefaultPreserveAttributes(),
+	})
+	for _, want := range []string{".md-step.is-active", "> .md-stage"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("purge removed scrolly runtime selector %q: %s", want, out)
+		}
+	}
+	if strings.Contains(out, ".unused-scrolly-test") {
+		t.Errorf("purge preserved unrelated selector: %s", out)
+	}
+}
+
 func TestDefaultPreservePatterns(t *testing.T) {
 	patterns := DefaultPreservePatterns()
 	if len(patterns) == 0 {

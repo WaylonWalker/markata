@@ -23,7 +23,8 @@
     'encryption':  '.encrypted-content, [data-encrypted]',
     'home':        '.home-hero, .home-feeds',
     'feeds':       '.feeds-page, .feed.h-feed, .feed.feed-simple',
-    'roads':       '.road, [data-road]'
+    'roads':       '.road, [data-road]',
+    'md-scrolly':  '.md-scrolly'
   };
 
   var conditionalJS = {
@@ -32,7 +33,8 @@
     // Goldmark renders task items as a plain <li> whose first child is the
     // checkbox; it emits no task-list-item class.
     'markdown-checklists': '.post-content .md-checklist li > input[type="checkbox"]',
-    'roads': '.road, [data-road]'
+    'roads': '.road, [data-road]',
+    'md-scrolly': '.md-scrolly, .md-section.sticky'
   };
 
   var navHoverSuppressed = false;
