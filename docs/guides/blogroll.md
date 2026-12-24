@@ -11,14 +11,10 @@ tags:
   - feeds
 ---
 
-## Blogroll & Reader
+The blogroll plugin lets you curate a list of blogs you follow and automatically fetch their RSS/Atom feeds to generate a categorized `/blogroll/` directory and a river-of-news `/reader/` page built right into your site.
 
-The blogroll plugin lets you curate a list of blogs you follow and automatically fetch their RSS/Atom feeds to create:
-
-- **`/blogroll/`** - A directory of blogs you follow, organized by category
-- **`/reader/`** - A river-of-news style page showing latest posts from all feeds
-
-This is perfect for sharing your reading list, building community connections, or creating a personal feed reader built into your site.
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to enable `[markata-go.blogroll]`, manage subscriptions from the terminal (`list`, `discover`, `check`, `add`, `pause`, `resume`, `edit`, OPML import/export) or browser, customize `/blogroll/` and `/reader/` templates, tune caching, and skip fetches during fast local builds.
 
 ## Quick Start
 
@@ -37,6 +33,54 @@ category = "Technology"
 Run `markata-go build` and you'll have:
 - `/blogroll/` - Lists Simon Willison's blog
 - `/reader/` - Shows his latest posts
+
+::: md-grid {data-columns="3" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-book-marked: `/blogroll/` directory
+
+A categorized directory of every blog and community feed you follow.
+
+[Generated pages](#generated-pages)
+
+::::
+
+:::: md-card
+
+### :lucide-newspaper: `/reader/` river of news
+
+Latest entries from all subscriptions grouped by day with pagination.
+
+[Reader page](#reader-page-reader)
+
+::::
+
+:::: md-card
+
+### :lucide-terminal: CLI & browser workflows
+
+Discover, check, add, pause, resume, edit, and import/export OPML feeds.
+
+[List subscriptions](#list-subscriptions-from-the-terminal) · [Manage in browser](#manage-subscriptions-in-your-browser)
+
+::::
+
+:::
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Terminal & Browser | `list`, `discover`, `check`, `pause`/`resume`, `edit`, browser subscription manager | [List Subscriptions](#list-subscriptions-from-the-terminal) · [Discover & Check](#discover-and-check-public-feeds) · [Manage in Browser](#manage-subscriptions-in-your-browser) |
+| Configuration & OPML | Basic/pagination settings, adding feeds, OPML import/export, per-feed limits, reference | [Configuration](#configuration) · [Import Subscriptions](#import-subscriptions) · [Feed Configuration Reference](#feed-configuration-reference) |
+| Examples & Feeds | Complete reading list, Simon Willison example, finding feed URLs, Lobsters/Lemmy/Reddit | [Building a Reading List](#example-building-a-reading-list) · [Finding Feed URLs](#finding-feed-urls) · [Generated Pages](#generated-pages) |
+| Templates & Variables | Custom `/blogroll/` and `/reader/` templates, `ReaderPage`, `ExternalFeed`, `ExternalEntry` | [Custom Templates](#custom-templates-1) · [Template Variables](#template-variables) |
+| Caching & Performance | Cache duration, fast builds (`MARKATA_GO_BLOGROLL_ENABLED=false`), build time impact | [Caching](#caching) · [When to Use Fast Builds](#when-to-use-fast-builds) |
+
+:::
 
 ## List subscriptions from the terminal
 
@@ -812,7 +856,7 @@ Many RSS feed entries don't include featured images. The `fallback_image_service
 Set a URL template with `{url}` as a placeholder for the entry URL:
 
 ```toml
-[blogroll]
+[markata-go.blogroll]
 enabled = true
 fallback_image_service = "https://shots.so/s/{url}"
 ```
@@ -896,7 +940,7 @@ Result:    https://shots.so/s/https%3A%2F%2Fexample.com%2Fblog%2Fpost%3Fid%3D123
 4. **Local Caching** - Consider the blogroll plugin's `cache_duration` setting to reduce build frequency and screenshot service requests:
 
 ```toml
-[blogroll]
+[markata-go.blogroll]
 cache_duration = "6h"    # Reduces rebuild frequency
 fallback_image_service = "https://shots.so/s/{url}"
 ```
@@ -910,13 +954,13 @@ fallback_image_service = "https://shots.so/s/{url}"
 ### Example Configuration
 
 ```toml
-[blogroll]
+[markata-go.blogroll]
 enabled = true
 cache_duration = "6h"              # Cache for 6 hours to reduce rebuilds
 max_entries_per_feed = 20          # Limit entries to reduce screenshot requests
 fallback_image_service = "https://shots.so/s/{url}?width=1200&height=630"
 
-[[blogroll.feeds]]
+[[markata-go.blogroll.feeds]]
 url = "https://simonwillison.net/atom/everything/"
 title = "Simon Willison"
 category = "Technology"
@@ -981,7 +1025,7 @@ pagination_type = "manual"    # "manual", "htmx", or "js"
 fallback_image_service = ""   # Used only after article and source images are exhausted
 
 # Custom templates
-[blogroll.templates]
+[markata-go.blogroll.templates]
 blogroll = "blogroll.html"
 reader = "reader.html"
 
@@ -1101,13 +1145,26 @@ For a blogroll with 20 feeds, expect:
 
 ## Next Steps
 
-- [Feeds Guide](/docs/guides/feeds/) - Create feeds from your own content
-- [Templates Guide](/docs/guides/templates/) - Customize blogroll appearance
-- [Syndication Guide](/docs/guides/syndication-feeds/) - Share your own content via RSS
+::: md-grid {data-columns="2" data-gap="lg"}
 
----
+:::: md-card
 
-## See Also
+### :lucide-rss: Feeds & syndication
 
-- [Configuration Guide](/docs/guides/configuration/) - Full configuration reference
-- [Themes Guide](/docs/guides/themes/) - Style your blogroll with themes
+Create feeds from your own content and publish RSS, Atom, and JSON feeds.
+
+[Feeds Guide](/docs/guides/feeds/) · [Syndication Guide](/docs/guides/syndication-feeds/)
+
+::::
+
+:::: md-card
+
+### :lucide-palette: Templates & configuration
+
+Customize `/blogroll/` and `/reader/` templates, palettes, and site-wide configuration.
+
+[Templates Guide](/docs/guides/templates/) · [Themes Guide](/docs/guides/themes/) · [Configuration Guide](/docs/guides/configuration/)
+
+::::
+
+:::

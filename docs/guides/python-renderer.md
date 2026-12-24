@@ -9,6 +9,22 @@ tags:
   - markdown
 ---
 
+Render Markata Markdown directly from **Python and FastAPI** using the bundled Go renderer—complete with feature signals, conditional CSS/JS assets, and appearance controls.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to install the `markata` wheel, render complete or fragment HTML with feature signals, serve bundled assets separately, reuse appearance controls, and understand the CLI protocol and offline icon size.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Python & FastAPI API | Fragments and signals, serving assets separately, scope and trusted content | [Fragments and signals](#fragments-and-signals) · [Serve assets separately](#serve-assets-separately) · [Scope and trusted content](#scope-and-trusted-content) |
+| Protocol & Assets | CLI protocol, appearance controls, installation size and offline icons | [CLI protocol](#cli-protocol) · [Reuse the site's appearance controls](#reuse-the-sites-appearance-controls) · [Installation size and offline icons](#installation-size-and-offline-icons) |
+
+:::
+
 Install the official Go-based `markata` wheel containing this API (available with
 the release that includes this feature):
 

@@ -1,3 +1,30 @@
+---
+title: "Prose Assist"
+description: "Run deterministic editorial phrase checks, optional Harper grammar checks, and LSP prose diagnostics in Markata"
+date: 2026-10-25
+published: true
+tags:
+  - documentation
+  - authoring
+  - prose
+---
+
+Run deterministic, non-blocking **editorial phrase checks** and optional local **Harper** grammar/spelling checks across your Markdown posts via the CLI, Neovim/LSP, or the Markata editor.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to run `markata prose check`, manage project-level `.markata-prose.json` ignores and spelling dictionaries, enable optional Harper checks, integrate Neovim/LSP and the web editor, and inspect the v1 diagnostic contract.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| CLI & Spelling | `markata prose` CLI commands, optional local Harper grammar/spelling, project dictionary | [CLI](#cli) · [Optional local Harper grammar and spelling (CLI)](#optional-local-harper-grammar-and-spelling-cli) · [Project spelling dictionary](#project-spelling-dictionary) |
+| Integrations & Schema | Neovim/LSP setup, web editor integration, roadmap, v1 diagnostic contract | [Neovim / LSP](#neovim--lsp) · [Editor](#editor) · [Diagnostic contract (v1)](#diagnostic-contract-v1) |
+
+:::
+
 # Prose Assist (initial foundation)
 
 Prose Assist is an optional, non-blocking writing-analysis feature. This

@@ -12,6 +12,22 @@ tags:
 ---
 
 
+Technical reference for Markata-Go's **page-specific resource hints** implementation—how it eliminated 400+ redundant site-wide `dns-prefetch` links, benchmarked impact, and migration guidance.
+
+!!! abstract "What you'll do & what you get"
+    Use this reference to understand the problem statement, page-specific architecture, performance metrics, `[markata-go.resource_hints]` configuration, testing, and migration path.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Architecture & Impact | Problem statement, solution, implementation details, impact analysis, performance metrics | [Problem Statement](#problem-statement) · [Solution](#solution) · [Implementation Details](#implementation-details) · [Impact Analysis](#impact-analysis) · [Performance Metrics](#performance-metrics) |
+| Config & Migration | Configuration, alternatives considered, testing, migration guide, future improvements | [Configuration](#configuration) · [Alternative Approaches Considered](#alternative-approaches-considered) · [Testing](#testing) · [Migration Guide](#migration-guide) · [Documentation](#documentation) · [Future Improvements](#future-improvements) · [Related Issues](#related-issues) · [References](#references) |
+
+:::
+
 This document explains the technical implementation of page-specific resource hints and the migration from the previous site-wide approach.
 
 ## Problem Statement
@@ -205,7 +221,7 @@ Example from waylonwalker.com:
 Users can further customize with exclusion rules:
 
 ```toml
-[resource_hints]
+[markata-go.resource_hints]
 enabled = true
 auto_detect = true
 
@@ -332,7 +348,7 @@ grep -c 'rel="dns-prefetch"' markout/archive/index.html
 Add exclusions if desired:
 
 ```toml
-[resource_hints]
+[markata-go.resource_hints]
 exclude_domains = [
     "reader.waylonwalker.com",
     "blogroll.example.com",
@@ -344,11 +360,11 @@ exclude_domains = [
 To disable auto-detection:
 
 ```toml
-[resource_hints]
+[markata-go.resource_hints]
 auto_detect = false
 
 # Manually configure hints
-[[resource_hints.domains]]
+[[markata-go.resource_hints.domains]]
 domain = "cdn.jsdelivr.net"
 hint_types = ["dns-prefetch"]
 ```

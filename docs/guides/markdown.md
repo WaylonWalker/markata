@@ -12,25 +12,76 @@ tags:
 ---
 
 
-markata-go supports standard Markdown (CommonMark), GitHub Flavored Markdown (GFM) extensions, and several powerful additions like admonitions, wikilinks, and automatic table of contents generation. This guide covers everything you need to know about writing content in markata-go.
+markata-go supports standard Markdown (CommonMark), GitHub Flavored Markdown (GFM) extensions, and rich authoring additions including admonitions, wikilinks, hover cards, attribute syntax, automatic table of contents, footnotes, and image zoom.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to write rich Markdown with CommonMark, GFM tables/task lists, syntax-highlighted code blocks, `{.class #id}` attributes, `!!!` / `???` admonitions, `[[wikilinks]]`, hover cards, automatic TOCs, footnotes, and GLightbox image zoom.
+
+## Quick Start
+
+Combine standard Markdown with markata-go extensions in any `.md` file:
+
+```markdown
+## Release Notes {#releases}
+
+Read the [[configuration|Configuration Guide]] before upgrading.
+
+!!! tip "Fast builds"
+    Run `markata-go build --fast` during local authoring.
+
+![Architecture overview {data-zoomable}](/images/arch.png)
+```
+
+::: md-grid {data-columns="3" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-sparkles: Lucide icons
+
+Inline SVG icons, centered icon cards, and feature rows.
+
+[Lucide icons guide](/docs/guides/icons/)
+
+::::
+
+:::: md-card
+
+### :lucide-layout-grid: Containers & tabs
+
+Native Markdown tabs, responsive grids, cards, stats, and diagrams.
+
+[Native tabs](/docs/guides/markdown-containers/#native-tabs-no-web-awesome-required) · [Rich layouts](/docs/guides/markdown-containers/)
+
+::::
+
+:::: md-card
+
+### :lucide-milestone: Roads & timelines
+
+Scroll-drawn timelines and roadmaps in plain Markdown.
+
+[Roads guide](/docs/guides/roads/)
+
+::::
+
+:::
 
 ## Table of Contents
 
-- [Basic Markdown](#basic-markdown)
-- [Extended Markdown (GFM)](#extended-markdown-gfm)
-- [Code Blocks](#code-blocks)
-- [Attribute Syntax](#attribute-syntax)
-- [Admonitions](#admonitions)
-- [Wikilinks](#wikilinks)
-- [Hover Cards](#hover-cards)
-- [Table of Contents](#table-of-contents)
-- [Heading Anchors](#heading-anchors)
-- [Footnotes](#footnotes)
-- [Lucide icons](/docs/guides/icons/) - inline SVG icons, centered icon cards, and feature rows
-- [Native Markdown tabs](/docs/guides/markdown-containers/#native-tabs-no-web-awesome-required) - tabbed code and install instructions
-- [Rich Markdown layouts](/docs/guides/markdown-containers/) - responsive cards, grids, and diagrams
-- [Roads](/docs/guides/roads/) - scroll-drawn timelines and roadmaps (separate guide)
+Filter this table to jump to any Markdown feature:
 
+::: md-table
+
+| Feature | What it covers | Jump to |
+|---|---|---|
+| Core & GFM | Headings, lists, links, images, tables, searchable tables, task lists, autolinks | [Basic Markdown](#basic-markdown) · [Extended Markdown (GFM)](#extended-markdown-gfm) |
+| Typography & Blocks | Smart quotes, definition lists, CJK line breaks, figures, blockquote attribution | [Smart Quotes](#smart-quotes-typographer) · [Definition Lists](#definition-lists) · [Figures](#figures) · [Blockquote Attribution](#blockquote-attribution) |
+| Code & Attributes | Syntax highlighting, copy controls, terminal transcripts, `{.class #id}` syntax | [Code Blocks](#code-blocks) · [Attribute Syntax](#attribute-syntax) |
+| Callouts & Links | `!!!`/`???` admonitions, marginal asides, `[[wikilinks]]`, hover cards | [Admonitions](#admonitions) · [Wikilinks](#wikilinks) · [Hover Cards](#hover-cards) |
+| Navigation & Notes | Automatic TOC, heading anchor IDs, footnotes & inline footnotes | [Table of Contents](#table-of-contents-1) · [Heading Anchors](#heading-anchors) · [Footnotes](#footnotes) |
+| Media | GLightbox zoom, per-image/post/site toggles, galleries, keyboard & touch | [Image Zoom / Lightbox](#image-zoom-lightbox) |
+
+:::
 
 ---
 
@@ -2492,16 +2543,6 @@ Here's an inline footnote.^[This is the footnote content inline.]
 
 ---
 
-## See Also
-
-- [[templates-guide|Templates]] - Using TOC and content in templates
-- [[advanced-usage|Advanced Usage]] - Advanced admonition customization
-- [[dynamic-content|Dynamic Content]] - Using Jinja in Markdown
-- [[frontmatter-guide|Frontmatter]] - Frontmatter fields and metadata
-- [[configuration-guide|Configuration]] - Markdown configuration options
-
----
-
 ## Image Zoom / Lightbox
 
 markata-go supports optional image zoom functionality using GLightbox. When enabled, users can click/tap images to view them in a full-screen lightbox with support for mobile gestures, keyboard navigation, and gallery mode.
@@ -2647,3 +2688,31 @@ img.glightbox {
 - JavaScript and CSS for GLightbox are only loaded on pages that have zoomable images
 - When using CDN (default), files are loaded from jsDelivr
 - The library is ~11KB gzipped, loaded asynchronously
+
+---
+
+## See Also
+
+::: md-grid {data-columns="2" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-file-code: Templates & dynamic content
+
+Use TOC and rendered content in templates, or evaluate Jinja in Markdown.
+
+[[templates-guide|Templates]] · [[dynamic-content|Dynamic Content]] · [[advanced-usage|Advanced Usage]]
+
+::::
+
+:::: md-card
+
+### :lucide-settings: Metadata & configuration
+
+Configure Markdown extensions, frontmatter metadata, and site-wide defaults.
+
+[[frontmatter-guide|Frontmatter]] · [[configuration-guide|Configuration]]
+
+::::
+
+:::

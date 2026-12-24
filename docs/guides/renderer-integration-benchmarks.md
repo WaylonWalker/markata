@@ -9,6 +9,22 @@ tags:
   - fastapi
 ---
 
+Compare measured **rendering, process, HTTP, and response timings** across Markata's FastAPI editor, Go server workbench, and browser WASM worker using deterministic repository fixtures.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to review fixture coverage and measured timings, understand initial vs incremental edits and timing boundaries, reproduce the benchmarks locally, and compare runtime trade-offs.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| FastAPI Benchmarks | Fixture coverage, measured timings, initial vs later edits, timing boundaries, raw results, reproduction | [Fixture coverage](#fixture-coverage) · [Measured timings](#measured-timings) · [Initial document versus later edits](#initial-document-versus-later-edits) · [Timing boundaries and limits](#timing-boundaries-and-limits) · [Environment and raw results](#environment-and-raw-results) · [Reproduce](#reproduce) |
+| Runtime Comparisons | Go server workbench, browser WASM worker, shared features & runtime differences | [Go server workbench](#go-server-workbench) · [Browser WASM worker](#browser-wasm-worker) · [Shared editor features and runtime differences](#shared-editor-features-and-runtime-differences) |
+
+:::
+
 These measurements use existing repository fixtures with the [FastAPI editor](/docs/guides/fastapi-editor/).
 The benchmark includes the exact post that `BenchmarkBuild_Incremental` edits: `benchmarks/site/posts/blog/2024/01/post-001.md`.
 The other cases come from `rendering-fixtures/`; they are visual regression fixtures, rather than existing performance benchmarks.

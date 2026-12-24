@@ -12,14 +12,16 @@ tags:
 ---
 
 
-markata-go supports two search architectures:
+markata-go supports two full-text search architectures: [Pagefind](https://pagefind.app/) for zero-server static client-side search (the default), and **Bleve** for server-backed search APIs running locally or on a separate host such as `search.example.com`.
 
-- [Pagefind](https://pagefind.app/) for static, client-side search built into the generated site
-- bleve for server-backed search APIs that can run locally or on a separate host such as `search.example.com`
-
-Pagefind is the default search implementation. Bleve is the path for remote-hosted search, Kubernetes deployments, and future server-side search features.
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to choose between Pagefind and Bleve, configure automatic or manual Pagefind installation, run and scale `search-server`, control private-post redaction and exclusions, style search results, and tune keyboard navigation and performance.
 
 ## Choose a Search Mode
+
+::: md-grid {data-columns="2" data-gap="lg"}
+
+:::: md-card
 
 ### Pagefind
 
@@ -28,6 +30,10 @@ Use Pagefind when you want:
 - a fully static site
 - no search server to operate
 - simple hosting on Netlify, Vercel, GitHub Pages, or object storage
+
+::::
+
+:::: md-card
 
 ### Bleve Search Server
 
@@ -38,7 +44,25 @@ Use bleve when you want:
 - server-side ranking and filtering
 - Kubernetes deployments with independently scalable search pods
 
+::::
+
+:::
+
 The current bleve implementation already works well for local development and simple standalone hosting. The production roadmap adds read-only index mode, content watching, and stronger container ergonomics.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Quick Start & Modes | Zero-config Pagefind, Bleve `search-server`, separate host, server modes, private posts | [Quick Start](#quick-start) · [Bleve Search Server](#bleve-search-server) · [Private Posts](#private-posts) |
+| Installation | Automatic Pagefind download, supported platforms, offline environments, manual install | [Automatic Pagefind Installation](#automatic-pagefind-installation) · [Manual Installation](#manual-installation-optional) |
+| Configuration & Placement | Search backends, basic/advanced options, disabling search, navbar positions | [Configuration](#configuration) · [Search Positions](#search-positions) |
+| Indexing & Privacy | What gets indexed, frontmatter/CSS exclusions, Bleve privacy rules, result filtering | [What Gets Indexed](#what-gets-indexed) · [Privacy Rules for Bleve](#privacy-rules-for-bleve) · [Search Results](#search-results) |
+| UI, Scaling & Internals | Theming, keyboard navigation, performance, Kubernetes deployment, how it works | [Theming](#theming) · [Keyboard Navigation](#keyboard-navigation) · [Performance](#performance) · [How It Works](#how-it-works) |
+
+:::
 
 ## Private Posts
 
@@ -107,7 +131,7 @@ To make that work cleanly, the site navbar needs a config-driven bleve endpoint 
 Recommended CORS configuration:
 
 ```toml
-[search.bleve]
+[markata-go.search.bleve]
 cors_origins = ["https://waylonwalker.com"]
 ```
 
@@ -172,7 +196,7 @@ As of markata-go v0.2.x, Pagefind is automatically downloaded and cached when yo
 ### Configuring Auto-Installation
 
 ```toml
-[search.pagefind]
+[markata-go.search.pagefind]
 # Disable auto-install (requires manual Pagefind installation)
 auto_install = false
 
@@ -216,7 +240,7 @@ Download from [Pagefind releases](https://github.com/CloudCannon/pagefind/releas
 To require manual installation:
 
 ```toml
-[search.pagefind]
+[markata-go.search.pagefind]
 auto_install = false
 ```
 
@@ -231,12 +255,12 @@ Pagefind remains the default backend today. The bleve server uses the same top-l
 Planned production-oriented bleve configuration:
 
 ```toml
-[search]
+[markata-go.search]
 enabled = true
 position = "navbar"
 placeholder = "Search..."
 
-[search.bleve]
+[markata-go.search.bleve]
 endpoint = "https://search.example.com/api/search"
 fuzzy = false
 limit = 20
@@ -251,7 +275,7 @@ When `endpoint` is configured, the navbar should use the bleve client instead of
 Configure search in your `markata-go.toml`:
 
 ```toml
-[search]
+[markata-go.search]
 enabled = true              # Default: true
 position = "navbar"         # Where to show search: navbar, sidebar, footer
 placeholder = "Search..."   # Search input placeholder text
@@ -262,14 +286,14 @@ placeholder = "Search..."   # Search input placeholder text
 To disable search entirely:
 
 ```toml
-[search]
+[markata-go.search]
 enabled = false
 ```
 
 ### Advanced Configuration
 
 ```toml
-[search]
+[markata-go.search]
 enabled = true
 position = "navbar"
 placeholder = "Search..."
@@ -277,7 +301,7 @@ show_images = true          # Show thumbnails in results (default: true)
 excerpt_length = 200        # Characters for result excerpts (default: 200)
 
 # Pagefind CLI options
-[search.pagefind]
+[markata-go.search.pagefind]
 bundle_dir = "_pagefind"    # Output directory for index (default: "_pagefind")
 root_selector = "main"      # Element containing searchable content
 exclude_selectors = [       # Elements to exclude from indexing
@@ -504,7 +528,7 @@ Safer patterns:
 
 2. **Verify search is enabled:**
    ```toml
-   [search]
+   [markata-go.search]
    enabled = true  # Should be true (default)
    ```
 
@@ -536,7 +560,7 @@ Safer patterns:
 
 4. **Fallback to manual installation:**
    ```toml
-   [search.pagefind]
+   [markata-go.search.pagefind]
    auto_install = false
    ```
    Then install Pagefind manually via npm, Homebrew, or direct download.
@@ -565,18 +589,18 @@ Safer patterns:
 For sites with multiple content types, you can configure feed-specific search instances:
 
 ```toml
-[search]
+[markata-go.search]
 enabled = true
 position = "navbar"
 
 # Feed-specific search instances
-[[search.feeds]]
+[[markata-go.search.feeds]]
 name = "guides"
 filter = "published && feed:guides"
 position = "sidebar"
 placeholder = "Search guides..."
 
-[[search.feeds]]
+[[markata-go.search.feeds]]
 name = "blog"
 filter = "published && feed:blog"
 position = "navbar"
@@ -676,12 +700,32 @@ Planned future modes:
 - `watch-content` for long-running local-writer servers
 - `read-only-index` for builder-produced index artifacts and load-balanced search pods
 
-## See Also
-
-- [Configuration Reference](/docs/guides/configuration/) - Full configuration options
-- [Themes](/docs/guides/themes/) - Customize search appearance
-- [Pagefind Documentation](https://pagefind.app/docs/) - Official Pagefind docs
-
 Navbar search reserves its dimensions in the initial stylesheet. Search
 initialization and SPA navigation do not force a layout read or broadcast a
 resize event. Real viewport changes still resize the navbar normally.
+
+## See Also
+
+::: md-grid {data-columns="2" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-settings: Configuration & themes
+
+Explore all search configuration options and customize search colors and typography.
+
+[Configuration Reference](/docs/guides/configuration/) · [Themes](/docs/guides/themes/)
+
+::::
+
+:::: md-card
+
+### :lucide-search: Pagefind docs
+
+Read the official Pagefind reference for advanced indexing attributes and filtering.
+
+[Pagefind Documentation](https://pagefind.app/docs/)
+
+::::
+
+:::

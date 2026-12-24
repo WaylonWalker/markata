@@ -12,6 +12,22 @@ tags:
 ---
 
 
+Automate Markata-Go builds and deployments with **GitLab CI/CD**—from `.gitlab-ci.yml` quick start and GitLab Pages to Review Apps, Docker images, caching, and external deploy targets.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to configure `.gitlab-ci.yml`, publish to GitLab Pages or external hosts, enable Review Apps and multi-environment stages, speed up builds with caching, and troubleshoot pipelines.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Core Pipelines | Quick start, GitLab Pages, complete pipeline, multi-environment deployments, Review Apps | [Quick Start](#quick-start) · [GitLab Pages](#gitlab-pages) · [Complete Pipeline](#complete-pipeline) · [Multi-Environment Deployments](#multi-environment-deployments) · [Review Apps (Preview Deployments)](#review-apps-preview-deployments) |
+| Tuning & Reference | Caching strategies, scheduled pipelines, external services, Docker images, troubleshooting, env vars | [Caching Strategies](#caching-strategies) · [Scheduled Pipelines](#scheduled-pipelines) · [Deploying to External Services](#deploying-to-external-services) · [Using Docker Images](#using-docker-images) · [Troubleshooting](#troubleshooting) · [Environment Variables Reference](#environment-variables-reference) · [Next Steps](#next-steps) |
+
+:::
+
 GitLab CI/CD provides integrated continuous integration and deployment directly within GitLab. This guide covers deploying markata-go sites to GitLab Pages and other platforms.
 
 ## Quick Start
