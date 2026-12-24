@@ -155,3 +155,36 @@ func useTriageSiteWithPost(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestTriageMarkdownCandidatesStayInsideSite ensures a content folder that
+// is, or sits below, a symlink to a directory outside the site never lists
+// files from outside the site.
+func TestTriageMarkdownCandidatesStayInsideSite(t *testing.T) {
+	outside := t.TempDir()
+	for _, rel := range []string{"posts/leak.md", "content/leak.md"} {
+		path := filepath.Join(outside, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("# Outside"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	site := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(site, "src")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "posts"), filepath.Join(site, "posts")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(site, "pages"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(site, "pages", "inside.md"), []byte("# Inside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := triageMarkdownCandidates(site)
+	if want := []string{"pages/inside.md"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("candidates escaped the site through a symlink: got %q, want %q", got, want)
+	}
+}

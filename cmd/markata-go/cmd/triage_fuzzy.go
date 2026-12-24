@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -29,7 +30,9 @@ func triageFuzzyPick(q triageQuestion, options []string) (string, error) {
 	if len(options) == 0 {
 		return "", fmt.Errorf("no choices available for %s", q.key)
 	}
-	index, err := fuzzyfinder.Find(options, func(i int) string { return triageIntakeOptionLabel(q, options[i]) })
+	index, err := fuzzyfinder.Find(options,
+		func(i int) string { return triageIntakeOptionLabel(q, options[i]) },
+		fuzzyfinder.WithHeader(q.prompt))
 	if errors.Is(err, fuzzyfinder.ErrAbort) {
 		return "", errTriageIntakeCanceled
 	}
@@ -76,8 +79,8 @@ func triageIntakeOptionLabel(q triageQuestion, option string) string {
 	return option
 }
 
-func triageIsMarkdown(path string) bool {
-	ext := strings.ToLower(filepath.Ext(path))
+func triageIsMarkdown(name string) bool {
+	ext := strings.ToLower(filepath.Ext(name))
 	return ext == markdownShortExtension || ext == markdownExtension
 }
 
@@ -110,21 +113,18 @@ func triageStringSet(values []string) map[string]bool {
 }
 
 // triagePostCandidates collects unique, site-relative, slash-separated
-// Markdown paths up to triageMaxPostCandidates.
+// Markdown paths up to triageMaxPostCandidates. All reads go through an
+// os.Root opened on the site, so no path can resolve outside the site.
 type triagePostCandidates struct {
-	siteRoot string
-	paths    []string
-	seen     map[string]bool
+	site  fs.FS
+	root  *os.Root
+	paths []string
+	seen  map[string]bool
 }
 
 func (c *triagePostCandidates) full() bool { return len(c.paths) >= triageMaxPostCandidates }
 
-func (c *triagePostCandidates) add(path string) {
-	rel, err := filepath.Rel(c.siteRoot, path)
-	if err != nil || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || rel == ".." {
-		return
-	}
-	rel = filepath.ToSlash(rel)
+func (c *triagePostCandidates) add(rel string) {
 	if len(rel) <= triageMaxPostBytes && !c.seen[rel] {
 		c.seen[rel] = true
 		c.paths = append(c.paths, rel)
@@ -135,17 +135,23 @@ func triageMarkdownCandidates(siteRoot string) []string {
 	if siteRoot == "" {
 		return nil
 	}
+	root, err := os.OpenRoot(siteRoot)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = root.Close() }() // Read-only listing; a close error changes nothing.
 	candidates := &triagePostCandidates{
-		siteRoot: siteRoot,
-		paths:    make([]string, 0, 256),
-		seen:     make(map[string]bool),
+		site:  root.FS(),
+		root:  root,
+		paths: make([]string, 0, 256),
+		seen:  make(map[string]bool),
 	}
 	candidates.addRootMarkdown()
 	for _, folder := range triageContentRoots {
 		if candidates.full() {
 			break
 		}
-		candidates.walkContentFolder(filepath.Join(siteRoot, filepath.FromSlash(folder)))
+		candidates.walkContentFolder(folder)
 	}
 	sort.Strings(candidates.paths)
 	return candidates.paths
@@ -154,7 +160,7 @@ func triageMarkdownCandidates(siteRoot string) []string {
 // addRootMarkdown includes root-level Markdown posts without recursively
 // walking the entire repository.
 func (c *triagePostCandidates) addRootMarkdown() {
-	entries, err := os.ReadDir(c.siteRoot)
+	entries, err := fs.ReadDir(c.site, ".")
 	if err != nil {
 		return
 	}
@@ -164,49 +170,63 @@ func (c *triagePostCandidates) addRootMarkdown() {
 		}
 		if entry.Type().IsRegular() && !strings.HasPrefix(entry.Name(), ".") &&
 			!triageIsRepositoryMeta(entry.Name()) && triageIsMarkdown(entry.Name()) {
-			c.add(filepath.Join(c.siteRoot, entry.Name()))
+			c.add(entry.Name())
 		}
 	}
+}
+
+// isRealDir reports whether every component of the slash-separated,
+// site-relative folder is a directory and none is a symlink. A symlinked
+// "src" would otherwise make "src/posts" list another directory's files.
+func (c *triagePostCandidates) isRealDir(folder string) bool {
+	current := ""
+	for _, part := range strings.Split(folder, "/") {
+		current = path.Join(current, part)
+		info, err := c.root.Lstat(filepath.FromSlash(current))
+		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // walkContentFolder adds Markdown files below one content folder. Symlinked
 // folders and files, hidden and generated directories, and deep nesting are
 // skipped. Missing or unreadable content folders never block triage.
-func (c *triagePostCandidates) walkContentFolder(base string) {
-	info, err := os.Lstat(base)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+func (c *triagePostCandidates) walkContentFolder(folder string) {
+	if !c.isRealDir(folder) {
 		return
 	}
-	err = filepath.WalkDir(base, func(path string, entry fs.DirEntry, walkErr error) error {
+	err := fs.WalkDir(c.site, folder, func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return nil
 		}
 		if c.full() {
-			return filepath.SkipAll
+			return fs.SkipAll
 		}
 		if entry.IsDir() {
-			if path != base && triageSkipContentDir(base, path, entry.Name()) {
-				return filepath.SkipDir
+			if name != folder && triageSkipContentDir(folder, name, entry.Name()) {
+				return fs.SkipDir
 			}
 			return nil
 		}
-		if entry.Type()&os.ModeSymlink == 0 && !strings.HasPrefix(entry.Name(), ".") && triageIsMarkdown(entry.Name()) {
-			c.add(path)
+		// fs.WalkDir never follows symlinks; skip symlinked files as well.
+		if entry.Type()&fs.ModeSymlink == 0 && !strings.HasPrefix(entry.Name(), ".") && triageIsMarkdown(entry.Name()) {
+			c.add(name)
 		}
 		return nil
 	})
-	if err != nil && !errors.Is(err, filepath.SkipAll) {
+	if err != nil && !errors.Is(err, fs.SkipAll) {
 		return // An unreadable content tree should not prevent triage.
 	}
 }
 
-func triageSkipContentDir(base, path, name string) bool {
-	if triageExcludedDirSet[name] || strings.HasPrefix(name, ".") {
+// triageSkipContentDir reports whether to skip a directory below a content
+// folder. Both names are slash-separated and relative to the site.
+func triageSkipContentDir(folder, name, base string) bool {
+	if triageExcludedDirSet[base] || strings.HasPrefix(base, ".") {
 		return true
 	}
-	rel, err := filepath.Rel(base, path)
-	if err != nil {
-		return true
-	}
-	return strings.Count(filepath.ToSlash(rel), "/") >= triageMaxPostNestedLevels
+	rel := strings.TrimPrefix(name, folder+"/")
+	return strings.Count(rel, "/") >= triageMaxPostNestedLevels
 }

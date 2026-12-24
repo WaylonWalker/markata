@@ -41,17 +41,24 @@ collect missing fields before selecting the destination, in this order:
    an issue description for debug or a goal for enhance.
 
 Supplied values MUST be validated, not asked again; incompatible category/flag
-combinations must fail clearly. User text and post path are bounded.
+combinations must fail clearly. User text and post path are bounded. A post
+path, supplied or typed, MUST be relative to the site: absolute paths and paths
+with a `..` segment are rejected. The issue question is optional, which
+preserves generic triage: an empty answer is listed as an unanswered question in
+the handoff. Other typed questions require an answer.
 
 Missing enumerated values MUST use a fuzzy-search picker with informative labels.
 For a missing post path, enumerate Markdown **filenames only** in common content
-folders, bounded to 5000 candidates and restricted against symlink traversal,
+folders, bounded to 5000 candidates and restricted against symlink traversal
+(no symlinked content folder, folder component, subdirectory or file, and no
+path that resolves outside the site directory),
 hidden or generated directories, and repository metadata. Provide a manual
 path option even when candidates exist. If none are discovered or the site
 is unavailable, ask for a manual path. Never parse content/config files to
 create the picker, and never perform discovery in noninteractive mode or when
-`--post` is supplied. Escape cancels intake without launching an agent or
-emitting a prompt.
+`--post` is supplied. Escape in a picker, or end of input (Ctrl-D) at a typed
+question, cancels intake without launching an agent or emitting a prompt, and
+the command exits with status 0.
 
 For non-TTY use or `--no-input`, never consume stdin for intake or
 print questions to stderr: include any unanswered questions in order in the

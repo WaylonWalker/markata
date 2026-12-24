@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -26,6 +28,9 @@ type triageQuestion struct {
 	key     string
 	prompt  string
 	options []string
+	// optional questions accept an empty answer; the question is then
+	// listed as unanswered in the handoff instead of failing intake.
+	optional bool
 }
 
 // Triage intake question keys, and the choices each question accepts.
@@ -60,13 +65,13 @@ const (
 )
 
 var triageQuestions = map[string]triageQuestion{
-	triageKeyCategory: {triageKeyCategory, "What kind of help do you need?", []string{triageCategoryGeneral, triageCategoryLint, triageCategoryPost}},
-	triageKeyScope:    {triageKeyScope, "What should be linted?", []string{triageScopeSite, triageScopePost}},
-	triageKeyPost:     {triageKeyPost, "Which Markdown post should I work on (path relative to the site)?", nil},
-	triageKeyAction:   {triageKeyAction, "What do you want to do with this post?", []string{triageActionDebug, triageActionEnhance, triageActionReview}},
-	triageKeyFeature:  {triageKeyFeature, "Which post feature is involved?", []string{triageFeatureChart, triageFeatureRoad, triageFeatureMermaid, triageFeatureMarkdown, triageFeatureOther}},
-	triageKeyIssue:    {triageKeyIssue, "What is wrong or what error do you see?", nil},
-	triageKeyGoal:     {triageKeyGoal, "What do you want to add or change?", nil},
+	triageKeyCategory: {key: triageKeyCategory, prompt: "What kind of help do you need?", options: []string{triageCategoryGeneral, triageCategoryLint, triageCategoryPost}},
+	triageKeyScope:    {key: triageKeyScope, prompt: "What should be linted?", options: []string{triageScopeSite, triageScopePost}},
+	triageKeyPost:     {key: triageKeyPost, prompt: "Which Markdown post should I work on (path relative to the site)?"},
+	triageKeyAction:   {key: triageKeyAction, prompt: "What do you want to do with this post?", options: []string{triageActionDebug, triageActionEnhance, triageActionReview}},
+	triageKeyFeature:  {key: triageKeyFeature, prompt: "Which post feature is involved?", options: []string{triageFeatureChart, triageFeatureRoad, triageFeatureMermaid, triageFeatureMarkdown, triageFeatureOther}},
+	triageKeyIssue:    {key: triageKeyIssue, prompt: "What is wrong or what error do you see?", optional: true},
+	triageKeyGoal:     {key: triageKeyGoal, prompt: "What do you want to add or change?"},
 }
 
 func isTriageCommand(cmd *cobra.Command) bool {
@@ -97,45 +102,60 @@ func askTriageQuestion(reader *bufio.Reader, stderr io.Writer, q triageQuestion,
 		}
 	}
 	if len(choices) > 0 {
-		if _, err := fmt.Fprintln(stderr, q.prompt); err != nil {
-			return "", err
-		}
-		answer, err := picker(q, choices)
-		if err != nil {
-			return "", err
-		}
-		valid := false
-		for _, choice := range choices {
-			if answer == choice {
-				valid = true
-				break
-			}
-		}
-		if !valid {
-			return "", fmt.Errorf("invalid %s selection %q", q.key, answer)
-		}
-		if q.key != triageKeyPost {
-			return triageIntakeChoice(answer, q)
-		}
-		if answer != triageManualPostOption {
-			return answer, nil
+		answer, err := pickTriageAnswer(stderr, q, picker, choices)
+		if err != nil || answer != triageManualPostOption {
+			return answer, err
 		}
 		// A manually typed path is always possible, even if the content is
 		// outside the directories used for safe discovery.
 	}
+	return readTriageAnswer(reader, stderr, q)
+}
+
+// pickTriageAnswer asks a picker question and checks the selection is one of
+// the offered choices. It returns triageManualPostOption unchanged.
+func pickTriageAnswer(stderr io.Writer, q triageQuestion, picker triagePicker, choices []string) (string, error) {
+	if _, err := fmt.Fprintln(stderr, q.prompt); err != nil {
+		return "", err
+	}
+	answer, err := picker(q, choices)
+	if err != nil {
+		return "", err
+	}
+	if !slices.Contains(choices, answer) {
+		return "", fmt.Errorf("invalid %s selection %q", q.key, answer)
+	}
+	if q.key == triageKeyPost {
+		return answer, nil
+	}
+	return triageIntakeChoice(answer, q)
+}
+
+// readTriageAnswer reads one typed answer. End of input cancels intake like
+// Escape; an empty answer is accepted only for an optional question.
+func readTriageAnswer(reader *bufio.Reader, stderr io.Writer, q triageQuestion) (string, error) {
 	if _, err := fmt.Fprintf(stderr, "%s: ", q.prompt); err != nil {
 		return "", err
 	}
 	answer, err := reader.ReadString('\n')
-	if err != nil && !(errors.Is(err, io.EOF) && strings.TrimSpace(answer) != "") {
+	switch {
+	case errors.Is(err, io.EOF) && strings.TrimSpace(answer) == "":
+		return "", errTriageIntakeCanceled
+	case err != nil && !errors.Is(err, io.EOF):
 		return "", fmt.Errorf("triage intake ended before %s was answered: %w", q.key, err)
 	}
 	answer = strings.TrimSpace(answer)
 	if answer == "" {
+		if q.optional {
+			return "", nil
+		}
 		return "", fmt.Errorf("triage intake requires an answer for %s", q.key)
 	}
 	limit := triageMaxTextBytes
 	if q.key == triageKeyPost {
+		if err := triageValidatePostPath(answer); err != nil {
+			return "", err
+		}
 		limit = triageMaxPostBytes
 	}
 	if len(answer) > limit {
@@ -212,6 +232,11 @@ func triageIntakeFromFlags(cmd *cobra.Command) (triageIntake, string, error) {
 	if len(request.Post) > triageMaxPostBytes {
 		return request, issue, fmt.Errorf("--post must be %d bytes or less", triageMaxPostBytes)
 	}
+	if request.Post != "" {
+		if err := triageValidatePostPath(request.Post); err != nil {
+			return request, issue, fmt.Errorf("--post: %w", err)
+		}
+	}
 	if cmd.Name() == triageCategoryLint || cmd.Name() == triageCategoryPost {
 		if request.Category != "" && request.Category != cmd.Name() {
 			return request, issue, fmt.Errorf("triage %s conflicts with --category %s", cmd.Name(), request.Category)
@@ -261,7 +286,28 @@ func (a *triageIntakeAsker) ask(key string, value *string) error {
 	if err != nil {
 		return err
 	}
+	if answer == "" {
+		// An optional question left empty stays open for the agent to ask.
+		a.request.Missing = append(a.request.Missing, q.prompt)
+		return nil
+	}
 	*value = answer
+	return nil
+}
+
+// triageValidatePostPath rejects post paths that are absolute or climb out
+// of the site with "..". Both slash styles are checked on every platform.
+func triageValidatePostPath(post string) error {
+	normalized := strings.ReplaceAll(post, "\\", "/")
+	outside := filepath.IsAbs(post) || strings.HasPrefix(normalized, "/") || filepath.VolumeName(post) != ""
+	for _, part := range strings.Split(normalized, "/") {
+		if part == ".." {
+			outside = true
+		}
+	}
+	if outside {
+		return fmt.Errorf("post path %q must be relative to the site and must not contain \"..\"", post)
+	}
 	return nil
 }
 

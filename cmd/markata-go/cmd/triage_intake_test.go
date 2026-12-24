@@ -2,7 +2,10 @@ package cmd
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -177,10 +180,115 @@ func TestTriageSubcommandsInheritFlagsAndBypassBrokenSite(t *testing.T) {
 		if !isTriageCommand(child) {
 			t.Fatalf("root pre-run would reject a broken site directory for %s", name)
 		}
+		// Read the declared flag sets directly: InheritedFlags would merge
+		// persistent flags into the shared command tree as a side effect.
 		for _, flag := range []string{"to", "issue", "post", "category", "scope", "action", "feature", "goal"} {
-			if child.InheritedFlags().Lookup(flag) == nil {
-				t.Fatalf("%s did not inherit --%s", name, flag)
+			declared := triageCmd.PersistentFlags().Lookup(flag)
+			if declared == nil {
+				t.Fatalf("triage does not declare persistent --%s", flag)
+			}
+			if own := child.Flags().Lookup(flag); own != nil && own != declared {
+				t.Fatalf("%s shadows the inherited --%s", name, flag)
+			}
+			if child.PersistentFlags().Lookup(flag) != nil {
+				t.Fatalf("%s redeclares --%s", name, flag)
 			}
 		}
+	}
+
+	// Run the real CLI with a missing site directory: each subcommand must
+	// still produce a handoff instead of failing in the root pre-run.
+	for _, name := range []string{"lint", "post"} {
+		t.Run(name+" with missing site", func(t *testing.T) {
+			missing := filepath.Join(t.TempDir(), "missing")
+			// #nosec G204 G702 -- Executes this Go test binary with a fixed test name, not user input.
+			proc := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestTriageCLISubprocess$")
+			proc.Env = append(os.Environ(),
+				"MARKATA_TRIAGE_CLI_TEST=1",
+				"MARKATA_TRIAGE_MISSING_SITE="+missing,
+				"MARKATA_TRIAGE_SUBCOMMAND="+name,
+			)
+			var stderr bytes.Buffer
+			proc.Stderr = &stderr
+			out, err := proc.Output()
+			if err != nil {
+				t.Fatalf("triage %s with a missing site failed: %v\nstderr: %s", name, err, stderr.String())
+			}
+			if !strings.Contains(string(out), "requested site directory missing or inaccessible") ||
+				!strings.Contains(string(out), "- Category: "+name) {
+				t.Fatalf("triage %s handoff is incomplete: %q", name, out)
+			}
+		})
+	}
+}
+
+// TestTriageGenericIssueIsOptional keeps generic interactive triage
+// compatible: an empty issue is recorded as unanswered, not an error.
+func TestTriageGenericIssueIsOptional(t *testing.T) {
+	resetTriageIntakeFlags(t)
+	triageCategory = triageCategoryGeneral
+	cmd := &cobra.Command{Use: "triage"}
+	cmd.SetIn(strings.NewReader("\n"))
+	cmd.SetErr(io.Discard)
+	request, issue, err := resolveTriageIntakeWithPicker(cmd, true, func(q triageQuestion, _ []string) (string, error) {
+		t.Fatalf("no picker expected for %s", q.key)
+		return "", nil
+	})
+	if err != nil || issue != "" {
+		t.Fatalf("an empty generic issue must be accepted: issue=%q err=%v", issue, err)
+	}
+	if len(request.Missing) != 1 || request.Missing[0] != triageQuestions[triageKeyIssue].prompt {
+		t.Fatalf("an empty issue should be recorded as unanswered: %#v", request.Missing)
+	}
+}
+
+// TestTriageEOFCancelsIntake treats Ctrl-D like Escape: intake stops and
+// the command exits successfully without a handoff.
+func TestTriageEOFCancelsIntake(t *testing.T) {
+	resetTriageIntakeFlags(t)
+	triageCategory = triageCategoryGeneral
+	cmd := &cobra.Command{Use: "triage"}
+	cmd.SetIn(strings.NewReader(""))
+	cmd.SetErr(io.Discard)
+	_, _, err := resolveTriageIntakeWithPicker(cmd, true, triageFuzzyPick)
+	if !errors.Is(err, errTriageIntakeCanceled) {
+		t.Fatalf("EOF should cancel intake like Escape: %v", err)
+	}
+}
+
+func TestTriagePostPathMustStayInsideSite(t *testing.T) {
+	for _, path := range []string{"/etc/passwd.md", "../outside.md", "posts/../../outside.md", `..\outside.md`} {
+		t.Run("flag "+path, func(t *testing.T) {
+			resetTriageIntakeFlags(t)
+			triagePost = path
+			triageAction = triageActionReview
+			cmd := &cobra.Command{Use: "post"}
+			if _, _, err := resolveTriageIntake(cmd, false); err == nil || !strings.Contains(err.Error(), "relative to the site") {
+				t.Fatalf("--post %q must be rejected: %v", path, err)
+			}
+		})
+		t.Run("typed "+path, func(t *testing.T) {
+			resetTriageIntakeFlags(t)
+			triageAction = triageActionReview
+			cmd := &cobra.Command{Use: "post"}
+			cmd.SetIn(strings.NewReader(path + "\n"))
+			cmd.SetErr(io.Discard)
+			beforeSiteDir := siteDir
+			t.Cleanup(func() { siteDir = beforeSiteDir })
+			siteDir = t.TempDir() // No posts: the path is typed, not picked.
+			_, _, err := resolveTriageIntakeWithPicker(cmd, true, func(q triageQuestion, _ []string) (string, error) {
+				t.Fatalf("no picker expected for %s", q.key)
+				return "", nil
+			})
+			if err == nil || !strings.Contains(err.Error(), "relative to the site") {
+				t.Fatalf("typed path %q must be rejected: %v", path, err)
+			}
+		})
+	}
+	resetTriageIntakeFlags(t)
+	triagePost = "posts/ok..md"
+	triageAction = triageActionReview
+	if _, _, err := resolveTriageIntake(&cobra.Command{Use: "post"}, false); err != nil {
+		t.Fatalf("a relative path with dots in a name is valid: %v", err)
 	}
 }

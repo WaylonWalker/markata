@@ -73,8 +73,12 @@ Available categories: `general`, `lint`, `post`. Lint asks for `--scope site|pos
 and a `--post` path when needed. Post tasks ask for a `--post` path, `--action
 debug|enhance|review`, and a `--feature chart|road|mermaid|markdown|other`
 for debugging or enhancement. Debugging asks for an `--issue`, while enhancement
-asks for a `--goal`. Only filenames are scanned for the post selector;
-post contents and configuration contents are not read by triage. A selected path
+asks for a `--goal`. The issue is optional: press Enter to skip it, and the agent
+asks about it instead. Post paths must be relative to the site; absolute paths
+and paths containing `..` are rejected. Only filenames are scanned for the post selector;
+post contents and configuration contents are not read by triage. Symlinked
+folders and files are skipped, so the selector never lists files outside the
+site directory. A selected path
 is provided to the agent. Files in custom content directories can always be
 entered manually. An unavailable site directory also falls back to manual entry.
 
@@ -84,8 +88,8 @@ Markdown prompt**, so it remains safe to pipe or save. Existing generic
 `markata triage --issue ...` commands continue to work.
 Questions and destination choices are separate: triage collects what you want
 first and then lets you explicitly select the coding harness. Press **Escape**
-in any intake picker to cancel triage without generating a prompt or launching
-an agent. Supplied `--post` flags skip the filename scan entirely.
+in any intake picker, or **Ctrl-D** at a typed question, to cancel triage
+without generating a prompt or launching an agent. Supplied `--post` flags skip the filename scan entirely.
 
 ## Where the prompt goes
 
