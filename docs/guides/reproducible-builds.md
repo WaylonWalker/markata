@@ -6,6 +6,11 @@ published: true
 tags: [documentation, building, reproducibility]
 ---
 
+Verify that two Markata production builds produce **byte-identical static sites** using the offline SHA-256 comparator (`scripts/ci/repro_compare.py`).
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to compare two build directories with `repro_compare.py`, interpret its JSON output and exit codes, and understand what determinism does and does not prove.
+
 # Reproducible build verification
 
 Markata generates static site artifacts that you can deploy anywhere. To **prove

@@ -8,6 +8,11 @@ tags:
   - cli
 ---
 
+Make isolated, attributed post edits with `markata-go editorial` so every human or agent revision carries a durable author, role, commit, and GitHub link.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to start an attributed editorial session with `markata-go editorial start`, record edits cleanly on tracked Markdown files, and finalize revision metadata.
+
 ## Editorial authoring
 
 Use the editorial commands when a person or agent is editing a post and the

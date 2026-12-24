@@ -10,6 +10,22 @@ tags:
   - containers
 ---
 
+Author static-first **status badges**, **before/after metrics**, **native gauges/meters**, **trend sparklines**, and **progress bars** in plain Markdown with zero JavaScript.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to combine status badges, metrics, gauges, sparklines, and progress bars with Markata's layout containers and verify compatibility and accessibility.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Components | Component catalog, verified result badge, before/after metrics & meters | [Components](#components) · [Verified result badge](#verified-result-badge) · [Before/after metrics and native meters](#beforeafter-metrics-and-native-meters) |
+| Visuals & A11y | Trend sparklines, build progress bar, full table report, accessibility | [Trend sparklines](#trend-sparklines) · [A build progress bar](#a-build-progress-bar) · [Compatibility and accessibility](#compatibility-and-accessibility) |
+
+:::
+
 ## Status, metrics, gauges, and sparklines
 
 Markata's Markdown containers can render compact, theme-aware operational

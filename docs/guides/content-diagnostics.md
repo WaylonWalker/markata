@@ -10,6 +10,23 @@ tags:
 ---
 
 
+Inspect the sanitized build diagnostics artifact (`<output_dir>/.markata/diagnostics.json`) emitted after full builds to audit content status, template cache decisions, publish I/O, and private-post handling.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to inspect `.markata/diagnostics.json`, interpret stable fields and reason codes, debug template cache and publish I/O decisions, and understand encryption and privacy guarantees.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Inspecting & Schema | Reading the artifact, stable fields, reason codes | [Inspect the artifact](#inspect-the-artifact) · [Stable fields and reason codes](#stable-fields-and-reason-codes) |
+| Build & Cache Decisions | Template cache decisions, publish I/O diagnostics | [Template cache decisions](#template-cache-decisions) · [Publish I/O diagnostics](#publish-io-diagnostics) |
+| Privacy & Encryption | Unchanged private posts, encryption changes, privacy behavior | [Unchanged private posts and encryption changes](#unchanged-private-posts-and-encryption-changes) · [Privacy and publication behavior](#privacy-and-publication-behavior) |
+
+:::
+
 After a successful full build completes, markata-go writes a
 sanitized diagnostics artifact below the configured output directory:
 
@@ -55,11 +72,12 @@ The top-level `schema`, `schema_version`, `generator`, `built_at`, `executor`,
 Consumers must check both `schema` and `schema_version` before interpreting the
 document.
 
-`executor` records the build engine that produced the artifact. Normal builds
-report `legacy`; builds explicitly using the feature-flagged DAG executor report
-`dag`. The same identity is included in `markata-go build --benchmark-json`
-output, which makes local benchmark reports and Builder Admin release artifacts
-unambiguous without parsing human-readable logs.
+`executor` records the build engine that produced the artifact. Builds report
+`legacy`. Artifacts written by builds before v0.17.0 that used the retired
+`--dag` executor may report `dag`. The same identity is included in
+`markata-go build --benchmark-json` output, which makes local benchmark reports
+and Builder Admin release artifacts unambiguous without parsing human-readable
+logs.
 
 `summary` contains counts for discovered files, candidates, loaded sources,
 valid frontmatter, posts, eligible posts, rendered posts, emitted outputs,

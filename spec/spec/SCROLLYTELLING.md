@@ -111,22 +111,39 @@ When `js/md-scrolly.js` runs:
   event rather than adding their own scroll handlers.
 - **One handler per page.** A single passive `scroll` listener and a single
   `resize` listener, throttled with `requestAnimationFrame`, serve every
-  scrolly on the page. All layout reads for a frame happen before any writes.
+  scrolly on the page. All layout reads for a frame (band heights, scrolly,
+  step and stage rects) happen before any writes (step state, stage
+  mirroring, internal custom properties); when a write moves a stage, the
+  runtime measures again in the next frame. Scrollies removed from the
+  document are dropped at the start of every frame and never fire `md:step`.
 - **Idempotent.** The script MUST be safe to load more than once
   (`window.MarkataScrolly.scan()` re-scans). It MUST pick up new scrollies on
   `view-transition-complete` and `pageshow` and forget ones removed from the
   document.
-- **No focus management.** The runtime MUST NOT move, trap or steal focus, and
-  MUST NOT add `tabindex`. Keyboard users scroll steps into view by tabbing
-  to their links; the scroll handler then updates the active step.
+- **Focus.** The runtime MUST NOT move, trap or steal focus, and MUST NOT
+  add `tabindex`. When focus enters a step (a `focusin` inside a
+  `.md-step`), that step is preferred: while it is in view (its top above the
+  viewport bottom and its bottom below the top edge, or below the stage on
+  phones) it is the active step, whatever the line rule says, so tabbing to a
+  link in a step makes that step active even when the browser scrolls it just
+  under the line. The preference ends on `focusout` or once the step leaves
+  view; then the line rule applies again.
 
 ## Layout and behaviour (default theme)
 
 - **Wide screens** (live, viewport > 820px): two columns. The stage is sticky
   in the first column at `top: var(--md-stage-top)` (plus the height of a
   sticky section band, see below), about one viewport tall with its content
-  centred; the steps scroll past in the second column, spaced so about one
-  step is near the reading line at a time.
+  centred when it fits. Content taller than the stage scrolls inside it from
+  its first child (auto margins, never `justify-content: center`, so nothing
+  overflows above the scroll origin). The stage spans one grid row per step
+  (the runtime sets the internal custom property `--md-scrolly-steps`), so it
+  stays stuck for any number of steps. The steps scroll past in the second
+  column, spaced so about one step is near the reading line at a time. A
+  scrolly without a stage keeps one full-width column (the second column is
+  an implicit grid track that only exists when steps are placed in it).
+  Steps after the stage take the second column without `:has()`; browsers
+  with `:has()` also handle a stage written after some steps.
 - **Phone** (live, viewport ≤ 820px): one column. The stage sticks flush at
   `top: var(--md-sticky-top)` (plus a sticky section band), so no step shows
   above it, at `height: var(--md-stage-height-phone)` (default `45vh`) with an opaque
@@ -186,10 +203,12 @@ makes its head title sticky:
   lede paragraph scrolls normally. The kicker is shown inline before the
   title, at the title size, in the sticky band.
 - A section without a leading H2 has nothing to stick and renders unchanged.
-- No JavaScript is required. Print shows a static heading.
+- No JavaScript is required (the runtime only adds a really sticky site
+  header's height in site builds). Print shows a static heading.
 - A live `md-scrolly` inside a sticky section offsets its sticky stage by the
   band's measured height (the runtime sets the internal custom property
-  `--md-scrolly-head` on the scrolly; it is not part of the theme contract).
+  `--md-scrolly-head` on the scrolly; it is not part of the theme contract,
+  nor is `--md-scrolly-steps`).
 
 ## Theme tokens
 
@@ -207,14 +226,21 @@ cascade layer (`css/variables.css`). Hosts override them with their own
 | `--md-step-active-border` | `var(--md-accent)` | active step left border |
 | `--md-stage-bg` | `var(--color-background)` | stage background (opaque on phones) |
 | `--md-sticky-bg` | `var(--color-background)` | sticky section band background (opaque) |
-| `--md-sticky-top` | `0px` | top offset for sticky section bands (set to a sticky site header's height) |
+| `--md-sticky-top` | `var(--md-header-offset, 0px)` | top offset for sticky section bands (a really sticky site header's height, else `0px`) |
 | `--md-stage-top` | `calc(var(--md-sticky-top) + 1rem)` | top offset of the sticky stage on wide screens |
 | `--md-stage-height-phone` | `45vh` | stage height on phones |
 
-When the page has a sticky site header (`.site-header--sticky`, from
-`header.sticky = true`), the default theme sets `--md-sticky-top` to
-`var(--layout-header-height)` in the `components` layer, so bands and stages
-sit below the header. A host's unlayered `:root` value still wins.
+Bands and stages sit under the site header only while it really sticks.
+The `.site-header--sticky` class (from `header.sticky = true`) is NOT a
+reliable signal: a later stylesheet can override its position (in the default
+theme `search.css` sets `.site-header { position: relative }`, so the docs
+layout header scrolls away). Instead, in site builds the runtime reads the
+computed `position` of `.site-header`. Only when it is `sticky` or `fixed`
+does it set the internal custom property `--md-header-offset` on the root
+element to the header's sticky `top` plus its height; otherwise it sets
+`0px`. It re-measures on its forced frames (init, `load`, `resize`).
+Without JavaScript `--md-sticky-top` is `0px`, so bands stick flush at the
+top. A host's own `:root` value for `--md-sticky-top` always wins.
 
 Token names are part of the contract. Themes MUST NOT need to override
 component selectors to recolour the components.
@@ -225,10 +251,16 @@ component selectors to recolour the components.
   rendered HTML has a class attribute with the `md-scrolly` token. When it is
   true, both `base.html` trees MUST load `css/md-scrolly.css` and
   `js/md-scrolly.js` (deferred, in `<head>` so view transitions run it).
-  Pages without a scrolly MUST NOT load either file. `conditional-css.js`
-  MUST load both after a view transition to a page with `.md-scrolly`.
+  Pages without a scrolly MUST NOT load the CSS. `render_markdown` MUST also
+  set `post.Extra["needs_md_sticky_section"]` for a class attribute with both
+  the `md-section` and `sticky` tokens; site pages with it load only
+  `js/md-scrolly.js`, to measure the header (see "Theme tokens"). Pages with
+  neither MUST NOT load the script. `conditional-css.js` MUST load the CSS
+  after a view transition to a page with `.md-scrolly`, and the script for
+  `.md-scrolly` or `.md-section.sticky`.
 - Sticky section heads and the theme tokens live in the always-loaded
-  `components.css` and `variables.css`; they need no extra asset.
+  `components.css` and `variables.css`; they work without JavaScript. The
+  standalone renderer does not load the runtime for sticky sections alone.
 - The standalone renderer (`markata-go render`, the Python wheel
   `markata.render()`, WASM) MUST report the boolean feature `scrolly` and add
   `css/md-scrolly.css` (head) and `js/md-scrolly.js` (body end) only when the
@@ -255,5 +287,9 @@ component selectors to recolour the components.
    bottom, `md:step` fires once per change with the correct detail, stage
    mirroring works, no-JS output is stacked with every step visible,
    reduced motion declares no transitions, print shows every step and the
-   stage once at the top, and default-token contrast passes in light and dark.
+   stage once at the top, default-token contrast passes in light and dark, a
+   stage taller than the viewport is readable from its first child, a
+   stage-less scrolly uses the full width, the stage spans every step's row
+   (more than 99 steps), tabbing to a link activates its step at 1280x800 and
+   390x844, and a removed scrolly fires no events.
 5. `md-section {.sticky}` sticks its H2 inside the section only.

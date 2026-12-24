@@ -1,9 +1,40 @@
-# Build DAG Core Contract
+# Build DAG Core Contract (retired)
+
+Status: retired on 2026-12-24 in v0.17.0. This file is a historical record. No
+code implements it, and nothing in it is a requirement.
 
 Tracking: #1451 (task ownership) and #1454 (graph/resource diagnostics).
-User guidance: `docs/architecture/builddag-plugin-ownership.md`.
+Archived ownership inventory: `docs/architecture/builddag-plugin-ownership.md`.
 
-## Declarations and compilation
+## Why the executor was retired
+
+- On a 3,983-post site, the serial `--dag` executor ran at the same speed as
+  the normal lifecycle executor, within measurement noise.
+- The parallel phase that the graph was built for never landed. Build caching
+  now makes the planned fan-out targets cost about 0.3 s in total.
+- The executor kept a second copy of the lifecycle stage rules, and every
+  performance change had to be validated under both executors.
+
+`pkg/builddag`, the `--dag` build path and its differential Build Lab test were
+removed. The normal lifecycle in [LIFECYCLE.md](./LIFECYCLE.md) is the only
+build executor.
+
+## Compatibility
+
+The old opt-ins stay accepted as deprecated no-ops until a future release
+removes them. See the `build` command in [SPEC.md](./SPEC.md) for the contract:
+
+- `build --dag`, `serve --dag` and `builder-admin --dag`, with any value;
+- the `MARKATA_GO_DAG` environment variable, with any value;
+- the Helm value `builderAdmin.dag`, which still passes `--dag` to Builder Admin.
+
+Benchmark JSON and the diagnostics artifact keep their `executor` field and
+report `legacy`. Readers still accept `dag` in diagnostics artifacts written by
+older builds.
+
+## Historical contract
+
+### Declarations and compilation
 
 `Builder` collects task declarations and explicit external artifacts. `Compile`
 MUST snapshot each task's `Requires`, `Provides`, and `Resources` backing arrays,
@@ -27,7 +58,7 @@ Scope is descriptive metadata, not an inferred dependency or ownership claim.
 Unknown ownership and legacy tasks remain conservative; empty claims are valid
 unless the task declares itself parallel-safe.
 
-## Deterministic order and identity
+### Deterministic order and identity
 
 At each topological step, the lexicographically smallest currently ready task ID
 MUST be chosen. Declaration order and dependency-map iteration MUST NOT affect
@@ -58,7 +89,7 @@ their existing schema/version and bounds, and sort full values before truncation
 Digest is SHA-256 of canonical serialized declarations, not a content cache key;
 it MUST NOT be used to skip execution or infer unchanged task inputs.
 
-## Execution and verification
+### Execution and verification
 
 The executor MUST remain serial (`MaxParallel=1`, with constructor zero defaulting
 to one). It MUST check cancellation, artifact availability, and task functions,

@@ -6,6 +6,9 @@ import (
 	"time"
 )
 
+// TestArtifactExecutorMetadata round-trips every executor value a reader can
+// meet. Builds write only "legacy" since v0.17.0; "dag" artifacts come from
+// older --dag builds and must stay readable.
 func TestArtifactExecutorMetadata(t *testing.T) {
 	builtAt := time.Date(2026, time.September, 28, 22, 0, 0, 0, time.UTC)
 	for _, executor := range []string{ArtifactExecutorLegacy, ArtifactExecutorDAG} {

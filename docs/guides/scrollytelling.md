@@ -222,7 +222,7 @@ palettes.
 | `--md-step-active-border` | `var(--md-accent)` | active step left border |
 | `--md-stage-bg` | `var(--color-background)` | stage background |
 | `--md-sticky-bg` | `var(--color-background)` | sticky section band background |
-| `--md-sticky-top` | `0px` | distance of sticky bands from the top |
+| `--md-sticky-top` | header height if the site header sticks, else `0px` | distance of sticky bands from the top |
 | `--md-stage-top` | `--md-sticky-top` + `1rem` | distance of the sticky stage from the top on wide screens |
 | `--md-stage-height-phone` | `45vh` | stage height on phones |
 
@@ -242,8 +242,10 @@ page:
 }
 ```
 
-When `header.sticky = true`, the default theme sets `--md-sticky-top` to the
-header height for you. With another fixed header, set `--md-sticky-top` to its
+When the site header really sticks to the top as you scroll, the default
+theme places sticky bands and stages under it for you. When the header
+scrolls away (as in the docs layout), they stick flush at the top. With a
+fixed header of your own outside `.site-header`, set `--md-sticky-top` to its
 height.
 
 ## Python and standalone rendering

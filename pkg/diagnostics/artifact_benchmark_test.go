@@ -38,7 +38,7 @@ func BenchmarkContentLedgerSnapshot_CompleteFeeds(b *testing.B) {
 
 func BenchmarkArtifactSerialization_CompleteFeeds(b *testing.B) {
 	snapshot := benchmarkCompleteLedger(512, 418).Snapshot()
-	info := ArtifactBuildInfo{BuiltAt: time.Unix(1, 0), Executor: ArtifactExecutorDAG}
+	info := ArtifactBuildInfo{BuiltAt: time.Unix(1, 0), Executor: ArtifactExecutorLegacy}
 	b.Run("MarshalArtifact", func(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()

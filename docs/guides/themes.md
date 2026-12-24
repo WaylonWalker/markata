@@ -12,11 +12,13 @@ tags:
   - aesthetics
 ---
 
-## Themes, Palettes, and Aesthetics
+Customize your site's look progressively—start by picking a color palette and visual aesthetic in `markata-go.toml`, preview changes live with the built-in theme picker, and layer CSS variables, fonts, backgrounds, or template overrides only where you need them.
 
-markata-go makes it easy to customize your site's appearance. You can go from zero configuration to a beautiful site, then progressively customize as needed.
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to choose built-in palettes and aesthetics, configure light/dark mode and the live theme picker, run `markata-go palette` and `aesthetic` CLI commands, tune fonts, media borders, background decorations, and seasonal theme calendars, and optimize CSS output.
 
-> **Prerequisites:** This guide assumes you've completed the [Getting Started](/docs/getting-started/) guide and have a working markata-go site.
+!!! info "Prerequisites"
+    This guide assumes you've completed the [Getting Started](/docs/getting-started/) guide and have a working markata-go site.
 
 ## Quick Start
 
@@ -28,6 +30,55 @@ palette = "catppuccin-mocha"
 ```
 
 That's it! Your entire site now uses the Catppuccin Mocha color scheme.
+
+::: md-grid {data-columns="3" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-palette: Palettes & dark mode
+
+Pick from built-in light and dark palettes, check WCAG contrast, or clone and create your own.
+
+[Available palettes](#available-palettes) · [Dark mode](#dark-mode-support)
+
+::::
+
+:::: md-card
+
+### :lucide-shapes: Aesthetics & fonts
+
+Pair any palette with an aesthetic (spacing, borders, radius, shadows) and custom or self-hosted fonts.
+
+[Aesthetics](#aesthetics) · [Font configuration](#font-configuration)
+
+::::
+
+:::: md-card
+
+### :lucide-sliders-horizontal: Live theme picker
+
+Press `t` to preview palettes, styles, fonts, and reading size live—and bake your choices back to config.
+
+[Live theme picker](#live-theme-picker) · [Header preferences](#header-preferences)
+
+::::
+
+:::
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Getting Started | Header preferences, built-in palettes, 4 progressive customization levels | [Header Preferences](#header-preferences) · [Available Palettes](#available-palettes) · [Configuration Levels](#configuration-levels) |
+| Reference & Dark Mode | `[markata-go.theme]`, CSS variables, motion/touch, reading progress, light/dark palettes | [Theme Configuration Reference](#theme-configuration-reference) · [Dark Mode Support](#dark-mode-support) |
+| Live Picker & CLI | Theme switcher, baking to config, keyboard shortcuts, JS API, `palette` CLI commands, custom palettes | [Live Theme Picker](#live-theme-picker) · [Palette CLI Commands](#palette-cli-commands) · [Creating Custom Palettes](#creating-custom-palettes) |
+| Aesthetics & Overrides | Aesthetics, visual comparison, overrides, template overrides, static assets, per-post styling, CSS optimization | [Aesthetics](#aesthetics) · [Template Overrides](#template-overrides) · [CSS Optimization](#css-optimization) |
+| Visual Effects & Fonts | Media borders/gradients, background decorations, seasonal calendar, Google/self-hosted fonts | [Media Borders](#media-borders-and-gradient-effects) · [Background Decorations](#background-decorations) · [Seasonal Theme Calendar](#seasonal-theme-calendar) · [Font Configuration](#font-configuration) |
+| Guidance | Best practices, troubleshooting, next steps | [Best Practices](#best-practices) · [Troubleshooting](#troubleshooting) |
+
+:::
 
 ---
 
@@ -79,12 +130,20 @@ markata-go palette check catppuccin-mocha
 
 markata-go supports progressive customization - start simple and add complexity only when needed.
 
+::: md-tabs {data-label="Customization level" style="boxed"}
+
+:::: md-tab {label="Level 1: Palette"}
+
 ### Level 1: Just Pick a Palette
 
 ```toml
 [markata-go.theme]
 palette = "dracula"
 ```
+
+::::
+
+:::: md-tab {label="Level 2: Color Overrides"}
 
 ### Level 2: Override Specific Colors
 
@@ -98,6 +157,10 @@ palette = "nord-dark"
 "--color-primary" = "#88c0d0"
 "--color-link" = "#8fbcbb"
 ```
+
+::::
+
+:::: md-tab {label="Level 3: Custom CSS"}
 
 ### Level 3: Add Custom CSS
 
@@ -122,6 +185,10 @@ Then create `static/my-styles.css`:
 }
 ```
 
+::::
+
+:::: md-tab {label="Level 4: Templates"}
+
 ### Level 4: Override Templates
 
 Override specific template files by creating them in your `templates/` directory:
@@ -135,6 +202,10 @@ my-site/
 ```
 
 Your custom templates take precedence over theme templates.
+
+::::
+
+:::
 
 ---
 
@@ -891,7 +962,12 @@ markata-go includes 5 built-in aesthetics:
 
 ### Visual Comparison
 
+::: md-grid {data-columns="3" data-gap="md"}
+
+:::: md-card
+
 **Brutal:**
+
 ```
 ┌────────────────────────┐
 │ No rounding            │
@@ -901,7 +977,12 @@ markata-go includes 5 built-in aesthetics:
 └────────────────────────┘
 ```
 
+::::
+
+:::: md-card
+
 **Balanced (default):**
+
 ```
 ╭────────────────────────╮
 │ Subtle 4-8px rounding  │
@@ -911,7 +992,12 @@ markata-go includes 5 built-in aesthetics:
 ╰────────────────────────╯
 ```
 
+::::
+
+:::: md-card
+
 **Elevated:**
+
 ```
 ╭────────────────────────╮
 │                        │
@@ -922,6 +1008,10 @@ markata-go includes 5 built-in aesthetics:
 │                        │
 ╰────────────────────────╯
 ```
+
+::::
+
+:::
 
 ### Configuration Examples
 
@@ -2045,27 +2135,28 @@ Use `markata-go palette check` to verify your color choices meet WCAG guidelines
 
 ---
 
----
-
 ## Next Steps
 
-Now that you've styled your site, here are recommended next steps:
+::: md-grid {data-columns="2" data-gap="lg"}
 
-**Customize your templates:**
-- [Templates Guide](/docs/guides/templates/) - Modify HTML structure, add custom partials, and use template inheritance
+:::: md-card
 
-**Organize your content:**
-- [Feeds Guide](/docs/guides/feeds/) - Create filtered collections, archives, and tag pages
+### :lucide-layout-template: Templates & feeds
 
-**Deploy your site:**
-- [Deployment Guide](/docs/guides/deployment/) - Deploy to GitHub Pages, Netlify, Vercel, or self-host
+Modify HTML structure, add partials, and create filtered collections and archives.
 
----
+[Templates Guide](/docs/guides/templates/) · [Feeds Guide](/docs/guides/feeds/) · [Deployment Guide](/docs/guides/deployment/)
 
-## See Also
+::::
 
-- [Keyboard Navigation Guide](/docs/guides/keyboard-navigation/) - Comprehensive keyboard shortcuts for site navigation
-- [Configuration Guide](/docs/guides/configuration/) - All configuration options
-- [Templates Guide](/docs/guides/templates/) - Template syntax and customization
-- [Frontmatter Guide](/docs/guides/frontmatter/) - Post-level configuration
-- [Quick Reference](/docs/guides/quick-reference/) - Theme snippets and CLI commands
+:::: md-card
+
+### :lucide-book-open: Related references
+
+Explore keyboard shortcuts, configuration options, frontmatter fields, and quick snippets.
+
+[Keyboard Navigation](/docs/guides/keyboard-navigation/) · [Configuration Guide](/docs/guides/configuration/) · [Frontmatter Guide](/docs/guides/frontmatter/) · [Quick Reference](/docs/guides/quick-reference/)
+
+::::
+
+:::

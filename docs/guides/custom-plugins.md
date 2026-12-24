@@ -6,6 +6,21 @@ published: true
 tags: [documentation, plugins, agents]
 ---
 
+Extend the Markata CLI with a **site-owned, version-pinned Go plugin** using public Markata packages—without forking Markata, adding Node, or running a separate build service.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to scaffold a custom plugin executable from `examples/custom-plugin/main.go`, customize it safely with your own agent, and understand its boundaries and limits.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Starter & Guardrails | Using the starter in your own site, safe customization practices, known limits | [Use the starter in a site you own](#use-the-starter-in-a-site-you-own) · [How to customize safely](#how-to-customize-safely) · [Limits](#limits) |
+
+:::
+
 # Site-owned Markata plugins
 
 Markata's stock CLI **does not dynamically compile or load arbitrary Go files

@@ -12,25 +12,76 @@ tags:
 ---
 
 
-markata-go supports standard Markdown (CommonMark), GitHub Flavored Markdown (GFM) extensions, and several powerful additions like admonitions, wikilinks, and automatic table of contents generation. This guide covers everything you need to know about writing content in markata-go.
+markata-go supports standard Markdown (CommonMark), GitHub Flavored Markdown (GFM) extensions, and rich authoring additions including admonitions, wikilinks, hover cards, attribute syntax, automatic table of contents, footnotes, and image zoom.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to write rich Markdown with CommonMark, GFM tables/task lists, syntax-highlighted code blocks, `{.class #id}` attributes, `!!!` / `???` admonitions, `[[wikilinks]]`, hover cards, automatic TOCs, footnotes, and GLightbox image zoom.
+
+## Quick Start
+
+Combine standard Markdown with markata-go extensions in any `.md` file:
+
+```markdown
+## Release Notes {#releases}
+
+Read the [[configuration|Configuration Guide]] before upgrading.
+
+!!! tip "Fast builds"
+    Run `markata-go build --fast` during local authoring.
+
+![Architecture overview {data-zoomable}](/images/arch.png)
+```
+
+::: md-grid {data-columns="3" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-sparkles: Lucide icons
+
+Inline SVG icons, centered icon cards, and feature rows.
+
+[Lucide icons guide](/docs/guides/icons/)
+
+::::
+
+:::: md-card
+
+### :lucide-layout-grid: Containers & tabs
+
+Native Markdown tabs, responsive grids, cards, stats, and diagrams.
+
+[Native tabs](/docs/guides/markdown-containers/#native-tabs-no-web-awesome-required) · [Rich layouts](/docs/guides/markdown-containers/)
+
+::::
+
+:::: md-card
+
+### :lucide-milestone: Roads & timelines
+
+Scroll-drawn timelines and roadmaps in plain Markdown.
+
+[Roads guide](/docs/guides/roads/)
+
+::::
+
+:::
 
 ## Table of Contents
 
-- [Basic Markdown](#basic-markdown)
-- [Extended Markdown (GFM)](#extended-markdown-gfm)
-- [Code Blocks](#code-blocks)
-- [Attribute Syntax](#attribute-syntax)
-- [Admonitions](#admonitions)
-- [Wikilinks](#wikilinks)
-- [Hover Cards](#hover-cards)
-- [Table of Contents](#table-of-contents)
-- [Heading Anchors](#heading-anchors)
-- [Footnotes](#footnotes)
-- [Lucide icons](/docs/guides/icons/) - inline SVG icons, centered icon cards, and feature rows
-- [Native Markdown tabs](/docs/guides/markdown-containers/#native-tabs-no-web-awesome-required) - tabbed code and install instructions
-- [Rich Markdown layouts](/docs/guides/markdown-containers/) - responsive cards, grids, and diagrams
-- [Roads](/docs/guides/roads/) - scroll-drawn timelines and roadmaps (separate guide)
+Filter this table to jump to any Markdown feature:
 
+::: md-table
+
+| Feature | What it covers | Jump to |
+|---|---|---|
+| Core & GFM | Headings, lists, links, images, tables, searchable tables, task lists, autolinks | [Basic Markdown](#basic-markdown) · [Extended Markdown (GFM)](#extended-markdown-gfm) |
+| Typography & Blocks | Smart quotes, definition lists, CJK line breaks, figures, blockquote attribution | [Smart Quotes](#smart-quotes-typographer) · [Definition Lists](#definition-lists) · [Figures](#figures) · [Blockquote Attribution](#blockquote-attribution) |
+| Code & Attributes | Syntax highlighting, copy controls, terminal transcripts, `{.class #id}` syntax | [Code Blocks](#code-blocks) · [Attribute Syntax](#attribute-syntax) |
+| Callouts & Links | `!!!`/`???` admonitions, marginal asides, `[[wikilinks]]`, hover cards | [Admonitions](#admonitions) · [Wikilinks](#wikilinks) · [Hover Cards](#hover-cards) |
+| Navigation & Notes | Automatic TOC, heading anchor IDs, footnotes & inline footnotes | [Table of Contents](#table-of-contents-1) · [Heading Anchors](#heading-anchors) · [Footnotes](#footnotes) |
+| Media | GLightbox zoom, per-image/post/site toggles, galleries, keyboard & touch | [Image Zoom / Lightbox](#image-zoom-lightbox) |
+
+:::
 
 ---
 
@@ -260,12 +311,13 @@ to load an interactive browser viewer in the page. Drag to tumble freely
 without pole locking, or use the arrow keys to rotate. The view cube snaps to
 six faces and eight isometric corners. Dragging the cursor down tilts the
 camera upward; dragging up tilts it downward, following CAD conventions. Choose
-SolidWorks, Fusion, Blender, Tinkercad, or Web / Three.js navigation below the
-viewer, then expand **Help** to see its mouse chords and the active chord. Use
+a navigation layout below the viewer, then expand **Help** (or press **?**) to
+see its mouse chords and the active chord. Use
 **Home** to restore the isometric view. The stage overlay provides **Fit**,
 **Full screen**, and **Close**; press **F** to frame the model.
 Scroll or press **+**/**−** to zoom; press **0** for isometric, **1** for front,
-**2** for top, or **3** for right. Dropper must allow the page origin through CORS so
+**2** for top, **3** for right, **4** for back, **5** for left, or **6** for
+bottom. Dropper must allow the page origin through CORS so
 the browser can fetch the model. The
 site build and editor preview use the same rendering for Dropper models.
 
@@ -281,6 +333,46 @@ authenticated, sandbox-preserving bridge (64 MiB maximum per model).
 Page-relative model URLs use the active post's known published slug; use a
 root-relative URL for an unsaved draft with no known slug. Readers without
 JavaScript see a link to the original model file.
+
+##### Viewer navigation and scrolling
+
+The viewer starts in **Auto (detect)**: drag or middle-drag orbits, right-drag
+or Shift+middle-drag pans, and the wheel zooms. When it sees a trackpad, it
+switches Auto to trackpad gestures: drag orbits, two-finger scroll pans, and
+pinch zooms. On a phone, one finger orbits and two fingers pinch and pan. The
+menu also offers **Slicer** (Prusa, Bambu, Orca), **Trackpad / Touch**,
+**SolidWorks**, **Fusion**, **Onshape**, **Blender**, **Tinkercad**, and
+**Web / Three.js**. The browser remembers the reader's choice. Set an author
+default for one post with `model_navigation` frontmatter, or for the site with
+`[markata-go.md_video] model_navigation`:
+
+```yaml
+---
+title: Flip panel hanger
+model_navigation: slicer
+---
+```
+
+The wheel scrolls the page until the reader clicks or taps the
+viewer (keyboard focus enables keys only); Ctrl+scroll zooms at any time. **Esc**, moving the pointer away for a
+second, or scrolling past releases the viewer again. Shift+arrow keys pan.
+A short tip may appear once per visit when the chosen layout does not match
+the reader's mouse or trackpad.
+
+Use the figure caption to name a model. When the image alt text is a file
+name, such as a Dropper UUID, the viewer labels the model from the caption on
+the next line:
+
+```markdown
+![b21e74c9-c4ed-45f2-878d-61d752d28863.stl](https://dropper.waylonwalker.com/file/b21e74c9-c4ed-45f2-878d-61d752d28863.stl)
+wall hanger
+```
+
+Add `edges=0` to the model URL to hide feature edges, or `grid=1` to show a
+10 mm grid. Restyle the viewer with the `--md-model-bg`, `--md-model-color`,
+`--md-model-edge`, `--md-model-grid`, `--md-model-shadow`, and
+`--md-model-aspect` CSS custom properties; the viewer re-reads them when the
+theme or palette changes.
 
 STL (`.stl`) is the only enabled model format. Images of other model formats,
 such as `.3mf`, `.obj`, or `.step`, stay ordinary images until a bundled viewer
@@ -2451,16 +2543,6 @@ Here's an inline footnote.^[This is the footnote content inline.]
 
 ---
 
-## See Also
-
-- [[templates-guide|Templates]] - Using TOC and content in templates
-- [[advanced-usage|Advanced Usage]] - Advanced admonition customization
-- [[dynamic-content|Dynamic Content]] - Using Jinja in Markdown
-- [[frontmatter-guide|Frontmatter]] - Frontmatter fields and metadata
-- [[configuration-guide|Configuration]] - Markdown configuration options
-
----
-
 ## Image Zoom / Lightbox
 
 markata-go supports optional image zoom functionality using GLightbox. When enabled, users can click/tap images to view them in a full-screen lightbox with support for mobile gestures, keyboard navigation, and gallery mode.
@@ -2606,3 +2688,31 @@ img.glightbox {
 - JavaScript and CSS for GLightbox are only loaded on pages that have zoomable images
 - When using CDN (default), files are loaded from jsDelivr
 - The library is ~11KB gzipped, loaded asynchronously
+
+---
+
+## See Also
+
+::: md-grid {data-columns="2" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-file-code: Templates & dynamic content
+
+Use TOC and rendered content in templates, or evaluate Jinja in Markdown.
+
+[[templates-guide|Templates]] · [[dynamic-content|Dynamic Content]] · [[advanced-usage|Advanced Usage]]
+
+::::
+
+:::: md-card
+
+### :lucide-settings: Metadata & configuration
+
+Configure Markdown extensions, frontmatter metadata, and site-wide defaults.
+
+[[frontmatter-guide|Frontmatter]] · [[configuration-guide|Configuration]]
+
+::::
+
+:::

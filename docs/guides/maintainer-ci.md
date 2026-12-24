@@ -10,6 +10,22 @@ tags:
 ---
 
 
+Run focused **product-repository CI checks**, Docker previews, Build Lab observations, and performance comparisons for `markata-go` itself (for site deployments, see the [[ci-cd-guide|CI/CD guide]]).
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to run agent merge preflight (`just pr-check`), routine validation, spec conformance checks, Docker preview publishing, timing baselines, and golangci-lint v2 / editor parity checks.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Preflight & Validation | Agent merge preflight, routine validation, spec conformance, Build Lab | [Agent merge preflight](#agent-merge-preflight) · [Routine validation](#routine-validation) · [Spec conformance manifest](#spec-conformance-manifest) · [Build Lab observation](#build-lab-observation) |
+| Publishing & Baselines | Docker previews, timing baselines, performance comparisons, scope, linting & wheel packaging | [Docker preview publishing](#docker-preview-publishing) · [CI timing baselines and optimization results](#ci-timing-baselines-and-optimization-results) · [Performance comparisons](#performance-comparisons) · [Scope](#scope) · [Golangci-lint v2 on Go 1.27](#golangci-lint-v2-on-go-127) · [Editor parity and wheel packaging](#editor-parity-and-wheel-packaging) |
+
+:::
+
 This guide describes CI for the **markata-go product repository** (issue #1487).
 For site-author deployments, use the [[ci-cd-guide|CI/CD guide]] instead.
 The policy is specified in [CI.md](../../spec/spec/CI.md).

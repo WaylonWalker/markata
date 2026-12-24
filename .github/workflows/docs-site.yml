@@ -32,6 +32,11 @@ on:
       - 'go.sum'
       - '.github/workflows/docs-site.yml'
   workflow_dispatch:
+    inputs:
+      update_visual_baselines:
+        description: 'Capture fresh docs screenshots instead of comparing them; review and commit them from the docs-site-browser-screenshots artifact'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -86,11 +91,15 @@ jobs:
           npm install --no-save --no-package-lock playwright@1.56.1 pixelmatch@5.3.0 pngjs@7.0.0
           npx --no-install playwright install --with-deps chromium
       - name: Verify rendered homepage and documentation in browsers
+        env:
+          UPDATE_DOCS_VISUAL_BASELINES: ${{ inputs.update_visual_baselines && '1' || '' }}
         run: node --test scripts/docs-site.browser.test.cjs
       - name: Verify inline model viewer math and capture Chromium proof
         run: node --test scripts/md-3d-model.test.cjs scripts/md-3d-model.browser.test.cjs
       - name: Verify direct model loading in Chromium
         run: node --test scripts/md-3d-model-direct.browser.test.cjs
+      - name: Verify model viewer input, keymaps, and scroll gate in Chromium
+        run: node --test scripts/md-3d-model-input.browser.test.cjs
       - name: Save documentation screenshots
         if: always()
         uses: actions/upload-artifact@v7

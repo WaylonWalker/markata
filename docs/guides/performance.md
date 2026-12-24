@@ -11,7 +11,57 @@ tags:
 ---
 
 
-markata-go includes a comprehensive benchmarking suite for measuring and optimizing build performance. This guide covers how to run benchmarks locally, interpret results, and use profiling tools to identify bottlenecks.
+Measure, profile, and optimize markata-go builds—from quick `just perf` runs and `--benchmark-summary-json` comparisons to CPU/memory `pprof` profiles, template-cache diagnostics, and OTLP trace configuration.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to run local and CI benchmarks, interpret build summary hotspots and template-cache histograms, compare runs with `benchstat`, capture CPU and memory profiles, tune concurrency and PGO, and instrument custom spans.
+
+::: md-grid {data-columns="3" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-gauge: Run benchmarks
+
+Run `just perf`, targeted Go benchmarks, and steady-state warm build comparisons.
+
+[Quick Start](#quick-start) · [Running Benchmarks](#running-benchmarks-locally)
+
+::::
+
+:::: md-card
+
+### :lucide-flame: Profile hotspots
+
+Capture CPU and memory profiles with `pprof` and inspect build summary hotspots.
+
+[Understanding Output](#understanding-benchmark-output) · [Profiling](#profiling)
+
+::::
+
+:::: md-card
+
+### :lucide-zap: Optimize & trace
+
+Tune concurrency, PGO, persistent CSS/JS minification, and OTLP span instrumentation.
+
+[Optimization Tips](#optimization-tips) · [OTLP Configuration](#otlp-configuration-foundation)
+
+::::
+
+:::
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Quick Start & Caching | `just perf`, template-cache reconciliation, persistent CSS/JS minification | [Quick Start](#quick-start) · [Persistent Minification](#persistent-css-and-javascript-minification) |
+| Benchmarking | Local commands, hotspots, real-site flow, `auto_feeds`, diagnostics, JSON output, `benchstat` | [Running Benchmarks](#running-benchmarks-locally) · [Understanding Benchmark Output](#understanding-benchmark-output) |
+| Profiling & CI | CPU/memory `pprof`, benchmark fixtures, CI performance tracking | [Profiling](#profiling) · [Benchmark Fixture](#benchmark-fixture) · [CI Performance Tracking](#ci-performance-tracking) |
+| Optimization & Tracing | Common bottlenecks, concurrency, PGO, `buildstats` spans, OTLP config | [Optimization Tips](#optimization-tips) · [OTLP Configuration](#otlp-configuration-foundation) |
+
+:::
 
 Shared post-copy behavior is served from one deferred, cacheable JavaScript
 asset instead of being repeated inline on every post page. Keep page-specific
@@ -43,7 +93,7 @@ summary retains hotspots and aggregate cache statistics without the much larger
 per-source feed matrix. Keep benchmark artifacts outside the site source tree;
 Content Index fingerprints untracked source-tree files at both build boundaries.
 Run a clean build, one cache-priming warm build, and then repeated steady-state
-warm builds before comparing executors or code changes.
+warm builds before comparing code changes.
 
 Warm template builds still restore every usable full page into public
 `Post.HTML` before rendering any misses, so custom templates can inspect

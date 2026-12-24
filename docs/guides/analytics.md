@@ -12,7 +12,22 @@ tags:
 ---
 
 
-markata-go provides several plugins for visualizing data directly in your markdown content. This guide covers the contribution graph and chart visualization plugins.
+Visualize site data and publishing activity directly inside Markdown using markata-go's built-in **Contribution Graph** (Cal-Heatmap) and **Chart.js** plugins.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to enable and configure `[markata-go.contribution_graph]` and `[markata-go.chartjs]`, render calendar heatmaps and interactive charts from fenced code blocks, and apply ready-to-copy use cases for publishing activity, category breakdowns, and progress tracking.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Contribution Graph | Enabling `contribution_graph`, config options, fenced block syntax, themes | [Contribution Graph](#contribution-graph) |
+| Chart.js Charts | Enabling `chartjs`, bar/line/pie/doughnut/radar configs, options | [Chart.js Charts](#chartjs-charts) |
+| Examples | Real-world dashboards: publishing activity, content by category, dev progress | [Use Cases](#use-cases) · [Publishing Activity](#publishing-activity) · [Content by Category](#content-by-category) · [Development Progress](#development-progress) |
+
+:::
 
 ## Contribution Graph
 

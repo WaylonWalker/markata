@@ -11,7 +11,21 @@ tags:
 ---
 
 
-The `link_avatars` plugin automatically adds small favicon icons next to external links in your content. This helps readers quickly identify link destinations before clicking.
+Automatically render crisp favicon icons next to external links in your Markdown content via the `link_avatars` plugin so readers can spot destinations at a glance.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to enable `[markata-go.link_avatars]`, choose an icon service or self-hosted mode, customize CSS and per-link opt-outs, check performance and generated files, and troubleshoot missing favicons.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Setup & Config | Quick start, how it works, `[markata-go.link_avatars]` options, full config example | [Quick Start](#quick-start) · [How It Works](#how-it-works) · [Configuration](#configuration) · [Full Configuration Example](#full-configuration-example) |
+| Styling & Control | CSS customization, opting out per link, performance, generated files, troubleshooting | [CSS Customization](#css-customization) · [Opt-Out Per Link](#opt-out-per-link) · [Performance](#performance) · [Troubleshooting](#troubleshooting) |
+
+:::
 
 ## Quick Start
 

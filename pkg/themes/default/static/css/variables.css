@@ -146,7 +146,9 @@
   --md-step-active-border: var(--md-accent);
   --md-stage-bg: var(--color-background);
   --md-sticky-bg: var(--color-background);
-  --md-sticky-top: 0px;
+  /* The runtime sets --md-header-offset only while the site header really
+     sticks (computed position sticky or fixed). */
+  --md-sticky-top: var(--md-header-offset, 0px);
   --md-stage-top: calc(var(--md-sticky-top) + 1rem);
   --md-stage-height-phone: 45vh;
 }

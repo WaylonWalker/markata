@@ -7,6 +7,22 @@ slug: docs/guides/kubernetes-selector-lab
 tags: [documentation, kubernetes, markdown]
 ---
 
+Embed an interactive **Kubernetes Service selector lab** in a Markata article—placing simulated cluster views, repair controls, and pinned YAML fixtures at different points in your Markdown prose.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to render lab fences via standalone Go or site builds, explore Pod placement and Service selection, place controls across Markdown, load fixed YAML fixtures, and try the workspace example.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Authoring & Rendering | Standalone Go rendering, trying the selector article, Pod placement & Service selection, placing controls | [Standalone Go rendering](#standalone-go-rendering) · [Try the selector article](#try-the-selector-article) · [Explore Pod placement and Service selection](#explore-pod-placement-and-service-selection) · [Place controls in Markdown](#place-controls-in-markdown) |
+| Fixtures & Examples | Loading fixed YAML, readiness probe fixture for adapter development, workspace example | [Load fixed YAML from a file or pinned repository](#load-fixed-yaml-from-a-file-or-pinned-repository) · [Readiness probe fixture for adapter development](#readiness-probe-fixture-for-adapter-development) · [Workspace example](#workspace-example) |
+
+:::
+
 ## Standalone Go rendering
 
 Go hosts can render fixed-fixture lab fences without a site build:

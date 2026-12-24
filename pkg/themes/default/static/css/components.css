@@ -5222,11 +5222,9 @@ body.reader-mode::after {
     .post-content .md-section-head > p { font-size: .8em; }
   }
   /* md-section {.sticky}: the H2 band (kicker + title) sticks under
-     --md-sticky-top while its own section is on screen. CSS only; see
+     --md-sticky-top while its own section is on screen. Works without JS;
+     the scrollytelling runtime only adds a really sticky site header's height. See
      spec/spec/SCROLLYTELLING.md. */
-  /* A sticky site header pushes sticky bands and stages below it. Host
-     themes still win: their unlayered :root overrides beat this layer. */
-  :root:has(.site-header--sticky) { --md-sticky-top: var(--layout-header-height, 64px); }
   .post-content .md-section.sticky:has(> .md-section-head) { display: block; }
   .post-content .md-section.sticky > .md-section-head { display: contents; }
   .post-content .md-section.sticky > .md-section-head > h2 {

@@ -9,6 +9,21 @@ tags:
 ---
 
 
+Keep article text readable immediately on slow or unstable networks using Markata's **Adaptive Loading** header control (`Auto` and manual loading modes).
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to choose a loading mode from the site header, understand how `Auto` uses connection hints and resource timings, and see how media and JavaScript adapt.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Modes & Behavior | Choosing a loading mode, how `Auto` works, media and JavaScript handling | [Choose a loading mode](#choose-a-loading-mode) · [What Auto does](#what-auto-does) · [Media and JavaScript](#media-and-javascript) |
+
+:::
+
 Markata-Go sites keep article text available immediately and let the browser
 load images and video with native HTML behavior. Visitors can choose how much
 optional media work the site should do.

@@ -9,6 +9,21 @@ tags:
   - editor
 ---
 
+Insert rich Markata Markdown syntax—callouts, diagrams, highlights, prompts, and workspace files—quickly from the **Command Palette** (`Ctrl/Cmd+Shift+P`) across the Go, Python, and WASM workbenches.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to open the Command Palette in any keymap, trigger writing prompts, review preview/site requirements, try a complete example, and jump to workspace files.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Prompts & Examples | Getting a writing prompt, preview/site requirements, complete example, opening files | [Get a writing prompt](#get-a-writing-prompt) · [Preview and site requirements](#preview-and-site-requirements) · [Try a complete example](#try-a-complete-example) · [Open workspace files](#open-workspace-files) |
+
+:::
+
 Select **Commands** above the Markdown editor, or press **Ctrl+Shift+P**.
 On macOS, press **Cmd+Shift+P**. **Ctrl/Cmd+K** also opens the palette in standalone Python/WASM editors and the Go workbench's **Writer** application preset; the Go **VS Code** app preset reserves Ctrl/Cmd+K for shortcut chords.
 The dialog is titled **Command Palette** and works with the Default, Vim,

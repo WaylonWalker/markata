@@ -10,6 +10,22 @@ tags:
   - plugins
 ---
 
+Complete reference for all **Markata-Go built-in and optional plugins**—organized by the 9 lifecycle stages (Glob, Load, Transform, Render, Collect, Write, Cleanup), default execution order, disabling plugins, and custom plugin authoring.
+
+!!! abstract "What you'll do & what you get"
+    Use this reference to look up any built-in plugin's stage, TOML configuration (`[markata-go.*]`), behavior, and examples—or jump directly to optional plugins, default order, or custom plugin development.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Core Pipeline Stages | Lifecycle overview, Glob, Load, Transform, Render, Collect, Write, Cleanup | [Plugin Lifecycle Overview](#plugin-lifecycle-overview) · [Glob Stage](#glob-stage) · [Load Stage](#load-stage) · [Transform Stage](#transform-stage) · [Render Stage](#render-stage) · [Collect Stage](#collect-stage) · [Write Stage](#write-stage) · [Cleanup Stage](#cleanup-stage) |
+| Ordering & Extending | Default plugin order, optional plugins, disabling plugins, creating custom plugins | [Default Plugin Order](#default-plugin-order) · [Optional Plugins](#optional-plugins) · [Disabling Plugins](#disabling-plugins) · [Creating Custom Plugins](#creating-custom-plugins) |
+
+:::
+
 ## Built-in Plugins Reference
 
 This reference documents all built-in plugins that ship with markata-go. Plugins are organized by their lifecycle stage.
@@ -131,7 +147,7 @@ inventory should enumerate every supported asset below `assets_dir`.
 
 **Configuration (TOML):**
 ```toml
-[markata]
+[markata-go]
 glob_patterns = ["**/*.md"]  # Patterns to match
 
 [markata-go.glob]
@@ -146,7 +162,7 @@ use_gitignore = true  # Respect .gitignore patterns
 
 **Example:**
 ```toml
-[markata]
+[markata-go]
 glob_patterns = [
     "posts/**/*.md",
     "pages/*.md",
@@ -330,7 +346,7 @@ custom_field: custom value
 
 **Configuration (TOML):**
 ```toml
-[markata]
+[markata-go]
 description_max_length = 160  # Maximum characters (default: 160)
 ```
 
@@ -685,7 +701,7 @@ jinja: true
 
 **Configuration (TOML):**
 ```toml
-[markata]
+[markata-go]
 wikilinks_warn_broken = true  # Warn about broken links (default: true)
 ```
 
@@ -733,7 +749,7 @@ Jump to <a href="/getting-started/#installation">Getting Started</a> for setup s
 
 **Configuration (TOML):**
 ```toml
-[markata]
+[markata-go]
 toc_min_level = 2  # Minimum heading level (default: 2, h2)
 toc_max_level = 4  # Maximum heading level (default: 4, h4)
 ```
@@ -792,20 +808,20 @@ type TocEntry struct {
 
 **Configuration (TOML):**
 ```toml
-[seo]
+[markata-go.seo]
 twitter_handle = "yourusername"           # Twitter/X handle (without @)
 default_image = "/images/default-og.jpg"  # Fallback social image
 logo_url = "/images/logo.png"             # Site logo for Schema.org
 
-[seo.structured_data]
+[markata-go.seo.structured_data]
 enabled = true  # Enable/disable (default: true)
 
-[seo.structured_data.default_author]
+[markata-go.seo.structured_data.default_author]
 type = "Person"
 name = "Author Name"
 url = "https://example.com/about"
 
-[seo.structured_data.publisher]
+[markata-go.seo.structured_data.publisher]
 type = "Organization"
 name = "Site Name"
 url = "https://example.com"
@@ -931,7 +947,7 @@ tags: ["tag1", "tag2"]        # Become keywords
 
 **Disabling structured data:**
 ```toml
-[seo.structured_data]
+[markata-go.seo.structured_data]
 enabled = false
 ```
 
@@ -1092,7 +1108,7 @@ Custom types can be styled with site CSS.
 **Configuration (TOML):**
 
 ```toml
-[markdown.extensions]
+[markata-go.markdown.extensions]
 typographer = true       # Smart quotes, dashes, ellipses (default: true)
 definition_list = true   # PHP Markdown Extra definition lists (default: true)
 footnote = true          # PHP Markdown Extra footnotes (default: true)
@@ -1157,13 +1173,13 @@ All extensions are enabled by default. To disable any:
 
 ```toml
 # Disable specific extensions
-[markdown.extensions]
+[markata-go.markdown.extensions]
 typographer = false       # Use straight quotes instead
 definition_list = false   # Disable definition lists
 footnote = false          # Disable footnotes
 
 # Or disable all three
-[markdown.extensions]
+[markata-go.markdown.extensions]
 typographer = false
 definition_list = false
 footnote = false
@@ -1179,7 +1195,7 @@ footnote = false
 
 **Configuration (TOML):**
 ```toml
-[markata]
+[markata-go]
 templates_dir = "templates"  # Templates directory (default: "templates")
 theme = "default"            # Theme name (default: "default")
 
@@ -1301,7 +1317,12 @@ loop = true                       # Loop video continuously (default: true)
 muted = true                      # Mute audio (default: true, required for autoplay)
 playsinline = true                # Play inline on mobile (default: true)
 preload = "none"                  # Preload hint: "none", "metadata", "auto" (default: "none")
+model_navigation = "auto"         # 3D viewer default layout: auto, slicer, trackpad, solidworks,
+                                  # fusion, onshape, blender, tinkercad, three (default: "auto")
 ```
+
+`model_navigation` seeds the 3D model viewer's mouse layout. Post frontmatter
+`model_navigation` overrides it, and a reader's saved choice overrides both.
 
 **Autoplay intent and loading policy**
 
@@ -2416,12 +2437,12 @@ This adds a `data-preview-screenshot` attribute for external screenshot generati
 **Configuration (TOML):**
 
 ```toml
-[encryption]
+[markata-go.encryption]
 enabled = true
 default_key = "default"
 decryption_hint = "Contact me for access"
 
-[encryption.private_tags]
+[markata-go.encryption.private_tags]
 diary = "personal"
 ```
 
@@ -3170,7 +3191,7 @@ single-page builds.
 
 **Configuration (TOML):**
 ```toml
-[markata]
+[markata-go]
 theme = "default"  # Theme name for theme static files
 ```
 
@@ -3323,13 +3344,13 @@ Variables are automatically available in your CSS:
 **Configuration (TOML):**
 ```toml
 # Explicit theme setting
-[markdown.highlight]
+[markata-go.markdown.highlight]
 theme = "github-dark"  # Chroma theme name
 ```
 
 Or use palette-native syntax colors:
 ```toml
-[theme]
+[markata-go.theme]
 palette = "catppuccin-mocha"  # Uses the palette's code-* component colors
 ```
 
@@ -4599,14 +4620,14 @@ pluginList, _ := plugins.PluginsByNames([]string{
 
 **Configuration (TOML):**
 ```toml
-[search]
+[markata-go.search]
 enabled = true              # Enable/disable search (default: true)
 position = "navbar"         # Search UI position: navbar, sidebar, footer, custom
 placeholder = "Search..."   # Search input placeholder text
 show_images = true          # Show thumbnails in results (default: true)
 excerpt_length = 200        # Characters for result excerpts (default: 200)
 
-[search.pagefind]
+[markata-go.search.pagefind]
 bundle_dir = "_pagefind"    # Output directory for search index (default)
 root_selector = ""          # CSS selector for searchable content (optional)
 exclude_selectors = []      # CSS selectors to exclude from indexing
@@ -4676,7 +4697,7 @@ The base template includes the search component:
 
 **Disabling search:**
 ```toml
-[search]
+[markata-go.search]
 enabled = false
 ```
 

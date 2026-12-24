@@ -402,3 +402,193 @@ test('default tokens pass contrast in light and dark', async () => {
     await browser.close();
   }
 });
+
+// Review fixes (#2427): each case below failed before its fix.
+const page2 = body => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>${css}</style></head><body><main><article class="post-content">${body}</article></main></body></html>`;
+
+async function openBody(browser, body, viewport = {width: 1280, height: 800}) {
+  const page = await browser.newPage({viewport, reducedMotion: 'reduce'});
+  await page.setContent(page2(body));
+  await page.addScriptTag({content: js});
+  await frames(page);
+  return page;
+}
+
+test('a stage taller than the viewport scrolls from its first child', async () => {
+  const browser = await launch();
+  try {
+    const rows = Array.from({length: 40}, (_, i) => `<p>Row ${i}</p>`).join('');
+    const page = await openBody(browser, `${filler('50vh')}<section id="tall" class="md-scrolly"><div class="md-stage"><p id="first">First</p>${rows}</div><div class="md-step"><p>A</p></div><div class="md-step"><p>B</p></div></section>${filler('150vh')}`);
+    await page.evaluate(() => document.getElementById('tall').scrollIntoView());
+    await frames(page);
+    const box = await page.evaluate(() => {
+      const stage = document.querySelector('#tall > .md-stage');
+      stage.scrollTop = 0;
+      return {overflow: stage.scrollHeight > stage.clientHeight, first: document.getElementById('first').getBoundingClientRect().top, stage: stage.getBoundingClientRect().top};
+    });
+    assert.ok(box.overflow, 'the stage content overflows its box');
+    assert.ok(box.first >= box.stage - 1, `first child reachable at scrollTop=0: ${box.first} vs stage top ${box.stage}`);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a short stage stays vertically centred on wide screens', async () => {
+  const browser = await launch();
+  try {
+    const page = await openBody(browser, `${filler('20vh')}<section id="short" class="md-scrolly"><div class="md-stage"><p id="only">42</p></div><div class="md-step"><p>A</p></div><div class="md-step"><p>B</p></div></section>${filler('150vh')}`);
+    const gap = await page.evaluate(() => {
+      const stage = document.querySelector('#short > .md-stage').getBoundingClientRect();
+      const p = document.getElementById('only').getBoundingClientRect();
+      return {above: p.top - stage.top, below: stage.bottom - p.bottom};
+    });
+    assert.ok(Math.abs(gap.above - gap.below) <= 2, `centred: ${JSON.stringify(gap)}`);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a scrolly without a stage uses the full width on wide screens', async () => {
+  const browser = await launch();
+  try {
+    const page = await openBody(browser, `${filler('40vh')}<section id="ns" class="md-scrolly"><div class="md-step"><p>A</p></div><div class="md-step"><p>B</p></div></section>
+<section id="after" class="md-scrolly"><div class="md-step"><p>C</p></div><div class="md-stage"><p>Stage last</p></div><div class="md-step"><p>D</p></div></section>${filler('150vh')}`);
+    const box = await page.evaluate(() => {
+      const r = el => el.getBoundingClientRect();
+      const ns = r(document.getElementById('ns'));
+      const steps = [...document.querySelectorAll('#ns > .md-step')].map(r);
+      const late = document.getElementById('after');
+      const stage = r(late.querySelector(':scope > .md-stage'));
+      const lateSteps = [...late.querySelectorAll(':scope > .md-step')].map(r);
+      return {ns, steps, stage, lateSteps, active: document.getElementById('ns').dataset.mdActive};
+    });
+    assert.equal(box.active, '0', 'stage-less scrolly is live');
+    for (const s of box.steps) {
+      assert.ok(Math.abs(s.left - box.ns.left) <= 1 && Math.abs(s.width - box.ns.width) <= 1, `step fills the scrolly: ${s.left}/${s.width} vs ${box.ns.left}/${box.ns.width}`);
+    }
+    // A stage written after a step still gets its own column (browsers with :has).
+    for (const s of box.lateSteps) assert.ok(s.left >= box.stage.right, 'steps sit beside a late stage');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('the stage stays stuck for more than 99 steps', async () => {
+  const browser = await launch();
+  try {
+    const steps = Array.from({length: 120}, (_, i) => `<div class="md-step"><p>Step ${i}</p></div>`).join('');
+    const page = await openBody(browser, `<section id="many" class="md-scrolly"><div class="md-stage"><p>Stage</p></div>${steps}</section>${filler('50vh')}`);
+    await page.evaluate(() => document.querySelectorAll('#many > .md-step')[110].scrollIntoView({block: 'center'}));
+    await frames(page);
+    const box = await page.evaluate(() => {
+      const stage = document.querySelector('#many > .md-stage');
+      return {top: stage.getBoundingClientRect().top, rows: getComputedStyle(stage).gridRowEnd};
+    });
+    assert.equal(box.rows, 'span 120', 'the stage spans one grid row per step');
+    assert.ok(Math.abs(box.top - 16) <= 2, `stage still stuck at step 110, top ${box.top}`);
+  } finally {
+    await browser.close();
+  }
+});
+
+for (const viewport of [{width: 1280, height: 800}, {width: 390, height: 844}]) {
+  test(`keyboard focus activates the step that holds focus at ${viewport.width}x${viewport.height}`, async () => {
+    const browser = await launch();
+    try {
+      const steps = [0, 1, 2, 3].map(i => `<div class="md-step"><p>Step ${i} <a id="l${i}" href="#x">link ${i}</a></p></div>`).join('');
+      const page = await openBody(browser, `<p><a id="top" href="#x">top</a></p>${filler('60vh')}<section id="kb" class="md-scrolly"><div class="md-stage"><p>Stage</p></div>${steps}</section>${filler('30vh')}<p><a id="after" href="#x">after</a></p>${filler('150vh')}`, viewport);
+      await page.focus('#top');
+      for (const i of [0, 1, 2, 3]) {
+        await page.keyboard.press('Tab');
+        await frames(page);
+        const got = await page.evaluate(() => ({focus: document.activeElement.id, active: document.getElementById('kb').dataset.mdActive}));
+        assert.deepEqual(got, {focus: `l${i}`, active: String(i)}, 'forward tab');
+      }
+      await page.focus('#after');
+      for (const i of [3, 2, 1, 0]) {
+        await page.keyboard.press('Shift+Tab');
+        await frames(page);
+        const got = await page.evaluate(() => ({focus: document.activeElement.id, active: document.getElementById('kb').dataset.mdActive}));
+        assert.deepEqual(got, {focus: `l${i}`, active: String(i)}, 'backward tab');
+      }
+      // After focus leaves, scrolling picks steps by the line rule again.
+      await page.evaluate(() => document.activeElement.blur());
+      await scrollStepToLine(page, 'kb', 2);
+      assert.equal(await page.evaluate(() => document.getElementById('kb').dataset.mdActive), '2');
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
+test('a scrolly removed from the page fires no more events', async () => {
+  const browser = await launch();
+  try {
+    const page = await open(browser);
+    const fired = await page.evaluate(async () => {
+      const el = document.getElementById('s1');
+      const seen = [];
+      el.addEventListener('md:step', e => seen.push(e.detail.index));
+      el.remove();
+      scrollTo(0, document.documentElement.scrollHeight);
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      dispatchEvent(new Event('resize'));
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      return seen;
+    });
+    assert.deepEqual(fired, []);
+    assert.equal((await state(page, 's2')).active, '1', 'the remaining scrolly still works');
+  } finally {
+    await browser.close();
+  }
+});
+
+// Sticky bands sit under the site header only when it really sticks. The
+// docs layout marks its header .site-header--sticky, but search.css (loaded
+// later in base.html) makes it position: relative, so it scrolls away.
+const siteCSS = names => names.map(read).join('\n');
+const docsPage = (styles, script) => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>${styles}</style></head><body><div class="layout layout--docs">
+<header class="site-header site-header--minimal site-header--sticky" style="height:64px"><a href="/">Docs</a></header>
+<main><article class="post-content">${filler('80vh')}
+<section id="band-section" class="md-section sticky"><div class="md-section-head"><h2><span class="md-section-kicker">01</span>
+Band</h2><p>Lede.</p></div><div class="md-section-body">${filler('200vh')}</div></section>${filler('100vh')}
+</article></main></div>${script ? `<script>${js}</script>` : ''}</body></html>`;
+
+for (const [label, files, want] of [
+  ['docs layout, header scrolls away (search.css after layouts.css)', ['css/variables.css', 'css/main.css', 'css/components.css', 'css/layouts.css', 'css/md-scrolly.css', 'css/search.css'], 'flush'],
+  ['header really sticky (no search.css)', ['css/variables.css', 'css/main.css', 'css/components.css', 'css/layouts.css', 'css/md-scrolly.css'], 'under'],
+]) {
+  for (const viewport of [{width: 1280, height: 800}, {width: 390, height: 844}]) {
+    test(`sticky band, ${label}, ${viewport.width}px`, async () => {
+      const browser = await launch();
+      try {
+        const page = await browser.newPage({viewport});
+        await page.setContent(docsPage(siteCSS(files), true));
+        await frames(page);
+        const box = await page.evaluate(async () => {
+          const section = document.getElementById('band-section');
+          scrollTo(0, section.getBoundingClientRect().top + scrollY + 600);
+          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const header = document.querySelector('.site-header');
+          return {
+            position: getComputedStyle(header).position,
+            headerBottom: header.getBoundingClientRect().bottom,
+            band: document.querySelector('#band-section h2').getBoundingClientRect().top,
+          };
+        });
+        if (want === 'flush') {
+          assert.notEqual(box.position, 'sticky');
+          assert.ok(box.headerBottom < 0, 'the header has scrolled away');
+          assert.ok(Math.abs(box.band) <= 1, `band flush at the top, got ${box.band}`);
+        } else {
+          assert.equal(box.position, 'sticky');
+          assert.ok(Math.abs(box.band - box.headerBottom) <= 1, `band ${box.band} under the header bottom ${box.headerBottom}`);
+        }
+      } finally {
+        await browser.close();
+      }
+    });
+  }
+}

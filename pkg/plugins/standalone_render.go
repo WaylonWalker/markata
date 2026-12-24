@@ -130,11 +130,16 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 	}
 	post.ArticleHTML = article
 	if mdVideoEnabled(options.Config) {
-		if options.Config == nil {
-			post.ArticleHTML = replaceDropperSTLImages(post.ArticleHTML)
-		} else {
-			post.ArticleHTML = replaceDropperSTLImages(post.ArticleHTML, options.Config.Templates.Media.TrustedDomains)
+		navigation, err := mdVideoModelNavigation(options.Config)
+		if err != nil {
+			return nil, err
 		}
+		modelOptions := modelWidgetOptions{navigation: navigation}
+		if options.Config != nil {
+			modelOptions.trustedDomains = options.Config.Templates.Media.TrustedDomains
+			modelOptions.customTrust = true
+		}
+		post.ArticleHTML = replaceModelImages(post.ArticleHTML, modelOptions)
 	}
 	r := &StandaloneResult{omitAssetContent: options.OmitAssetContent, inlineAssets: options.InlineAssets, SchemaVersion: StandaloneSchemaVersion, Features: map[string]bool{featureFenceMermaid: false, featureFenceChartJS: false, excalidrawName: false, standaloneFeatureSTLModel: false}, Assets: []RenderAsset{}, ExternalURLs: []string{}}
 	if err := r.renderDiagrams(post, options); err != nil {
