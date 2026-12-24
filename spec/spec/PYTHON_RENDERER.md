@@ -50,6 +50,13 @@ otherwise. Asset `content` is present in both modes, as for `render()`.
   diagnostic signal, not a feature, and is not a valid name.
 - The Mermaid library is a reusable asset only in `mermaid_mode="client"`;
   native `go` mode needs only `css/mermaid.css`.
+- `assets(["chartjs", "mermaid"], mermaid_mode="client")` MUST return the
+  complete vendored `assets/vendor/mermaid/mermaid.min.js` and
+  `assets/vendor/chartjs/chart.min.js` as `content`, byte-identical to the
+  source tree, in both inline and linked modes and in `markata_packedassets`
+  release builds. These asset IDs are stable; linked tags use
+  `{asset_base}/{id}`. A missing vendored file is an error, never an
+  omitted library.
 
 `RendererPool.assets()` takes the same arguments (except `workspace`, which is
 fixed when the pool starts) and sends the stdio `assets` operation.

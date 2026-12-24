@@ -283,6 +283,24 @@ class RealRendererContractTest(unittest.TestCase):
         linked = rendering.assets(['chartjs'], asset_base='/md')
         self.assertIn('<script src="/md/assets/vendor/chartjs/chart.min.js"></script>', linked.body_end_html)
 
+    def test_self_hosted_vendor_libraries(self):
+        # Reports' exact call: the only source of the complete Mermaid library.
+        root = ROOT / 'pkg/themes/default/static'
+        libraries = {'assets/vendor/mermaid/mermaid.min.js': ('.mermaid=', 1 << 20),
+                     'assets/vendor/chartjs/chart.min.js': ('Chart.js v', 100 << 10)}
+        inline = rendering.assets(["chartjs", "mermaid"], inline=True, mermaid_mode="client")
+        linked = rendering.assets(["chartjs", "mermaid"], mermaid_mode="client")
+        for asset_id, (marker, minimum) in libraries.items():
+            for result in (inline, linked):
+                asset = next(a for a in result.assets if a['id'] == asset_id)
+                self.assertGreater(len(asset['content']), minimum)
+                self.assertIn(marker, asset['content'])
+                self.assertEqual(asset['content'], (root / asset_id).read_text())
+            tag = '<script src="/markata-assets/' + asset_id + '"></script>'
+            self.assertIn(tag, linked.body_end_html)
+            self.assertNotIn(tag, inline.body_end_html)
+            self.assertIn(marker, inline.body_end_html)
+
     def test_unknown_feature_lists_valid_names(self):
         with self.assertRaisesRegex(rendering.RenderError, r'"sparkles".*valid features: .*chartjs.*tabs'):
             rendering.assets(['sparkles'])

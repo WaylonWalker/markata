@@ -251,3 +251,68 @@ func TestRenderCommand_ChartTable(t *testing.T) {
 		t.Fatalf("expected chart table error, got %v", err)
 	}
 }
+
+// TestRenderCommand_AssetsOnlyVendorLibraries pins the argv that
+// markata.assets(["chartjs","mermaid"], inline=True, mermaid_mode="client")
+// sends. Reports self-hosts Mermaid and Chart.js from this call, so the
+// complete vendored files must come back, in plain and packed-asset builds.
+func TestRenderCommand_AssetsOnlyVendorLibraries(t *testing.T) {
+	libraries := []struct {
+		id, marker string
+		minBytes   int
+	}{
+		// UMD bundle that assigns the global `mermaid` (about 3.3 MB).
+		{"assets/vendor/mermaid/mermaid.min.js", ".mermaid=", 1 << 20},
+		// UMD bundle with the Chart.js license banner (about 205 KB).
+		{"assets/vendor/chartjs/chart.min.js", "Chart.js v", 100 << 10},
+	}
+	for _, inline := range []bool{true, false} {
+		args := []string{"--json", "--asset-base", "/markata-assets"}
+		if inline {
+			args = append(args, "--inline-assets")
+		}
+		args = append(args, "--assets-only", "--mermaid-mode", "client", "--kubernetes-labs", "off", "--features", "chartjs,mermaid")
+		cmd := newRenderCommand()
+		cmd.SetIn(strings.NewReader(""))
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetArgs(args)
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		var result plugins.StandaloneResult
+		if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		for _, library := range libraries {
+			// Compare with the checked-in file, not the embedded copy, so a
+			// truncated or missing packed archive cannot pass.
+			vendored, err := os.ReadFile(filepath.Join("..", "..", "..", "pkg", "themes", "default", "static", filepath.FromSlash(library.id)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var asset *plugins.RenderAsset
+			for i := range result.Assets {
+				if result.Assets[i].ID == library.id {
+					asset = &result.Assets[i]
+				}
+			}
+			if asset == nil {
+				t.Fatalf("inline=%v: missing %s in %s", inline, library.id, out.String()[:200])
+			}
+			if asset.Kind != "script" || asset.Placement != "body_end" || asset.URL != "" ||
+				len(asset.Content) < library.minBytes || !strings.Contains(asset.Content, library.marker) ||
+				asset.Content != string(vendored) {
+				t.Fatalf("inline=%v: %s is not the complete vendored library (%d bytes)", inline, library.id, len(asset.Content))
+			}
+			linked := `<script src="/markata-assets/` + library.id + `"></script>`
+			if inline {
+				if strings.Contains(result.BodyEndHTML, linked) || !strings.Contains(result.BodyEndHTML, library.marker) {
+					t.Fatalf("inline tags must embed %s", library.id)
+				}
+			} else if !strings.Contains(result.BodyEndHTML, linked) {
+				t.Fatalf("linked tags must reference %s: %s", library.id, result.BodyEndHTML)
+			}
+		}
+	}
+}

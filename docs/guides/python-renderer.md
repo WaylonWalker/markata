@@ -181,10 +181,33 @@ Valid feature names are the `features` listed by `markata render --capabilities`
 `markata.RenderError`, and its message lists the valid names. A single string
 such as `assets("chartjs")` raises `TypeError`; pass a list.
 
-The Mermaid browser library is included only with `mermaid_mode="client"`.
-The default `go` mode draws diagrams as SVG on the server, so it needs only
-`css/mermaid.css`. `RendererPool.assets()` takes the same arguments and uses a
-warm worker.
+### Self-host Mermaid and Chart.js
+
+The default standalone Mermaid mode is `go`: the renderer draws each diagram as
+SVG on the server, so pages need no Mermaid library, only `css/mermaid.css`.
+`assets(["mermaid"])` in the default mode therefore returns no library.
+
+To self-host Mermaid for client-side rendering, call
+`markata.assets(["mermaid"], mermaid_mode="client")`. Render the pages with
+`mermaid_mode="client"` too:
+
+```python
+from markata import assets
+
+bundle = assets(["chartjs", "mermaid"], inline=True, mermaid_mode="client")
+libraries = {a["id"]: a["content"] for a in bundle.assets if a["id"].startswith("assets/vendor/")}
+mermaid_js = libraries["assets/vendor/mermaid/mermaid.min.js"]  # about 3.3 MB
+chart_js = libraries["assets/vendor/chartjs/chart.min.js"]      # about 205 KB
+```
+
+Each `content` is the complete vendored file. With `inline=True`,
+`bundle.body_end_html` embeds both libraries in `<script>` tags. Without it, the
+tags link to `{asset_base}/assets/vendor/mermaid/mermaid.min.js` and
+`{asset_base}/assets/vendor/chartjs/chart.min.js`, and you serve the `content`
+at those paths. These asset IDs are stable. Release wheels return the same
+bytes as source builds.
+
+`RendererPool.assets()` takes the same arguments and uses a warm worker.
 
 ## Chart data tables
 
