@@ -314,6 +314,22 @@ These are illustrative values, not live telemetry.
 
 :::
 
+## Published code changes
+
+Illustrative deployment change, with computed patch counts:
+
+::: md-diff
+
+```diff title="deployment.yaml"
+@@ -1,2 +1,3 @@
+ spec:
+-  replicas: 1
++  replicas: 3
++  minReadySeconds: 10
+```
+
+:::
+
 ## Recorded terminal transcript
 
 Illustrative test failure, not real CI telemetry:
