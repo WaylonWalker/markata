@@ -822,6 +822,7 @@ slug: /           # Also writes to /index.html - CONFLICT!
 ---
 ```
 
+<!-- config-check: skip (mixes a config file and post frontmatter) -->
 ```toml
 # markata-go.toml
 [[feeds]]

@@ -378,7 +378,13 @@ func TestHashtagTagsPlugin_LargeRawHTML(t *testing.T) {
 	content := b.String()
 	start := time.Now()
 	got := p.processHashtagsInContent(content, tagStats)
-	if elapsed := time.Since(start); elapsed > 5*time.Second {
+	// A quadratic scan takes minutes here; the race detector and coverage
+	// alone can take a linear scan past a few seconds on a busy runner.
+	limit := 5 * time.Second
+	if raceEnabled {
+		limit = 30 * time.Second
+	}
+	if elapsed := time.Since(start); elapsed > limit {
 		t.Fatalf("processing %d bytes took %v", len(content), elapsed)
 	}
 	if strings.Count(got, `class="hashtag-tag"`) != 1 || !strings.HasSuffix(got, ">#go</a>.") {

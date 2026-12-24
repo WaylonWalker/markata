@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/WaylonWalker/markata/pkg/fsutil"
 	"github.com/WaylonWalker/markata/pkg/lifecycle"
 )
 
@@ -303,8 +304,7 @@ func (p *RedirectsPlugin) writeNginxRedirects(redirects []Redirect, outputDir st
 		buf.WriteString("}\n\n")
 	}
 
-	//nolint:gosec // G306: generated nginx configuration is intended to be web-server readable
-	if err := os.WriteFile(outputPath, buf.Bytes(), 0o644); err != nil {
+	if _, err := fsutil.WriteFileIfChanged(outputPath, buf.Bytes(), 0o644); err != nil {
 		return fmt.Errorf("writing %s: %w", outputPath, err)
 	}
 
@@ -436,10 +436,15 @@ func (p *RedirectsPlugin) writeRedirect(redirect Redirect, tmpl *template.Templa
 		return fmt.Errorf("executing template: %w", err)
 	}
 
-	// Write index.html
+	// Write index.html unless the generated stub is already current, so warm
+	// builds keep unchanged redirect pages and their modification times.
 	outputPath := filepath.Join(postDir, "index.html")
+	content := append([]byte(redirectGeneratedHeader), buf.Bytes()...)
+	if existing != nil && bytes.Equal(existing, content) {
+		return nil
+	}
 	//nolint:gosec // G306: HTML output files need 0644 for web serving
-	if err := os.WriteFile(outputPath, append([]byte(redirectGeneratedHeader), buf.Bytes()...), 0o644); err != nil {
+	if err := os.WriteFile(outputPath, content, 0o644); err != nil {
 		return fmt.Errorf("writing %s: %w", outputPath, err)
 	}
 

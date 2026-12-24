@@ -19,7 +19,8 @@ import (
 type ValidationError struct {
 	Field   string
 	Message string
-	IsWarn  bool // If true, this is a warning rather than an error
+	IsWarn  bool   // If true, this is a warning rather than an error
+	Code    string // Optional stable identifier, such as CodeIgnoredConfigSection
 }
 
 func (e ValidationError) Error() string {
@@ -145,6 +146,8 @@ func ValidateConfig(config *models.Config) []error {
 			IsWarn:  true,
 		})
 	}
+
+	errs = append(errs, ignoredSectionWarnings(config)...)
 
 	// Sort errors first, then warnings
 	sortErrors(errs)
