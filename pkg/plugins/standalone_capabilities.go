@@ -34,7 +34,7 @@ type StandaloneCapabilities struct {
 func GetStandaloneCapabilities() StandaloneCapabilities {
 	features := []string{
 		standaloneFeatureAdmonitions, "anchors", featureFenceChartJS, "checklists", standaloneFeatureCode,
-		"figures", "kubernetes_labs", featureFenceMermaid, standaloneFeatureRoads, "tables",
+		"figures", "kubernetes_labs", featureFenceMermaid, standaloneFeatureRoads, standaloneFeatureScrolly, "tables",
 		standaloneFeatureCSV, standaloneFeatureContributionGraph, standaloneFeatureDetails,
 		standaloneFeatureEmbedCards, standaloneFeatureGitHubAlerts, standaloneFeatureQR,
 		standaloneFeatureSiteOnly, standaloneFeatureVideo, standaloneFeatureYouTube,

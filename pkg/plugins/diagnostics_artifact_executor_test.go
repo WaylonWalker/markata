@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,44 +10,26 @@ import (
 	"github.com/WaylonWalker/markata/pkg/lifecycle"
 )
 
-func TestDiagnosticsArtifactPersistsBuildExecutor(t *testing.T) {
+// The DAG executor was retired in v0.17.0. The artifact keeps its executor
+// field and reports "legacy", so machine-readable consumers do not break.
+func TestDiagnosticsArtifactPersistsLegacyExecutor(t *testing.T) {
+	outputDir := t.TempDir()
 	manager := lifecycle.NewManager()
-	config := manager.Config()
-	config.OutputDir = t.TempDir()
-	config.ContentDir = t.TempDir()
-	if err := manager.SetBuildExecutor(lifecycle.BuildExecutorDAG); err != nil {
-		t.Fatalf("SetBuildExecutor() = %v", err)
+	manager.SetConfig(&lifecycle.Config{ContentDir: t.TempDir(), OutputDir: outputDir, Extra: map[string]interface{}{}})
+	manager.RegisterPlugin(NewDiagnosticsArtifactPlugin())
+	if err := manager.Run(); err != nil {
+		t.Fatalf("Manager.Run() error = %v", err)
 	}
 
-	for _, stage := range []lifecycle.Stage{
-		lifecycle.StageConfigure,
-		lifecycle.StageValidate,
-		lifecycle.StageGlob,
-		lifecycle.StageLoad,
-		lifecycle.StageTransform,
-		lifecycle.StageRender,
-		lifecycle.StageCollect,
-		lifecycle.StageWrite,
-		lifecycle.StageCleanup,
-	} {
-		if err := manager.MarkStageComplete(stage); err != nil {
-			t.Fatalf("MarkStageComplete(%s) = %v", stage, err)
-		}
-	}
-
-	plugin := NewDiagnosticsArtifactPlugin()
-	if err := plugin.Cleanup(manager); err != nil {
-		t.Fatalf("Cleanup() = %v", err)
-	}
-	data, err := os.ReadFile(filepath.Join(config.OutputDir, diagnostics.DefaultArtifactPath))
+	data, err := os.ReadFile(filepath.Join(outputDir, diagnostics.DefaultArtifactPath))
 	if err != nil {
 		t.Fatalf("read diagnostics artifact: %v", err)
 	}
-	artifact, err := diagnostics.ParseArtifact(data)
-	if err != nil {
-		t.Fatalf("ParseArtifact() = %v", err)
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("decode diagnostics artifact: %v", err)
 	}
-	if artifact.Executor != diagnostics.ArtifactExecutorDAG {
-		t.Fatalf("executor = %q, want %q", artifact.Executor, diagnostics.ArtifactExecutorDAG)
+	if got := string(raw["executor"]); got != `"legacy"` {
+		t.Fatalf("executor = %s, want \"legacy\"", got)
 	}
 }

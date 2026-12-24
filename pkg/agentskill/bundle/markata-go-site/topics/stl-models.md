@@ -25,3 +25,36 @@ known page slug; page-relative URLs require an active post with a known slug.
 STL is the only enabled model format. Do not use or promise 3MF, G-code, STEP,
 OBJ, or glTF viewers until the viewer adapter registry enables them; those
 images stay ordinary images.
+
+## Navigation and scrolling
+
+Readers start in **Auto**, which detects a mouse, trackpad, or touch screen,
+and the browser remembers a reader's own choice. Set an author default with
+`model_navigation` frontmatter for one post, or for the whole site:
+
+```toml
+[markata-go.md_video]
+model_navigation = "auto"
+```
+
+Valid layouts are `auto`, `slicer`, `trackpad`, `solidworks`, `fusion`,
+`onshape`, `blender`, `tinkercad`, and `three`. Another config value stops the
+build; an unknown frontmatter value is ignored. The wheel scrolls the page
+until the reader clicks or taps the viewer (keyboard focus enables keys only); Ctrl+scroll always
+zooms. Keys: arrows rotate, Shift+arrows pan, **0**–**6** standard views,
+**F** fits, **?** opens Help, **Esc** releases the viewer.
+
+## Labels and appearance
+
+When the alt text is a file name (a Dropper UUID), put a human name on the
+caption line directly below the image; the viewer uses it as the label:
+
+```markdown
+![b21e74c9-c4ed-45f2-878d-61d752d28863.stl](https://dropper.waylonwalker.com/file/b21e74c9-c4ed-45f2-878d-61d752d28863.stl)
+wall hanger
+```
+
+Add `edges=0` to the model URL to hide feature edges, or `grid=1` for a 10 mm
+grid. Restyle with the `--md-model-bg`, `--md-model-color`, `--md-model-edge`,
+`--md-model-grid`, `--md-model-shadow`, and `--md-model-aspect` CSS custom
+properties; the viewer re-reads them when the theme or palette changes.

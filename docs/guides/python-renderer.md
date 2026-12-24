@@ -249,7 +249,7 @@ about unrelated authored links, images, or other rendering features.
 
 Supported: Markata's Markdown extensions, syntax highlighting, containers,
 admonitions and [GitHub-style alerts](markdown.md#github-style-alerts), Mermaid,
-Chart.js, roads, sortable tables, and opt-in checklists. These site-build
+Chart.js, roads, [scrollytelling](scrollytelling.md), sortable tables, and opt-in checklists. These site-build
 transforms also render the same way, with no extra CSS or JavaScript assets:
 
 ::: md-table

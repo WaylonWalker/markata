@@ -329,6 +329,9 @@ func DefaultPreservePatterns() []string {
 		// Roads (including road-entry-icon and road-entry-revealed added by roads.js)
 		"road-*",
 
+		// Scrollytelling active step (added by md-scrolly.js)
+		"is-active",
+
 		// Common state classes (often added by JS)
 		"active",
 		"inactive",
@@ -394,6 +397,9 @@ func DefaultPreserveAttributes() []string {
 		// Road styles are selected by roads.js at runtime
 		"data-road",
 		"data-road-ready",
+
+		// md-scrolly.js marks the live scrolly and its stage at runtime
+		"data-md-active",
 
 		// Search controls and hidden rows are added after Markdown rendering.
 		"data-markata-table-search",

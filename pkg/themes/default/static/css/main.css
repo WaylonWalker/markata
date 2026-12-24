@@ -646,7 +646,19 @@ video,
   margin: 0;
 }
 
+/*
+ * 3D model viewer tokens. Override them on :root, a palette, or one widget.
+ *   --md-model-bg         viewport background (default: palette background)
+ *   --md-model-poster-bg  backdrop behind Dropper posters (default: poster colour)
+ *   --md-model-color      model material (default: Dropper poster blue)
+ *   --md-model-edge       feature edge lines; alpha sets opacity
+ *   --md-model-grid       optional millimetre grid (default: palette border)
+ *   --md-model-shadow     soft contact shadow; alpha sets opacity
+ *   --md-model-aspect     poster and viewport aspect ratio
+ * The viewer re-reads these when the theme, palette, or colour scheme changes.
+ */
 .post-content .md-3d-model {
+  --md-model-aspect: 4 / 3;
   display: grid;
   width: min(100%, 48rem);
   min-width: 0;
@@ -654,20 +666,36 @@ video,
   margin: var(--space-6) auto;
 }
 
+.post-content .md-3d-model > .md-3d-model-trigger,
+.post-content .md-3d-model > .md-3d-model-poster-download {
+  grid-area: 1 / 1;
+}
+
 .post-content .md-3d-model-trigger {
+  position: relative;
   display: grid;
   width: 100%;
+  aspect-ratio: var(--md-model-aspect);
   padding: 0;
   overflow: hidden;
   color: inherit;
   cursor: pointer;
-  background: var(--color-surface, #111820);
+  background: var(--md-model-poster-bg, #090c13);
   border: 1px solid var(--color-border, #394451);
   border-radius: var(--radius-lg);
   font: inherit;
 }
 
-.post-content .md-3d-model-trigger[hidden] {
+.post-content .md-3d-model-trigger:not(:has(img)) {
+  background: var(--md-model-bg, var(--color-surface, #111820));
+}
+
+.post-content .md-3d-model-trigger > * {
+  grid-area: 1 / 1;
+}
+
+.post-content .md-3d-model-trigger[hidden],
+.post-content .md-3d-model-trigger[hidden] + .md-3d-model-poster-download {
   display: none;
 }
 
@@ -682,22 +710,74 @@ video,
 .post-content .md-3d-model-trigger img {
   display: block;
   width: 100%;
-  aspect-ratio: 4 / 3;
+  height: 100%;
   max-width: 100%;
-  height: auto;
   object-fit: contain;
   margin: 0;
+  border-radius: 0;
 }
 
-.post-content .md-3d-model-trigger span {
-  padding: var(--space-3) var(--space-4);
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-  text-align: center;
+/* Poster overlays share one quiet pill style that reads on any poster. */
+.post-content .md-3d-model-badge,
+.post-content .md-3d-model-trigger-label,
+.post-content .md-3d-model-poster-download,
+.post-content .md-3d-model-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.6rem;
+  color: #eef2f7;
+  background: rgba(9, 12, 19, 0.78);
+  border: 1px solid rgba(238, 242, 247, 0.18);
+  border-radius: 999px;
+  font: 500 0.75rem/1.4 system-ui, sans-serif;
+  letter-spacing: normal;
+  white-space: nowrap;
 }
 
-.post-content .md-3d-model-trigger:hover span {
-  color: var(--color-primary);
+.post-content .md-3d-model-badge {
+  z-index: 1;
+  align-self: start;
+  justify-self: start;
+  margin: 0.65rem;
+}
+
+.post-content .md-3d-model-badge [data-markata-model-size]:not(:empty)::before {
+  content: "· ";
+}
+
+.post-content .md-3d-model-trigger-label {
+  z-index: 1;
+  align-self: end;
+  justify-self: center;
+  margin: 0.85rem;
+  padding: 0.45rem 0.95rem;
+  font-size: var(--text-sm, 0.875rem);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.post-content .md-3d-model-trigger:not(:has(img)) .md-3d-model-trigger-label {
+  align-self: center;
+}
+
+.post-content .md-3d-model-trigger:hover .md-3d-model-trigger-label,
+.post-content .md-3d-model-trigger:focus-visible .md-3d-model-trigger-label {
+  background: color-mix(in srgb, var(--color-primary, #3b82f6) 70%, #090c13);
+  border-color: var(--color-primary, #3b82f6);
+}
+
+.post-content .md-3d-model-poster-download {
+  z-index: 2;
+  align-self: start;
+  justify-self: end;
+  margin: 0.65rem;
+  text-decoration: none;
+}
+
+.post-content .md-3d-model-poster-download:hover,
+.post-content .md-3d-model-poster-download:focus-visible {
+  color: #fff;
+  border-color: rgba(238, 242, 247, 0.6);
 }
 
 .post-content .md-3d-model-viewer {
@@ -720,10 +800,148 @@ video,
 }
 
 .post-content .md-3d-model-canvas {
-  min-height: clamp(19rem, 50vw, 34rem);
+  aspect-ratio: var(--md-model-aspect);
+  max-height: 85vh;
   overflow: hidden;
-  background: var(--color-background, #090d12);
+  background: var(--md-model-bg, var(--color-background, #0b1118));
   border-radius: calc(var(--radius-lg) - 4px);
+}
+
+.post-content .md-3d-model-cover {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: grid;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--md-model-poster-bg, #090c13);
+  border-radius: calc(var(--radius-lg) - 4px);
+  transition: opacity 240ms ease;
+}
+
+.post-content .md-3d-model-cover:not(:has(img)) {
+  background: var(--md-model-bg, var(--color-background, #0b1118));
+}
+
+.post-content .md-3d-model-cover > * {
+  grid-area: 1 / 1;
+}
+
+.post-content .md-3d-model-cover img {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  object-fit: contain;
+  margin: 0;
+  border-radius: 0;
+}
+
+.post-content .md-3d-model-cover.is-done {
+  opacity: 0;
+}
+
+.post-content .md-3d-model-progress {
+  align-self: end;
+  height: 4px;
+  margin: 0 1rem 1rem;
+  overflow: hidden;
+  background: rgba(238, 242, 247, 0.2);
+  border-radius: 2px;
+}
+
+.post-content .md-3d-model-progress span {
+  display: block;
+  width: var(--progress, 0%);
+  height: 100%;
+  background: var(--color-primary, #3b82f6);
+  transition: width 120ms linear;
+}
+
+.post-content .md-3d-model-progress.is-indeterminate span {
+  width: 30%;
+  animation: md-3d-model-progress 1.1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .post-content .md-3d-model-progress.is-indeterminate span {
+    animation: none;
+    width: 100%;
+    opacity: 0.5;
+  }
+}
+
+@keyframes md-3d-model-progress {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(340%); }
+}
+
+.post-content .md-3d-model-chip {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  bottom: 0.75rem;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%);
+  transition: opacity 160ms ease;
+}
+
+.post-content .md-3d-model-chip.is-visible {
+  opacity: 1;
+}
+
+.post-content .md-3d-model-hint {
+  position: absolute;
+  z-index: 4;
+  left: 0.65rem;
+  bottom: 0.65rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: min(34rem, calc(100% - 1.3rem));
+  padding: 0.45rem 0.55rem;
+  color: var(--color-text, #f9fafb);
+  background: var(--color-surface, #111820);
+  border: 1px solid var(--color-border, #394451);
+  border-radius: 0.5rem;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+  font: 400 0.75rem/1.45 system-ui, sans-serif;
+}
+
+.post-content .md-3d-model-hint:empty {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+.post-content .md-3d-model .md-3d-model-hint button {
+  min-height: 1.75rem;
+  padding: 0.15rem 0.5rem;
+  color: var(--color-text, #f9fafb);
+  cursor: pointer;
+  background: var(--color-background, #090d12);
+  border: 1px solid var(--color-border, #394451);
+  border-radius: 0.3rem;
+  font: 500 0.75rem/1.3 system-ui, sans-serif;
+}
+
+.post-content .md-3d-model .md-3d-model-hint .md-3d-model-hint-close {
+  margin-left: auto;
+  min-width: 1.75rem;
+}
+
+.post-content .md-3d-model-download {
+  padding: 0.3rem 0.2rem;
+  color: var(--color-text-muted);
+  font: 500 0.75rem/1.5 system-ui, sans-serif;
+  text-decoration: none;
+}
+
+.post-content .md-3d-model-download:hover,
+.post-content .md-3d-model-download:focus-visible {
+  color: var(--color-primary);
+  text-decoration: underline;
 }
 
 .post-content .md-3d-model-view-cube {
@@ -933,6 +1151,12 @@ video,
   display: block;
   width: 100%;
   height: 100%;
+  /* The page keeps vertical swipes until a tap engages the viewer. */
+  touch-action: pan-y;
+}
+
+.post-content .md-3d-model-viewer[data-engaged="true"] .md-3d-model-canvas canvas {
+  touch-action: none;
 }
 
 .post-content .md-3d-model-status,
@@ -1067,9 +1291,16 @@ video,
 .post-content .md-3d-model-viewer.is-expanded .md-3d-model-canvas {
   height: 100%;
   min-height: 0;
+  max-height: none;
+  aspect-ratio: auto;
 }
 
 @media (max-width: 640px) {
+  /* A square box keeps phone viewports tall enough to orbit comfortably. */
+  .post-content .md-3d-model {
+    --md-model-aspect: 1 / 1;
+  }
+
   .post-content .md-3d-model-toolbar {
     padding-inline: 0.1rem;
   }
@@ -1086,7 +1317,17 @@ video,
   .post-content .md-3d-model-nav-picker select {
     min-width: 0;
     max-width: 100%;
-    width: 8.5rem;
+    width: 10.5rem;
+  }
+
+  /* The select keeps its accessible name; the visible label yields room. */
+  .post-content .md-3d-model-nav-picker > span {
+    display: none;
+  }
+
+  .post-content .md-3d-model-view-cube {
+    scale: 0.72;
+    transform-origin: top right;
   }
 
   .post-content .md-3d-model .md-3d-model-actions button span {

@@ -32,7 +32,7 @@ test('published local assets and direct external models load on click without Dr
         return route.fulfill({contentType:'text/html',body:'<!doctype html><html><head><link rel="stylesheet" href="/css/variables.css"><link rel="stylesheet" href="/css/main.css"><style>.post-content{width:100%;max-width:900px;margin:auto}</style></head><body><article class="post-content">'+markup+'</article><script src="/js/md-3d-model.js"></script></body></html>'});
       }
       if(/\.stl$/i.test(url.pathname)) {
-        modelRequests.push(url.href);
+        if(route.request().method()==='GET') modelRequests.push(url.href);
         return route.fulfill({contentType:'application/octet-stream',headers:{'access-control-allow-origin':'*'},body:fixture});
       }
       const file=path.join(assets,url.pathname.slice(1));
