@@ -202,8 +202,8 @@ palette = "catppuccin-mocha"
 [markata-go.theme]
 palette = "nord-dark"
 
-[markata-go.theme.palette]
-accent = "#88c0d0"  # Override just the accent color
+[markata-go.theme.variables]
+"--color-primary" = "#88c0d0"  # Override just the accent color
 
 [markata-go.theme.features]
 toc = false         # Disable table of contents
@@ -510,6 +510,11 @@ themes/default/
 
 ### Feed Stylesheet Configuration
 
+Planned, not implemented: styled feeds (`rss.xsl`, `atom.xsl`) are always
+generated today, and this table does not load because `[markata-go.feeds]`
+is an array.
+
+<!-- config-check: skip (planned feed stylesheet settings, not implemented) -->
 ```toml
 [markata-go.feeds]
 # Enable styled RSS/Atom feeds (default: true)
@@ -934,7 +939,9 @@ admonition-error-border = "red"
 [markata-go.theme]
 name = "default"              # Layout theme
 palette = "catppuccin-mocha"  # Color palette
+```
 
+```toml
 # Or with explicit light-mode override
 [markata-go.theme]
 name = "default"
@@ -952,15 +959,17 @@ name = "default"
 palette = "catppuccin-mocha"
 
 # Override specific semantic colors
-[markata-go.theme.palette]
-accent = "#ff79c6"            # Use Dracula's pink as accent
-link = "#8be9fd"              # Use Dracula's cyan for links
+[markata-go.theme.variables]
+"--color-primary" = "#ff79c6" # Use Dracula's pink as accent
+"--color-link" = "#8be9fd"    # Use Dracula's cyan for links
 ```
 
 #### Custom Palette Definition
 
-Define a complete custom palette inline:
+Define a complete custom palette inline (planned; inline palette tables are
+not implemented, so put a custom palette in `palettes/<name>.toml` today):
 
+<!-- config-check: skip (planned inline palette tables, not implemented) -->
 ```toml
 [markata-go.theme]
 name = "default"
@@ -1064,7 +1073,9 @@ fallback_mode = "dark"  # "dark" (default) or "light"
 [markata-go.theme]
 palette = "catppuccin-latte"        # Light mode
 palette_dark = "catppuccin-mocha"   # Dark mode
+```
 
+```toml
 # Single-variant palette: the other mode is derived automatically
 [markata-go.theme]
 palette = "dracula"                  # dark: dracula, light: dracula-light (derived)

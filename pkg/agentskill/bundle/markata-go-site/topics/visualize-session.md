@@ -21,10 +21,9 @@ Use `writing-frontmatter.md` for the post metadata.
 Preserve existing publication flags.
 Keep new session posts out of public publication unless the user authorizes publication.
 
-Outside a Markata site, keep preview scaffolding in an isolated temporary directory.
-Inspect the available Markata binary and its `--help` before creating that preview site.
-Keep its configuration, output, and cache outside the unrelated repository.
+Outside a Markata site, do not scaffold a preview site.
 Retain the authored Markdown at the agreed delivery location.
+Step 3 previews a copy of that one file in single-file mode, which needs no configuration.
 
 If the user requests source only or exactly one file, deliver that artifact without preview scaffolding or a server.
 Explain that rich styling requires Markata.
@@ -37,9 +36,16 @@ A composed visual post contains more than a Mermaid diagram followed by an ordin
 
 Read `build-deployment.md` for local preview guidance.
 Use an existing server only after you establish that it serves the intended site and output.
-Otherwise, start `markata-go serve --fast --host 127.0.0.1 --port <available-port>` from the preview site.
-Use the installed binary's equivalent command name if it differs.
 Select an available port without stopping another service.
+
+- **In a Markata site:** run `markata-go serve --fast --host 127.0.0.1 --port <available-port>` from the site root.
+- **Outside a Markata site:** create a new scratch directory outside the repository, copy the authored file into it, and run `markata-go serve <file>.md --fast --host 127.0.0.1 --port <available-port>` from that directory.
+  Single-file mode renders the file with the default theme at the server root (`/`) and skips feeds, listings, and search.
+  It writes `output/`, `.markata/`, and `static/` into the working directory, which is why it runs in the scratch directory.
+  The file must be inside the working directory; a path outside it fails.
+  The server watches the scratch copy, so copy the file again after you edit the original.
+
+Run `markata-go serve --help` if the installed binary rejects these flags.
 
 Use the agent's supported persistent-process mechanism so the server remains available after the response.
 Retain the process handle, site directory, and log location.
@@ -59,7 +65,7 @@ The log is outside the site directory, and the server stays idle when no source 
 
 ## 4. Check the post URL
 
-Resolve the exact post URL from the site's output and routing.
+Resolve the exact post URL from the site's output and routing. In single-file mode the post is at `/`.
 Poll that URL with a bounded timeout until the server returns a successful response.
 Check the response for the intended post's title or distinctive content.
 A successful homepage response alone does not establish that the post is available.
@@ -81,7 +87,7 @@ An opener's successful exit proves an open request, not that the user saw the pa
 
 Report the Markdown path, exact preview URL, browser-open result, and server handle or stop instruction.
 Keep the preview site and server available for the user.
-After the user finishes, stop only the owned server and remove only its disposable preview artifacts.
+After the user finishes, stop only the owned server and remove only its disposable preview artifacts, such as the scratch directory.
 Preserve the authored Markdown.
 
 **Done:** The artifact exists, its preview responds, and browser opening was attempted.
