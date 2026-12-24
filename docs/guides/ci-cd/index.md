@@ -53,7 +53,7 @@ The basic CI/CD workflow for markata-go is:
 
 1. **Install markata-go** - Download the binary from GitHub releases
 2. **Build the site** - Run `markata-go build --clean`
-3. **Deploy** - Upload the `public/` directory to your hosting platform
+3. **Deploy** - Upload the `output/` directory to your hosting platform
 
 ### Installing markata-go in CI
 
@@ -81,8 +81,8 @@ wget -qO- "https://github.com/WaylonWalker/markata-go/releases/download/${MARKAT
 Alternatively, if Go is available in your CI environment:
 
 ```bash
-go install github.com/WaylonWalker/markata/cmd/markata-go@latest
-markata-go build --clean
+go install github.com/WaylonWalker/markata/cmd/markata@latest
+markata build --clean
 ```
 
 ### Setting the Site URL
@@ -106,13 +106,13 @@ markata-go generates static files that can be deployed anywhere. Common targets 
 | **Netlify** | CDN with deploy previews | [[github-actions#netlify|GitHub Actions]] |
 | **Cloudflare Pages** | Fast global CDN | [[github-actions#cloudflare-pages|GitHub Actions]] |
 | **AWS S3** | Scalable object storage | [[github-actions#aws-s3|GitHub Actions]] |
-| **Self-hosted** | Your own server | [[deployment-guide|Deployment Guide]] |
+| **Self-hosted** | Your own server | [Self-Hosting Guide](/docs/guides/self-hosting/) |
 
 ## Key Concepts
 
 ### Build Artifacts
 
-After running `markata-go build`, the `public/` directory contains your complete static site. This directory should be:
+After running `markata-go build`, the `output/` directory (the default `output_dir`) contains your complete static site. This directory should be:
 
 - **Uploaded as an artifact** between CI jobs (if using separate build/deploy jobs)
 - **Deployed to your hosting platform** (GitHub Pages, Netlify, etc.)
@@ -238,5 +238,5 @@ markata-go config show --sources
 
 - [[github-actions|GitHub Actions Guide]] - Complete GitHub Actions workflows
 - [[gitlab-ci|GitLab CI Guide]] - GitLab CI/CD pipelines
-- [[deployment-guide|Deployment Guide]] - Manual deployment options
+- [Deployment Guide](/docs/guides/deployment/) - Manual deployment options
 - [[troubleshooting|Troubleshooting]] - Common issues and solutions

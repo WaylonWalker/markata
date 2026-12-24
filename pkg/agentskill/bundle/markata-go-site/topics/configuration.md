@@ -25,7 +25,9 @@ When `--config` is not passed, markata-go looks for config in this order:
 Without a config file, build and serve use built-in defaults plus
 `MARKATA_GO_*` overrides. `config get` and `config set` need an existing file;
 run `markata-go config init` to create a local one. The default output directory
-is `output/`.
+is `output/`. Builds read settings only from the `[markata-go]` table; if
+`config get` warns that a key is set at the top level, move it under
+`[markata-go]`. `config set` edits a TOML value in place and keeps comments.
 
 ## High-Value Commands
 

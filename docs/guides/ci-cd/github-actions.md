@@ -72,7 +72,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./public
+          path: ./output
 
       - name: Deploy to GitHub Pages
         id: deployment
@@ -179,7 +179,7 @@ jobs:
       - name: Deploy to Netlify
         uses: nwtgck/actions-netlify@v3
         with:
-          publish-dir: ./public
+          publish-dir: ./output
           production-branch: main
           production-deploy: ${{ github.event_name == 'push' }}
           deploy-message: "Deploy from GitHub Actions"
@@ -240,7 +240,7 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           projectName: my-site
-          directory: public
+          directory: output
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
 ```
 
@@ -288,14 +288,14 @@ jobs:
 
       - name: Sync to S3
         run: |
-          aws s3 sync ./public s3://${{ vars.S3_BUCKET }} \
+          aws s3 sync ./output s3://${{ vars.S3_BUCKET }} \
             --delete \
             --cache-control "max-age=31536000" \
             --exclude "*.html" \
             --exclude "*.xml"
           
           # HTML and XML with shorter cache
-          aws s3 sync ./public s3://${{ vars.S3_BUCKET }} \
+          aws s3 sync ./output s3://${{ vars.S3_BUCKET }} \
             --cache-control "max-age=0, must-revalidate" \
             --include "*.html" \
             --include "*.xml"
@@ -357,7 +357,7 @@ jobs:
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./public
+          publish_dir: ./output
           destination_dir: pr-${{ github.event.number }}
 
       - name: Comment on PR
@@ -474,7 +474,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: site-${{ steps.env.outputs.name }}
-          path: ./public
+          path: ./output
           retention-days: 1
 
   deploy-staging:
@@ -489,7 +489,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: site-staging
-          path: ./public
+          path: ./output
 
       - name: Deploy to staging
         run: |
@@ -508,7 +508,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: site-production
-          path: ./public
+          path: ./output
 
       - name: Deploy to production
         run: |
@@ -558,7 +558,7 @@ Speed up builds by caching dependencies and build artifacts.
     cache: true
 
 - name: Install markata-go
-  run: go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+  run: go install github.com/WaylonWalker/markata/cmd/markata@latest
 ```
 
 ### Full Workflow with Caching
@@ -608,7 +608,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./public
+          path: ./output
 
   deploy:
     needs: build

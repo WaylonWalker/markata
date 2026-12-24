@@ -945,7 +945,7 @@ For sites with 1000+ posts:
 
 Configure markata-go for different deployment environments.
 
-**Related guides:** [[configuration-guide|Configuration]], [[deployment-guide|Deployment]]
+**Related guides:** [[configuration-guide|Configuration]], [Deployment](/docs/guides/deployment/)
 
 ### Staging vs Production
 
@@ -1007,17 +1007,17 @@ jobs:
           cache: true
 
       - name: Install markata-go
-        run: go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+        run: go install github.com/WaylonWalker/markata/cmd/markata@latest
 
       - name: Build (Production)
         if: github.ref == 'refs/heads/main'
-        run: markata-go build --clean
+        run: markata build --clean
         env:
           MARKATA_GO_URL: https://example.com
 
       - name: Build (Preview)
         if: github.event_name == 'pull_request'
-        run: markata-go build --clean
+        run: markata build --clean
         env:
           MARKATA_GO_URL: https://preview-${{ github.event.number }}.example.com
 
@@ -1031,8 +1031,8 @@ jobs:
 ```toml
 # netlify.toml
 [build]
-  command = "go install github.com/WaylonWalker/markata/cmd/markata-go@latest && markata-go build --clean"
-  publish = "public"
+  command = "go install github.com/WaylonWalker/markata/cmd/markata@latest && markata build --clean"
+  publish = "output"
 
 [context.production]
   environment = { MARKATA_GO_URL = "https://example.com" }
@@ -1051,13 +1051,13 @@ WORKDIR /build
 ARG MARKATA_GO_URL=https://example.com
 ENV MARKATA_GO_URL=$MARKATA_GO_URL
 
-RUN go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+RUN go install github.com/WaylonWalker/markata/cmd/markata@latest
 COPY . .
-RUN markata-go build --clean
+RUN markata build --clean
 
 # Production stage
 FROM nginx:alpine
-COPY --from=builder /build/public /usr/share/nginx/html
+COPY --from=builder /build/output /usr/share/nginx/html
 ```
 
 Build for different environments:
@@ -1634,6 +1634,6 @@ Renders as:
 - [[configuration-guide|Configuration Guide]] - Full configuration options
 - [[plugin-development|Plugin Development]] - Create custom plugins
 - [[dynamic-content|Dynamic Content]] - Jinja-in-Markdown guide
-- [[deployment-guide|Deployment]] - Deployment and CI/CD
+- [Deployment](/docs/guides/deployment/) - Deployment and CI/CD
 - [[frontmatter-guide|Frontmatter]] - Frontmatter field reference
 - [[syndication-feeds|Syndication Feeds]] - RSS, Atom, JSON feeds

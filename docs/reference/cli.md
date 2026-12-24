@@ -1572,10 +1572,13 @@ Creating project structure...
 Create your first post? (Y/n): y
 Post title [Hello World]: My First Post
 
-  ✓ Created pages/post/my-first-post.md
+  Created posts/my-first-post.md
 
 Done! Run 'markata-go serve' to start.
 ```
+
+The final hint names the command you ran, so `markata init` ends with
+`Run 'markata serve'`.
 
 #### What Gets Created
 
@@ -1584,7 +1587,7 @@ The command creates:
 1. **markata-go.toml** - Configuration file with your site settings
 2. **posts/** - Directory for your blog posts
 3. **static/** - Directory for static assets (images, CSS, etc.)
-4. **(Optional) First post** - A starter markdown file
+4. **(Optional) First post** - `posts/<slug>.md`, titled with your answer to the post-title prompt and published
 
 ---
 
@@ -1863,28 +1866,30 @@ Without a terminal, supply `--title` if no trusted title is available.
 
 #### Generated File
 
-The command creates a markdown file with template-specific frontmatter:
+`markata-go new "My First Post" --tags "go,tutorial"` creates
+`pages/post/my-first-post.md` with template-specific frontmatter:
 
 ```markdown
 ---
-title: My First Post
-slug: my-first-post
 date: "2024-01-15"
 published: true
-draft: false
-templateKey: post
 tags:
-  - go
-  - tutorial
-description: ""
+    - go
+    - tutorial
+template: post
+title: "My First Post"
 ---
 
 Write your content here...
 ```
 
+`--draft` writes `published: false` and `draft: true`. Fields that a starter
+defines, or that you set in the interactive wizard, are added as well.
+
 The generated body does not include a starter H1. markata-go renders the page title from frontmatter, so content should start with regular body text or an `##` heading.
 
-The slug is automatically generated from the title by:
+No `slug` field is written: the page URL comes from the file path. The file
+name is generated from the title by:
 - Converting to lowercase
 - Replacing spaces with hyphens
 - Removing special characters
@@ -2088,6 +2093,8 @@ markata-go config get url -c production.toml
 Notes:
 
 - Values are read directly from the config file; `config get` does not synthesize absent defaults.
+- Keys are read from the `[markata-go]` table. If a key is only set at the top level of the file, `config get` prints it and warns that builds ignore it; move it under `[markata-go]`.
+- Use an index for arrays of tables, for example `config get feeds[0].title`.
 - TOML/YAML are parsed with tree-sitter in CGO-enabled builds to preserve formatting.
 - CGO-disabled builds parse TOML/YAML via full decode.
 - JSON values may be re-emitted for structured output.
@@ -2115,8 +2122,10 @@ markata-go config set glob.patterns '["pages/**/*.md", "posts/**/*.md"]'
 
 Notes:
 
-- TOML/YAML are updated with byte-range edits to preserve formatting and comments in CGO-enabled builds.
-- CGO-disabled builds re-emit TOML/YAML with standard encoders.
+- New keys go under `[markata-go]`. A key already set at the top level of the file is updated where it is (with a warning that builds ignore it), never duplicated.
+- In TOML, setting a string, boolean, number, or list of strings changes only that value: comments, blank lines, and key order stay.
+- Other TOML edits, such as `feeds[0].title`, keep formatting in CGO-enabled builds; if that is not possible the file is rewritten without comments rather than left invalid.
+- YAML keeps formatting in CGO-enabled builds; CGO-disabled builds re-emit YAML with the standard encoder.
 - JSON is re-emitted with stable indentation.
 - File permissions are preserved.
 
@@ -2522,7 +2531,7 @@ MARKATA_GO_URL="${DEPLOY_URL}" markata-go build --clean
 aws s3 sync output/ s3://my-bucket/ --delete
 ```
 
-See [[deployment-guide|Deployment]] for detailed deployment guides.
+See [Deployment](/docs/guides/deployment/) for detailed deployment guides.
 
 ---
 
@@ -2788,7 +2797,7 @@ markata-go encryption decrypt-posts --dry-run
 
 - [[getting-started|Getting Started]] - Quick introduction to markata-go
 - [[configuration-guide|Configuration]] - Detailed configuration reference
-- [[deployment-guide|Deployment]] - Deployment guides for various platforms
+- [Deployment](/docs/guides/deployment/) - Deployment guides for various platforms
 ---
 
 ## Editorial authoring

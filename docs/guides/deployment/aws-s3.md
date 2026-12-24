@@ -132,14 +132,14 @@ markata-go build --clean
 
 ```bash
 # Sync all files
-aws s3 sync public/ s3://my-site-bucket --delete
+aws s3 sync output/ s3://my-site-bucket --delete
 
 # With cache headers for static assets
-aws s3 sync public/static/ s3://my-site-bucket/static/ \
+aws s3 sync output/static/ s3://my-site-bucket/static/ \
   --cache-control "public, max-age=31536000, immutable"
 
 # HTML files with no-cache
-aws s3 sync public/ s3://my-site-bucket \
+aws s3 sync output/ s3://my-site-bucket \
   --exclude "static/*" \
   --cache-control "public, max-age=0, must-revalidate"
 ```
@@ -239,19 +239,19 @@ jobs:
 
       - name: Build
         run: |
-          go install github.com/WaylonWalker/markata/cmd/markata-go@latest
-          markata-go build --clean
+          go install github.com/WaylonWalker/markata/cmd/markata@latest
+          markata build --clean
         env:
           MARKATA_GO_URL: https://example.com
 
       - name: Deploy to S3
         run: |
           # Static assets with long cache
-          aws s3 sync public/static/ s3://${{ env.S3_BUCKET }}/static/ \
+          aws s3 sync output/static/ s3://${{ env.S3_BUCKET }}/static/ \
             --cache-control "public, max-age=31536000, immutable"
           
           # Everything else
-          aws s3 sync public/ s3://${{ env.S3_BUCKET }} \
+          aws s3 sync output/ s3://${{ env.S3_BUCKET }} \
             --exclude "static/*" \
             --cache-control "public, max-age=0, must-revalidate" \
             --delete

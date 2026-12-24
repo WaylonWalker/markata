@@ -81,7 +81,7 @@ sudo -u "$SERVICE_USER" bash -c "
     export HOME=$SITE_DIR
     export GOPATH=$SITE_DIR/.go
     export PATH=\$PATH:/usr/local/go/bin
-    go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+    go install github.com/WaylonWalker/markata/cmd/markata@latest
 "
 echo "  Installed markata-go"
 

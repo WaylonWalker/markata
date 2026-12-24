@@ -12,7 +12,7 @@ func TestSetTomlValue_PreservesLayout(t *testing.T) {
 
 [markata-go]
 # keep me
-theme = "default"
+output_dir = "public"
 
 [markata-go.theme]
 palette = "light"
@@ -28,7 +28,7 @@ palette = "light"
 		t.Fatalf("setTomlValue error: %v", err)
 	}
 	result := string(updated)
-	if !containsAll(result, []string{"# keep me", "palette = \"dark\""}) {
+	if !containsAll(result, []string{"# keep me", "palette = \"dark\""}) || strings.Contains(result, "light") || strings.Count(result, "[markata-go.theme]") != 1 {
 		t.Fatalf("unexpected output:\n%s", result)
 	}
 }

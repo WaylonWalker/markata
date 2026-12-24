@@ -44,12 +44,12 @@ Set these options:
 |---------|-------|
 | Framework Preset | Other |
 | Build Command | See below |
-| Output Directory | `public` |
+| Output Directory | `output` |
 | Install Command | `echo "No npm dependencies"` |
 
 **Build Command:**
 ```bash
-curl -sSL https://go.dev/dl/go1.22.0.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata/cmd/markata-go@latest && ~/go/bin/markata-go build --clean
+curl -sSL https://go.dev/dl/go1.22.0.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata/cmd/markata@latest && ~/go/bin/markata build --clean
 ```
 
 ### Step 3: Set Environment Variables
@@ -70,8 +70,8 @@ Create `vercel.json` in your repository root for more control:
 
 ```json
 {
-  "buildCommand": "curl -sSL https://go.dev/dl/go1.22.0.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata/cmd/markata-go@latest && ~/go/bin/markata-go build --clean",
-  "outputDirectory": "public",
+  "buildCommand": "curl -sSL https://go.dev/dl/go1.22.0.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata/cmd/markata@latest && ~/go/bin/markata build --clean",
+  "outputDirectory": "output",
   "installCommand": "echo 'No npm dependencies'",
   "framework": null,
   "headers": [
@@ -131,11 +131,11 @@ vercel login
 # Build your site locally
 markata-go build --clean
 
-# Deploy preview (from public directory)
-cd public && vercel
+# Deploy preview (from the output directory)
+cd output && vercel
 
 # Deploy to production
-cd public && vercel --prod
+cd output && vercel --prod
 ```
 
 ## Custom Domain Setup
@@ -263,7 +263,7 @@ The build command needs to install Go first. Ensure your build command is correc
 
 ```json
 {
-  "buildCommand": "curl -sSL https://go.dev/dl/go1.22.0.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata/cmd/markata-go@latest && ~/go/bin/markata-go build --clean"
+  "buildCommand": "curl -sSL https://go.dev/dl/go1.22.0.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata/cmd/markata@latest && ~/go/bin/markata build --clean"
 }
 ```
 
@@ -275,7 +275,7 @@ Hobby tier has a 45-second build limit. Consider:
 2. Pre-building locally and deploying the output:
    ```bash
    markata-go build --clean
-   cd public && vercel --prod
+   cd output && vercel --prod
    ```
 
 ### 404 on Page Refresh
@@ -348,7 +348,7 @@ For monorepos, configure the root directory:
 {
   "installCommand": "echo 'Skip install'",
   "buildCommand": "cd packages/my-site && curl -sSL ... && markata-go build",
-  "outputDirectory": "packages/my-site/public"
+  "outputDirectory": "packages/my-site/output"
 }
 ```
 

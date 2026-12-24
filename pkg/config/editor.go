@@ -13,20 +13,45 @@ import (
 var ErrKeyNotFound = errors.New("config key not found")
 
 // GetValueFromFile reads a config file and returns the value for a key path.
+// A key is looked up under the markata-go namespace first; see
+// LookupValueInFile for files that keep settings at the top level.
 func GetValueFromFile(path, key string) (any, error) {
+	value, _, err := LookupValueInFile(path, key)
+	return value, err
+}
+
+// LookupValueInFile reads a config file and returns the value for a key path.
+// The key is read from the markata-go namespace ([markata-go] in TOML). When
+// it is absent there but present at the top level of the file, the top-level
+// value is returned and topLevel is true. Builds read only the namespace, so
+// callers should tell the user that a top-level value has no effect.
+func LookupValueInFile(path, key string) (value any, topLevel bool, err error) {
 	segments, err := ParseKeyPath(key)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	segments = normalizeConfigPath(segments)
 
 	format := detectConfigFormat(path)
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("read config file: %w", err)
+		return nil, false, fmt.Errorf("read config file: %w", err)
 	}
 
+	value, err = getValueAt(data, format, normalizeConfigPath(segments))
+	if !errors.Is(err, ErrKeyNotFound) || isNamespacedPath(segments) {
+		return value, false, err
+	}
+	topValue, topErr := getValueAt(data, format, segments)
+	if topErr != nil {
+		return nil, false, err
+	}
+	return topValue, true, nil
+}
+
+// getValueAt returns the value at an exact key path in config data.
+func getValueAt(data []byte, format Format, segments []KeySegment) (any, error) {
 	var value any
+	var err error
 	switch format {
 	case FormatTOML:
 		value, err = getTomlValue(data, segments)
@@ -71,6 +96,9 @@ func GetValueFromFile(path, key string) (any, error) {
 }
 
 // SetValueInFile updates a config file in place with the provided key path/value.
+// The key is written under the markata-go namespace, except when it is absent
+// there and already set at the top level of the file: that top-level value is
+// updated in place instead of adding a second copy (see LookupValueInFile).
 func SetValueInFile(path, key string, value any) error {
 	return setValueInFile(path, key, value, true)
 }
@@ -86,10 +114,6 @@ func setValueInFile(path, key string, value any, normalize bool) error {
 	if err != nil {
 		return err
 	}
-	if normalize {
-		segments = normalizeConfigPath(segments)
-	}
-
 	format := detectConfigFormat(path)
 
 	info, err := os.Stat(path)
@@ -101,6 +125,24 @@ func setValueInFile(path, key string, value any, normalize bool) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("read config file: %w", err)
+	}
+
+	if normalize && !isNamespacedPath(segments) {
+		namespaced := normalizeConfigPath(segments)
+		_, nsErr := getValueAt(data, format, namespaced)
+		_, topErr := getValueAt(data, format, segments)
+		if !errors.Is(nsErr, ErrKeyNotFound) || topErr != nil {
+			segments = namespaced
+		}
+	}
+
+	// Namespaced TOML scalar and string-list settings go through the bake
+	// editor, which keeps comments, blank lines and key order and verifies
+	// the result in every build (CGO or not).
+	if setting, ok := bakeSettingFor(segments, value); ok && format == FormatTOML {
+		if plan, planErr := PlanBake(path, []BakeSetting{setting}); planErr == nil {
+			return plan.Write()
+		}
 	}
 
 	var updated []byte
@@ -165,11 +207,44 @@ func jsonValueString(value any) string {
 	return string(data)
 }
 
-func normalizeConfigPath(path []KeySegment) []KeySegment {
-	if len(path) == 0 {
-		return path
+// bakeSettingFor converts a markata-go.* key path and value into a
+// BakeSetting. ok is false for paths with array indexes or values that the
+// bake editor cannot write.
+func bakeSettingFor(segments []KeySegment, value any) (BakeSetting, bool) {
+	if len(segments) < 2 || !isNamespacedPath(segments) {
+		return BakeSetting{}, false
 	}
-	if strings.EqualFold(path[0].Key, "markata-go") {
+	keys := make([]string, 0, len(segments)-1)
+	for _, segment := range segments[1:] {
+		if segment.Index != nil {
+			return BakeSetting{}, false
+		}
+		keys = append(keys, segment.Key)
+	}
+	if items, isList := value.([]any); isList {
+		strs := make([]string, 0, len(items))
+		for _, item := range items {
+			str, isString := item.(string)
+			if !isString {
+				return BakeSetting{}, false
+			}
+			strs = append(strs, str)
+		}
+		value = strs
+	}
+	if checkBakeValue(value) != nil || IsBakeRemove(value) {
+		return BakeSetting{}, false
+	}
+	return BakeSetting{Path: keys, Value: value}, true
+}
+
+// isNamespacedPath reports whether a key path already starts with markata-go.
+func isNamespacedPath(path []KeySegment) bool {
+	return len(path) > 0 && strings.EqualFold(path[0].Key, "markata-go")
+}
+
+func normalizeConfigPath(path []KeySegment) []KeySegment {
+	if len(path) == 0 || isNamespacedPath(path) {
 		return path
 	}
 	return append([]KeySegment{{Key: "markata-go"}}, path...)

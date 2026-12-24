@@ -67,6 +67,14 @@ still succeeds. This covers every starter, `--dir`, and configured placement.
 built-in `docs` starter, which writes to `docs/`, is built on a new site.
 Existing configurations are not changed; they get the warning instead.
 
+### Help text
+
+`new --help` MUST describe what the command writes: the frontmatter fields
+in [Generated Frontmatter](#generated-frontmatter), the slugified file name, and each example's real output path for the
+built-in placement (`post` writes `pages/post/<slug>.md`, `page` writes
+`pages/<slug>.md`, `docs` writes `docs/<slug>.md`). A test checks the
+examples against the built-in starter directories.
+
 ## URL-First Link Posts
 
 ```bash
@@ -211,7 +219,24 @@ When shown:
 
 ## Generated Frontmatter
 
-The generated file includes these fields:
+`markata-go new "The Post Title"` with the built-in `post` starter writes
+`pages/post/the-post-title.md`:
+
+```yaml
+---
+date: "2024-01-15"
+published: true
+template: post
+title: "The Post Title"
+---
+
+Write your content here...
+```
+
+The file name is the slugified title. No `slug` field is written: the URL
+comes from the file path. `--draft` writes `published: false` and
+`draft: true`; `--tags` adds `tags`. The interactive wizard can add the
+other fields below when the user sets them:
 
 ```yaml
 ---

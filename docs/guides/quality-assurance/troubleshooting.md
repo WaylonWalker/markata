@@ -534,7 +534,7 @@ date: 01/24/2026
    markata-go build
 
    # Check built HTML
-   lychee ./public/**/*.html
+   lychee ./output/**/*.html
    ```
 
 3. **Use relative path resolution:**
@@ -652,7 +652,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: site
-          path: public/
+          path: output/
 
   test:
     needs: build
@@ -660,7 +660,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: site
-          path: public/
+          path: output/
 ```
 
 **GitLab CI:**

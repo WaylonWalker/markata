@@ -650,7 +650,7 @@ func applyWizardState(state *initWizardState, force bool) error {
 	}
 
 	fmt.Println()
-	fmt.Println("Done! Run 'markata-go serve' to start.")
+	fmt.Println(initDoneHint())
 	fmt.Println()
 
 	return nil
@@ -949,52 +949,32 @@ func newEnabledDisabledSelect(title, description string, value *bool) *huh.Selec
 	return selectField
 }
 
-// createFirstPost creates the first post for a new project.
+// createFirstPost writes posts/<slug>.md for a new project. Both init
+// wizards use it, so the post gets the title the user entered (not the site
+// title) and the same published frontmatter that `new` writes.
 func createFirstPost(postTitle string, force bool) error {
-	slug := slugify(postTitle)
-	filename := slug + ".md"
-	fullPath := filepath.Join("posts", filename)
+	slug := generateSlug(postTitle)
+	fullPath := filepath.Join("posts", slug+".md")
 
 	// Check if file already exists
 	if _, err := os.Stat(fullPath); err == nil && !force {
-		fmt.Printf("  ! Post already exists: %s (skipped)\n", fullPath)
+		outlnf("  ! Post already exists: %s (skipped)", fullPath)
 		return nil
 	}
 
-	now := time.Now()
-	content := fmt.Sprintf(`---
-title: %q
-slug: %s
-date: %q
-published: false
-draft: true
-templateKey: post
-tags: []
-description: ""
----
-
-# %s
-
-Write your content here...
-`, postTitle, slug, now.Format("2006-01-02"), postTitle)
-
+	if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+		return fmt.Errorf("failed to create directory %s: %w", filepath.Dir(fullPath), err)
+	}
+	content := generatePostContent(postTitle, slug, time.Now(), false)
 	if err := os.WriteFile(fullPath, []byte(content), 0o644); err != nil { //nolint:gosec // content files should be readable
 		return fmt.Errorf("failed to write post: %w", err)
 	}
-	fmt.Printf("  Created %s\n", fullPath)
+	outlnf("  Created %s", fullPath)
 	return nil
 }
 
-// slugify converts a title to a URL-safe slug.
-func slugify(title string) string {
-	s := strings.ToLower(title)
-	s = strings.ReplaceAll(s, " ", "-")
-	// Remove special characters
-	var result strings.Builder
-	for _, r := range s {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' {
-			result.WriteRune(r)
-		}
-	}
-	return strings.Trim(result.String(), "-")
+// initDoneHint is the last line of both init wizards. It names the command
+// the user ran (markata or the legacy markata-go alias).
+func initDoneHint() string {
+	return fmt.Sprintf("Done! Run '%s serve' to start.", activeCLIName)
 }

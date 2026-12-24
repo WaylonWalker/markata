@@ -99,7 +99,13 @@ func setValueByPath(doc any, path []KeySegment, value any) (any, error) {
 				arr = append(arr, map[string]any{})
 			}
 			current[segment.Key] = arr
-			next = arr[*segment.Index]
+			child, ok := arr[*segment.Index].(map[string]any)
+			if !ok {
+				child = map[string]any{}
+				arr[*segment.Index] = child
+			}
+			current = child
+			continue
 		}
 		child, ok := next.(map[string]any)
 		if !ok {

@@ -586,12 +586,15 @@ func runConfigGetCommand(_ *cobra.Command, args []string) error {
 		}
 	}
 
-	value, err := config.GetValueFromFile(configPath, key)
+	value, topLevel, err := config.LookupValueInFile(configPath, key)
 	if err != nil {
 		if errors.Is(err, config.ErrKeyNotFound) {
 			return newUsageError(configKeyError(key))
 		}
 		return fmt.Errorf("cannot read %q from %s: %w", key, configPath, err)
+	}
+	if topLevel {
+		warnTopLevelConfigKey(key, configPath)
 	}
 
 	// Print value
@@ -721,7 +724,7 @@ func runConfigSetCommand(_ *cobra.Command, args []string) error {
 	// Parse the value with automatic type detection
 	parsedValue := parseValue(value)
 
-	oldValue, err := config.GetValueFromFile(configPath, key)
+	oldValue, topLevel, err := config.LookupValueInFile(configPath, key)
 	if err != nil {
 		oldValue = nil
 		if errors.Is(err, config.ErrKeyNotFound) {
@@ -755,7 +758,17 @@ func runConfigSetCommand(_ *cobra.Command, args []string) error {
 	}
 
 	outlnf("Updated %s in %s", key, configPath)
+	if topLevel {
+		warnTopLevelConfigKey(key, configPath)
+	}
 	return nil
+}
+
+// warnTopLevelConfigKey explains that a key found outside the markata-go
+// namespace is read and written in place but ignored by builds.
+func warnTopLevelConfigKey(key, configPath string) {
+	errlnf("Warning: %s is set at the top level of %s, outside the [markata-go] table.", key, configPath)
+	errln("Builds read settings only from [markata-go], so this value has no effect. Move it under [markata-go].")
 }
 
 func safeConfigSetSuggestion(key, candidate string) bool {

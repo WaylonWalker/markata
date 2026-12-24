@@ -67,7 +67,7 @@ jobs:
           globs: |
             **/*.md
             !node_modules
-            !public
+            !output
 
       - name: Check YAML frontmatter
         run: |
@@ -114,13 +114,13 @@ jobs:
           cache: true
 
       - name: Install markata-go
-        run: go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+        run: go install github.com/WaylonWalker/markata/cmd/markata@latest
 
       - name: Validate config
-        run: markata-go config validate
+        run: markata config validate
 
       - name: Build site
-        run: markata-go build --clean
+        run: markata build --clean
         env:
           MARKATA_GO_URL: ${{ github.event_name == 'pull_request' && format('https://preview-{0}.example.com', github.event.number) || 'https://example.com' }}
 
@@ -128,7 +128,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: site-build
-          path: public/
+          path: output/
           retention-days: 7
 ```
 
@@ -170,10 +170,10 @@ jobs:
 
       - name: Install markata-go
         if: steps.markata-cache.outputs.cache-hit != 'true'
-        run: go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+        run: go install github.com/WaylonWalker/markata/cmd/markata@latest
 
       - name: Build
-        run: ~/go/bin/markata-go build --clean
+        run: ~/go/bin/markata build --clean
 ```
 
 ---
@@ -214,8 +214,8 @@ jobs:
 
       - name: Install and build
         run: |
-          go install github.com/WaylonWalker/markata/cmd/markata-go@latest
-          markata-go build --clean
+          go install github.com/WaylonWalker/markata/cmd/markata@latest
+          markata build --clean
         env:
           MARKATA_GO_URL: https://example.com
 
@@ -233,7 +233,7 @@ jobs:
             --exclude 'https://localhost.*'
             --exclude 'https://127\.0\.0\.1.*'
             --exclude 'mailto:.*'
-            './public/**/*.html'
+            './output/**/*.html'
           fail: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -345,7 +345,7 @@ jobs:
           globs: |
             **/*.md
             !node_modules/**
-            !public/**
+            !output/**
 
   yaml-lint:
     runs-on: ubuntu-latest
@@ -363,7 +363,7 @@ jobs:
 
       - name: Lint YAML frontmatter
         run: |
-          for file in $(find . -name "*.md" -not -path "./node_modules/*" -not -path "./public/*"); do
+          for file in $(find . -name "*.md" -not -path "./node_modules/*" -not -path "./output/*"); do
             echo "Checking: $file"
             # Extract frontmatter and lint it
             frontmatter=$(sed -n '1,/^---$/p' "$file" | tail -n +2 | head -n -1)
@@ -450,7 +450,7 @@ goldmark = "goldmark"
 extend-exclude = [
     "*.json",
     "*.toml",
-    "public/",
+    "output/",
     "node_modules/",
 ]
 ```
@@ -542,10 +542,10 @@ jobs:
           cache: true
 
       - name: Install markata-go
-        run: go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+        run: go install github.com/WaylonWalker/markata/cmd/markata@latest
 
       - name: Build site
-        run: markata-go build --clean
+        run: markata build --clean
         env:
           MARKATA_GO_URL: https://example.com
 
@@ -553,7 +553,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: site
-          path: public/
+          path: output/
 
   # ============================================
   # Stage 3: Post-build checks
@@ -571,7 +571,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: site
-          path: public/
+          path: output/
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -583,7 +583,7 @@ jobs:
 
       - name: Validate HTML
         run: |
-          html-validate "public/**/*.html" --config .htmlvalidate.json || true
+          html-validate "output/**/*.html" --config .htmlvalidate.json || true
         continue-on-error: true
 
   links:
@@ -598,7 +598,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: site
-          path: public/
+          path: output/
 
       - name: Check links
         uses: lycheeverse/lychee-action@v1
@@ -609,7 +609,7 @@ jobs:
             --accept 200,204,301,302,307,308
             --exclude-path node_modules
             --exclude 'localhost'
-            './public/**/*.html'
+            './output/**/*.html'
           fail: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -638,7 +638,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: site
-          path: public/
+          path: output/
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -646,7 +646,7 @@ jobs:
       - name: Upload to Pages
         uses: actions/upload-pages-artifact@v3
         with:
-          path: public/
+          path: output/
 
       - name: Deploy to GitHub Pages
         id: deployment
@@ -713,14 +713,14 @@ jobs:
 
       - name: Install tools
         run: |
-          go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+          go install github.com/WaylonWalker/markata/cmd/markata@latest
           npm install -g markdownlint-cli
 
       - name: Lint
-        run: markdownlint '**/*.md' --ignore node_modules --ignore public
+        run: markdownlint '**/*.md' --ignore node_modules --ignore output
 
       - name: Build
-        run: markata-go build --clean
+        run: markata build --clean
         env:
           MARKATA_GO_URL: ${{ inputs.site-url }}
 
@@ -728,7 +728,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: site
-          path: public/
+          path: output/
 ```
 
 ### Using the Reusable Workflow

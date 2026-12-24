@@ -637,6 +637,11 @@ Behavior:
 
 - Reads values directly from the config file to preserve source-of-truth behavior.
 - Supports TOML, YAML, and JSON.
+- Reads the key from the tool namespace (`[markata-go]`) first. When the key is
+  absent there but set at the top level of the file (a file written without
+  the namespace), it prints that top-level value and warns on stderr that
+  builds read only the namespace, so the value has no effect.
+- Index paths such as `feeds[0].title` address an array of tables.
 - Uses tree-sitter parsing for TOML/YAML in CGO-enabled builds to locate byte ranges without reformatting.
 - CGO-disabled builds parse TOML/YAML via full decode.
 - JSON output may be re-emitted for structured values.
@@ -654,8 +659,20 @@ $ my-ssg config set glob.patterns '["posts/*.md", "pages/*.md"]'
 
 Behavior:
 
-- TOML/YAML are updated with byte-range edits to preserve formatting and comments in CGO-enabled builds.
-- CGO-disabled builds re-emit TOML/YAML with standard encoders.
+- The key is written under the tool namespace. If the key is absent there but
+  already set at the top level of the file, that top-level value is updated in
+  place (with the same stderr warning as `config get`); `config set` never adds
+  a second copy of a key.
+- TOML keys under the namespace with a string, boolean, number, or string-list
+  value are edited line by line in every build (CGO or not): only the value
+  changes, and comments, blank lines, and key order stay. The edit is
+  re-parsed and must differ from the original only by that value.
+- Other TOML edits (index paths, mixed arrays, inline tables) use tree-sitter
+  byte-range edits in CGO-enabled builds. If an edit does not decode to
+  exactly the requested change, the document is re-encoded instead, which
+  drops comments; `config set` never writes a file that fails to parse.
+- YAML is updated with byte-range edits in CGO-enabled builds; CGO-disabled
+  builds re-emit YAML with the standard encoder.
 - JSON is re-emitted with stable indentation.
 - File permissions are preserved.
 ```

@@ -23,8 +23,8 @@ services:
       - CGO_ENABLED=0
     command: >
       sh -c "
-        go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest &&
-        markata-go build --clean -o /output
+        go install github.com/WaylonWalker/markata/cmd/markata@latest &&
+        markata build --clean -o /output
       "
     # Only run once, then exit
     restart: "no"

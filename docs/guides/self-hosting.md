@@ -179,7 +179,7 @@ sudo chown -R markata:markata /var/www/mysite
 # Install markata-go
 sudo -u markata bash -c '
     export GOPATH=/var/www/mysite/.go
-    go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+    go install github.com/WaylonWalker/markata/cmd/markata@latest
 '
 
 # Install services
@@ -366,7 +366,7 @@ git fetch origin main
 git reset --hard origin/main
 
 # Rebuild the site
-/var/www/mysite/.go/bin/markata-go build --clean >> "$LOG_FILE" 2>&1
+/var/www/mysite/.go/bin/markata build --clean >> "$LOG_FILE" 2>&1
 
 echo "$(date): Rebuild complete" >> "$LOG_FILE"
 ```
@@ -441,7 +441,7 @@ WorkingDirectory=/var/www/mysite
 Environment=HOME=/var/www/mysite
 Environment=GOPATH=/var/www/mysite/.go
 Environment=PATH=/var/www/mysite/.go/bin:/usr/local/go/bin:/usr/bin:/bin
-ExecStart=/var/www/mysite/.go/bin/markata-go build --clean
+ExecStart=/var/www/mysite/.go/bin/markata build --clean
 StandardOutput=journal
 StandardError=journal
 ```
@@ -506,14 +506,14 @@ jobs:
 
       - name: Build site
         run: |
-          go install github.com/WaylonWalker/markata/cmd/markata-go@latest
-          markata-go build --clean
+          go install github.com/WaylonWalker/markata/cmd/markata@latest
+          markata build --clean
         env:
           MARKATA_GO_URL: https://example.com
 
       - name: Deploy via rsync
         run: |
-          rsync -avz --delete public/ user@server:/var/www/mysite/public/
+          rsync -avz --delete output/ user@server:/var/www/mysite/public/
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
 ```
@@ -608,7 +608,7 @@ curl -fsS -m 10 --retry 5 "${HEALTHCHECK_URL}/start" > /dev/null
 # Do the rebuild
 cd /var/www/mysite
 git pull origin main
-/var/www/mysite/.go/bin/markata-go build --clean
+/var/www/mysite/.go/bin/markata build --clean
 
 # Ping success or failure
 if [ $? -eq 0 ]; then

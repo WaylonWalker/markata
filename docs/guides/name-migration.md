@@ -37,7 +37,7 @@ The official install script attempts a canonical archive and falls back to a
 legacy release where needed, installing both command names. If a different application (including Python Markata) already owns the `markata` command at the destination, the installer stops rather than overwriting it. Move the conflicting executable or choose a separate install directory.
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/WaylonWalker/markata/main/install.sh | bash
+curl -fsSL https://markata.dev/install.sh | bash
 markata --help
 markata build
 

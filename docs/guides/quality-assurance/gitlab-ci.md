@@ -97,7 +97,7 @@ variables:
 default:
   image: golang:${GO_VERSION}-alpine
   before_script:
-    - go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+    - go install github.com/WaylonWalker/markata/cmd/markata@latest
 ```
 
 ### Environment Variables
@@ -130,11 +130,11 @@ build:
   image: golang:${GO_VERSION}-alpine
   
   before_script:
-    - go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+    - go install github.com/WaylonWalker/markata/cmd/markata@latest
   
   script:
-    - markata-go config validate
-    - markata-go build --clean
+    - markata config validate
+    - markata build --clean -o public
   
   artifacts:
     paths:
@@ -154,10 +154,10 @@ build:
   image: golang:1.22-alpine
   
   before_script:
-    - go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+    - go install github.com/WaylonWalker/markata/cmd/markata@latest
   
   script:
-    - markata-go build --clean
+    - markata build --clean -o public
   
   variables:
     MARKATA_GO_URL: >-
@@ -386,7 +386,7 @@ variables:
 .go-setup:
   image: golang:${GO_VERSION}-alpine
   before_script:
-    - go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+    - go install github.com/WaylonWalker/markata/cmd/markata@latest
 
 .node-setup:
   image: node:${NODE_VERSION}-alpine
@@ -461,8 +461,8 @@ build:
   needs: [markdown-lint, yaml-lint, frontmatter]
   
   script:
-    - markata-go config validate
-    - markata-go build --clean
+    - markata config validate
+    - markata build --clean -o public
   
   variables:
     MARKATA_GO_URL: $SITE_URL
@@ -569,8 +569,8 @@ build:
     policy: pull-push
   
   script:
-    - go install github.com/WaylonWalker/markata/cmd/markata-go@latest
-    - markata-go build --clean
+    - go install github.com/WaylonWalker/markata/cmd/markata@latest
+    - markata build --clean -o public
 ```
 
 ### Node.js Cache

@@ -51,7 +51,7 @@ build:
     - wget -qO- "https://github.com/WaylonWalker/markata-go/releases/download/v${MARKATA_VERSION}/markata-go_${MARKATA_VERSION}_linux_x86_64.tar.gz" | tar xz
     - mv markata-go /usr/local/bin/
   script:
-    - markata-go build --clean
+    - markata-go build --clean -o public
   artifacts:
     paths:
       - public/
@@ -77,7 +77,7 @@ Push to your repository, and GitLab will automatically build and deploy your sit
 
 ### Basic Deployment
 
-GitLab Pages requires a job named `pages` that produces artifacts in the `public/` directory:
+GitLab Pages requires a job named `pages` that produces artifacts in the `public/` directory. markata writes to `output/` by default, so every build in this guide passes `-o public` (or set `MARKATA_GO_OUTPUT_DIR: public` in `variables:`):
 
 ```yaml
 pages:
@@ -111,7 +111,7 @@ build:
     - wget -qO- "https://github.com/WaylonWalker/markata-go/releases/download/v${MARKATA_VERSION}/markata-go_${MARKATA_VERSION}_linux_x86_64.tar.gz" | tar xz
     - mv markata-go /usr/local/bin/
   script:
-    - MARKATA_GO_URL=$SITE_URL markata-go build --clean
+    - MARKATA_GO_URL=$SITE_URL markata-go build --clean -o public
   artifacts:
     paths:
       - public/
@@ -223,7 +223,7 @@ build:
       else
         export MARKATA_GO_URL=""
       fi
-    - markata-go build --clean -v
+    - markata-go build --clean -o public -v
   artifacts:
     paths:
       - public/
@@ -296,7 +296,7 @@ variables:
     - wget -qO- "https://github.com/WaylonWalker/markata-go/releases/download/v${MARKATA_VERSION}/markata-go_${MARKATA_VERSION}_linux_x86_64.tar.gz" | tar xz
     - mv markata-go /usr/local/bin/
   script:
-    - markata-go build --clean
+    - markata-go build --clean -o public
 
 # Build for staging
 build:staging:
@@ -375,7 +375,7 @@ build:review:
     - wget -qO- "https://github.com/WaylonWalker/markata-go/releases/download/v${MARKATA_VERSION}/markata-go_${MARKATA_VERSION}_linux_x86_64.tar.gz" | tar xz
     - mv markata-go /usr/local/bin/
   script:
-    - MARKATA_GO_URL="https://${CI_PROJECT_NAMESPACE}.gitlab.io/-/${CI_PROJECT_NAME}/-/jobs/${CI_JOB_ID}/artifacts/public" markata-go build --clean
+    - MARKATA_GO_URL="https://${CI_PROJECT_NAMESPACE}.gitlab.io/-/${CI_PROJECT_NAME}/-/jobs/${CI_JOB_ID}/artifacts/public" markata-go build --clean -o public
   artifacts:
     paths:
       - public/
@@ -445,7 +445,7 @@ build:
         mv markata-go /usr/local/bin/
       fi
   script:
-    - markata-go build --clean
+    - markata-go build --clean -o public
 ```
 
 ### Cache with Go Install
@@ -468,9 +468,9 @@ build:
   script:
     - |
       if [ ! -f ${GOPATH}/bin/markata-go ]; then
-        go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+        go install github.com/WaylonWalker/markata/cmd/markata@latest
       fi
-    - ${GOPATH}/bin/markata-go build --clean
+    - ${GOPATH}/bin/markata build --clean -o public
 ```
 
 ### Per-Branch Cache
@@ -594,7 +594,7 @@ build:
   stage: build
   image: registry.gitlab.com/mygroup/myproject/markata-go:latest
   script:
-    - markata-go build --clean
+    - markata-go build --clean -o public
 ```
 
 ### Go Image
@@ -604,9 +604,9 @@ build:
   stage: build
   image: golang:1.22-alpine
   before_script:
-    - go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+    - go install github.com/WaylonWalker/markata/cmd/markata@latest
   script:
-    - markata-go build --clean
+    - markata build --clean -o public
 ```
 
 ## Troubleshooting
@@ -639,7 +639,7 @@ build:
   tags:
     - high-memory
   script:
-    - markata-go build --clean
+    - markata-go build --clean -o public
 ```
 
 Or contact your GitLab administrator to configure runner resources.
