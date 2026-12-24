@@ -12,8 +12,11 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/WaylonWalker/markata/internal/fileidentity"
@@ -205,11 +208,18 @@ type finalCSSLinkResult struct {
 
 // Read/write only output-root-confined regular HTML files. Preserve output
 // unchanged when no link needs rewriting, including warm builds.
+//
+// Files are processed by a bounded worker pool (finalCSSLinkWorkers). Each
+// file is handled by exactly one worker, so the read, rewrite, write, and
+// identity checks for a path stay in the same order as before. A file whose
+// bytes cannot contain an outdated fingerprinted stylesheet name skips the
+// HTML tokenizer (see mayNeedCSSLinkRewrite).
 func rewriteOutputCSSLinks(outputFS *os.Root, outputDir string, changes []finalCSSReplacement, previous finalCSSLinkCache, recordVerification bool) (finalCSSLinkResult, error) {
 	result := finalCSSLinkResult{updatedHTMLHashes: make(map[string]string)}
 	if recordVerification {
 		result.verified = make(map[string]fileidentity.Identity, len(previous.Files))
 	}
+	var files []string
 	err := filepath.WalkDir(outputDir, func(filePath string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -224,53 +234,206 @@ func rewriteOutputCSSLinks(outputFS *os.Root, outputDir string, changes []finalC
 		if err != nil {
 			return err
 		}
-		var before fileidentity.Identity
-		if recordVerification {
-			info, err := outputFS.Lstat(relative)
-			if err != nil {
-				return err
-			}
-			if !info.Mode().IsRegular() {
-				return fmt.Errorf("HTML output is no longer a regular file: %s", relative)
-			}
-			before = fileidentity.Read(info)
-			if before == previous.Files[relative] && before.StableBefore(previous.Observed) {
-				result.verified[relative] = before
-				result.reused++
-				return nil
-			}
-		}
-
-		data, err := outputFS.ReadFile(relative)
-		if err != nil {
-			return err
-		}
-		result.checked++
-		result.bytesRead += int64(len(data))
-		after, err := rewriteCSSLinkReferences(data, relative, changes)
-		if err != nil {
-			return fmt.Errorf("reconcile CSS links in %s: %w", relative, err)
-		}
-		if !bytes.Equal(data, after) {
-			if err := outputFS.WriteFile(relative, after, 0o644); err != nil {
-				return err
-			}
-			result.updatedHTMLHashes[relative] = buildcache.ContentHash(string(after))
-		}
-		if before.Inode != 0 {
-			if info, err := outputFS.Lstat(relative); err == nil {
-				identity := fileidentity.Read(info)
-				if identity == before {
-					result.verified[relative] = identity
-				}
-			}
-		}
+		files = append(files, relative)
 		return nil
 	})
 	if err != nil {
 		return finalCSSLinkResult{}, fmt.Errorf("updating HTML CSS URLs: %w", err)
 	}
+
+	markers := finalCSSMarkers(changes)
+	var (
+		mu       sync.Mutex
+		firstErr error
+		failed   atomic.Bool
+		wg       sync.WaitGroup
+	)
+	jobs := make(chan string)
+	workers := finalCSSLinkWorkers()
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for relative := range jobs {
+				if failed.Load() {
+					continue
+				}
+				outcome, err := reconcileCSSLinksInFile(outputFS, relative, changes, markers, previous, recordVerification)
+				mu.Lock()
+				if err != nil {
+					if firstErr == nil {
+						firstErr = err
+					}
+					failed.Store(true)
+				} else {
+					outcome.apply(&result, relative)
+				}
+				mu.Unlock()
+			}
+		}()
+	}
+	for _, relative := range files {
+		jobs <- relative
+	}
+	close(jobs)
+	wg.Wait()
+	if firstErr != nil {
+		return finalCSSLinkResult{}, fmt.Errorf("updating HTML CSS URLs: %w", firstErr)
+	}
 	return result, nil
+}
+
+// finalCSSLinkWorkers bounds concurrent HTML reconciliation. The work is
+// mostly read, tokenize, and write of independent files.
+func finalCSSLinkWorkers() int {
+	workers := runtime.GOMAXPROCS(0)
+	if workers > 8 {
+		workers = 8
+	}
+	if workers < 1 {
+		workers = 1
+	}
+	return workers
+}
+
+// finalCSSFileOutcome is one file's contribution to finalCSSLinkResult.
+type finalCSSFileOutcome struct {
+	reused      bool
+	checked     bool
+	bytesRead   int64
+	updatedHash string
+	verified    bool
+	identity    fileidentity.Identity
+}
+
+func (o finalCSSFileOutcome) apply(result *finalCSSLinkResult, relative string) {
+	if o.reused {
+		result.reused++
+	}
+	if o.checked {
+		result.checked++
+		result.bytesRead += o.bytesRead
+	}
+	if o.updatedHash != "" {
+		result.updatedHTMLHashes[relative] = o.updatedHash
+	}
+	if o.verified && result.verified != nil {
+		result.verified[relative] = o.identity
+	}
+}
+
+func reconcileCSSLinksInFile(outputFS *os.Root, relative string, changes []finalCSSReplacement, markers []finalCSSMarker, previous finalCSSLinkCache, recordVerification bool) (finalCSSFileOutcome, error) {
+	var outcome finalCSSFileOutcome
+	var before fileidentity.Identity
+	if recordVerification {
+		info, err := outputFS.Lstat(relative)
+		if err != nil {
+			return outcome, err
+		}
+		if !info.Mode().IsRegular() {
+			return outcome, fmt.Errorf("HTML output is no longer a regular file: %s", relative)
+		}
+		before = fileidentity.Read(info)
+		if before == previous.Files[relative] && before.StableBefore(previous.Observed) {
+			outcome.reused = true
+			outcome.verified = true
+			outcome.identity = before
+			return outcome, nil
+		}
+	}
+
+	data, err := outputFS.ReadFile(relative)
+	if err != nil {
+		return outcome, err
+	}
+	outcome.checked = true
+	outcome.bytesRead = int64(len(data))
+	if mayNeedCSSLinkRewrite(data, markers) {
+		after, err := rewriteCSSLinkReferences(data, relative, changes)
+		if err != nil {
+			return outcome, fmt.Errorf("reconcile CSS links in %s: %w", relative, err)
+		}
+		if !bytes.Equal(data, after) {
+			if err := outputFS.WriteFile(relative, after, 0o644); err != nil {
+				return outcome, err
+			}
+			outcome.updatedHash = buildcache.ContentHash(string(after))
+		}
+	}
+	if before.Inode != 0 {
+		if info, err := outputFS.Lstat(relative); err == nil {
+			identity := fileidentity.Read(info)
+			if identity == before {
+				outcome.verified = true
+				outcome.identity = identity
+			}
+		}
+	}
+	return outcome, nil
+}
+
+// finalCSSMarker is the byte form of one rule's final stylesheet name:
+// stem "main." and extension ".css" around an 8-hex fingerprint, and the
+// complete final name "main.0123abcd.css".
+type finalCSSMarker struct {
+	stem  []byte
+	ext   []byte
+	final []byte
+	valid bool
+}
+
+func finalCSSMarkers(changes []finalCSSReplacement) []finalCSSMarker {
+	markers := make([]finalCSSMarker, 0, len(changes))
+	for _, change := range changes {
+		name := path.Base(change.destination)
+		ext := path.Ext(name)
+		marker := finalCSSMarker{final: []byte(name)}
+		if ext != "" && len(name) > len(ext)+8 {
+			marker.stem = []byte(name[:len(name)-len(ext)-8])
+			marker.ext = []byte(ext)
+			marker.valid = true
+		}
+		markers = append(markers, marker)
+	}
+	return markers
+}
+
+// mayNeedCSSLinkRewrite reports whether data contains a fingerprinted name
+// for a rule's stylesheet ("main.<8 hex>.css") other than the final one.
+// Only then can rewriteCSSLinkReferences change the file, so the tokenizer
+// is skipped otherwise. The check is conservative: any such name anywhere
+// in the bytes, not only in stylesheet links, selects the full rewrite.
+func mayNeedCSSLinkRewrite(data []byte, markers []finalCSSMarker) bool {
+	for _, marker := range markers {
+		if !marker.valid {
+			return true
+		}
+		offset := 0
+		for {
+			index := bytes.Index(data[offset:], marker.stem)
+			if index < 0 {
+				break
+			}
+			start := offset + index
+			hashStart := start + len(marker.stem)
+			end := hashStart + 8 + len(marker.ext)
+			if end <= len(data) && isHexDigits(data[hashStart:hashStart+8]) && bytes.Equal(data[hashStart+8:end], marker.ext) &&
+				!bytes.Equal(data[start:end], marker.final) {
+				return true
+			}
+			offset = hashStart
+		}
+	}
+	return false
+}
+
+func isHexDigits(value []byte) bool {
+	for _, c := range value {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 // refreshImageLibraryCSSOwnership keeps the image library's ownership hashes

@@ -73,10 +73,11 @@ func TestLinkAvatars_Render_LocalModeSkipsLocalOnlyHosts(t *testing.T) {
 		Extra: map[string]interface{}{
 			"models_config": &models.Config{URL: "https://mysite.test"},
 			"link_avatars": map[string]any{
-				"enabled":  true,
-				"mode":     "local",
-				"service":  "custom",
-				"template": server.URL + "/favicon/{host}.png",
+				"enabled":   true,
+				"mode":      "local",
+				"cache_dir": t.TempDir(),
+				"service":   "custom",
+				"template":  server.URL + "/favicon/{host}.png",
 			},
 		},
 	})

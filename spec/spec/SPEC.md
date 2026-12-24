@@ -439,6 +439,13 @@ New, replaced, or modified files, changed rules, unreliable file identity,
 and missing or invalid verification data MUST use normal reconciliation. The
 verification cache MUST stay outside published output.
 
+Normal reconciliation MAY process HTML files concurrently with a bounded
+worker pool, provided each file is read, rewritten, and re-identified by one
+worker. A file whose bytes contain no fingerprinted name for a rule's
+stylesheet (`<stem>.<8 hex><ext>`) other than that rule's final name cannot
+change and MAY skip HTML tokenization. It is still read and still counts as
+checked.
+
 
 ### RSS/Atom Generation
 

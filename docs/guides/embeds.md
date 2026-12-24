@@ -156,7 +156,19 @@ original gist.
 
 ### Caching
 
-Metadata is cached for 7 days by default (configurable) to avoid repeated HTTP requests. Cache files are stored in `.cache/embeds/` by default.
+Metadata is cached for 7 days by default (configurable) to avoid repeated HTTP requests. Cache files are stored in `.cache/embeds/` by default. Deleting `output/` or `.markata-cache/` does not clear this cache.
+
+- **Failed lookups** are remembered for `negative_cache_ttl` (default 1 day), so a dead link does not cost a timeout on every build.
+- **Expired metadata** is refreshed. If the refresh fails (for example, you are offline), the expired metadata is used instead of the fallback card, and the refresh is not tried again for `negative_cache_ttl`.
+- **The oEmbed provider list** (`providers.json`) is downloaded at most once every `providers_cache_ttl` (default 7 days) and stored in the same directory. Offline builds use the stored copy.
+
+To force a refresh, delete `.cache/embeds/`.
+
+### Fetching
+
+markata-go collects every external embed URL in the build and fetches each one once. Up to `fetch_concurrency` (default 32) lookups run at the same time, and up to `fetch_per_host` (default 8) for one site, so a page with many YouTube embeds does not flood YouTube. Busy-server responses (HTTP 429, 502, 503, 504) and dropped connections are retried twice with a short backoff. Timeouts are not retried.
+
+URLs with placeholder hosts are never fetched and get the fallback card: `https://url/`, `example.com`, `example.org`, `example.net`, and names that end in `.example`, `.invalid`, or `.test`.
 
 ### Fallback Behavior
 
@@ -186,6 +198,10 @@ oembed_providers_url = "https://oembed.com/providers.json" # Providers list URL 
 resolution_strategy = "oembed_first"  # oembed_first | og_first | oembed_only
 cache_dir = ".cache/embeds"  # Where to store cached metadata
 cache_ttl = 604800           # Cache TTL in seconds (default 7 days)
+negative_cache_ttl = 86400   # Remember failed lookups for 1 day
+providers_cache_ttl = 604800 # Re-download providers.json every 7 days
+fetch_concurrency = 32       # Lookups in flight
+fetch_per_host = 8           # Lookups in flight for one site
 timeout = 10                 # HTTP timeout in seconds
 
 # Display settings
@@ -306,17 +322,21 @@ Override the default styles in your custom CSS:
 
 ## Code Blocks
 
-Embed syntax inside code blocks is preserved:
+Embed syntax inside fenced code blocks and inline code is preserved and never fetched:
 
 ````markdown
 Normal embed:
 ![[my-post]]
+
+Inline example (not processed): `![[https://example.com/post]]`
 
 Code example (not processed):
 ```
 ![[my-post]]
 ```
 ````
+
+Fences can use backticks or tildes, and a fence can contain inline backticks. Inline code uses any number of backticks, so ``` `` `code` `` ``` also works.
 
 ## Examples
 
@@ -389,6 +409,7 @@ Use embeds when you want readers to see a preview. Use wikilinks for inline ment
 2. Verify the URL is accessible
 3. Some sites block robots - the fallback is expected
 4. Increase timeout if the site is slow
+5. A failed lookup is cached for `negative_cache_ttl` (default 1 day). Delete the URL's `-og.json` or `-oembed-v2.json` file in `.cache/embeds/`, or the whole directory, to retry now
 
 ### Images Not Showing
 
@@ -403,3 +424,4 @@ External fetching adds latency. Options:
 1. Set `fetch_external = false` during development
 2. Reduce `timeout` value
 3. Let the cache warm up (first build is slowest)
+4. Keep `.cache/embeds/` between CI builds; it is separate from the build cache

@@ -36,15 +36,36 @@ Enable link avatars with minimal configuration:
 enabled = true
 ```
 
-This will add a 16x16 pixel favicon icon before each external link using DuckDuckGo's icon service.
+This will add a 16x16 pixel favicon icon before each external link using DuckDuckGo's icon service. Link avatars are on by default, so this block is only needed to change options.
 
 ## How It Works
 
 The plugin supports three modes:
 
-- **js** (default): client-side enhancement with runtime favicon fetch
-- **local**: build-time caching, HTML points to site-relative icon URLs
-- **hosted**: build-time caching, HTML points to a hosted base URL (CDN)
+- **local** (default): the build downloads each icon once, keeps it in `.cache/link-avatars/`, and serves it from your site
+- **hosted**: like local, but HTML points to a hosted base URL (CDN)
+- **js**: the reader's browser asks the favicon service for each icon at runtime
+
+### Why local is the default
+
+In `js` mode every reader's browser sends the host of every external link on the page to the favicon service (DuckDuckGo by default). That tells a third party which pages your readers view and which links they see. In `local` mode only the build contacts the service, once per linked site, and readers load icons from your own site.
+
+Local mode is built for slow or missing networks:
+
+- Icons are cached in `.cache/link-avatars/` (`cache_dir`) and reused for 30 days, even after `output/` is deleted.
+- A failed download is remembered for 1 day (`negative_cache_ttl`), so a dead site does not cost a timeout on every build.
+- When the favicon service is unreachable, the build stops trying after a few failures and finishes quickly. Pages render without the missing icons and get them on a later build.
+
+### Opting out
+
+If your builds run without network access and you want avatars anyway, or you prefer the old behavior, set the browser mode:
+
+```toml
+[markata-go.link_avatars]
+mode = "js"
+```
+
+To turn avatars off completely, set `enabled = false`.
 
 In all modes, the plugin applies the same ignore rules and uses the same CSS for sizing and positioning.
 
@@ -65,11 +86,18 @@ size = 16
 # Position: "before" or "after" the link text (default: "before")
 position = "before"
 
-# Mode: "js", "local", or "hosted" (default: "js")
-mode = "js"
+# Mode: "local", "hosted", or "js" (default: "local")
+mode = "local"
 
 # Hosted base URL for mode = "hosted"
 # hosted_base_url = "https://cdn.example.com/markata/link-avatars"
+
+# Icon cache and download limits (local/hosted modes)
+cache_dir = ".cache/link-avatars"  # Kept between builds, outside output/
+cache_ttl = 2592000                # Re-download icons after 30 days
+negative_cache_ttl = 86400         # Retry failed downloads after 1 day
+fetch_concurrency = 16             # Downloads in flight
+fetch_per_host = 8                 # Downloads in flight against the favicon service
 ```
 
 ### Service Selection
@@ -214,6 +242,8 @@ The plugin is designed for minimal performance impact:
 
 - **js mode**: client-side, lazy favicon loading via Intersection Observer
 - **local/hosted modes**: build-time caching, no runtime JS or external requests
+- **Icon cache** - local and hosted modes keep downloaded icons in `.cache/link-avatars/` (`cache_dir`), outside `output/`. A clean build copies them instead of downloading them again. Icons are refreshed after `cache_ttl` (30 days). A failed download is remembered for `negative_cache_ttl` (1 day); if a refresh fails, the old icon is kept
+- **Bounded downloads** - each host's icon is downloaded once per build, with at most `fetch_concurrency` (16) downloads at a time and at most `fetch_per_host` (8) against the favicon service
 - **Deterministic builds** - Generated assets are stable between builds
 
 ## Generated Files
@@ -228,8 +258,11 @@ output/
 │   └── link-avatars.js   # Client-side JavaScript (js mode only)
 └── assets/
     └── markata/
-        └── link-avatars/     # Cached icons (local/hosted modes)
+        └── link-avatars/     # Icons used by pages (local/hosted modes)
             └── example.com.ico
+
+.cache/
+└── link-avatars/             # Downloaded icons kept between builds
 ```
 
 These are automatically included in your page's `<head>`.

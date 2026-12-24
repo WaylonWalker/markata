@@ -19,7 +19,7 @@ func TestLinkAvatarsRequiresBuildTimeRender(t *testing.T) {
 		extra map[string]interface{}
 		want  bool
 	}{
-		{name: "unset uses browser mode"},
+		{name: "unset uses local mode", want: true},
 		{name: "browser mode", extra: map[string]interface{}{"link_avatars": map[string]any{"enabled": true, "mode": "js"}}},
 		{name: "disabled local mode", extra: map[string]interface{}{"link_avatars": map[string]any{"enabled": false, "mode": "local"}}},
 		{name: "local mode", extra: map[string]interface{}{"link_avatars": map[string]any{"enabled": true, "mode": "local"}}, want: true},
@@ -49,11 +49,12 @@ func TestLinkAvatars_Render_LocalModeInjectsAndCaches(t *testing.T) {
 		Extra: map[string]interface{}{
 			"models_config": &models.Config{URL: "https://mysite.test"},
 			"link_avatars": map[string]any{
-				"enabled":  true,
-				"mode":     "local",
-				"service":  "custom",
-				"template": server.URL + "/favicon/{host}.png",
-				"size":     16,
+				"enabled":   true,
+				"mode":      "local",
+				"cache_dir": t.TempDir(),
+				"service":   "custom",
+				"template":  server.URL + "/favicon/{host}.png",
+				"size":      16,
 			},
 		},
 	}
@@ -92,7 +93,7 @@ func TestLinkAvatars_Render_CachesEmptyArticleResult(t *testing.T) {
 		OutputDir: outputDir,
 		Extra: map[string]interface{}{
 			"models_config": &models.Config{URL: "https://mysite.test"},
-			"link_avatars":  map[string]any{"enabled": true, "mode": "local"},
+			"link_avatars":  map[string]any{"enabled": true, "mode": "local", "cache_dir": t.TempDir()},
 		},
 	}
 
@@ -136,16 +137,18 @@ func TestLinkAvatars_Render_LocalModeCachesHTTP404Misses(t *testing.T) {
 	defer server.Close()
 
 	outputDir := t.TempDir()
+	cacheDir := t.TempDir()
 	config := &lifecycle.Config{
 		OutputDir: outputDir,
 		Extra: map[string]interface{}{
 			"models_config": &models.Config{URL: "https://mysite.test"},
 			"link_avatars": map[string]any{
-				"enabled":  true,
-				"mode":     "local",
-				"service":  "custom",
-				"template": server.URL + "/favicon/{host}.png",
-				"size":     16,
+				"enabled":   true,
+				"mode":      "local",
+				"cache_dir": cacheDir,
+				"service":   "custom",
+				"template":  server.URL + "/favicon/{host}.png",
+				"size":      16,
 			},
 		},
 	}
@@ -179,9 +182,13 @@ func TestLinkAvatars_Render_LocalModeCachesHTTP404Misses(t *testing.T) {
 		t.Fatalf("requests = %d, want 1", requests)
 	}
 
-	missPath := filepath.Join(outputDir, "assets", "markata", "link-avatars", "example.com.missing")
+	missPath := filepath.Join(cacheDir, "example.com.missing")
 	if _, err := os.Stat(missPath); err != nil {
 		t.Fatalf("expected cached miss marker at %s: %v", missPath, err)
+	}
+	outputMiss := filepath.Join(outputDir, "assets", "markata", "link-avatars", "example.com.missing")
+	if _, err := os.Stat(outputMiss); !os.IsNotExist(err) {
+		t.Fatalf("miss marker must not be published to output, stat err = %v", err)
 	}
 }
 
@@ -220,11 +227,12 @@ func TestLinkAvatars_LocalMode_WithURLPathPrefix(t *testing.T) {
 		Extra: map[string]interface{}{
 			"models_config": &models.Config{URL: "https://mysite.test/blog"},
 			"link_avatars": map[string]any{
-				"enabled":  true,
-				"mode":     "local",
-				"service":  "custom",
-				"template": server.URL + "/favicon/{host}.png",
-				"size":     16,
+				"enabled":   true,
+				"mode":      "local",
+				"cache_dir": t.TempDir(),
+				"service":   "custom",
+				"template":  server.URL + "/favicon/{host}.png",
+				"size":      16,
 			},
 		},
 	}

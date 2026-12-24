@@ -2,10 +2,10 @@
 package plugins
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/WaylonWalker/markata/pkg/buildcache"
@@ -36,6 +37,12 @@ type EmbedsPlugin struct {
 	httpClient *http.Client
 	oembed     *oembedResolver
 	pageHTML   sync.Map
+	retry      remoteRetryPolicy
+
+	// memo holds per-URL metadata resolutions for the running Transform.
+	// It is nil outside Transform so long-lived callers (the workbench,
+	// external link hover) keep reading the on-disk cache with its TTLs.
+	memo atomic.Pointer[sync.Map]
 }
 
 // NewEmbedsPlugin creates a new EmbedsPlugin with default settings.
@@ -48,6 +55,7 @@ func NewEmbedsPlugin() *EmbedsPlugin {
 	plugin := &EmbedsPlugin{
 		config:     config,
 		httpClient: client,
+		retry:      defaultRemoteRetryPolicy,
 	}
 	plugin.oembed = newOEmbedResolver(config, client)
 	plugin.oembed.setHTMLFetcher(plugin.fetchPageHTML)
@@ -120,6 +128,10 @@ func (p *EmbedsPlugin) applyEmbedsConfig(cfgMap map[string]interface{}) {
 	applyBool(cfgMap, "oembed_auto_discover", &p.config.OEmbedAutoDiscover)
 	applyString(cfgMap, "default_mode", &p.config.DefaultEmbedMode)
 	applyString(cfgMap, "oembed_providers_url", &p.config.OEmbedProvidersURL)
+	applyInt(cfgMap, "providers_cache_ttl", &p.config.ProvidersCacheTTL)
+	applyInt(cfgMap, "negative_cache_ttl", &p.config.NegativeCacheTTL)
+	applyInt(cfgMap, "fetch_concurrency", &p.config.FetchConcurrency)
+	applyInt(cfgMap, "fetch_per_host", &p.config.FetchPerHost)
 
 	if p.config.Timeout > 0 {
 		p.httpClient.Timeout = time.Duration(p.config.Timeout) * time.Second
@@ -252,11 +264,16 @@ func (p *EmbedsPlugin) Transform(m *lifecycle.Manager) error {
 	}
 
 	// Phase 2: Process posts that need updating, concurrently
+	// Resolve every external URL first, with bounded global and per-host
+	// concurrency, so per-post processing below only reads memoized results.
+	memo := &sync.Map{}
+	p.memo.Store(memo)
+	defer p.memo.Store(nil)
+	p.prefetchExternalMetadata(needProcessing)
+
 	processErr := m.ProcessPostsSliceConcurrently(needProcessing, func(post *models.Post) error {
 		contentHash := linkPostEmbedCacheHash(post, cacheSignature)
-		content := p.processAttachmentEmbeds(post.Content)
-		content, dependencies := p.processInternalEmbeds(content, idx, post)
-		content = p.processExternalEmbeds(content, post)
+		content, dependencies := p.processEmbedsOutsideCode(post.Content, idx, post)
 		content = p.embedLinkPostDestination(post, content)
 		post.Content = content
 
@@ -302,6 +319,12 @@ func embedsCacheSignature(config models.EmbedsConfig, extra map[string]interface
 	}
 
 	chromaTheme, lineNumbers, enabled := resolveEmbedHighlightConfig(extra)
+	// Network scheduling and cache-lifetime knobs do not change rendered
+	// output, so they must not invalidate transformed content.
+	config.FetchConcurrency = 0
+	config.FetchPerHost = 0
+	config.NegativeCacheTTL = 0
+	config.ProvidersCacheTTL = 0
 	cacheSignature := struct {
 		Version              string              `json:"version"`
 		Config               models.EmbedsConfig `json:"config"`
@@ -352,7 +375,7 @@ func HasExternalEmbedCandidate(post *models.Post) bool {
 	if post == nil || post.Content == "" {
 		return false
 	}
-	content := embedsCodeBlockRegex.ReplaceAllString(post.Content, "")
+	content := stripMarkdownCode(post.Content)
 	return externalEmbedRegex.MatchString(content) || embedBracketRegex.MatchString(content) || externalObsidianEmbedRegex.MatchString(content)
 }
 
@@ -399,7 +422,7 @@ func containsLiteYouTubeEmbed(content string) bool {
 		return false
 	}
 
-	stripped := embedsCodeBlockRegex.ReplaceAllString(content, "")
+	stripped := stripMarkdownCode(content)
 	return strings.Contains(stripped, "<lite-youtube") || strings.Contains(stripped, "&lt;lite-youtube")
 }
 
@@ -425,9 +448,6 @@ var externalEmbedWithOptionsRegex = regexp.MustCompile(`!\[embed\]\(([^)|]+)\|([
 // with optional display text: ![[https://example.com|Title]].
 // Supports optional classes after a second pipe: ![[https://example.com|Title|class1 class2]]
 var externalObsidianEmbedRegex = regexp.MustCompile(`!\[\[(https?://[^\]|]+)(?:\|([^\]|]+))?(?:\|([^\]]+))?\]\]`)
-
-// embedsCodeBlockRegex matches fenced code blocks to avoid transforming content inside them.
-var embedsCodeBlockRegex = regexp.MustCompile("(?s)(```[^`]*```|~~~[^~]*~~~)")
 
 // attachmentEmbedRegex matches Obsidian-style attachment embeds like ![[file.jpg]] or ![[file.jpg|alt text]].
 // Only matches files with extensions (images, PDFs, etc.) to avoid conflicting with post embeds.
@@ -473,7 +493,9 @@ const (
 	oembedCacheVersion = "v2"
 	// v4 invalidates transformed content so absolute Obsidian-style HTTP(S)
 	// embeds previously rewritten as local attachments are processed again.
-	embedsCacheVersion = "v4"
+	// v5 invalidates content where embed syntax inside inline code spans or
+	// fences containing backticks was previously transformed.
+	embedsCacheVersion = "v5"
 )
 
 // getMetaPatterns returns cached regex patterns for a given property.
@@ -507,33 +529,7 @@ func getMetaPatterns(property string) [4]*regexp.Regexp {
 // This runs before internal embeds to avoid conflicts - if a post with the
 // same slug exists, internal embed takes precedence.
 func (p *EmbedsPlugin) processAttachmentEmbeds(content string) string {
-	codeBlocks := embedsCodeBlockRegex.FindAllStringIndex(content, -1)
-
-	if len(codeBlocks) == 0 {
-		return p.processAttachmentEmbedsInText(content)
-	}
-
-	var result strings.Builder
-	lastEnd := 0
-
-	for _, block := range codeBlocks {
-		start, end := block[0], block[1]
-
-		if start > lastEnd {
-			processed := p.processAttachmentEmbedsInText(content[lastEnd:start])
-			result.WriteString(processed)
-		}
-
-		result.WriteString(content[start:end])
-		lastEnd = end
-	}
-
-	if lastEnd < len(content) {
-		processed := p.processAttachmentEmbedsInText(content[lastEnd:])
-		result.WriteString(processed)
-	}
-
-	return result.String()
+	return transformOutsideMarkdownCode(content, p.processAttachmentEmbedsInText)
 }
 
 // processAttachmentEmbedsInText processes attachment embeds in a text segment.
@@ -565,35 +561,23 @@ func (p *EmbedsPlugin) processAttachmentEmbedsInText(text string) string {
 // processInternalEmbeds replaces ![[slug]] syntax with embed cards.
 // Returns the processed content and a list of resolved slugs (dependencies).
 func (p *EmbedsPlugin) processInternalEmbeds(content string, idx *lifecycle.PostIndex, currentPost *models.Post) (processed string, dependencies []string) {
-	// Split content by fenced code blocks to avoid transforming content inside them
-	codeBlocks := embedsCodeBlockRegex.FindAllStringIndex(content, -1)
+	processed = transformOutsideMarkdownCode(content, func(text string) string {
+		return p.processInternalEmbedsInText(text, idx, currentPost, &dependencies)
+	})
+	return processed, dependencies
+}
 
-	if len(codeBlocks) == 0 {
-		result := p.processInternalEmbedsInText(content, idx, currentPost, &dependencies)
-		return result, dependencies
-	}
-
-	var result strings.Builder
-	lastEnd := 0
-
-	for _, block := range codeBlocks {
-		start, end := block[0], block[1]
-
-		if start > lastEnd {
-			processed := p.processInternalEmbedsInText(content[lastEnd:start], idx, currentPost, &dependencies)
-			result.WriteString(processed)
-		}
-
-		result.WriteString(content[start:end])
-		lastEnd = end
-	}
-
-	if lastEnd < len(content) {
-		processed := p.processInternalEmbedsInText(content[lastEnd:], idx, currentPost, &dependencies)
-		result.WriteString(processed)
-	}
-
-	return result.String(), dependencies
+// processEmbedsOutsideCode applies attachment, internal, and external embed
+// processing to every part of content outside fenced code blocks and inline
+// code spans. Code ranges are computed once from the authored Markdown, so
+// generated card HTML cannot change which text counts as code.
+func (p *EmbedsPlugin) processEmbedsOutsideCode(content string, idx *lifecycle.PostIndex, currentPost *models.Post) (processed string, dependencies []string) {
+	processed = transformOutsideMarkdownCode(content, func(text string) string {
+		text = p.processAttachmentEmbedsInText(text)
+		text = p.processInternalEmbedsInText(text, idx, currentPost, &dependencies)
+		return p.processExternalEmbedsInText(text, currentPost)
+	})
+	return processed, dependencies
 }
 
 // processInternalEmbedsInText processes internal embeds in a text segment.
@@ -917,34 +901,9 @@ func (p *EmbedsPlugin) buildPrivateEmbedCard(post *models.Post) string {
 
 // processExternalEmbeds replaces ![embed](url) syntax with embed cards.
 func (p *EmbedsPlugin) processExternalEmbeds(content string, currentPost *models.Post) string {
-	// Split content by fenced code blocks
-	codeBlocks := embedsCodeBlockRegex.FindAllStringIndex(content, -1)
-
-	if len(codeBlocks) == 0 {
-		return p.processExternalEmbedsInText(content, currentPost)
-	}
-
-	var result strings.Builder
-	lastEnd := 0
-
-	for _, block := range codeBlocks {
-		start, end := block[0], block[1]
-
-		if start > lastEnd {
-			processed := p.processExternalEmbedsInText(content[lastEnd:start], currentPost)
-			result.WriteString(processed)
-		}
-
-		result.WriteString(content[start:end])
-		lastEnd = end
-	}
-
-	if lastEnd < len(content) {
-		processed := p.processExternalEmbedsInText(content[lastEnd:], currentPost)
-		result.WriteString(processed)
-	}
-
-	return result.String()
+	return transformOutsideMarkdownCode(content, func(text string) string {
+		return p.processExternalEmbedsInText(text, currentPost)
+	})
 }
 
 // processExternalEmbedsInText processes external embeds in a text segment.
@@ -1057,6 +1016,15 @@ type OGMetadata struct {
 	FetchedAt   int64  `json:"fetched_at"`
 	Source      string `json:"source"`
 
+	// Failed marks a negative cache entry: the lookup failed at FetchedAt
+	// and is not retried until negative_cache_ttl has passed.
+	Failed bool `json:"failed,omitempty"`
+
+	// RefreshFailedAt is when refreshing this expired entry last failed.
+	// The expired entry is served without a request until
+	// negative_cache_ttl has passed since then.
+	RefreshFailedAt int64 `json:"refresh_failed_at,omitempty"`
+
 	// Provider info for mode selection
 	ProviderName string `json:"provider_name"`
 	HTML         string `json:"html"` // oEmbed HTML for rich embeds
@@ -1140,29 +1108,43 @@ func isKnownEmbedOption(s string) bool {
 }
 
 // fetchOGMetadata fetches Open Graph metadata from a URL.
+// A fresh cache entry is used directly. A fresh negative entry returns the
+// fallback title without a request. When a refresh fails, an expired
+// positive entry is reused (stale-if-error) so offline builds keep their
+// metadata; otherwise the failure is cached for negative_cache_ttl.
 func (p *EmbedsPlugin) fetchOGMetadata(rawURL string) *OGMetadata {
 	if !p.config.FetchExternal {
 		return &OGMetadata{Title: p.config.FallbackTitle}
 	}
 
-	metadata := p.fetchCachedMetadata(rawURL, "og")
-	if metadata != nil {
-		normalizeOGMetadata(metadata)
-		return metadata
+	cached, state := p.loadCachedMetadata(rawURL, "og")
+	switch state {
+	case metadataCacheFresh:
+		return cached
+	case metadataCacheNegative:
+		return &OGMetadata{Title: p.config.FallbackTitle}
+	case metadataCacheMiss, metadataCacheStale:
+		// Fetch below; a stale entry is the fallback if the fetch fails.
 	}
 
-	// Fetch from URL
-	metadata = p.fetchMetadataFromURL(rawURL)
+	metadata, err := p.fetchMetadataFromURL(rawURL)
+	if err != nil {
+		if state == metadataCacheStale {
+			p.markRefreshFailed(rawURL, "og", cached, err)
+			return cached
+		}
+		p.cacheMetadataFailure(rawURL, "og", err)
+		return &OGMetadata{Title: p.config.FallbackTitle}
+	}
 	normalizeOGMetadata(metadata)
-
-	// Cache the result
 	p.cacheMetadata(rawURL, "og", metadata)
 
 	return metadata
 }
 
-// fetchExternalMetadata resolves external metadata using the configured strategy.
-func (p *EmbedsPlugin) fetchExternalMetadata(rawURL string) *OGMetadata {
+// resolveExternalMetadataUncached resolves external metadata using the
+// configured strategy, consulting only the on-disk metadata cache.
+func (p *EmbedsPlugin) resolveExternalMetadataUncached(rawURL string) *OGMetadata {
 	resolvedURL := normalizeHackerNewsURL(rawURL)
 	strategy := strings.ToLower(p.config.ResolutionStrategy)
 	if strategy == "" {
@@ -1253,13 +1235,28 @@ func (p *EmbedsPlugin) resolveOEmbedMetadata(rawURL string) (*OGMetadata, bool) 
 		return nil, false
 	}
 
-	if cached := p.fetchCachedMetadata(rawURL, "oembed"); cached != nil {
-		normalizeOGMetadata(cached)
+	cached, state := p.loadCachedMetadata(rawURL, "oembed")
+	switch state {
+	case metadataCacheFresh:
 		return cached, true
+	case metadataCacheNegative:
+		// A provider failed recently; let the strategy fall back without
+		// paying for the same failure again.
+		return nil, true
+	case metadataCacheMiss, metadataCacheStale:
+		// Resolve below; a stale entry is the fallback if resolving fails.
 	}
 
 	response, matched, err := p.oembed.Resolve(rawURL)
-	if err != nil || !matched || response == nil {
+	if err != nil {
+		if state == metadataCacheStale {
+			p.markRefreshFailed(rawURL, "oembed", cached, err)
+			return cached, true
+		}
+		p.cacheMetadataFailure(rawURL, "oembed", err)
+		return nil, true
+	}
+	if !matched || response == nil {
 		return nil, matched
 	}
 
@@ -1371,41 +1368,108 @@ func extractYouTubeVideoID(values ...string) string {
 	return ""
 }
 
-// loadCachedMetadata loads metadata from cache if available and not expired.
+// metadataCacheState describes an on-disk metadata cache lookup.
+type metadataCacheState int
+
+const (
+	metadataCacheMiss     metadataCacheState = iota // no usable entry
+	metadataCacheFresh                              // positive entry within cache_ttl
+	metadataCacheStale                              // positive entry past cache_ttl
+	metadataCacheNegative                           // failure entry within negative_cache_ttl
+)
+
+// fetchCachedMetadata returns a fresh positive cache entry, or nil.
 func (p *EmbedsPlugin) fetchCachedMetadata(rawURL, suffix string) *OGMetadata {
+	if metadata, state := p.loadCachedMetadata(rawURL, suffix); state == metadataCacheFresh {
+		return metadata
+	}
+	return nil
+}
+
+// loadCachedMetadata reads the cache entry for rawURL and classifies it.
+// Positive entries expire after cache_ttl and failure entries after
+// negative_cache_ttl. Expired positive entries are returned with
+// metadataCacheStale so callers can reuse them when a refresh fails.
+// Entries written before failure tracking that hold only the fallback title
+// are treated as failures.
+func (p *EmbedsPlugin) loadCachedMetadata(rawURL, suffix string) (*OGMetadata, metadataCacheState) {
 	cacheFile := p.getCacheFilePath(rawURL, suffix)
 
 	data, err := os.ReadFile(cacheFile)
 	if err != nil {
-		if suffix == "og" {
-			legacyFile := p.getLegacyCacheFilePath(rawURL)
-			if legacyData, legacyErr := os.ReadFile(legacyFile); legacyErr == nil {
-				data = legacyData
-			} else {
-				return nil
-			}
-		} else {
-			return nil
+		if suffix != "og" {
+			return nil, metadataCacheMiss
 		}
+		legacyData, legacyErr := os.ReadFile(p.getLegacyCacheFilePath(rawURL))
+		if legacyErr != nil {
+			return nil, metadataCacheMiss
+		}
+		data = legacyData
 	}
 
 	var metadata OGMetadata
 	if err := json.Unmarshal(data, &metadata); err != nil {
-		return nil
+		return nil, metadataCacheMiss
 	}
 	normalizeOGMetadata(&metadata)
+
+	age := time.Now().Unix() - metadata.FetchedAt
+	if metadata.Failed || p.isLegacyFailedMetadata(&metadata) {
+		if age <= int64(p.negativeCacheTTL()) {
+			return nil, metadataCacheNegative
+		}
+		return nil, metadataCacheMiss
+	}
 
 	cacheTTL := p.config.CacheTTL
 	if cacheTTL <= 0 {
 		cacheTTL = 7 * 24 * 60 * 60
 	}
-
-	// Check if cache is expired
-	if time.Now().Unix()-metadata.FetchedAt > int64(cacheTTL) {
-		return nil
+	if age > int64(cacheTTL) {
+		if metadata.RefreshFailedAt > 0 && time.Now().Unix()-metadata.RefreshFailedAt <= int64(p.negativeCacheTTL()) {
+			// A refresh failed recently: serve the expired entry without
+			// paying for the same failure again.
+			return &metadata, metadataCacheFresh
+		}
+		return &metadata, metadataCacheStale
 	}
+	return &metadata, metadataCacheFresh
+}
 
-	return &metadata
+func (p *EmbedsPlugin) negativeCacheTTL() int {
+	if p.config.NegativeCacheTTL > 0 {
+		return p.config.NegativeCacheTTL
+	}
+	return defaultNegativeCacheTTLSeconds
+}
+
+// markRefreshFailed records that refreshing an expired entry failed, keeping
+// its metadata and fetch time, so the next builds serve it without a request
+// until negative_cache_ttl has passed.
+func (p *EmbedsPlugin) markRefreshFailed(rawURL, suffix string, stale *OGMetadata, err error) {
+	if stale == nil || errors.Is(err, errPlaceholderHost) {
+		return
+	}
+	marked := *stale
+	marked.RefreshFailedAt = time.Now().Unix()
+	p.writeCachedMetadata(rawURL, suffix, &marked)
+}
+
+// cacheMetadataFailure records a failed lookup so it is not retried until
+// negative_cache_ttl has passed. Placeholder hosts never reach the network,
+// so they are not recorded.
+func (p *EmbedsPlugin) cacheMetadataFailure(rawURL, suffix string, err error) {
+	if errors.Is(err, errPlaceholderHost) {
+		return
+	}
+	p.cacheMetadata(rawURL, suffix, &OGMetadata{Title: p.config.FallbackTitle, Failed: true})
+}
+
+// isLegacyFailedMetadata reports whether an entry written before failure
+// tracking records a failed lookup: no source and only the fallback title.
+func (p *EmbedsPlugin) isLegacyFailedMetadata(metadata *OGMetadata) bool {
+	return metadata.Source == "" && metadata.Title == p.config.FallbackTitle &&
+		metadata.Description == "" && metadata.Image == "" && metadata.HTML == ""
 }
 
 // cacheMetadata saves metadata to cache.
@@ -1415,6 +1479,15 @@ func (p *EmbedsPlugin) cacheMetadata(rawURL, suffix string, metadata *OGMetadata
 	}
 
 	metadata.FetchedAt = time.Now().Unix()
+	metadata.RefreshFailedAt = 0
+	p.writeCachedMetadata(rawURL, suffix, metadata)
+}
+
+// writeCachedMetadata stores metadata as is, keeping its timestamps.
+func (p *EmbedsPlugin) writeCachedMetadata(rawURL, suffix string, metadata *OGMetadata) {
+	if p.config.CacheDir == "" {
+		return
+	}
 	normalizeOGMetadata(metadata)
 
 	cacheFile := p.getCacheFilePath(rawURL, suffix)
@@ -1453,14 +1526,15 @@ func (p *EmbedsPlugin) getLegacyCacheFilePath(rawURL string) string {
 	return filepath.Join(p.config.CacheDir, hashStr+".json")
 }
 
-// fetchMetadataFromURL fetches OG metadata from a URL.
-func (p *EmbedsPlugin) fetchMetadataFromURL(rawURL string) *OGMetadata {
+// fetchMetadataFromURL fetches OG metadata from a URL. It returns an error
+// when the page cannot be fetched.
+func (p *EmbedsPlugin) fetchMetadataFromURL(rawURL string) (*OGMetadata, error) {
 	metadata := &OGMetadata{
 		Title: p.config.FallbackTitle,
 	}
 	body, err := p.fetchPageHTML(rawURL)
 	if err != nil {
-		return metadata
+		return nil, err
 	}
 
 	htmlContent := body
@@ -1485,24 +1559,21 @@ func (p *EmbedsPlugin) fetchMetadataFromURL(rawURL string) *OGMetadata {
 	metadata.Type = p.extractMetaContent(htmlContent, "og:type")
 	normalizeOGMetadata(metadata)
 
-	return metadata
+	return metadata, nil
 }
 
 func (p *EmbedsPlugin) fetchPageHTML(rawURL string) (string, error) {
+	if parsed, err := url.Parse(rawURL); err != nil || isPlaceholderHost(parsed.Hostname()) {
+		// "https://url/" or example.com can never answer; skip the request.
+		return "", errPlaceholderHost
+	}
 	if cached, ok := p.pageHTML.Load(rawURL); ok {
 		if content, ok := cached.(string); ok {
 			return content, nil
 		}
 	}
 
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, rawURL, http.NoBody)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("User-Agent", "markata-go/1.0 (+https://github.com/WaylonWalker/markata)")
-	req.Header.Set("Accept", "text/html,application/xhtml+xml")
-
-	resp, err := p.httpClient.Do(req)
+	resp, err := doRemoteGET(p.httpClient, rawURL, map[string]string{headerAccept: "text/html,application/xhtml+xml"}, p.retry)
 	if err != nil {
 		return "", err
 	}

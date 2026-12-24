@@ -67,6 +67,10 @@ oembed_providers_url = "https://oembed.com/providers.json" # Providers list URL 
 resolution_strategy = "oembed_first"             # oembed_first | og_first | oembed_only
 cache_dir = ".cache/embeds"                      # Cache directory for external metadata
 cache_ttl = 604800                               # Cache TTL in seconds
+negative_cache_ttl = 86400                       # Seconds a failed lookup is remembered
+providers_cache_ttl = 604800                     # Seconds providers.json stays fresh in cache_dir
+fetch_concurrency = 32                           # Max metadata lookups in flight
+fetch_per_host = 8                               # Max concurrent lookups for one host
 timeout = 10                                     # HTTP timeout in seconds
 fallback_title = "External Link"                 # Title when OG title is unavailable
 show_image = true                                # Show OG images in external embeds
@@ -154,7 +158,9 @@ When HN normalization succeeds, the card should still show a secondary "Found on
 ### Metadata Resolution
 
 The plugin extracts:
-- **oEmbed**: title, provider name, thumbnail URL (if available)
+- **oEmbed**: title, provider name, thumbnail URL (if available). `width` and
+  `height` may be JSON numbers (as YouTube sends them) or strings; both are
+  accepted
 - **Open Graph**: `og:title`, `og:description`, `og:image`, `og:site_name`
 
 For GitHub Gist, the oEmbed resolver fetches the gist JSON and renders the
@@ -208,6 +214,74 @@ External metadata is cached as JSON files:
 - File name: SHA-256 hash of URL (first 8 bytes) + source suffix (`-oembed` or `-og`)
 - Expiration: configurable via `cache_ttl` (default 7 days)
 
+The cache lives outside the build cache, so deleting `.markata-cache/` or
+`output/` does not refetch metadata.
+
+Each lookup follows these rules:
+
+| Cache entry | Behavior |
+|-------------|----------|
+| Positive, younger than `cache_ttl` | Used, no request |
+| Positive, older than `cache_ttl` | Refreshed. If the refresh fails, the expired entry is used (stale-if-error) and `refresh_failed_at` is recorded in it |
+| Positive, older than `cache_ttl`, `refresh_failed_at` younger than `negative_cache_ttl` | Expired entry used, no request |
+| Failure, younger than `negative_cache_ttl` (default 1 day) | Fallback card, no request |
+| None, or expired failure | Fetched. A failure writes a failure entry (`"failed": true`) |
+
+A failure is a transport error, a timeout, or a non-200 status after
+retries. An oEmbed provider failure and an Open Graph failure are cached
+separately. Entries written by older versions that hold only the fallback
+title and no `source` are treated as failure entries.
+
+#### providers.json
+
+The list at `oembed_providers_url` is downloaded at most once per
+`providers_cache_ttl` (default 7 days) and stored as
+`{cache_dir}/oembed-providers.json` with the URL and fetch time. Behavior:
+
+- A fresh cached copy is used without a request, including offline.
+- When the copy is older than the TTL, it is downloaded again. If that
+  fails, the expired copy is used and the download is not retried for
+  `negative_cache_ttl`.
+- Without any cached copy, a failed download is remembered for
+  `negative_cache_ttl` in the running process; embeds fall back to the
+  built-in providers.
+- Concurrent lookups share one download. Wildcard schemes are compiled once
+  when the list is loaded.
+
+### Remote fetching
+
+Before rewriting posts, the transform collects every external embed URL (and
+link-post destination) outside code, removes duplicates, and resolves each
+URL once:
+
+- At most `fetch_concurrency` (default 32) lookups run at once.
+- At most `fetch_per_host` (default 8) lookups run at once for URLs on one
+  host (host name compared case-insensitively, without a leading `www.`).
+  A busy host does not block lookups for other hosts.
+- Each request has the `timeout` limit. HTTP 429, 502, 503, and 504 and
+  dropped connections are retried up to two times with exponential backoff
+  and jitter (250 ms base, 2 s cap, `Retry-After` honored up to the cap).
+  Timeouts, refused connections, unknown hosts, and other statuses are not
+  retried.
+- Results are reused by every post in the same build.
+
+`fetch_concurrency` and `fetch_per_host` do not change output and are not
+part of the transform cache key.
+
+#### Placeholder hosts
+
+No request is made for a URL whose host can never be a real server. These
+URLs get the fallback card and no cache entry:
+
+- an empty host or a single-label name other than `localhost` (for example
+  `https://url/`)
+- a malformed label
+- `example.com`, `example.net`, `example.org` and their subdomains, and the
+  `.example`, `.invalid`, and `.test` top-level domains (RFC 2606, RFC 6761)
+
+IP addresses and `localhost` are fetched normally. A URL whose oEmbed
+provider endpoint is a real host still resolves through that provider.
+
 Example cache file:
 ```json
 {
@@ -251,10 +325,27 @@ The Lite YouTube CSS/JS assets are loaded only when needed and follow the vendor
 
 ## Code Block Protection
 
-Embed syntax inside fenced code blocks is preserved and not processed:
+Embed syntax inside fenced code blocks and inline code spans is preserved,
+is not processed, and never causes a request. This applies to internal,
+attachment, and external embeds.
+
+- **Fenced code blocks**: a line of three or more backticks or tildes,
+  optionally indented, after blockquote markers (`>`), or after a list
+  marker. A backtick fence's info string cannot contain backticks. The block
+  ends at a line with a run of the same character at least as long, and
+  only whitespace after it. An unclosed fence runs to the end of the post.
+  Backticks inside the block do not end it.
+- **Inline code spans**: a run of N backticks up to the next run of exactly
+  N backticks. A span does not cross a blank line. A backslash-escaped
+  backtick does not open a span. A backtick run without a match is text.
+
+Code ranges are found once from the authored Markdown, before any embed is
+replaced.
 
 ```markdown
 Normal embed: ![[my-post]]
+
+Inline example: `![[https://example.com/post]]`
 
 ` ` `
 Code example: ![[my-post]]
@@ -276,7 +367,8 @@ The embeds plugin runs in the **Transform** stage with `PriorityEarly` (-100), e
 | Self-reference | Warning comment + original syntax preserved |
 | External URL invalid | Original syntax preserved |
 | Obsidian external URL invalid | Original syntax preserved |
-| External fetch fails | Uses fallback title, no image |
+| External fetch fails | Uses an expired cached entry if one exists, else fallback title, no image; failure cached for `negative_cache_ttl` |
+| Placeholder host (`https://url/`, `example.com`) | Fallback title, no request, no cache entry |
 | oEmbed provider disabled | Treat as matched, fall back if allowed |
 | oEmbed discovery disabled | Treat as not matched |
 | External timeout | Uses fallback title, no image |
@@ -296,9 +388,9 @@ The embeds plugin runs in the **Transform** stage with `PriorityEarly` (-100), e
 
 ## Performance Considerations
 
-1. **Caching** - External metadata is cached to avoid repeated HTTP requests
-2. **Timeout** - Configurable HTTP timeout (default 10s) prevents slow builds
-3. **Concurrent Processing** - Posts are processed concurrently
+1. **Caching** - External metadata is cached to avoid repeated HTTP requests; failures are cached for `negative_cache_ttl`
+2. **Timeout** - Configurable HTTP timeout (default 10s) prevents slow builds; timeouts are not retried
+3. **Concurrent Processing** - Unique URLs are resolved with bounded global and per-host concurrency before posts are processed concurrently
 4. **Body Limit** - External pages are limited to 1MB to prevent memory issues
 5. **Disable Fetching** - Set `fetch_external = false` to skip OG HTTP requests entirely
 6. **Disable oEmbed** - Set `oembed_enabled = false` or use `oembed_only` to avoid OG fallback
