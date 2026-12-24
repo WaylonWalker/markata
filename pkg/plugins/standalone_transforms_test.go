@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -53,6 +54,18 @@ func TestRenderStandalone_PortedSiteTransforms(t *testing.T) {
 			want: []string{`href="https://example.com/a"`},
 		},
 		{
+			name: "titled external embed", source: "![embed](https://example.com/t \"Launch notes\")", feature: "embed_cards",
+			want: []string{`embed-card-offline`, `href="https://example.com/t"`, "Launch notes"}, absent: []string{"<img", "<figure"},
+		},
+		{
+			name: "inline external embed", source: "Read ![embed](https://example.com/i) today.", feature: "embed_cards",
+			want: []string{`<p>Read <a class="embed-link-offline" href="https://example.com/i" target="_blank" rel="noopener noreferrer">example.com</a> today.</p>`}, absent: []string{"<img"},
+		},
+		{
+			name: "attribute order and reference embed", source: "![embed][ref]\n\n[ref]: https://example.com/r 'Ref title'", feature: "embed_cards",
+			want: []string{`href="https://example.com/r"`, "Ref title"}, absent: []string{"<img"},
+		},
+		{
 			name: "bracket embed", source: "[!embed](https://example.com/b)", feature: "embed_cards",
 			want: []string{`href="https://example.com/b"`, "embed-card-offline"},
 		},
@@ -102,7 +115,8 @@ func TestRenderStandalone_PortedSiteTransforms(t *testing.T) {
 
 func TestRenderStandalone_GitHubAlerts(t *testing.T) {
 	r := renderStandaloneForTest(t, "> [!CAUTION]\n> Back up first.", StandaloneOptions{InlineAssets: true})
-	if !strings.Contains(r.HTML, `<div class="admonition caution">`) || !r.Features[standaloneFeatureAdmonitions] {
+	if !strings.Contains(r.HTML, `<div class="admonition caution" data-alert="caution">`) || !r.Features[standaloneFeatureAdmonitions] ||
+		!r.Features[standaloneFeatureGitHubAlerts] {
 		t.Fatalf("alert did not render as an admonition: %s %v", r.HTML, r.Features)
 	}
 	found := false
@@ -111,6 +125,35 @@ func TestRenderStandalone_GitHubAlerts(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("alert did not select admonition CSS")
+	}
+	plain := renderStandaloneForTest(t, "!!! caution\n    Classic.", StandaloneOptions{})
+	if plain.Features[standaloneFeatureGitHubAlerts] || !plain.Features[standaloneFeatureAdmonitions] {
+		t.Fatalf("classic admonition reported as an alert: %v", plain.Features)
+	}
+}
+
+func TestRenderStandalone_RelativeEmbedImageIsUnchanged(t *testing.T) {
+	r := renderStandaloneForTest(t, "![embed](local/diagram.png)", StandaloneOptions{})
+	if !strings.Contains(r.HTML, `<img src="local/diagram.png" alt="embed">`) || r.Features[standaloneFeatureEmbedCards] {
+		t.Fatalf("local image must stay an image: %s", r.HTML)
+	}
+}
+
+func TestRenderStandalone_QRCodeErrorsAreVisible(t *testing.T) {
+	tests := []struct{ name, source, want string }{
+		{"too long", "::: wa-qr {value=\"" + strings.Repeat("x", 3000) + "\" error-correction=\"H\"}\n:::", "cannot encode 3000 bytes"},
+		{"empty", "::: wa-qr\n:::", "add a value attribute"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := renderStandaloneForTest(t, tt.source, StandaloneOptions{})
+			if !strings.Contains(r.HTML, `<div class="md-qr md-qr-error" role="note"><p>QR code error: `) || !strings.Contains(r.HTML, tt.want) {
+				t.Fatalf("missing visible QR error %q: %s", tt.want, r.HTML)
+			}
+			if r.Features[standaloneFeatureQR] || strings.Contains(r.HTML, "wa-qr") {
+				t.Fatalf("failed QR code reported as rendered: %s %v", r.HTML, r.Features)
+			}
+		})
 	}
 }
 
@@ -170,16 +213,33 @@ func TestStandaloneQRCodeSVG_MatchesEncoder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bitmap := code.Bitmap()
+	segments := regexp.MustCompile(`M(\d+) (\d+)h(\d+)v1h-(\d+)z`).FindAllStringSubmatch(svg, -1)
+	painted := make(map[[2]int]bool)
+	for _, segment := range segments {
+		x, errX := strconv.Atoi(segment[1])
+		y, errY := strconv.Atoi(segment[2])
+		width, errWidth := strconv.Atoi(segment[3])
+		if errX != nil || errY != nil || errWidth != nil || segment[3] != segment[4] {
+			t.Fatalf("malformed run %q", segment[0])
+		}
+		for i := 0; i < width; i++ {
+			painted[[2]int{x + i, y}] = true
+		}
+	}
 	dark := 0
-	for _, row := range code.Bitmap() {
-		for _, on := range row {
+	for y, row := range bitmap {
+		for x, on := range row {
 			if on {
 				dark++
 			}
+			if on != painted[[2]int{x, y}] {
+				t.Fatalf("module (%d,%d): encoder %v, SVG %v", x, y, on, painted[[2]int{x, y}])
+			}
 		}
 	}
-	if got := strings.Count(svg, "h1v1h-1z"); got != dark {
-		t.Fatalf("SVG has %d modules, encoder has %d", got, dark)
+	if len(segments) >= dark {
+		t.Fatalf("runs were not merged: %d segments for %d dark modules", len(segments), dark)
 	}
 	if !strings.Contains(svg, `fill="#000"`) || !strings.Contains(svg, `fill="#123"`) {
 		t.Fatalf("colors not sanitized: %s", svg)

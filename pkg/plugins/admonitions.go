@@ -46,6 +46,7 @@ type Admonition struct {
 	Collapsible     bool   // true if ??? or ???+ syntax
 	DefaultOpen     bool   // true if ???+ (expanded by default)
 	Position        string // "left", "right", or "" (for aside type; "" means right/default)
+	Alert           bool   // true for GitHub-style alerts (> [!NOTE]); adds data-alert
 }
 
 // Kind returns the kind of this node.
@@ -267,6 +268,10 @@ func (r *AdmonitionRenderer) renderEntering(w util.BufWriter, ad *Admonition) {
 		// Standard admonition uses <div>
 		_, _ = w.WriteString("<div class=\"admonition ")
 		_, _ = w.WriteString(ad.AdmonitionType)
+		if ad.Alert {
+			_, _ = w.WriteString("\" data-alert=\"")
+			_, _ = w.WriteString(ad.AdmonitionType)
+		}
 		_, _ = w.WriteString("\">\n")
 		_, _ = w.WriteString("<p class=\"admonition-title\">")
 		_, _ = w.WriteString(ad.AdmonitionTitle)

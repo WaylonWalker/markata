@@ -25,11 +25,11 @@ output. Each one reports a result feature boolean, listed in
 | ` ```contribution-graph ` fence with `data` | `contribution_graph` | Native SVG only. Without `data`, or with a layout that needs Cal-Heatmap, an inline error. No script. |
 | `![alt](clip.mp4)` and raw `<video>` | `video` | The site's `md-video` element with `preload="none"` |
 | `![[file.png]]` attachment | (images/video) | A Markdown image with the authored relative path, with no `/static/` prefix |
-| `::: wa-qr` / `::: wa-qr-code` | `qr` | Inline SVG QR code (no Web Awesome runtime) |
+| `::: wa-qr` / `::: wa-qr-code` | `qr` | Inline SVG QR code (no Web Awesome runtime). A missing or over-capacity value renders a visible `md-qr-error` message and does not set `qr`. |
 | `::: wa-details` | `details` | Native `<details>` |
-| `> [!NOTE]` and other alerts | `admonitions` | The admonition markup ([CONTENT.md](CONTENT.md#github-style-alerts)) |
+| `> [!NOTE]` and other alerts | `admonitions`, `github_alerts` | The admonition markup ([CONTENT.md](CONTENT.md#github-style-alerts)) |
 | YouTube URL alone in a paragraph | `youtube`, `embed_cards` | Offline link card, with no iframe |
-| `![embed](url)`, `[!embed](url)` | `embed_cards` | Offline link card (`External Link` and domain), with no Open Graph or oEmbed fetch |
+| `![embed](url)`, `[!embed](url)` | `embed_cards` | Offline link card (the image title or `External Link`, and the domain), with no Open Graph or oEmbed fetch. An `![embed](url)` inside other text becomes an inline link. A remote embed URL MUST NOT render as an `<img>`, whatever its attributes. |
 
 Network-dependent features MUST NOT fetch at render time or load remote
 content when the page opens. They render the site's metadata-failure

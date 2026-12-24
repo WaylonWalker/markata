@@ -1843,7 +1843,7 @@ the same styling:
 **Output:**
 
 ```html
-<div class="admonition note">
+<div class="admonition note" data-alert="note">
   <p class="admonition-title">Note</p>
   <p>Useful information that users should know.</p>
 </div>
@@ -1860,6 +1860,8 @@ Rules:
   if the file must also look correct on GitHub.
 - Lists, code blocks, and nested quotes inside the alert work as usual.
 - Other markers such as `> [!FOO]` stay normal blockquotes.
+- The `data-alert` attribute marks alerts if you want to style them apart from
+  `!!!` admonitions.
 - Alerts render the same way in `markata-go build`, `markata-go render`, and
   the [Python renderer](python-renderer.md).
 

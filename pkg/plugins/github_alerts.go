@@ -61,21 +61,12 @@ func convertGitHubAlert(quote *ast.Blockquote, source []byte) {
 		return
 	}
 
-	// Collect the inline nodes on the marker line. Every one must end on
-	// that line; a node continuing onto the next line cannot be split.
-	var markerNodes []ast.Node
-	for child := para.FirstChild(); child != nil; child = child.NextSibling() {
-		start, stop, ok := inlineSourceRange(child)
-		if !ok {
-			return
-		}
-		if start >= markerLine.Stop {
-			break
-		}
-		if stop > markerLine.Stop {
-			return
-		}
-		markerNodes = append(markerNodes, child)
+	// The marker line ends at the first inline line break. Goldmark ends each
+	// source line with a Text node flagged as a soft or hard line break, so this
+	// works whatever node types (typographer, links, raw HTML) the line holds.
+	markerNodes, ok := githubAlertMarkerNodes(para)
+	if !ok {
+		return
 	}
 
 	alertType := strings.ToLower(string(match[1]))
@@ -84,6 +75,7 @@ func convertGitHubAlert(quote *ast.Blockquote, source []byte) {
 		title = githubAlertTitles[alertType]
 	}
 	admonition := NewAdmonition(alertType, html.EscapeString(title), false, false, "")
+	admonition.Alert = true
 	admonition.Lines().Append(markerLine)
 
 	for _, node := range markerNodes {
@@ -104,31 +96,36 @@ func convertGitHubAlert(quote *ast.Blockquote, source []byte) {
 	parent.ReplaceChild(parent, quote, admonition)
 }
 
-// inlineSourceRange returns the source span covered by an inline node's text.
-func inlineSourceRange(node ast.Node) (start, stop int, ok bool) {
-	start, stop = -1, -1
+// githubAlertMarkerNodes returns the paragraph's inline children on its first
+// line. It reports false when markup starting on that line continues onto the
+// next one, because such a node cannot be split.
+func githubAlertMarkerNodes(para *ast.Paragraph) ([]ast.Node, bool) {
+	var nodes []ast.Node
+	for child := para.FirstChild(); child != nil; child = child.NextSibling() {
+		nodes = append(nodes, child)
+		if textNode, isText := child.(*ast.Text); isText {
+			if textNode.SoftLineBreak() || textNode.HardLineBreak() {
+				return nodes, true
+			}
+			continue
+		}
+		if containsLineBreak(child) {
+			return nil, false
+		}
+	}
+	// A single-line paragraph is all marker line.
+	return nodes, true
+}
+
+// containsLineBreak reports whether any text inside node ends a source line.
+func containsLineBreak(node ast.Node) bool {
+	found := false
 	_ = ast.Walk(node, func(n ast.Node, entering bool) (ast.WalkStatus, error) { //nolint:errcheck // callback always returns a nil error
-		if !entering {
-			return ast.WalkContinue, nil
-		}
-		var segments []text.Segment
-		switch value := n.(type) {
-		case *ast.Text:
-			segments = []text.Segment{value.Segment}
-		case *ast.RawHTML:
-			for i := 0; i < value.Segments.Len(); i++ {
-				segments = append(segments, value.Segments.At(i))
-			}
-		}
-		for _, segment := range segments {
-			if start < 0 || segment.Start < start {
-				start = segment.Start
-			}
-			if segment.Stop > stop {
-				stop = segment.Stop
-			}
+		if textNode, isText := n.(*ast.Text); entering && isText && (textNode.SoftLineBreak() || textNode.HardLineBreak()) {
+			found = true
+			return ast.WalkStop, nil
 		}
 		return ast.WalkContinue, nil
 	})
-	return start, stop, start >= 0
+	return found
 }

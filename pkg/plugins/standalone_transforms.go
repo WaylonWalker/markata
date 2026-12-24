@@ -40,9 +40,11 @@ const (
 )
 
 var (
-	// standaloneExternalEmbedRegex matches ![embed](url) after Markdown rendering,
-	// with or without the figure extension's wrapper.
-	standaloneExternalEmbedRegex = regexp.MustCompile(`(?s)<(?:figure|p)>\s*<img src="(https?://[^"]+)" alt="embed"\s*/?>\s*</(?:figure|p)>`)
+	// standaloneEmbedBlockRegex matches an image alone in a paragraph or figure,
+	// whatever its attributes, so ![embed](url "Title") is found too.
+	standaloneEmbedBlockRegex = regexp.MustCompile(`(?s)<(?:figure|p)>\s*(<img\b[^>]*>)\s*(?:<figcaption>.*?</figcaption>\s*)?</(?:figure|p)>`)
+	// standaloneImgRegex matches any rendered image, including inline ones.
+	standaloneImgRegex = regexp.MustCompile(`<img\b[^>]*>`)
 	// standaloneBracketEmbedRegex matches [!embed](url) after Markdown rendering.
 	standaloneBracketEmbedRegex = regexp.MustCompile(`<p><a href="(https?://[^"]+)">!embed</a></p>`)
 	// standaloneWikilinkRegex matches ![[target|label]] and [[target|label]] in text.
@@ -87,6 +89,8 @@ func (r *StandaloneResult) applyStandaloneTransforms(post *models.Post, config *
 	} {
 		r.Features[name] = false
 	}
+	r.Features[standaloneFeatureGitHubAlerts] = strings.Contains(post.ArticleHTML, `<div class="admonition `) &&
+		strings.Contains(post.ArticleHTML, ` data-alert="`)
 	r.applyStandaloneBlockTransforms(post, config)
 	r.applyStandaloneLinkTransforms(post, config)
 }
@@ -157,10 +161,7 @@ func (r *StandaloneResult) applyStandaloneLinkTransforms(post *models.Post, conf
 // offlineEmbedCard renders the site's external embed card without fetched
 // metadata, so it never requests anything from the linked host.
 func offlineEmbedCard(rawURL, title, extraClass string) string {
-	domain := rawURL
-	if parsed, err := url.Parse(rawURL); err == nil && parsed.Host != "" {
-		domain = strings.TrimPrefix(parsed.Host, "www.")
-	}
+	domain := embedDomain(rawURL)
 	classes := "embed-card embed-card-external embed-card-offline"
 	if extraClass != "" {
 		classes += " " + extraClass
@@ -176,31 +177,72 @@ func offlineEmbedCard(rawURL, title, extraClass string) string {
 `
 }
 
+// embedDomain returns the host of rawURL without "www.", or rawURL itself.
+func embedDomain(rawURL string) string {
+	if parsed, err := url.Parse(rawURL); err == nil && parsed.Host != "" {
+		return strings.TrimPrefix(parsed.Host, "www.")
+	}
+	return rawURL
+}
+
 // replaceStandaloneExternalEmbeds turns ![embed](url) and [!embed](url) into
-// offline link cards. Open Graph and oEmbed lookups need the network.
+// offline link cards. Open Graph and oEmbed lookups need the network, and the
+// embed URL must never load as an image. An embed image inside other text
+// becomes an inline link instead of a card.
 func replaceStandaloneExternalEmbeds(articleHTML string) string {
 	if !strings.Contains(articleHTML, "embed") {
 		return articleHTML
 	}
-	card := func(escapedURL string) string {
-		raw := html.UnescapeString(escapedURL)
-		// ![embed](url|options): options are site display hints.
-		for _, separator := range []string{"%7C", "%7c", "|"} {
-			if index := strings.Index(raw, separator); index >= 0 {
-				raw = raw[:index]
-			}
+	articleHTML = standaloneEmbedBlockRegex.ReplaceAllStringFunc(articleHTML, func(match string) string {
+		target, title, ok := standaloneEmbedTarget(standaloneEmbedBlockRegex.FindStringSubmatch(match)[1])
+		if !ok {
+			return match
 		}
-		if decoded, err := url.PathUnescape(raw); err == nil && !strings.ContainsAny(decoded, " \"<>") {
-			raw = decoded
+		if title == "" {
+			title = "External Link"
 		}
-		return offlineEmbedCard(raw, "External Link", "")
-	}
-	articleHTML = standaloneExternalEmbedRegex.ReplaceAllStringFunc(articleHTML, func(match string) string {
-		return card(standaloneExternalEmbedRegex.FindStringSubmatch(match)[1])
+		return offlineEmbedCard(target, title, "")
+	})
+	articleHTML = standaloneImgRegex.ReplaceAllStringFunc(articleHTML, func(tag string) string {
+		target, title, ok := standaloneEmbedTarget(tag)
+		if !ok {
+			return tag
+		}
+		if title == "" {
+			title = embedDomain(target)
+		}
+		return `<a class="embed-link-offline" href="` + html.EscapeString(target) +
+			`" target="_blank" rel="noopener noreferrer">` + html.EscapeString(title) + `</a>`
 	})
 	return standaloneBracketEmbedRegex.ReplaceAllStringFunc(articleHTML, func(match string) string {
-		return card(standaloneBracketEmbedRegex.FindStringSubmatch(match)[1])
+		target := cleanStandaloneEmbedURL(html.UnescapeString(standaloneBracketEmbedRegex.FindStringSubmatch(match)[1]))
+		return offlineEmbedCard(target, "External Link", "")
 	})
+}
+
+// standaloneEmbedTarget reports the URL and optional title of an <img> tag
+// rendered from ![embed](url). Only remote http(s) embeds are replaced.
+func standaloneEmbedTarget(tag string) (target, title string, ok bool) {
+	attrs := parseHTMLAttrs(tag)
+	src := attrs["src"]
+	if attrs["alt"] != "embed" || !(strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://")) {
+		return "", "", false
+	}
+	return cleanStandaloneEmbedURL(src), attrs["title"], true
+}
+
+// cleanStandaloneEmbedURL drops ![embed](url|options) display options, which
+// are site hints, and undoes the renderer's percent-encoding of the URL.
+func cleanStandaloneEmbedURL(raw string) string {
+	for _, separator := range []string{"%7C", "%7c", "|"} {
+		if index := strings.Index(raw, separator); index >= 0 {
+			raw = raw[:index]
+		}
+	}
+	if decoded, err := url.PathUnescape(raw); err == nil && !strings.ContainsAny(decoded, " \"<>") {
+		raw = decoded
+	}
+	return raw
 }
 
 // replaceStandaloneWikilinks renders wikilinks and internal embeds as plain
@@ -266,7 +308,8 @@ func renderStandaloneWebAwesome(component string, attrs map[string]string, body 
 		}
 		svg, err := standaloneQRCodeSVG(value, attrs)
 		if err != nil {
-			return "", ""
+			// Show the problem instead of an empty container.
+			return `<div class="md-qr md-qr-error" role="note"><p>QR code error: ` + html.EscapeString(err.Error()) + `</p></div>`, ""
 		}
 		return `<figure class="md-qr">` + svg + `</figure>`, standaloneFeatureQR
 	case standaloneFeatureDetails:
@@ -291,7 +334,7 @@ func renderStandaloneWebAwesome(component string, attrs map[string]string, body 
 // result needs no script, image request, or Web Awesome runtime.
 func standaloneQRCodeSVG(value string, attrs map[string]string) (string, error) {
 	if value == "" {
-		return "", fmt.Errorf("empty QR code value")
+		return "", fmt.Errorf("add a value attribute or body text to encode")
 	}
 	level := qrcode.Medium
 	switch strings.ToUpper(attrs["error-correction"]) {
@@ -304,7 +347,7 @@ func standaloneQRCodeSVG(value string, attrs map[string]string) (string, error) 
 	}
 	code, err := qrcode.New(value, level)
 	if err != nil {
-		return "", fmt.Errorf("encode QR code: %w", err)
+		return "", fmt.Errorf("cannot encode %d bytes at this error-correction level: %w", len(value), err)
 	}
 	bitmap := code.Bitmap()
 	modules := len(bitmap)
@@ -323,11 +366,18 @@ func standaloneQRCodeSVG(value string, attrs map[string]string) (string, error) 
 		label = "QR code: " + value
 	}
 	var path strings.Builder
+	// One rectangle per horizontal run of dark modules keeps the SVG small.
 	for y, row := range bitmap {
-		for x, dark := range row {
-			if dark {
-				fmt.Fprintf(&path, "M%d %dh1v1h-1z", x, y)
+		for x := 0; x < len(row); {
+			if !row[x] {
+				x++
+				continue
 			}
+			start := x
+			for x < len(row) && row[x] {
+				x++
+			}
+			fmt.Fprintf(&path, "M%d %dh%dv1h-%dz", start, y, x-start, x-start)
 		}
 	}
 	dimension, pixels := strconv.Itoa(modules), strconv.Itoa(size)

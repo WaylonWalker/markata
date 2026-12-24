@@ -248,7 +248,7 @@ about unrelated authored links, images, or other rendering features.
 ### What renders the same as a site build
 
 Supported: Markata's Markdown extensions, syntax highlighting, containers,
-admonitions and [GitHub-style alerts](markdown.md#github-style-alerts), Mermaid,
+admonitions and [GitHub-style alerts](markdown.md#github-style-alerts) (`github_alerts`), Mermaid,
 Chart.js, roads, [scrollytelling](scrollytelling.md), sortable tables, and opt-in checklists. These site-build
 transforms also render the same way, with no extra CSS or JavaScript assets:
 
@@ -260,10 +260,10 @@ transforms also render the same way, with no extra CSS or JavaScript assets:
 | ` ```contribution-graph ` fence | `contribution_graph` | Native SVG heatmap. You must supply `data`. |
 | `![Demo](clip.mp4)` | `video` | `<video controls preload="none">`. It loads only when the reader presses play. |
 | `![[images/diagram.png]]` | (image) | An image with the path as written, with no `/static/` prefix |
-| `::: wa-qr {value="https://…"}` | `qr` | An inline SVG QR code, with no Web Awesome runtime |
+| `::: wa-qr {value="https://…"}` | `qr` | An inline SVG QR code, with no Web Awesome runtime. A value that is too long shows a visible error. |
 | `::: wa-details {summary="…"}` | `details` | A native `<details>` element |
 | `https://youtu.be/…` alone in a paragraph | `youtube` | An offline link card, with no iframe |
-| `![embed](https://…)` | `embed_cards` | An offline link card that shows the domain |
+| `![embed](https://…)` | `embed_cards` | An offline link card that shows the domain. Inside other text, an inline link. |
 
 :::
 
