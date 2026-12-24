@@ -13,6 +13,8 @@ before:
   hooks:
     - go mod tidy
     - go generate ./...
+    # Compress embedded asset trees for the markata_packedassets builds below.
+    - go run ./internal/assetpack/cmd/assetpack
 
 builds:
   - id: markata-go
@@ -48,6 +50,10 @@ builds:
         goarch: amd64
       - goos: android
         goarch: arm
+    flags:
+      - -trimpath
+    tags:
+      - markata_packedassets
     ldflags:
       - -s -w
       - -X github.com/WaylonWalker/markata/cmd/markata-go/cmd.Version={{.Version}}
@@ -88,6 +94,10 @@ builds:
         goarch: amd64
       - goos: android
         goarch: arm
+    flags:
+      - -trimpath
+    tags:
+      - markata_packedassets
     ldflags:
       - -s -w
       - -X github.com/WaylonWalker/markata/cmd/markata-go/cmd.Version={{.Version}}

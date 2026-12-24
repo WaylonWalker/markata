@@ -1,18 +1,12 @@
 package plugins
 
 import (
-	"embed"
 	"strings"
 
 	xhtml "golang.org/x/net/html"
 )
 
 const standaloneScriptKind = "script"
-
-// Pinned lucide-static 1.48.0; see standalone_icons/LICENSE.
-//
-//go:embed standalone_icons/*.svg standalone_icons/LICENSE
-var standaloneIcons embed.FS
 
 func expandStandaloneIcons(source string) string {
 	if !strings.Contains(source, ":lucide") {

@@ -1,7 +1,7 @@
 package plugins
 
 import (
-	"embed"
+	_ "embed"
 	"errors"
 	"fmt"
 	"html"
@@ -43,9 +43,6 @@ const (
 var (
 	labBlockPattern = regexp.MustCompile(`(?s)<pre><code class="language-k8s-(cluster|view|topology|action|traffic|readiness|workspace|yaml|kubectl|scene|job|cronjob|volume)">(.*?)</code></pre>`)
 	labClusterName  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
-
-	//go:embed kubernetes_lab_assets
-	labAssets embed.FS
 
 	//go:embed kubernetes_lab_fixtures.json
 	labFixtureJSON []byte
