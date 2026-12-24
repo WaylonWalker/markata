@@ -1,6 +1,7 @@
 package agentskill
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/WaylonWalker/markata/pkg/config"
+	"github.com/WaylonWalker/markata/pkg/plugins"
 )
 
 // configCheckSkipMarker opts one fenced TOML block out of the config
@@ -92,14 +94,26 @@ func precededBySkipMarker(lines []string, fenceLine int) bool {
 	return false
 }
 
+// isSiteConfigSnippet reports whether a TOML block is markata-go site
+// config: it declares a [markata-go...] table, or its first table is named
+// like a markata-go section (for example a bare [encryption]), which the
+// loader would silently ignore.
 func isSiteConfigSnippet(body string) bool {
+	first := ""
 	for _, line := range strings.Split(body, "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "[markata-go") || strings.HasPrefix(line, "[[markata-go") {
 			return true
 		}
+		if first == "" && strings.HasPrefix(line, "[") {
+			first = strings.Trim(line, "[] \t")
+			if end := strings.IndexAny(first, ".]"); end >= 0 {
+				first = first[:end]
+			}
+			first = strings.Trim(first, `"'`)
+		}
 	}
-	return false
+	return first != "" && config.IsMarkataSectionName(first)
 }
 
 func checkConfigSnippets(t *testing.T, name, src string) int {
@@ -110,19 +124,63 @@ func checkConfigSnippets(t *testing.T, name, src string) int {
 			continue
 		}
 		checked++
-		if _, err := config.LoadFromString(block.body, config.FormatTOML); err != nil {
+		cfg, err := config.LoadFromString(block.body, config.FormatTOML)
+		if err != nil {
 			t.Errorf("%s:%d: TOML example does not load as markata-go config: %v\n"+
 				"Fix the example, or mark an intentionally invalid snippet with %q",
 				name, block.line, err, configCheckSkipMarker+" (reason) -->")
+			continue
+		}
+		// A top-level table named like a markata-go section is silently
+		// ignored by the loader, so the example would not do what it shows.
+		for _, issue := range config.ValidateConfig(cfg) {
+			var vErr config.ValidationError
+			if errors.As(issue, &vErr) && vErr.Code == config.CodeIgnoredConfigSection {
+				t.Errorf("%s:%d: TOML example has an ignored table: %v", name, block.line, vErr)
+			}
 		}
 	}
 	return checked
+}
+
+// checkMarkdownTreeConfigSnippets runs checkConfigSnippets on every Markdown
+// file below dir and returns how many examples it checked.
+func checkMarkdownTreeConfigSnippets(t *testing.T, dir, label string) int {
+	t.Helper()
+	tree := os.DirFS(dir)
+	checked := 0
+	err := fs.WalkDir(tree, ".", func(rel string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() || path.Ext(rel) != ".md" {
+			return nil
+		}
+		data, err := fs.ReadFile(tree, rel)
+		if err != nil {
+			return err
+		}
+		checked += checkConfigSnippets(t, label+"/"+rel, string(data))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return checked
+}
+
+// registerPluginSections makes plugin names known section names, as the CLI
+// does in Execute, for the duration of one test.
+func registerPluginSections(t *testing.T) {
+	t.Helper()
+	t.Cleanup(config.RegisterSectionNameSource(plugins.RegisteredPlugins))
 }
 
 // TestSiteSkill_TOMLExamplesLoad parses every [markata-go] TOML example in
 // the bundled skill through the real config loader, so a renamed or
 // misplaced key fails CI instead of breaking a user's build.
 func TestSiteSkill_TOMLExamplesLoad(t *testing.T) {
+	registerPluginSections(t)
 	skillFS, err := SiteSkill()
 	if err != nil {
 		t.Fatal(err)
@@ -155,26 +213,17 @@ func TestSiteSkill_TOMLExamplesLoad(t *testing.T) {
 // TestSpec_TOMLExamplesLoad applies the same check to the specification,
 // which agents and contributors copy examples from.
 func TestSpec_TOMLExamplesLoad(t *testing.T) {
-	specFS := os.DirFS(filepath.Join("..", "..", "spec"))
-	checked := 0
-	err := fs.WalkDir(specFS, ".", func(rel string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if d.IsDir() || path.Ext(rel) != ".md" {
-			return nil
-		}
-		data, err := fs.ReadFile(specFS, rel)
-		if err != nil {
-			return err
-		}
-		checked += checkConfigSnippets(t, "spec/"+rel, string(data))
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if checked == 0 {
+	registerPluginSections(t)
+	if checked := checkMarkdownTreeConfigSnippets(t, filepath.Join("..", "..", "spec"), "spec"); checked == 0 {
 		t.Fatal("no spec TOML examples were checked")
+	}
+}
+
+// TestDocs_TOMLExamplesLoad applies the same check to the user docs, the
+// first place site authors copy configuration from.
+func TestDocs_TOMLExamplesLoad(t *testing.T) {
+	registerPluginSections(t)
+	if checked := checkMarkdownTreeConfigSnippets(t, filepath.Join("..", "..", "docs"), "docs"); checked < 50 {
+		t.Fatalf("checked only %d docs TOML config examples; fence extraction is probably broken", checked)
 	}
 }

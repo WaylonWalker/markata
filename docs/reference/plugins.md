@@ -1147,6 +1147,7 @@ Custom types can be styled with site CSS.
 
 **Configuration (TOML):**
 
+<!-- config-check: skip (markdown.extensions table does not load yet, #2442) -->
 ```toml
 [markata-go.markdown.extensions]
 typographer = true       # Smart quotes, dashes, ellipses (default: true)
@@ -1237,11 +1238,9 @@ footnote = false
 ```toml
 [markata-go]
 templates_dir = "templates"  # Templates directory (default: "templates")
-theme = "default"            # Theme name (default: "default")
 
-# Or with theme options:
 [markata-go.theme]
-name = "default"
+name = "default"             # Theme name (default: "default")
 ```
 
 **Behavior:**
@@ -2151,7 +2150,7 @@ CSS variables recolor SVG cells with the active palette without JS. Each day has
 **HTML output in explicit `mode = "client"`:**
 ```html
 <div class="contribution-graph-container">
-  <div id="contribution-graph-1"></div>
+  <div id="contribution-graph-3f9a1c2b7d-1"></div>
 </div>
 
 <link rel="stylesheet" href="/assets/vendor/cal-heatmap/cal-heatmap.css">
@@ -2160,7 +2159,7 @@ CSS variables recolor SVG cells with the active palette without JS. Each day has
 document.addEventListener('DOMContentLoaded', function() {
   const cal = new CalHeatmap();
   cal.paint({
-    itemSelector: '#contribution-graph-1',
+    itemSelector: '#contribution-graph-3f9a1c2b7d-1',
     data: { source: [...], x: 'date', y: 'value' },
     domain: { type: 'year' },
     subDomain: { type: 'day' }
@@ -3233,8 +3232,8 @@ single-page builds.
 
 **Configuration (TOML):**
 ```toml
-[markata-go]
-theme = "default"  # Theme name for theme static files
+[markata-go.theme]
+name = "default"  # Theme name for theme static files
 ```
 
 **Behavior:**
@@ -4873,7 +4872,9 @@ outside published output, under `<content_dir>/.markata/asset-minify/v1/` or the
 nonempty top-level `cache_dir` override. Only an exact current-input digest and
 matching recipe authorize result reuse; the source hash names exact transform
 input, not original author source. Hits atomically publish verified results with
-mode `0644` even when bytes already match, except empty JavaScript.
+mode `0644`, except empty JavaScript; a target that already holds those bytes
+with an ordinary web mode (such as `0644` or `0664`) and no other hard links is
+left untouched.
 There is no processed-output shortcut: important CSS comments can make the
 transform non-idempotent. Recopied exact inputs restore verified results without
 invoking the engine, but retained output may need fresh transformations.

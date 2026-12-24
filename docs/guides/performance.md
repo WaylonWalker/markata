@@ -129,10 +129,13 @@ markata-go build
 
 The per-plugin log separates work into `transformed` (engine calls), `restored`
 (verified exact-input result reuse), `excluded`, and `failed`. Restored assets
-receive verified result bytes without invoking the minifier, but still publish
-by atomic replacement with mode `0644`, just like fresh transformations. This
-also applies when result bytes already match, without changing hardlinked
-releases. Empty JavaScript retains its existing no-write exception.
+receive verified result bytes without invoking the minifier, and publish by
+atomic replacement with mode `0644`, just like fresh transformations, without
+changing hardlinked releases. When the published file already holds the exact
+result bytes, has no other hard links, and has an ordinary web mode (such as
+`0644`, or `0664` copied from a group-writable source), it is left untouched,
+so its modification time stays stable (Windows always republishes). Empty
+JavaScript retains its existing no-write exception.
 Contents, not file size or mtime, determine reuse. There is no general
 processed-output shortcut: CSS important comments matching preservation
 patterns can make repeated minification non-idempotent, so retained output may
@@ -180,6 +183,43 @@ equivalent alternating warm builds. Repeated raw copies should avoid engine
 work after priming, but do not expect zero transformations for retained
 non-idempotent output, or no target writes on hits. Restored counts measure
 avoided engine work, not by themselves an end-to-end speedup.
+
+## Unchanged Outputs Are Not Rewritten
+
+A warm build with no source changes leaves unchanged files alone. Writers
+compare the existing file with the new bytes (size first, then content) and
+skip the write when they match, so the file keeps its modification time.
+This covers:
+
+- theme and project `static/` copies, including vendored icon trees, and the
+  hashed `name.<hash>.js` / `name.<hash>.css` aliases
+- self-hosted vendor libraries copied by `cdn_assets`
+- redirect stubs and `redirects.conf`
+- minified CSS and JavaScript that are already in published form
+- `.markata/build-cache.json`, which is saved only when a cached value changed
+
+Deploy tools that compare modification times (for example `rsync` without
+`--checksum`) therefore upload less after a no-op build. To check what a build
+writes, touch a marker file first and list newer files afterwards:
+
+```bash
+touch /tmp/before-build
+markata-go build
+find output .markata -newer /tmp/before-build -type f | wc -l
+```
+
+Some outputs are still rewritten every build, for example stylesheets that a
+later plugin transforms in place after the raw copy.
+
+## Garbage Collector Defaults
+
+Builds allocate heavily for a short time, so on Linux markata-go starts with
+`GOGC=200` and a soft `GOMEMLIMIT` of 70% of the memory budget (physical memory
+or the tightest cgroup limit on the process's cgroup and its parents, whichever
+is smaller). Setting `GOGC` or `GOMEMLIMIT`
+keeps Go's own behavior. When you compare builds, set the same values for both
+runs, for example `GOGC=100` to measure without the tuning. See
+[Garbage Collector Settings](configuration.md#garbage-collector-settings).
 
 ## Running Benchmarks Locally
 

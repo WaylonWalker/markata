@@ -148,6 +148,13 @@ Each fallback logs a build warning that names the post path, the diagram type, a
 
 `TestNativeMermaid_DiagramTypeCoverage` records which diagram types go-mermaid draws natively, so a dependency upgrade that adds or drops a type changes a test.
 
+As in Mermaid.js, a double-quoted flowchart label may contain shape delimiters
+(`[`, `]`, `(`, `)`, `{`, `}`), for example `A["[[markata-go.feeds]]"]` or
+`B("f(x)")`. go-mermaid v0.1.6 ends a shape at the first closing delimiter,
+so markata replaces delimiters inside quotes with private-use placeholders
+before parsing and restores them in the SVG. Sources that already contain
+those placeholder runes are passed through unchanged.
+
 #### Security: Native SVG Sanitizing
 
 The diagram source is untrusted author input, and the SVG is embedded in an
@@ -214,6 +221,14 @@ comment, but HTML ends the comment at `<!-->`.
 
 - Links that keep `target="_blank"` MUST also carry `rel="noopener noreferrer"`.
 - The `cli` and `chromium` modes are opt-in and do not pass through this sanitizer. They render with Mermaid.js at `securityLevel: "strict"`, which applies Mermaid's own sanitizing. Treat them as trusted-author modes: a multi-user renderer SHOULD keep the default `go` mode or use `client` mode.
+
+### Render Errors
+
+A diagram that fails to pre-render in any pre-rendering mode MUST be recorded
+as a `mermaid.render_error` content diagnostic with error severity, so the
+build summary counts it (`Errors: N`) and prints its file and line. The post
+is still emitted with the failed diagram left as a code block, and the build
+does not fail.
 
 ### Chromium Mode (chromedp)
 

@@ -408,6 +408,16 @@ Optional top-level JSON keys `title` and `caption` (plain strings) create a
 `figure.chartjs-figure` containing a left-aligned `figcaption` and the existing
 chart container. The title is not a heading and does not enter the TOC. Canvas
 labels use the title when present and reference the figcaption by a unique ID.
+Chart IDs MUST be deterministic: the same post produces the same IDs on every
+build, whatever order posts render in. Each ID is `chartjs-<hash>-<n>`, where
+`<hash>` is the first 10 hex digits of the SHA-256 of the post slug (the source
+path when the slug is empty, and `content:` followed by the Markdown source
+when both are empty, as in standalone renders) and `<n>` is the chart's 1-based
+position in the post. IDs stay unique when feeds or archives place several
+posts on one page. The `contribution_graph` plugin uses the same scheme with the
+`contribution-graph` prefix. The hash may start with a digit or a letter, so
+consumers such as the workbench preview MUST match the whole form
+`chartjs-[0-9a-f]{10}-[0-9]+`.
 Short horizontal bar figures (at most four labels, `options.indexAxis: "y"`)
 use a compact canvas. Other chart figures retain Chart.js sizing.
 
@@ -440,13 +450,13 @@ the wrapper div.
 ```html
 <div class="chartjs-container">
   <div class="chartjs-canvas">
-    <canvas id="chart-1"></canvas>
+    <canvas id="chartjs-3f9a1c2b7d-1"></canvas>
   </div>
-  <div id="chart-1-data"><!-- data table fallback --></div>
+  <div id="chartjs-3f9a1c2b7d-1-data"><!-- data table fallback --></div>
 </div>
 
 <script>
-  new Chart(document.getElementById('chart-1'), {
+  new Chart(document.getElementById('chartjs-3f9a1c2b7d-1'), {
     type: 'bar',
     data: { ... }
   });
@@ -556,7 +566,7 @@ The `data` array should contain objects with:
 
 ```html
 <div class="contribution-graph-container">
-  <div id="contribution-graph-1"></div>
+  <div id="contribution-graph-3f9a1c2b7d-1"></div>
 </div>
 
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cal-heatmap@4/cal-heatmap.css">
@@ -565,7 +575,7 @@ The `data` array should contain objects with:
 document.addEventListener('DOMContentLoaded', function() {
   const cal = new CalHeatmap();
   cal.paint({
-    itemSelector: '#contribution-graph-1',
+    itemSelector: '#contribution-graph-3f9a1c2b7d-1',
     data: {
       source: [{"date": "2024-01-01", "value": 5}, ...],
       x: 'date',
