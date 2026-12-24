@@ -52,7 +52,7 @@ The builder image MAY include:
 - `openssh-client` (for rsync over SSH)
 - `tzdata`
 
-Native Mermaid rendering uses an in-process Go SVG renderer and does not need Chromium, Node.js, npm, or mmdc. The standard builder MUST NOT install Chromium. The separate optional browser-enabled builder MUST install Chromium for explicit compatibility-mode rendering, and MAY otherwise inherit all builder-runtime tools. Pagefind is installed as a standalone musl-static binary.
+Native Mermaid rendering uses an in-process Go SVG renderer and does not need Chromium, Node.js, npm, or mmdc. The standard builder MUST NOT install Chromium. The separate optional browser-enabled builder MUST install Chromium for explicit compatibility-mode rendering (Mermaid or Excalidraw `mode = "chromium"`), and MAY otherwise inherit all builder-runtime tools. Pagefind is installed as a standalone musl-static binary.
 
 ### Behavior
 

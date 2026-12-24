@@ -24,7 +24,7 @@ Markata publishes three container variants for different workflows:
 
 - `ghcr.io/waylonwalker/markata-go:<version>`: Minimal runtime image (scratch) that runs the `markata-go` binary directly.
 - `ghcr.io/waylonwalker/markata-go-builder:<version>`: Standard browser-free builder with `/bin/sh`, `aws`, `openssl`, core utilities, `rsync`, image encoders (`avifenc`, `cwebp`), standalone Pagefind and Tailwind CLI, and a bundled offline asset cache. Native Mermaid SVG needs no Node.js or Chromium.
-- `ghcr.io/waylonwalker/markata-go-browser-builder:<version>`: Opt-in compatibility builder containing Chromium for sites explicitly configured with Mermaid `mode = "chromium"`.
+- `ghcr.io/waylonwalker/markata-go-browser-builder:<version>`: Opt-in compatibility builder containing Chromium for sites explicitly configured with Mermaid or Excalidraw `mode = "chromium"`. The default Mermaid (`go`) and Excalidraw (`auto`) modes need no browser.
 
 ### Builder Image Quick Start
 
