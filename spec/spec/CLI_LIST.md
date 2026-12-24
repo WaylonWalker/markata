@@ -38,10 +38,31 @@ The `list` command provides a fast, scriptable way to inspect posts, tags, and f
 
 | Format | Columns |
 |--------|---------|
-| `table` | Title, Date, Words, Read, Tags, Path |
-| `json` | `title`, `date`, `words`, `reading_time`, `tags`, `path` |
-| `csv` | Same order as table |
+| `table` | Title, Date, Status, Words, Read, Tags, Path |
+| `json` | `title`, `date`, `status`, `words`, `reading_time`, `tags`, `path` |
+| `csv` | `title`, `date`, `words`, `reading_time`, `tags`, `path`, `status` (status is last so existing column positions stay stable) |
 | `path` | `path` only, one per line |
+
+`status` is one of:
+
+| Status | Meaning |
+|--------|---------|
+| `published` | Published, not a draft, and not dated in the future |
+| `future` | Published, with a date after the current time |
+| `draft` | `draft: true` |
+| `unpublished` | `published` is not true |
+| `skipped` | `skip: true` |
+
+### Files that cannot be listed
+
+A file that cannot be read or parsed (for example invalid frontmatter YAML or
+an unparseable date) MUST NOT abort the command. `list` skips it and prints
+one line per skipped file to stderr, `Skipped <path>: <error>`, sorted by path,
+followed by a count and a pointer to `lint`. The output on stdout contains only
+the files that loaded, so pipelines keep working, and the command exits `0`.
+The order and the reported files do not depend on worker scheduling, and a
+skipped file is parsed again (and reported again) on the next run even when
+the list cache is warm.
 
 You can also list posts for a feed:
 

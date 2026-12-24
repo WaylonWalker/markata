@@ -1315,6 +1315,10 @@ src = "/js/analytics.js"
 | `use_gitignore` | bool | `true` | Respect .gitignore when finding files |
 | `slug_mode` | string | `"flat"` | Slug derivation mode: `flat` or `path` |
 
+`markata-go config init` writes `["*.md", "pages/**/*.md", "posts/**/*.md", "docs/**/*.md"]`,
+so files from the built-in `docs` starter are built. When `markata-go new`
+creates a file that no pattern matches, it warns and names the pattern to add.
+
 With `use_gitignore = true`, a rule without `/`, such as `output`, matches that
 name at any depth. A path-qualified rule, such as `.github/scripts/archive`,
 matches that path from the content root and its descendants. It does not ignore

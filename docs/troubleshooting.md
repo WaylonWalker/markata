@@ -163,7 +163,7 @@ Or timeout errors during installation.
 
 4. Retry installation:
    ```bash
-   go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+   go install github.com/WaylonWalker/markata/cmd/markata@latest
    ```
 
 ---

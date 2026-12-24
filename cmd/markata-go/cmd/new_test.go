@@ -336,7 +336,7 @@ func TestGenerateTemplatedContent(t *testing.T) {
 
 	// Check required fields are present
 	requiredFields := []string{
-		"title: My Test Post",
+		"title: \"My Test Post\"",
 		"slug: my-test-post",
 		"date: \"2024-01-15\"",
 		"draft: true",
@@ -666,7 +666,7 @@ func TestGenerateTemplatedContent_AddsCreationDefaultsOnly(t *testing.T) {
 	}
 	date := time.Date(2024, 1, 15, 0, 0, 0, 0, time.UTC)
 	content := generateTemplatedContent("My Page", "my-page", date, false, false, nil, template)
-	if !strings.Contains(content, "title: My Page") || !strings.Contains(content, "## My Page") {
+	if !strings.Contains(content, `title: "My Page"`) || !strings.Contains(content, "## My Page") {
 		t.Fatalf("starter title was not expanded: %s", content)
 	}
 	for _, field := range []string{"date: \"2024-01-15\"", "published: true"} {

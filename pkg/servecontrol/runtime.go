@@ -369,9 +369,13 @@ func (r *Runtime) AddLog(entry LogEntry) {
 	r.mu.Unlock()
 }
 
+// AddDiagnostic records a diagnostic on its job, its page, and the session
+// inbox. The session inbox keeps one entry per issue: a rebuild that reports
+// the same issue again replaces the older entry, so the inbox lists current
+// issues once instead of once per rebuild. Per-job lists keep full history.
 func (r *Runtime) AddDiagnostic(diagnostic Diagnostic) {
 	r.mu.Lock()
-	r.state.Diagnostics = append(r.state.Diagnostics, diagnostic)
+	r.state.Diagnostics = replaceSessionDiagnostic(r.state.Diagnostics, diagnostic)
 	if job := r.jobLocked(diagnostic.JobID); job != nil {
 		job.Diagnostics = append(job.Diagnostics, diagnostic)
 	}
@@ -394,6 +398,27 @@ func (r *Runtime) AddDiagnostic(diagnostic Diagnostic) {
 	}
 	r.broadcastLocked()
 	r.mu.Unlock()
+}
+
+func replaceSessionDiagnostic(existing []Diagnostic, diagnostic Diagnostic) []Diagnostic {
+	key := sessionDiagnosticKey(&diagnostic)
+	for i := range existing {
+		if sessionDiagnosticKey(&existing[i]) == key {
+			existing = append(existing[:i], existing[i+1:]...)
+			break
+		}
+	}
+	return append(existing, diagnostic)
+}
+
+// sessionDiagnosticKey identifies an issue independently of the job that
+// reported it.
+func sessionDiagnosticKey(diagnostic *Diagnostic) string {
+	return strings.Join([]string{
+		diagnostic.Code, diagnostic.Severity, diagnostic.File, diagnostic.Page,
+		strconv.Itoa(diagnostic.Line), strconv.Itoa(diagnostic.Column),
+		strings.Join(strings.Fields(diagnostic.Message), " "),
+	}, "\x00")
 }
 
 // SetPages replaces current page state. Job and session diagnostics retain
