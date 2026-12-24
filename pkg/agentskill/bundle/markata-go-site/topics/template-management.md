@@ -44,6 +44,11 @@ That means a file in the site's `templates/` directory wins.
 The default theme includes `layouts/docs.html` for the docs layout. Use
 `layout.name = "docs"` before creating a project override; add
 `templates/layouts/docs.html` only when the page needs different markup.
+A layout or post override that replaces the `meta` block must keep
+`{{ block.Super() }}` and `{% include "partials/content-assets.html" %}`.
+That partial loads the table sorter and `md-table` search, the 3D model viewer,
+and Kubernetes lab assets only when the body uses them. Without it, those
+components render but stay inert.
 
 ## Go editor companion fragments
 

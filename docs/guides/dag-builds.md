@@ -67,6 +67,6 @@ content fingerprint, proof that inputs are unchanged, or permission to skip
 tasks. Graph compilation snapshots metadata and uses canonical ordering,
 but task functions still own their runtime inputs and mutations.
 
-For development iteration, use [[cli-reference|CLI Reference]] and the existing
+For development iteration, use [[docs/reference/cli|CLI Reference]] and the existing
 `--fast` or `serve --incremental` options rather than assuming `--dag` skips
 output work.

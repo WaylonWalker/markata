@@ -36,7 +36,7 @@ Press Ctrl+C to stop the server. The default address is `127.0.0.1:8766`.
 For a checkout build, run `go run ./cmd/markata-go editor --workspace ./docs`.
 
 The Go server calls Markata's standalone renderer directly. It starts no Python process and needs no WASM runtime.
-It uses the same Markdown renderer as the [Python API](./python-renderer/) and [FastAPI editor](./fastapi-editor/).
+It uses the same Markdown renderer as the [Python API](/docs/guides/python-renderer/) and [FastAPI editor](/docs/guides/fastapi-editor/).
 The preview does not build a site. The language service indexes Markdown and reads workspace configuration for existing mention support.
 
 ### Experimental browser-local WASM preview
@@ -50,7 +50,7 @@ available under `/appearance/assets/kubernetes-lab/`, including engine and
 notices. The opaque-origin preview inlines the engine before the article
 module and disposes every scope before content replacement; cleanup failures
 leave the prior content in place and appear as preview errors.
-See the [embedding lifecycle and CSP example](python-renderer/#embed-an-experimental-kubernetes-lab)
+See the [embedding lifecycle and CSP example](/docs/guides/python-renderer/#embed-an-experimental-kubernetes-lab)
 when reusing the render API in another host.
 
 When built using the repository's Dockerfile, the Go editor also embeds a
@@ -203,7 +203,7 @@ builderAdmin:
       endpoint: https://dropper.waylonwalker.com/api/upload?format=json
 ```
 
-Use the [Excalidraw canvas](excalidraw-editor.md) to create and edit drawings
+Use the [Excalidraw canvas](/docs/guides/excalidraw-editor/) to create and edit drawings
 inside a Markdown page.
 
 ### Paste an image into Markdown
@@ -230,7 +230,7 @@ If an upload fails, the workbench restores the selected text when the marker is
 still present. If you remove the marker while an upload is running, the editor
 does not overwrite your edits and reports the Markdown returned by Dropper.
 Uploads are unavailable when `content_templates.image_upload` resolves to
-`local`. See the [content starter guide](content-starters.md) for provider
+`local`. See the [content starter guide](/docs/guides/content-starters/) for provider
 configuration.
 
 The preview shows its rendered article and accepts updates before deferred
@@ -278,7 +278,7 @@ a large site, the next step is to profile that stage rather than guess at a
 percentage-complete bar. Related: #1987.
 
 Use the appearance picker to select a palette, color mode, style, font, or text size.
-Open [Editor settings](./editor-workspace/) to choose line wrapping, keymap, and layout. Drag the
+Open [Editor settings](/docs/guides/editor-workspace/) to choose line wrapping, keymap, and layout. Drag the
 divider between the source and preview panes to resize them. Choose **Editor
 only** or **Preview only** to focus on one pane; **Editor and preview** restores
 the split.
@@ -321,7 +321,7 @@ to Settings.
 The command palette displays active shortcuts; the registry also supports
 multi-key chords, search, per-preset overrides, and resets. The preview pane
 includes a **Back to editor** control for keyboard navigation.
-See [Keyboard shortcuts](./editor-keybindings/).
+See [Keyboard shortcuts](/docs/guides/editor-keybindings/).
 
 Choose Default, Vim, Emacs, or Sublime keymaps in **Editor settings**.
 In Vim mode, press `/` to search forward, `?` to search backward, then `n` or
@@ -416,7 +416,7 @@ jump to their source locations.
 
 The editor sends unsaved text as a synthetic `.markata/browser-draft.md` document.
 This document stays in memory. Markdown path suggestions start at the workspace root because the draft has no source file.
-The Files tree opens source files from the selected workspace using Markata glob rules. The Feeds view groups files by configured feed filters, and the Tags view groups them by loaded frontmatter. The selector shows file, feed, and tag counts. See [workspace navigation](./renderer-site-tree/).
+The Files tree opens source files from the selected workspace using Markata glob rules. The Feeds view groups files by configured feed filters, and the Tags view groups them by loaded frontmatter. The selector shows file, feed, and tag counts. See [workspace navigation](/docs/guides/renderer-site-tree/).
 Each WebSocket connection owns its own draft and index. Reload the page to index external file changes.
 
 ## Edit page properties
@@ -440,7 +440,7 @@ and preview behavior. Press **Ctrl+Z** or **Cmd+Z** to undo an edit. Use
 **Remove** to delete a property from the page.
 
 The footer reports the language connection state. Editing and preview continue if the connection fails.
-Reload the page to reconnect. The browser adapter is shared with the [FastAPI example](./fastapi-editor/).
+Reload the page to reconnect. The browser adapter is shared with the [FastAPI example](/docs/guides/fastapi-editor/).
 
 For an embedded application, use `workbench.NewWithWorkspace(ctx, root)`.
 Cancel `ctx` during shutdown to close active language connections.
@@ -529,7 +529,7 @@ Preview scripts cannot read the editor's DOM or storage. Authored links and imag
 Keep the default loopback binding for local use. Add authentication and suitable resource controls before remote deployment.
 
 All built-in assets come from the server. Offline reload is not supported.
-For site builds and site-specific plugins, use the normal [CLI](../reference/cli/).
+For site builds and site-specific plugins, use the normal [CLI](/docs/reference/cli/).
 
 ## Check persistent preview updates
 
@@ -581,7 +581,7 @@ The built-in **Ping** starter stores that title in Page details, even though
 the file uses a numbered name such as `ping-101.md`.
 The built-in **Link** starter accepts a source URL and can fill in the title,
 description, and preview image from the same configured oEmbed and Open Graph
-providers used by [external embeds](./embeds/). It also imports available site,
+providers used by [external embeds](/docs/guides/embeds/). It also imports available site,
 provider, media type, and author metadata. Enter a URL and pause briefly for the
 lookup. The form keeps every field editable and preserves values you enter.
 Metadata lookup failure does not remove the URL; enter a title manually to
@@ -595,7 +595,7 @@ See [shared editor features and runtime differences](/docs/guides/renderer-integ
 
 Select **Commands** or press **Ctrl+Shift+P** (**Cmd+Shift+P** on macOS).
 Search for special syntax, then press **Enter** to insert it at your selection.
-See the [command palette guide](editor-command-palette.md) for the catalog and keyboard controls.
+See the [command palette guide](/docs/guides/editor-command-palette/) for the catalog and keyboard controls.
 
 To open the command palette with a complete example loaded, visit `/?example`.
 
@@ -814,7 +814,7 @@ workspace Markdown post. If the workspace has no Git history, the review
 reports this rather than assuming a baseline.
 
 The publish contract and planned deployment safety gates are defined in
-[Editor publishing](../../spec/spec/EDITOR_PUBLISHING.md).
+[Editor publishing](https://github.com/WaylonWalker/markata/blob/main/spec/spec/EDITOR_PUBLISHING.md).
 
 
 ### Verify a remote publication with Builder Admin (opt-in)

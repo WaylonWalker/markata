@@ -59,7 +59,7 @@ Customize social preview cards, media helpers, STL models, and automated screens
 | Setup & Formats | `[markata-go.post_formats]`, per-post frontmatter overrides, HTML/Markdown/Text/ANSI/OG/STL | [Configuration](#configuration) · [Per-Post Overrides](#per-post-overrides) · [Available Formats](#available-formats) |
 | Web & Links | Standard `.txt` files, guidelines, reversed redirects, clean URLs, format links, chat copy | [Standard Web Txt Files](#standard-web-txt-files) · [Clean URLs](#clean-urls) · [Visible Format Links](#visible-format-links) |
 | Server Negotiation | How `Accept` negotiation works, Nginx, Caddy, Apache configs, testing | [Content Negotiation](#content-negotiation) |
-| Homepages & Automation | `index.md` homepages, directory indexes, full config example, screenshot automation | [Homepage with index.md](#homepage-with-indexmd) · [Example Configuration](#example-configuration) · [Automation Example](#automation-example) |
+| Homepages & Automation | `index.md` homepages, directory indexes, full config example, screenshot automation | [Homepage with index.md](#homepage-with-index-md) · [Example Configuration](#example-configuration) · [Automation Example](#automation-example) |
 
 :::
 
@@ -385,7 +385,7 @@ For feeds, visitors see subscription options:
 
 ## Copying Posts for Chat and Notes
 
-Post pages also expose a `Copy this post` control near the top of the article. It is designed for the common workflow of dropping a post into Slack, Teams, notes apps, or a code editor without manually selecting the page. Set `components.post_copy.enabled = false` to hide the menu without disabling the post-format files (see [Configuration](/docs/guides/configuration/#share-component-markata-gocomponentsshare)).
+Post pages also expose a `Copy this post` control near the top of the article. It is designed for the common workflow of dropping a post into Slack, Teams, notes apps, or a code editor without manually selecting the page. Set `components.post_copy.enabled = false` to hide the menu without disabling the post-format files (see [Configuration](/docs/guides/configuration/#share-component-markata-go-components-share)).
 
 Available copy modes:
 
@@ -640,6 +640,6 @@ Homepage Markdown and text are served from `/index.md` and `/index.txt`. Older b
 
 ## See Also
 
-- [Configuration Guide](./configuration.md) - Full configuration reference
-- [Templates Guide](./templates.md) - Customizing templates including og.html
-- [Deployment Guide](./deployment.md) - Deploying your generated site
+- [Configuration Guide](/docs/guides/configuration/) - Full configuration reference
+- [Templates Guide](/docs/guides/templates/) - Customizing templates including og.html
+- [Deployment Guide](/docs/guides/deployment-guide/) - Deploying your generated site

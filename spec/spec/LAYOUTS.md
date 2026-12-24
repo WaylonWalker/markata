@@ -29,6 +29,22 @@ post sets `has_kubernetes_lab`, the content container is the one scope root,
 and the head loads the lab stylesheet and module. A layout that overrides the
 `meta` block MUST keep the base title and description.
 
+Every layout template that renders a post body MUST also load the same
+body-dependent component scripts as `post.html`. Each template tree keeps these
+rules in one shared partial, `partials/content-assets.html`, which `post.html`,
+every `layouts/*.html` template, and `home.html` include in their `meta` block,
+so the layouts cannot drift apart. The partial loads:
+
+| Asset | Condition |
+| --- | --- |
+| Kubernetes lab stylesheet and module | `has_kubernetes_lab` is set and the body contains a `<markata-k8s-` element |
+| `js/sortable-tables.js` (sorting, and the `md-table` search box) | the body contains a `<table>` with a `<thead>`, or the post is private (decrypted content can contain tables) |
+| `js/md-3d-model.js` (the "Load interactive 3D view" button) | the body contains `data-markata-model` or `data-markata-stl-model` |
+
+Scripts whose need is detected by `render_markdown` (such as `md-tabs.js`,
+`roads.js`, `code-chrome.js`, and `markdown-checklists.js`) load from
+`base.html`, so every layout gets them without a layout-specific include.
+
 Markdown tables that are direct children of `.post-content` break out to the
 viewport width (at most 1200px) when nothing shares the row. Above 1024px,
 when a layout sidebar or TOC shares the row, tables MUST stay inside the

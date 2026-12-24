@@ -321,5 +321,5 @@ jobs:
 ## Next Steps
 
 - [Custom Domain Setup](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site) - GitHub's official docs
-- [Configuration Guide](../configuration/) - Customize your markata-go site
-- [Themes Guide](../themes/) - Change your site's appearance
+- [Configuration Guide](/docs/guides/configuration/) - Customize your markata-go site
+- [Themes Guide](/docs/guides/themes/) - Change your site's appearance

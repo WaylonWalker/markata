@@ -84,7 +84,7 @@ samples to account for shared-host noise. A persistent miss count is not
 automatically a bug or evidence of corruption. Reconcile `classified =
 restored + render_required` and `render_required = render_succeeded +
 render_failed + serve_deferred` before attributing time to cache selection.
-See [Content Diagnostics](content-diagnostics.md#template-cache-decisions) for
+See [Content Diagnostics](/docs/guides/content-diagnostics/#template-cache-decisions) for
 the complete precedence and reconciliation rules. This phase measures template
 cache decisions only, not publish I/O, and does not change rendered HTML.
 
@@ -570,7 +570,7 @@ file identity. This helps only when a page is processed again but its output is
 identical; ordinary warm cache hits already skip publication. The comparison
 cost is not included in `write_duration_ns`, so use publish-stage wall time and
 CSS purge's `mode` and `bytes_hashed` fields to measure its effect. See
-[Publish I/O diagnostics](content-diagnostics.md#publish-io-diagnostics) for
+[Publish I/O diagnostics](/docs/guides/content-diagnostics/#publish-i-o-diagnostics) for
 counter definitions.
 
 #### Concurrency
@@ -689,7 +689,7 @@ span instrumentation may report an empty span list.
 Use fixed operation names and safe attributes. Credential-bearing attribute
 keys are dropped, and error text is discarded, but values under other keys are
 not automatically redacted. Avoid query strings, sensitive paths, and secrets.
-See the [lifecycle specification](../../spec/spec/LIFECYCLE.md) for the API
+See the [lifecycle specification](https://github.com/WaylonWalker/markata/blob/main/spec/spec/LIFECYCLE.md) for the API
 contract and limits.
 
 ## OTLP configuration foundation

@@ -26,7 +26,7 @@ Explore how **CronJobs schedule work** independently of Job completion—observi
 
 A CronJob decides **when to start work**. A Job decides whether that work
 finished. These scenes use a **Markata teaching model**, not native Kubernetes
-CronJobs. The Jobs reuse the [finite Job model](kubernetes-job-lab.md);
+CronJobs. The Jobs reuse the [finite Job model](/docs/guides/kubernetes-job-lab/);
 their Pods and exit codes come from the simulated engine.
 All three questions share one article scope with room for **two live engines**.
 A completed Job still occupies its engine slot. If Start reports that two
@@ -128,5 +128,5 @@ unchanged. Too many tiny steps or repeated events explicitly close the
 generation; Reset is the only way to begin again. No arbitrary template,
 image, command, namespace or authored seed is accepted. For ordinary
 Kubernetes use, write a real `batch/v1` CronJob separately; this lesson never
-submits one. See [Teaching models](kubernetes-teaching-models.md) for provenance
+submits one. See [Teaching models](/docs/guides/kubernetes-teaching-models/) for provenance
 and safety limits.

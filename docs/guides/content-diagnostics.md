@@ -22,7 +22,7 @@ Inspect the sanitized build diagnostics artifact (`<output_dir>/.markata/diagnos
 | Section | What it covers | Jump to |
 |---|---|---|
 | Inspecting & Schema | Reading the artifact, stable fields, reason codes | [Inspect the artifact](#inspect-the-artifact) · [Stable fields and reason codes](#stable-fields-and-reason-codes) |
-| Build & Cache Decisions | Template cache decisions, publish I/O diagnostics | [Template cache decisions](#template-cache-decisions) · [Publish I/O diagnostics](#publish-io-diagnostics) |
+| Build & Cache Decisions | Template cache decisions, publish I/O diagnostics | [Template cache decisions](#template-cache-decisions) · [Publish I/O diagnostics](#publish-i-o-diagnostics) |
 | Privacy & Encryption | Unchanged private posts, encryption changes, privacy behavior | [Unchanged private posts and encryption changes](#unchanged-private-posts-and-encryption-changes) · [Privacy and publication behavior](#privacy-and-publication-behavior) |
 
 :::

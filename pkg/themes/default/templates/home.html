@@ -9,6 +9,7 @@
 
 {% block meta %}
 {{ block.Super() }}
+{% include "partials/content-assets.html" %}
 <link rel="canonical" href="{{ config.url }}/">
 <meta property="og:site_name" content="{{ config.title }}">
 <meta property="og:title" content="{{ config.title }}">

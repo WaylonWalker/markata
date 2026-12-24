@@ -364,7 +364,7 @@ Use `human_date` for visible HTML dates so cards, post bylines, archive views, a
 | `escape` | `{{ text\|escape }}` | HTML escape (default behavior) |
 | `plaintext` | `{{ html\|plaintext }}` | Convert HTML to clean plain text (entities decoded, tags stripped, links as footnotes) |
 | `summary` | `{{ post.content\|summary:300 }}` | One-line, HTML-escaped excerpt for cards: drops code blocks, tables, figures and scripts, strips tags, collapses whitespace, truncates with `…` (default 300 chars). Safe to embed in Markdown via `render_feed` because it never contains blank lines or raw HTML |
-| `pin_preview` | `{% with post\|pin_preview as preview %}{{ preview.image }} / {{ preview.commentary }}{% endwith %}` | Cover image and authored commentary from existing post fields and rendered embeds. Makes no metadata requests; see [Pins](./pins.md) for selection rules. |
+| `pin_preview` | `{% with post\|pin_preview as preview %}{{ preview.image }} / {{ preview.commentary }}{% endwith %}` | Cover image and authored commentary from existing post fields and rendered embeds. Makes no metadata requests; see [Pins](/docs/guides/pins/) for selection rules. |
 | `linebreaks` | `{{ text\|linebreaks }}` | Convert newlines to `<p>` and `<br>` |
 | `linebreaksbr` | `{{ text\|linebreaksbr }}` | Convert newlines to `<br>` |
 
@@ -463,6 +463,24 @@ Include parent block content with `{{ block.Super() }}` (capital `S` with parent
 <script src="/js/post.js"></script>
 {% endblock %}
 ```
+
+### Keep interactive components working in custom layouts
+
+A custom page or layout template that renders `{{ body }}` should include the
+shared content-assets partial in its `meta` block:
+
+```html
+{% block meta %}
+{{ block.Super() }}
+{% include "partials/content-assets.html" %}
+{% endblock %}
+```
+
+The partial adds each script only when the page body needs it: table sorting
+and the `md-table` search box, the "Load interactive 3D view" button for STL
+models, and Kubernetes lab assets. Every built-in layout (`post.html`, `docs`,
+`blog`, `landing`, and `bare`) uses it. Checklists, tabs, roads, and code
+controls load from `base.html`, so they work in any template that extends it.
 
 ---
 
@@ -613,7 +631,7 @@ Feed templates render lists/archives of posts. They receive `feed`, `page`, and 
 
 For unsaved drafts in the Go editor, you can add
 `templates/editor/<resolved-html-template>` as a metadata fragment above the
-Markdown body. See [Template-aware draft preview](./editor-template-preview.md)
+Markdown body. See [Template-aware draft preview](/docs/guides/editor-template-preview/)
 for context, safety limits, and fallback rules.
 
 Override the default template for specific posts using the `template` frontmatter field.
@@ -1278,7 +1296,7 @@ Duplicate URLs reuse the same reference number. When link text is the same as th
 
 Configure `templates_dir`, theme overrides, and feed template bindings.
 
-[[configuration-guide|Configuration Guide]] · [[feeds-guide|Feeds Guide]]
+[[docs/guides/configuration|Configuration Guide]] · [[docs/guides/feeds|Feeds Guide]]
 
 ::::
 
@@ -1288,7 +1306,7 @@ Configure `templates_dir`, theme overrides, and feed template bindings.
 
 Pair templates with color palettes and explore the full pongo2 syntax reference.
 
-[[themes-and-styling|Themes Guide]] · [pongo2 Documentation](https://github.com/flosch/pongo2)
+[[docs/guides/themes|Themes Guide]] · [pongo2 Documentation](https://github.com/flosch/pongo2)
 
 ::::
 

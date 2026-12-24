@@ -31,6 +31,7 @@ func TestDefaultTemplates_ContainsExpectedFiles(t *testing.T) {
 		"feed.html",
 		"layouts/docs.html",
 		"layouts/landing.html",
+		"layouts/bare.html",
 		"card.html",
 		"reader.html",
 	}

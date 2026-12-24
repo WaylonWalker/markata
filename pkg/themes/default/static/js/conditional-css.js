@@ -29,7 +29,9 @@
   var conditionalJS = {
     'feed-sparklines-v2': '.feed-sparkline-wrap, .feed-header-sparkline',
     'code-chrome': '.post-content pre > code, .post-content .chroma pre, .post-content .highlight pre',
-    'markdown-checklists': '.post-content .md-checklist li.task-list-item > input[type="checkbox"]',
+    // Goldmark renders task items as a plain <li> whose first child is the
+    // checkbox; it emits no task-list-item class.
+    'markdown-checklists': '.post-content .md-checklist li > input[type="checkbox"]',
     'roads': '.road, [data-road]'
   };
 

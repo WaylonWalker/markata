@@ -61,7 +61,7 @@ no_sandbox = true
 ```
 
 The builder image includes Chromium. For custom images, see
-[Chromium in Containers](../configuration.md#chromium-in-containers-docker-distrobox-podman)
+[Chromium in Containers](/docs/guides/configuration/#chromium-in-containers-docker-distrobox-podman)
 in the configuration guide for installation options including the lightweight
 `chrome-headless-shell` binary that requires no root access.
 
@@ -696,6 +696,6 @@ trivy image my-site:latest
 
 ## Next Steps
 
-- [Self-Hosting Guide](../self-hosting/) - More self-hosting options
-- [Configuration Guide](../configuration/) - Customize your markata-go site
-- [Themes Guide](../themes/) - Change your site's appearance
+- [Self-Hosting Guide](/docs/guides/self-hosting/) - More self-hosting options
+- [Configuration Guide](/docs/guides/configuration/) - Customize your markata-go site
+- [Themes Guide](/docs/guides/themes/) - Change your site's appearance

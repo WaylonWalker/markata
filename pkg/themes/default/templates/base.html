@@ -67,6 +67,10 @@
   {% if needs_md_tabs %}
   <script src="{{ 'js/md-tabs.js' | theme_asset_hashed }}" defer></script>
   {% endif %}
+  {# Checklists stay readable as disabled checkboxes; enhance only md-checklist pages. #}
+  {% if needs_md_checklists %}
+  <script src="{{ 'js/markdown-checklists.js' | theme_asset_hashed }}" defer></script>
+  {% endif %}
 
   <!-- Conditional CSS: only loaded when page content requires it -->
   {% if needs_admonitions_css %}

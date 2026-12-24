@@ -1,0 +1,15 @@
+{# Body-dependent component assets for every template that renders a post body. #}
+{# post.html, each layouts/*.html template and home.html include this partial in #}
+{# their meta block, so their component support cannot drift apart #}
+{# (spec/spec/LAYOUTS.md). Private posts decrypt in the browser and can reveal #}
+{# tables, so they always load the table enhancer. #}
+{% if post.Extra.has_kubernetes_lab and body and '<markata-k8s-' in body %}
+<link rel="stylesheet" href="/assets/kubernetes-lab/article.css">
+<script type="module" src="/assets/kubernetes-lab/article.mjs"></script>
+{% endif %}
+{% if post.private or (body and '<table' in body and '<thead' in body) %}
+<script src="{{ 'js/sortable-tables.js'|theme_asset_hashed }}" defer></script>
+{% endif %}
+{% if body and ('data-markata-model' in body or 'data-markata-stl-model' in body) %}
+<script src="{{ 'js/md-3d-model.js'|theme_asset_hashed }}" defer></script>
+{% endif %}

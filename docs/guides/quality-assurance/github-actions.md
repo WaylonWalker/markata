@@ -767,6 +767,6 @@ Add status badges to your README:
 
 ## See Also
 
-- [Pre-commit Hooks](pre-commit-hooks/) - Local quality checks
-- [GitLab CI](gitlab-ci/) - GitLab CI/CD configuration
-- [Troubleshooting](troubleshooting/) - Common issues and solutions
+- [Pre-commit Hooks](/docs/guides/quality-assurance/pre-commit-hooks/) - Local quality checks
+- [GitLab CI](/docs/guides/quality-assurance/gitlab-ci/) - GitLab CI/CD configuration
+- [Troubleshooting](/qa-troubleshooting/) - Common issues and solutions

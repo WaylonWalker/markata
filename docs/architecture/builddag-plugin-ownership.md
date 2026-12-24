@@ -163,7 +163,7 @@ The first fan-out PRs should stay **serial** even after the graph contains item-
 
 ## Compiled graph core contract
 
-The [core specification](../../spec/spec/BUILD_DAG.md) defines the snapshot and
+The [core specification](https://github.com/WaylonWalker/markata/blob/main/spec/spec/BUILD_DAG.md) defines the snapshot and
 diagnostic guarantees supporting this inventory (#1451, #1454):
 
 - `Compile` snapshots artifact/resource slices and external inputs.

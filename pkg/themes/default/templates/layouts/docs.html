@@ -7,10 +7,7 @@
 
 {% block meta %}
 {{ block.Super() }}
-{% if post.Extra.has_kubernetes_lab and body and '<markata-k8s-' in body %}
-<link rel="stylesheet" href="/assets/kubernetes-lab/article.css">
-<script type="module" src="/assets/kubernetes-lab/article.mjs"></script>
-{% endif %}
+{% include "partials/content-assets.html" %}
 {% endblock %}
 
 {% block header %}

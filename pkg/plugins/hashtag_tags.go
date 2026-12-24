@@ -174,90 +174,103 @@ func formatReadingTime(minutes int) string {
 	return fmt.Sprintf("%d minutes", minutes)
 }
 
-// hashtagRegex matches #tag patterns that are not inside code blocks.
-// Pattern: matches #word or #word-with-dashes, surrounded by non-word characters or at string boundaries.
-var hashtagRegex = regexp.MustCompile(`(?:^|[^\w#])#([a-zA-Z0-9](?:[a-zA-Z0-9_-]*[a-zA-Z0-9])?)`)
+// hashtagRegex matches a #tag that starts the text or follows a character
+// that cannot belong to a word, a URL path or an HTML entity. Excluding "/"
+// keeps fragments such as /docs/guide/#installation intact; excluding "&"
+// keeps numeric entities such as &#39; intact.
+var hashtagRegex = regexp.MustCompile(`(?:^|[^\w#&/])#([a-zA-Z0-9](?:[a-zA-Z0-9_-]*[a-zA-Z0-9])?)`)
 
-// hashtagCodeBlockRegex matches fenced code blocks (``` or ~~~).
-var hashtagCodeBlockRegex = regexp.MustCompile("(?:```|~~~)[\\s\\S]*?(?:```|~~~)")
+// hashtagProtectedRegex matches inline Markdown and HTML regions whose "#"
+// characters are not hashtags: HTML comments, raw HTML elements whose content
+// is code or already a link, HTML tags with their attributes (and autolinks),
+// wikilinks, inline links and images (text, destination and title), reference
+// links, reference definitions, raw URLs and attribute blocks.
+var hashtagProtectedRegex = regexp.MustCompile(strings.Join([]string{
+	`<!--[\s\S]*?-->`,
+	`(?i:<a\b[^>]*>[\s\S]*?</a\s*>)`,
+	`(?i:<code\b[^>]*>[\s\S]*?</code\s*>)`,
+	`(?i:<pre\b[^>]*>[\s\S]*?</pre\s*>)`,
+	`(?i:<script\b[^>]*>[\s\S]*?</script\s*>)`,
+	`(?i:<style\b[^>]*>[\s\S]*?</style\s*>)`,
+	`(?i:<textarea\b[^>]*>[\s\S]*?</textarea\s*>)`,
+	`</?[A-Za-z][^<>]*>`,
+	`\[\[[^\]\n]*\]\]`,
+	`!?\[(?:[^\[\]]|\[[^\[\]]*\])*\]\((?:<[^>\n]*>|(?:[^()\s]|\([^()\s]*\))*)(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)`,
+	`!?\[(?:[^\[\]]|\[[^\[\]]*\])*\]\[[^\]\n]*\]`,
+	`(?m:^[ \t]{0,3}\[[^\]\n]+\]:[^\n]*)`,
+	`(?:[a-zA-Z][a-zA-Z0-9+.-]*://|www\.)[^\s<>]+`,
+	`\{[^{}\n]*\}`,
+}, "|"))
 
-// processHashtagsInContent processes hashtag references in post content.
-// Skips processing inside code blocks.
+// processHashtagsInContent links standalone hashtags in post content.
+// Hashtags inside fenced code blocks, code spans, links, URLs, HTML and
+// attribute blocks are left unchanged (see spec/spec/DEFAULT_PLUGINS.md).
 func (p *HashtagTagsPlugin) processHashtagsInContent(content string, tagStats map[string]*TagStats) string {
-	// Split content by fenced code blocks to avoid transforming hashtags inside them
-	codeBlocks := hashtagCodeBlockRegex.FindAllStringIndex(content, -1)
-
-	if len(codeBlocks) == 0 {
-		return p.processHashtagsInText(content, tagStats)
+	if !strings.Contains(content, "#") {
+		return content
 	}
+	protected := hashtagProtectedSpans(content)
 
-	// Process content in segments, skipping code blocks
 	var result strings.Builder
 	lastEnd := 0
-
-	for _, block := range codeBlocks {
-		start, end := block[0], block[1]
-
-		// Process text before this code block
-		if start > lastEnd {
-			processed := p.processHashtagsInText(content[lastEnd:start], tagStats)
-			result.WriteString(processed)
+	for _, match := range hashtagRegex.FindAllStringSubmatchIndex(content, -1) {
+		// match[2]:match[3] is the tag name; the "#" sits just before it.
+		hashPos, tagStart, tagEnd := match[2]-1, match[2], match[3]
+		if markdownInSpans(protected, hashPos) {
+			continue
 		}
-
-		// Keep code block unchanged
-		result.WriteString(content[start:end])
-		lastEnd = end
+		link, ok := p.hashtagLink(content[tagStart:tagEnd], tagStats)
+		if !ok {
+			continue
+		}
+		result.WriteString(content[lastEnd:hashPos])
+		result.WriteString(link)
+		lastEnd = tagEnd
 	}
-
-	// Process any remaining text after the last code block
-	if lastEnd < len(content) {
-		processed := p.processHashtagsInText(content[lastEnd:], tagStats)
-		result.WriteString(processed)
+	if lastEnd == 0 {
+		return content
 	}
-
+	result.WriteString(content[lastEnd:])
 	return result.String()
 }
 
-// processHashtagsInText processes hashtags in a text segment (not inside code blocks).
+// processHashtagsInText links standalone hashtags in a text segment. It
+// applies the same protected regions as processHashtagsInContent.
 func (p *HashtagTagsPlugin) processHashtagsInText(text string, tagStats map[string]*TagStats) string {
-	return hashtagRegex.ReplaceAllStringFunc(text, func(match string) string {
-		// Extract the tag from the match
-		groups := hashtagRegex.FindStringSubmatch(match)
-		if len(groups) < 2 {
-			return match
+	return p.processHashtagsInContent(text, tagStats)
+}
+
+// hashtagLink returns the HTML link for a known tag.
+func (p *HashtagTagsPlugin) hashtagLink(tag string, tagStats map[string]*TagStats) (string, bool) {
+	stat, found := tagStats[tag]
+	if !found {
+		return "", false
+	}
+	dataAttrs := fmt.Sprintf(` data-tag=%q data-count=%d data-reading-time=%d data-reading-time-text=%q`,
+		html.EscapeString(tag),
+		stat.Count,
+		stat.ReadingTime,
+		html.EscapeString(stat.ReadingTimeText),
+	)
+	return fmt.Sprintf(`<a href="/tags/%s/" class=%q%s>#%s</a>`,
+		html.EscapeString(stat.Slug),
+		p.cssClass,
+		dataAttrs,
+		html.EscapeString(tag),
+	), true
+}
+
+// hashtagProtectedSpans returns byte ranges of content where a "#" is
+// never a hashtag: code (see markdownCodeRegions) and the inline regions of
+// hashtagProtectedRegex outside fenced code. Ranges may overlap.
+func hashtagProtectedSpans(content string) []markdownSpan {
+	spans := markdownCodeRegions(content)
+	for _, loc := range hashtagProtectedRegex.FindAllStringIndex(content, -1) {
+		if !markdownInSpans(spans, loc[0]) {
+			spans = append(spans, markdownSpan{loc[0], loc[1]})
 		}
-
-		tag := groups[1]
-		stat, found := tagStats[tag]
-		if !found {
-			return match
-		}
-
-		// Determine the prefix from the match (space, newline, etc.)
-		hashPos := strings.Index(match, "#")
-		prefix := ""
-		if hashPos > 0 {
-			prefix = match[:hashPos]
-		}
-
-		// Build data attributes
-		dataAttrs := fmt.Sprintf(` data-tag=%q data-count=%d data-reading-time=%d data-reading-time-text=%q`,
-			html.EscapeString(tag),
-			stat.Count,
-			stat.ReadingTime,
-			html.EscapeString(stat.ReadingTimeText),
-		)
-
-		// Build the HTML link
-		link := fmt.Sprintf(`<a href="/tags/%s/" class=%q%s>#%s</a>`,
-			html.EscapeString(stat.Slug),
-			p.cssClass,
-			dataAttrs,
-			html.EscapeString(tag),
-		)
-
-		return prefix + link
-	})
+	}
+	return spans
 }
 
 // Ensure HashtagTagsPlugin implements the required interfaces.

@@ -1075,6 +1075,6 @@ package plugins
 
 ## See Also
 
-- [Lifecycle Stages Specification](../../spec/spec/LIFECYCLE.md) - Detailed stage documentation
-- [Plugin Specification](../../spec/spec/PLUGINS.md) - Full plugin development specification
-- [Built-in Plugins](../plugins/) - Documentation for built-in plugins
+- [Lifecycle Stages Specification](https://github.com/WaylonWalker/markata/blob/main/spec/spec/LIFECYCLE.md) - Detailed stage documentation
+- [Plugin Specification](https://github.com/WaylonWalker/markata/blob/main/spec/spec/PLUGINS.md) - Full plugin development specification
+- [Built-in Plugins](/docs/reference/plugins/) - Documentation for built-in plugins

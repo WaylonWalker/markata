@@ -275,6 +275,23 @@ nesting cases and is checked by `TestNestedContainersFixture`.
 
 A `md-table` container with one direct simple table (one body, rectangular cells) opts in to client-side case-insensitive substring search across all cells or a selected column. It MUST preserve the source table, sorting, authored hidden rows, and complete no-JS/print output. Controls MUST be keyboard accessible, report the visible row count, and initialize idempotently during partial navigation and preview updates. Unsupported shapes remain readable ordinary tables. Search MUST NOT execute code, persist reader input, or make network requests.
 
+## Interactive checklists
+
+A `md-checklist` container wraps ordinary GFM task lists. Goldmark renders each
+task as a plain `<li>` whose first child is a disabled
+`<input type="checkbox">`; there is no `task-list-item` class. Without
+JavaScript the checkboxes MUST stay disabled and readable.
+
+Detection MUST match this rendered markup, not a class the renderer does not
+emit. `render_markdown` sets `needs_md_checklists` when the article HTML has an
+element whose `class` contains the `md-checklist` token, and `base.html` then
+loads `js/markdown-checklists.js` in every layout. After a view-transition
+body swap, `conditional-css.js` MUST detect `.post-content .md-checklist li >
+input[type="checkbox"]` and load the script, or re-run
+`window.markataInitChecklists` when it is already loaded. The enhancer enables
+only checkboxes inside `md-checklist` containers. Running it again MUST NOT
+bind a second change handler.
+
 ## Recorded terminal transcripts
 
 An `md-terminal` container MUST render a static summary with an escaped `data-label` or the default "Terminal transcript". When explicitly present and valid, `data-exit-code` (unsigned 8-bit decimal) and `data-duration-ms` (unsigned 32-bit decimal) MUST display canonical numeric text. Missing/invalid values MUST be omitted. The original Markdown body and code fences MUST remain unchanged, readable without JavaScript, and independently copyable. This is authored evidence, not verified execution; rendering MUST NOT execute commands or invoke a shell.

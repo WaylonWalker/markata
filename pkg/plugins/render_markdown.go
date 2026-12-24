@@ -1136,6 +1136,13 @@ func (p *RenderMarkdownPlugin) detectCSSRequirements(post *models.Post) {
 	// Store the boolean directly to avoid a branch in this shared detector.
 	post.Extra["needs_md_tabs"] = strings.Contains(post.ArticleHTML, "data-md-tabs")
 
+	// Interactive checklists: base.html loads markdown-checklists.js only for
+	// pages with an md-checklist container. Goldmark renders the tasks as plain
+	// <li><input type="checkbox"> items, so detect the container class rather
+	// than a task-list-item class the renderer never emits.
+	post.Extra["needs_md_checklists"] = strings.Contains(post.ArticleHTML, "md-checklist") &&
+		checklistMarkupPattern.MatchString(post.ArticleHTML)
+
 	// Detect admonitions - check for admonition class
 	if strings.Contains(post.ArticleHTML, `class="admonition`) {
 		post.Extra["needs_admonitions_css"] = true
@@ -1185,6 +1192,9 @@ func (p *RenderMarkdownPlugin) detectCSSRequirements(post *models.Post) {
 
 // roadMarkupPattern matches a "road" class token or a data-road attribute.
 var roadMarkupPattern = regexp.MustCompile(`class="(?:[^"]*\s)?road(?:\s[^"]*)?"|\sdata-road[\s=>]`)
+
+// checklistMarkupPattern matches an "md-checklist" class token.
+var checklistMarkupPattern = regexp.MustCompile(`class="(?:[^"]*\s)?md-checklist(?:\s[^"]*)?"`)
 
 // Ensure RenderMarkdownPlugin implements the required interfaces.
 var (
