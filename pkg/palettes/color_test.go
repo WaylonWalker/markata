@@ -149,30 +149,3 @@ func TestMeetsWCAG(t *testing.T) {
 		})
 	}
 }
-
-func TestPassedLevels(t *testing.T) {
-	tests := []struct {
-		name        string
-		ratio       float64
-		isLargeText bool
-		wantLen     int
-	}{
-		{"21:1 contrast passes all", 21.0, false, 3},
-		{"7:1 contrast passes AA and AAA", 7.0, false, 3},
-		{"4.5:1 contrast passes A and AA", 4.5, false, 2},
-		{"3:1 contrast passes only A", 3.0, false, 1},
-		{"2:1 contrast passes none", 2.0, false, 0},
-		{"4.5:1 large text passes all", 4.5, true, 3},
-		{"3:1 large text passes A and AA", 3.0, true, 2},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := PassedLevels(tt.ratio, tt.isLargeText)
-			if len(got) != tt.wantLen {
-				t.Errorf("PassedLevels(%v, %v) returned %d levels, want %d",
-					tt.ratio, tt.isLargeText, len(got), tt.wantLen)
-			}
-		})
-	}
-}

@@ -252,38 +252,3 @@ func migrateNoneComparisons(expr string) (result string, changes []string) {
 
 	return result, changes
 }
-
-// AnalyzeFilter analyzes a filter expression and returns potential issues.
-func AnalyzeFilter(expr string) []Warning {
-	var warnings []Warning
-
-	// Check for Python-specific patterns that might cause issues
-	if strings.Contains(expr, "lambda") {
-		warnings = append(warnings, Warning{
-			Category:   "filter",
-			Message:    "Lambda expressions are not supported",
-			Path:       expr,
-			Suggestion: "Rewrite the filter without lambda expressions",
-		})
-	}
-
-	if strings.Contains(expr, ".lower()") || strings.Contains(expr, ".upper()") {
-		warnings = append(warnings, Warning{
-			Category:   "filter",
-			Message:    "String methods like .lower()/.upper() are not supported",
-			Path:       expr,
-			Suggestion: "Use case-insensitive comparisons or pre-process data",
-		})
-	}
-
-	if strings.Contains(expr, "len(") {
-		warnings = append(warnings, Warning{
-			Category:   "filter",
-			Message:    "len() function is not supported",
-			Path:       expr,
-			Suggestion: "Use a dedicated field for length if needed",
-		})
-	}
-
-	return warnings
-}

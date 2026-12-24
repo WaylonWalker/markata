@@ -216,28 +216,6 @@ func (r *MigrationResult) writeNextSteps(sb *strings.Builder) {
 	sb.WriteString("\n")
 }
 
-// ShortReport generates a concise migration summary.
-func (r *MigrationResult) ShortReport() string {
-	var sb strings.Builder
-
-	sb.WriteString("Migration Analysis:\n")
-	sb.WriteString(fmt.Sprintf("  Config changes:    %d\n", len(r.Changes)))
-	sb.WriteString(fmt.Sprintf("  Filter migrations: %d\n", len(r.FilterMigrations)))
-	sb.WriteString(fmt.Sprintf("  Warnings:          %d\n", len(r.Warnings)))
-	sb.WriteString(fmt.Sprintf("  Errors:            %d\n", len(r.Errors)))
-
-	switch {
-	case r.HasErrors():
-		sb.WriteString("\nPlease resolve errors before migrating.\n")
-	case r.HasWarnings():
-		sb.WriteString("\nReady to migrate (review warnings).\n")
-	default:
-		sb.WriteString("\nReady to migrate!\n")
-	}
-
-	return sb.String()
-}
-
 // JSONReport returns a JSON-friendly structure for programmatic use.
 func (r *MigrationResult) JSONReport() map[string]interface{} {
 	return map[string]interface{}{

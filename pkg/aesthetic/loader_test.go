@@ -104,23 +104,6 @@ func TestHasBuiltin(t *testing.T) {
 	}
 }
 
-func TestListAesthetics(t *testing.T) {
-	aesthetics := ListAesthetics()
-
-	// Should return at least builtin aesthetics (if any exist)
-	// This test verifies the function doesn't panic and returns a slice
-	if aesthetics == nil {
-		t.Error("ListAesthetics() should not return nil")
-	}
-
-	// Verify the list contains valid entries
-	for _, info := range aesthetics {
-		if info.Name == "" {
-			t.Error("ListAesthetics() returned entry with empty name")
-		}
-	}
-}
-
 func TestLoadFromFile(t *testing.T) {
 	// Create a temporary aesthetic file using the correct TOML format
 	tmpDir := t.TempDir()

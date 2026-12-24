@@ -16,7 +16,7 @@ function fixture(reducedMotion = false) {
     location: {href: 'https://example.test/post/'},
     matchMedia: () => ({matches: reducedMotion}),
   };
-  const document = {currentScript: null, addEventListener() {}};
+  const document = {currentScript: null, baseURI: window.location.href, addEventListener() {}};
   const context = {window, document, URL, performance: {now: () => 1000}};
   const instrumented = source.replace(/\}\)\(\);\s*$/, 'window.testAPI = {beginCameraView, advanceCameraView, updateViewCube};\n})();');
   assert.notEqual(instrumented, source);

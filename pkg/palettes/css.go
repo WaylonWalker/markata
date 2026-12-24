@@ -340,33 +340,3 @@ func (p *Palette) GenerateTailwind() string {
 
 	return buf.String()
 }
-
-// GenerateDarkModeCSS generates CSS with dark mode media query.
-// Uses lightPalette for default and darkPalette for prefers-color-scheme: dark.
-func GenerateDarkModeCSS(lightPalette, darkPalette *Palette) string {
-	var buf bytes.Buffer
-
-	format := DefaultCSSFormat()
-
-	// Light mode (default)
-	buf.WriteString("/* Light mode (default) */\n")
-	buf.WriteString(lightPalette.GenerateCSSWithFormat(format))
-	buf.WriteString("\n")
-
-	// Dark mode override
-	buf.WriteString("/* Dark mode */\n")
-	buf.WriteString("@media (prefers-color-scheme: dark) {\n")
-
-	// Generate dark mode CSS with indent
-	darkCSS := darkPalette.GenerateCSSWithFormat(format)
-	// Add extra indent to each line
-	lines := strings.Split(darkCSS, "\n")
-	for _, line := range lines {
-		if line != "" {
-			buf.WriteString("  " + line + "\n")
-		}
-	}
-	buf.WriteString("}\n")
-
-	return buf.String()
-}
