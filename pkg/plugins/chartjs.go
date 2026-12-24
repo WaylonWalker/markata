@@ -2,12 +2,13 @@
 package plugins
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html"
 	"regexp"
 	"strings"
-	"sync/atomic"
 
 	"github.com/WaylonWalker/markata/pkg/lifecycle"
 	"github.com/WaylonWalker/markata/pkg/models"
@@ -24,7 +25,6 @@ const (
 type ChartJSPlugin struct {
 	scriptCollector func(string) // standalone rendering collects generated scripts as assets
 	config          models.ChartJSConfig
-	idCounter       uint64
 }
 
 // NewChartJSPlugin creates a new ChartJSPlugin with default settings.
@@ -125,6 +125,7 @@ func (p *ChartJSPlugin) processPost(post *models.Post) error {
 
 	// Track if we found any chartjs blocks and collect initialization scripts
 	var initScripts []string
+	chartIndex := 0
 
 	// Replace chartjs code blocks with canvas elements
 	result := chartjsCodeBlockRegex.ReplaceAllStringFunc(post.ArticleHTML, func(match string) string {
@@ -168,8 +169,10 @@ func (p *ChartJSPlugin) processPost(post *models.Post) error {
 			return match
 		}
 
-		// Generate a unique ID for this chart.
-		chartID := fmt.Sprintf("chartjs-%d", atomic.AddUint64(&p.idCounter, 1))
+		// Derive the ID from the post and the chart's position in it so
+		// output does not depend on concurrent render order.
+		chartIndex++
+		chartID := postScopedElementID("chartjs", post, chartIndex)
 
 		// Render a real data table (or the configuration for unusual charts)
 		// so the data remains available with JavaScript disabled or offline.
@@ -231,6 +234,24 @@ func (p *ChartJSPlugin) processPost(post *models.Post) error {
 
 	post.ArticleHTML = result
 	return nil
+}
+
+// postScopedElementID returns a deterministic HTML id for the index-th
+// generated element of a kind within one post. A short hash of the post slug
+// (or path when the slug is empty) keeps IDs unique when several posts share a
+// page, such as feeds and archives that embed full content, and keeps them
+// valid CSS selectors whatever characters the slug contains. Standalone
+// renders have neither, so their source content is hashed instead.
+func postScopedElementID(prefix string, post *models.Post, index int) string {
+	key := post.Slug
+	if key == "" {
+		key = post.Path
+	}
+	if key == "" {
+		key = "content:" + post.Content
+	}
+	sum := sha256.Sum256([]byte(key))
+	return fmt.Sprintf("%s-%s-%d", prefix, hex.EncodeToString(sum[:5]), index)
 }
 
 // chartFigureOptions are authoring metadata, never Chart.js configuration.

@@ -221,6 +221,18 @@ spelling. For example, `output_dr` suggests `output_dir`, and
 the command; markata-go never changes the file for you. Custom plugin sections
 remain supported.
 
+A table outside the `markata-go` namespace is ignored. When its name matches a
+markata-go section or plugin, such as `[icons]`, `[seo]`, `[search]` or
+`[view_transitions]`, the build and `config validate` print a warning that
+suggests the prefixed form:
+
+```text
+config warning: icons: top-level [icons] table is ignored; markata-go reads it only as [markata-go.icons] (YAML/JSON: under the markata-go key)
+```
+
+Move the table under the namespace (`[markata-go.icons]`). Tables for other
+tools, such as `[tool.ruff]`, do not warn.
+
 `markata-go config get <key>` also suggests close key names. If the key is
 valid but absent from the file, use `markata-go config show` to see its resolved
 value, including defaults. For a theme choice with a fixed list of values,
@@ -385,8 +397,8 @@ patterns = ["pages/**/*.md", "posts/**/*.md"]
 [markata-go.markdown]
 extensions = ["tables"]
 
-[markata-go.feeds]
-# Feed-specific config
+[[markata-go.feeds]]
+slug = "blog"  # Feed-specific config
 ```
 
 ## Configuration Options Reference
@@ -494,7 +506,7 @@ Controls internal and external embed behavior, including oEmbed resolution and O
 | `providers.<name>.mode` | string | (unset) | Provider mode override (`card`, `rich`, `performance`, `hover`, `image_only`) |
 
 ```toml
-[embeds]
+[markata-go.embeds]
 enabled = true
 internal_card_class = "embed-card"
 external_card_class = "embed-card embed-card-external"
@@ -510,7 +522,7 @@ timeout = 10
 fallback_title = "External Link"
 show_image = true
 
-[embeds.providers]
+[markata-go.embeds.providers]
 youtube = { enabled = true, mode = "rich" }
 vimeo = { enabled = true }
 tiktok = { enabled = true }
@@ -2279,7 +2291,7 @@ Site-wide search is enabled by default using [Pagefind](https://pagefind.app/). 
 | `excerpt_length` | int | `200` | Characters for result excerpts |
 
 ```toml
-[search]
+[markata-go.search]
 enabled = true
 backend = "pagefind"        # or "bleve" for self-hosted API
 endpoint = "/api/search"    # API path (bleve only)
@@ -2289,13 +2301,13 @@ show_images = true
 excerpt_length = 200
 
 # Pagefind CLI options
-[search.pagefind]
+[markata-go.search.pagefind]
 bundle_dir = "_pagefind"    # Output directory for search index
 root_selector = "main"       # CSS selector for searchable content
 exclude_selectors = [".no-search", "nav", "footer"]  # Elements to exclude
 
 # Bleve search API options
-[search.bleve]
+[markata-go.search.bleve]
 fuzzy = false               # Default fuzzy matching
 limit = 20                  # Default result limit
 max_limit = 100             # Maximum allowed limit
@@ -2802,6 +2814,7 @@ flowchart LR
 
 **Objects:** Deep merge
 
+<!-- config-check: skip (shows two config files side by side) -->
 ```toml
 # User config:
 [markata-go.feed_defaults.formats]
@@ -2962,12 +2975,12 @@ contribution = "Technical review"
 Encryption protects private post content with AES-256-GCM client-side encryption. It is **enabled by default**.
 
 ```toml
-[encryption]
+[markata-go.encryption]
 enabled = true                             # default: true
 default_key = "default"                    # default: "default"
 decryption_hint = "DM me for access"       # optional hint shown to visitors
 
-[encryption.private_tags]
+[markata-go.encryption.private_tags]
 diary = "personal"                         # tag "diary" auto-encrypts with key "personal"
 draft-ideas = "default"                    # tag "draft-ideas" encrypts with default key
 ```

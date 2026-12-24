@@ -38,6 +38,19 @@ back to a browser); use `mode = "client"` or `mode = "chromium"` for diagrams
 that require the full Mermaid.js grammar. The Python API, CLI `render`, and
 site builder select `go` by default.
 
+In a site build, a diagram that fails to render counts as a content error in
+the build summary and names the file and line, for example
+`Content error: posts/flow.md:12 mermaid.render_error: Mermaid diagram could
+not be rendered: ...`. The page is still built, with the diagram source shown
+as a code block, so fix the diagram or switch that site to `client` mode.
+
+Quoted labels may contain brackets and parentheses, as in Mermaid.js:
+
+```mermaid
+flowchart LR
+    A["[[markata-go.feeds]]"] --> B("render(page)")
+```
+
 ## Customize in a site
 
 ```toml

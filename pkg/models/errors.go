@@ -27,12 +27,14 @@ func NewConfigValidationError(field string, value interface{}, message string) *
 
 // MermaidRenderError indicates an error rendering a Mermaid diagram.
 type MermaidRenderError struct {
-	Path       string
-	DiagramID  string
-	Mode       string
-	Message    string
-	Err        error
-	Suggestion string
+	Path      string
+	DiagramID string
+	// DiagramIndex is the 1-based position of the failing diagram in the post.
+	DiagramIndex int
+	Mode         string
+	Message      string
+	Err          error
+	Suggestion   string
 }
 
 func (e *MermaidRenderError) Error() string {

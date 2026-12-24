@@ -440,7 +440,7 @@ func (c *Cache) SetConfigHash(hash string) bool {
 	c.preservePostOwnershipLocked()
 	c.Posts = make(map[string]*PostCache)
 	c.Feeds = make(map[string]*FeedCache)
-	c.FeedsListingHash = ""
+	c.clearListingPageHashesLocked()
 	c.ImageLibraryHash = ""
 	c.TailwindManifestHash = ""
 	c.PagefindCorpusHash = ""
@@ -462,6 +462,7 @@ func (c *Cache) SetTemplatesHash(hash string) bool {
 	c.preservePostOwnershipLocked()
 	c.Posts = make(map[string]*PostCache)
 	c.Feeds = make(map[string]*FeedCache)
+	c.clearListingPageHashesLocked()
 	c.ImageLibraryHash = ""
 	c.TailwindManifestHash = ""
 	c.PagefindCorpusHash = ""
@@ -480,6 +481,7 @@ func (c *Cache) SetNavPreviewHash(hash string) bool {
 	c.preservePostOwnershipLocked()
 	c.Posts = make(map[string]*PostCache)
 	c.Feeds = make(map[string]*FeedCache)
+	c.clearListingPageHashesLocked()
 	c.dirty = true
 	return true
 }
@@ -497,7 +499,7 @@ func (c *Cache) SetFontpackHash(hash string) bool {
 	c.preservePostOwnershipLocked()
 	c.Posts = make(map[string]*PostCache)
 	c.Feeds = make(map[string]*FeedCache)
-	c.FeedsListingHash = ""
+	c.clearListingPageHashesLocked()
 	c.dirty = true
 	return true
 }
@@ -531,6 +533,15 @@ func (c *Cache) SetTemplatesFingerprint(hash string) bool {
 	return true
 }
 
+// clearListingPageHashesLocked forces the tags, garden and feeds index pages
+// to re-render. They share the base template and its hashed asset links with
+// every post, so any site-wide page invalidation applies to them too.
+func (c *Cache) clearListingPageHashesLocked() {
+	c.TagsListingHash = ""
+	c.GardenHash = ""
+	c.FeedsListingHash = ""
+}
+
 // SetAssetsHash updates the assets hash and invalidates if changed.
 // This ensures pages are rebuilt when JS/CSS files change so they reference new hashed filenames.
 func (c *Cache) SetAssetsHash(hash string) bool {
@@ -546,6 +557,7 @@ func (c *Cache) SetAssetsHash(hash string) bool {
 	c.preservePostOwnershipLocked()
 	c.Posts = make(map[string]*PostCache)
 	c.Feeds = make(map[string]*FeedCache)
+	c.clearListingPageHashesLocked()
 	c.ImageLibraryHash = ""
 	c.TailwindManifestHash = ""
 	c.PagefindCorpusHash = ""

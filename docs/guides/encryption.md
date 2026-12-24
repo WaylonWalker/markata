@@ -83,7 +83,7 @@ Encryption is **enabled by default** with `default_key = "default"`. You only ne
 ### Config File Options
 
 ```toml
-[encryption]
+[markata-go.encryption]
 enabled = true                           # default: true
 default_key = "default"                  # default: "default"
 enforce_strength = true                  # default: true
@@ -91,7 +91,7 @@ min_estimated_crack_time = "10y"        # default: "10y"
 min_password_length = 14                  # default: 14
 decryption_hint = "DM me for access"     # optional hint shown to visitors
 
-[encryption.private_tags]
+[markata-go.encryption.private_tags]
 diary = "personal"                       # tag "diary" encrypts with key "personal"
 draft-ideas = "default"                  # tag "draft-ideas" encrypts with key "default"
 ```
@@ -298,7 +298,7 @@ If multiple are set, `secret_key` takes priority, then `private_key`, then `encr
 Configure tags that automatically mark posts as private:
 
 ```toml
-[encryption.private_tags]
+[markata-go.encryption.private_tags]
 diary = "personal"
 journal = "personal"
 ```
@@ -308,7 +308,7 @@ Any post tagged `diary` or `journal` is automatically treated as private and enc
 The `private_tags` check matches against both the post's `tags` list and its `templateKey` (or `template`) frontmatter field. This is useful for content that uses `templateKey` as its primary categorization, such as gratitude journals or diary entries that may not have explicit tags.
 
 ```toml
-[encryption.private_tags]
+[markata-go.encryption.private_tags]
 gratitude = "default"    # Matches posts with tag "gratitude" OR templateKey "gratitude"
 ```
 
@@ -339,7 +339,7 @@ Posts with `draft: true` or `skip: true` are excluded from encryption checks. Th
 To disable encryption entirely:
 
 ```toml
-[encryption]
+[markata-go.encryption]
 enabled = false
 ```
 
@@ -350,11 +350,11 @@ When disabled, the encryption plugin does nothing. Private posts pass through un
 You can use different keys for different audiences:
 
 ```toml
-[encryption]
+[markata-go.encryption]
 default_key = "default"
 decryption_hint = "Contact me for the password"
 
-[encryption.private_tags]
+[markata-go.encryption.private_tags]
 diary = "personal"
 premium = "subscribers"
 ```
