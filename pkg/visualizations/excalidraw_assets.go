@@ -2,7 +2,6 @@ package visualizations
 
 import (
 	"crypto/sha256"
-	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -19,9 +18,6 @@ const (
 	// ExcalidrawSVGExportVersion identifies Markata's SVG export contract.
 	ExcalidrawSVGExportVersion = "excalidraw-" + ExcalidrawPackageVersion + "-static-svg-v2"
 )
-
-//go:embed excalidraw
-var excalidrawFiles embed.FS
 
 // ExcalidrawAssetFS returns the locally bundled browser assets used by the
 // editor and the static SVG renderer.

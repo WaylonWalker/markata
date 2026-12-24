@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -52,9 +51,6 @@ const (
 	workbenchLightMode          = "light"
 	workbenchDarkMode           = "dark"
 )
-
-//go:embed web
-var web embed.FS
 
 const maxSource = 200000
 

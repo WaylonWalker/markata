@@ -1,16 +1,12 @@
 package palettes
 
 import (
-	"embed"
 	"path"
 	"strings"
 	"sync"
 
 	"github.com/BurntSushi/toml"
 )
-
-//go:embed palettes/*.toml
-var builtinFS embed.FS
 
 // builtinPalettes holds the pre-loaded built-in palettes.
 var builtinPalettes map[string]*Palette
