@@ -19,7 +19,7 @@ func TestPublicationManifest_WarmAndRestoredModificationTime(t *testing.T) {
 	root := t.TempDir()
 	work, releases := filepath.Join(root, "work"), filepath.Join(root, "releases")
 	writeDeltaFile(t, work, "post.html", "before")
-	time.Sleep(1100 * time.Millisecond) // Metadata must precede manifest by a full timestamp tick.
+	time.Sleep(fileidentity.StabilityMargin + 100*time.Millisecond) // Metadata must precede the manifest by the stability margin.
 	first, stats, err := stageIncrementalWorkspace(work, releases, "first", "")
 	if err != nil || !stats.ManifestSaved {
 		t.Fatalf("prime: %+v %v", stats, err)
@@ -97,7 +97,8 @@ func TestPublicationManifest_InvalidCacheFallsBack(t *testing.T) {
 func TestPublicationManifest_TimestampUncertainty(t *testing.T) {
 	sum := sha256.Sum256([]byte("content"))
 	committed := time.Now()
-	identity := fileidentity.Identity{Inode: 1, Modified: committed.Add(-2 * time.Second).UnixNano(), Changed: committed.Add(-2 * time.Second).UnixNano()}
+	aged := committed.Add(-fileidentity.StabilityMargin - time.Second).UnixNano()
+	identity := fileidentity.Identity{Inode: 1, Modified: aged, Changed: aged}
 	record := publicationRecord{Source: identity, Digest: hex.EncodeToString(sum[:])}
 	if !cachedSourceDigest(record, identity, committed, committed) {
 		t.Fatal("old unchanged identity rejected")

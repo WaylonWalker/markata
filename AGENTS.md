@@ -622,20 +622,29 @@ This project has ~30+ hoisted regex patterns across 6 files (`blogroll.go`, `oem
 - **Per-item regex scanning**: Don't re-extract data with regex when you already have it. Use single-pass extraction (see `link_collector.go` `extractHrefsAndText()`).
 - **Allocations in hot loops**: Reuse buffers, pre-allocate slices to known capacity, use `sync.Pool` for temporary objects.
 
-### Current Warm Build Budget (~4s total)
+### Current Warm Build Budget (~10-12s wall, ~12-16 CPU-s)
+
+Measured 2026-12-24 on the benchmark site (3,983 posts, 22,013 HTML pages,
+`MARKATA_GO_ENCRYPTION_ENABLED=false`) with steady-state warm builds on a
+shared, loaded host. Wall times vary by 2x with host I/O load; compare
+interleaved A/B builds and CPU time, not single runs.
 
 | Plugin | Time | Notes |
 |--------|------|-------|
-| glob | ~600ms | Filesystem scanning, likely irreducible |
-| build_cache cleanup | ~400ms | Writing cache to disk |
-| js_minify | ~380ms | 66 JS files, already parallelized |
-| css_minify | ~330ms | 68 CSS files, already parallelized |
-| configure/build_cache | ~280ms | Loading cache from disk |
-| collect/auto_feeds | ~240ms | |
-| transform/mentions | ~185ms | 32s cold -- potential optimization target |
-| collect/feeds | ~150ms | |
-| collect/blogroll | ~140ms | |
-| render_markdown | ~120ms | Cached, only processes changed posts |
+| render/templates | ~0.3-2.1s | Restores ~530MB of cached full-page HTML; I/O bound |
+| cleanup/diagnostics_artifact | ~0.7-0.85s | Mostly the spec-required fsync of a ~228MB `diagnostics.json` |
+| css_purge | ~0.6-0.7s | Identity cache; loads a ~39MB per-file selector cache |
+| collect/auto_feeds | ~0.7s | |
+| js_minify | ~0.4-1.0s | Already parallelized |
+| cleanup/static_assets | ~0.5-0.6s | Final CSS link reconciliation |
+| css_minify | ~0.25-0.6s | Already parallelized |
+| transform/mentions | ~0.35s | |
+| configure/build_cache | ~0.22-0.27s | Loading cache from disk |
+| build_cache cleanup | ~0.22-0.27s | Writing cache to disk |
+| glob | ~0.15-0.18s | Filesystem scanning |
+| write/image_optimization | ~0.13-0.15s | Unchanged rendered pages skipped by hash |
+| render_markdown | ~0.1-0.2s | Cached, only processes changed posts |
+| page weight (after lifecycle) | ~0.3 CPU-s | Reuses per-page results; was ~29 CPU-s |
 | Everything else | <100ms each | Cached or fast |
 
 ### Dependencies Note

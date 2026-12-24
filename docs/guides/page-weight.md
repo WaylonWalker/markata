@@ -33,6 +33,13 @@ markata-go build --page-weight=false
 markata-go build --page-weight-html-kb=96
 ```
 
+Later builds only measure pages whose HTML changed. markata-go keeps each
+page's measurements in `.markata/page-weight-cache.gob` (beside your output
+directory, or in your `cache_dir`) and reuses them for unchanged pages. The
+report is the same as a full scan, and a changed budget flag applies to every
+page at once. `markata-go build --clean` removes the cache with the rest of
+`.markata/`.
+
 The default post warning is 160 KiB of uncompressed HTML; other page types get
 320 KiB. Embedded JSON over 32 KiB, inline JS over 24 KiB, and sidebar JSON
 over 16 KiB each produce additional warnings.
