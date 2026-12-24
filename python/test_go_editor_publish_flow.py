@@ -99,7 +99,9 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         clean_post.write_text("# Initial clean draft\n", encoding="utf-8")
         update_post = posts / "editor-update.md"
         update_post.write_text("# Before editor update\n", encoding="utf-8")
-        cls.git(cls.site, "add", "markata-go.toml", "posts/publish-flow.md", "posts/long-gutter.md", "posts/discard-flow.md", "posts/external-edit.md", "posts/autosave-clean.md", "posts/editor-update.md", "posts/quick-publish.md", "posts/sent-status.md", "posts/review-publish.md", "posts/sync-publish.md", "posts/conflict-publish.md", "posts/take-origin.md", "posts/unreadable-origin.md", "posts/recovery-review.md")
+        (posts / "autosave-retry.md").write_text("# Before retry\n", encoding="utf-8")
+        (posts / "autosave-resume.md").write_text("# Before resume\n", encoding="utf-8")
+        cls.git(cls.site, "add", "markata-go.toml", "posts/publish-flow.md", "posts/long-gutter.md", "posts/discard-flow.md", "posts/external-edit.md", "posts/autosave-clean.md", "posts/editor-update.md", "posts/autosave-retry.md", "posts/autosave-resume.md", "posts/quick-publish.md", "posts/sent-status.md", "posts/review-publish.md", "posts/sync-publish.md", "posts/conflict-publish.md", "posts/take-origin.md", "posts/unreadable-origin.md", "posts/recovery-review.md")
         cls.git(cls.site, "commit", "-m", "Fixture baseline")
         cls.git(cls.site, "push", "-u", "origin", "main")
 
@@ -307,6 +309,102 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
         self.assertEqual(post.read_text(encoding="utf-8"), "# Second autosave\n")
         self.assertEqual(errors, [])
+
+    def test_autosave_retries_after_transient_server_failure(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        failures = []
+
+        def flaky_save(route):
+            # The first save hits a restarting server; later ones go through.
+            if route.request.method == "PUT" and not failures:
+                failures.append(route.request.url)
+                route.fulfill(status=503, content_type="application/json",
+                              body=json.dumps({"error": "editor is restarting"}))
+            else:
+                route.continue_()
+
+        page.route("**/workspace/file?path=posts%2Fautosave-retry.md", flaky_save)
+        page.goto(self.url)
+        self.open_site_file(page, "posts/autosave-retry.md", errors)
+        post = self.site / "posts/autosave-retry.md"
+        self.edit_source(page, "# Saved after a retry\n")
+        expect(page.locator("#saved")).to_contain_text("Not saved to site yet", timeout=10000)
+        expect(page.locator("#saved")).to_contain_text("retrying")
+        expect(page.locator("#saved")).to_contain_text("draft kept on this device")
+        # No further keystroke: the retry alone must deliver the edit.
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=15000)
+        self.assertEqual(post.read_text(encoding="utf-8"), "# Saved after a retry\n")
+        self.assertEqual(len(failures), 1)
+        self.assertEqual(errors, [])
+
+    def test_reopening_resumes_a_draft_that_never_reached_the_site(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        target = "**/workspace/file?path=posts%2Fautosave-resume.md"
+
+        def offline_save(route):
+            if route.request.method == "PUT":
+                route.abort("internetdisconnected")
+            else:
+                route.continue_()
+
+        page.route(target, offline_save)
+        page.goto(self.url)
+        self.open_site_file(page, "posts/autosave-resume.md", errors)
+        post = self.site / "posts/autosave-resume.md"
+        draft = "# Written while offline\n"
+        self.edit_source(page, draft)
+        expect(page.locator("#saved")).to_contain_text(re.compile("Not saved to site yet|Site save failed"), timeout=10000)
+        self.assertEqual(post.read_text(encoding="utf-8"), "# Before resume\n")
+
+        # The tab is reloaded before any retry succeeds. Reopening the post
+        # must send the device draft without waiting for another keystroke.
+        page.unroute(target)
+        page.reload()
+        expect(page.locator("#active-file")).to_contain_text("posts/autosave-resume.md", timeout=10000)
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+        self.assertEqual(post.read_text(encoding="utf-8"), draft)
+        self.assertEqual(page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()"), draft)
+        self.assertEqual(errors, [])
+
+    def test_changes_panel_explains_paused_origin_updates(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        state = {"origin_sync": {
+            "state": "blocked", "checked_at": "2026-12-24T10:00:00Z",
+            "message": "origin changed these drafts since this editor last saw them; publish or review them to resume origin updates",
+            "paths": ["posts/conflict-publish.md"],
+        }}
+
+        def with_origin_sync(route):
+            response = route.fetch()
+            data = response.json()
+            data["origin_sync"] = state["origin_sync"]
+            route.fulfill(response=response, body=json.dumps(data))
+
+        page.route("**/workspace/changes", with_origin_sync)
+        page.goto(self.url)
+        self.open_site_file(page, "posts/publish-flow.md")
+        self.open_changes(page)
+        notice = page.locator("#workspace-changes-panel #workspace-changes-origin")
+        expect(notice).to_be_visible(timeout=10000)
+        expect(notice).to_contain_text("Origin updates paused")
+        expect(notice).to_contain_text("posts/conflict-publish.md")
+        expect(notice).to_have_attribute("data-state", "blocked")
+
+        state["origin_sync"] = {"state": "current", "checked_at": "2026-12-24T10:05:00Z",
+                                "current_at": "2026-12-24T10:05:00Z"}
+        page.locator("#workspace-changes-refresh").click()
+        expect(notice).to_contain_text("Up to date with origin")
+        expect(notice).to_have_attribute("data-state", "current")
 
     @staticmethod
     def edit_source(page, content):

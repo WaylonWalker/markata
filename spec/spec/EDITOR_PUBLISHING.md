@@ -69,6 +69,50 @@ draft or divergent local history MUST leave the checkout unchanged and record
 an error for the operator. Sync MUST NOT create a local publication commit or
 push any content.
 
+Isolated publication leaves the published post as a working change in the
+authoring checkout, so origin's next commit for that path always overlaps the
+draft. Such an overlap MUST NOT block sync when origin's copy of the path is
+one the writer already has:
+
+- the draft file has exactly the bytes of origin's blob, or
+- origin's blob equals the blob in the post's publish receipt
+  (`refs/markata/published/<sha256(path)>`), and that receipt is an ancestor
+  of the fetched origin head. The draft was published from, or continues,
+  that copy.
+
+A settled path MUST be a regular file in the worktree, a regular blob on
+origin, and unstaged. Before the fast-forward, sync writes origin's blob for
+each settled path into the index so Git keeps the worktree file untouched.
+If the fast-forward fails, sync MUST restore those index entries to HEAD and
+leave the worktree unchanged. After it succeeds, sync MUST confirm that each
+settled draft still has the same bytes. A later edit to a published post
+therefore stays as a working change against the new HEAD and remains
+publishable without review. An overlap whose origin copy the writer has not
+seen (another device or a CLI push edited the post) still blocks sync, so
+the isolated publisher keeps its pre-edit baseline and asks for review.
+Publishing with **Publish my version** or taking **Use origin version**
+settles that path and lets the next sync continue.
+
+A confirmed isolated publish, including an `already-at-origin` result, MUST
+wake origin sync without waiting for the next interval. Wake-ups never queue
+more than one extra run.
+
+The editor MUST show the last origin sync outcome to writers, not only in the
+operator log. `GET /workspace/changes` includes `origin_sync` only when origin
+sync is enabled:
+
+| Field | Meaning |
+|-------|---------|
+| `state` | `pending` before the first check, `current` when the checkout matches origin, `blocked` when drafts or files stop the fast-forward, `error` for any other failure |
+| `checked_at` | Time of the last completed check |
+| `current_at` | Time of the last check that left the checkout at origin's head |
+| `message` | The reason, for `blocked` and `error`. It MUST NOT contain Git output |
+| `paths` | Up to 20 repository paths that block the fast-forward, sorted |
+
+The Changes panel MUST show this status as text. A `blocked` or `error`
+state MUST name the reason and the blocking paths, and MUST mark the Changes
+tab for attention even when no file needs review.
+
 ## Workspace-wide Changes review queue
 
 The workbench MUST enumerate all Git worktree changes independently of which

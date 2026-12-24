@@ -270,6 +270,24 @@ and writes against the reviewed disk version; using the disk copy replaces the
 editor buffer. Either choice updates the expected version before autosave
 resumes.
 
+A save that fails for a transient reason MUST be retried without another
+keystroke. Transient failures are a network error (offline, server
+restarting) and HTTP 408, 429 and 5xx. The browser retries only the newest
+edit, with capped exponential backoff (2, 4, 8, 16, 32 seconds, then 60
+seconds), at most eight times per edit. A new edit starts a new retry
+budget. The browser retries all pending saves at once when it receives an
+`online` event. While a retry is pending, the save status MUST say that the
+text is not saved to the site yet, give the reason and delay, and say that
+the draft is kept on this device. Other 4xx responses are not retried.
+Discard, **Use disk copy**, and restore actions MUST cancel a pending retry,
+so a retry never writes a source that those actions replaced. A 409 is a
+conflict, never a retry.
+
+When the browser opens a site file whose recovery draft differs from disk
+but was based on the current disk version, it MUST resume saving that draft
+at once. A draft based on an older disk version remains a conflict, as
+above.
+
 The demo binds to 127.0.0.1 by default. It rejects cross-origin render requests
 and non-JSON content types. It has HTTP timeouts and graceful shutdown.
 The handler is reusable by a future builder; it does not depend on CLI globals.

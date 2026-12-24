@@ -113,6 +113,7 @@ func (h *Handler) servePublishIsolated(w http.ResponseWriter, r *http.Request) {
 		}
 		if remoteExists && remoteSource == source {
 			rememberIsolatedPublish(ctx, root, relative, remote)
+			h.requestOriginSync()
 			writeIsolatedPublishResult(w, isolatedPublishResult{Status: "already-at-origin", Commit: remote, Branch: branch})
 			return
 		}
@@ -143,6 +144,9 @@ func (h *Handler) servePublishIsolated(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case err == nil:
 			rememberIsolatedPublish(ctx, root, relative, commit)
+			// Bring the authoring checkout up to the new origin head soon,
+			// instead of waiting for the next sync interval.
+			h.requestOriginSync()
 			writeIsolatedPublishResult(w, isolatedPublishResult{Status: "pushed-awaiting-deployment", Commit: commit, Branch: branch})
 			return
 		case isolatedPushRejected(err):
