@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/WaylonWalker/markata/pkg/fsutil"
 	"github.com/WaylonWalker/markata/pkg/logging"
 	"github.com/WaylonWalker/markata/pkg/models"
 
@@ -515,7 +516,7 @@ func (p *LinkAvatarsPlugin) ensureIconForHost(assetsDir, host, origin string, ci
 	fileName := safeHost + ext
 	if err := storeIcon(cacheDir, safeHost, fileName, data); err != nil {
 		// The cache is best effort; still publish the downloaded bytes.
-		if writeErr := writeFileIfChanged(filepath.Join(assetsDir, fileName), data); writeErr != nil {
+		if _, writeErr := fsutil.WriteFileIfChanged(filepath.Join(assetsDir, fileName), data, 0o644); writeErr != nil {
 			return "", writeErr
 		}
 		return fileName, nil
@@ -638,7 +639,8 @@ func publishIcon(cacheDir, assetsDir, fileName string) error {
 	if ext, ok := sniffIconExtension(data); !ok || ext != filepath.Ext(fileName) {
 		return errLinkAvatarNotImage
 	}
-	return writeFileIfChanged(filepath.Join(assetsDir, fileName), data)
+	_, err = fsutil.WriteFileIfChanged(filepath.Join(assetsDir, fileName), data, 0o644)
+	return err
 }
 
 // adoptIcon copies an icon written by an earlier build straight into the
