@@ -179,6 +179,9 @@ The workflow does not use `--fast`. It exempts only two volatile paths, the
 same ones the Build Lab integration tests exempt: `.well-known/time` (the
 build timestamp) and `.markata/diagnostics.json` (build diagnostics that
 record when the build ran). Every other output file must match byte for byte.
+Each build runs with `MARKATA_GO_ENCRYPTION_ENABLED=false`, as in the Build Lab
+integration tests, because the runner has no encryption keys. It also sets
+`MARKATA_GO_OFFLINE=true`, so network fetches cannot change the output.
 The resulting `buildlab-repro.json` artifact records the fixture digest,
 binary SHA-256, execution environment, per-checkpoint output equality, and
 clean/repeat/incremental timings. A separate standard-library parser checks

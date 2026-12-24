@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
-from buildlab_evidence import summarize
+from buildlab_evidence import main, summarize
 
 
 def passing_result() -> dict:
@@ -76,6 +81,44 @@ class BuildLabEvidenceTests(unittest.TestCase):
         result["schema_version"] = 0
         with self.assertRaisesRegex(ValueError, "unsupported"):
             summarize(result)
+
+    def test_null_sections_are_invalid_evidence_not_a_crash(self):
+        for section in ("candidate_clean", "candidate_incremental", "correctness"):
+            with self.subTest(section=section):
+                result = passing_result()
+                result["checkpoints"][0][section] = None
+                with self.assertRaises(ValueError):
+                    summarize(result)
+        for section in ("fixture", "candidate", "environment"):
+            with self.subTest(section=section):
+                result = passing_result()
+                result[section] = None
+                with self.assertRaises(ValueError):
+                    summarize(result)
+
+    def test_non_object_documents_are_invalid_evidence_not_a_crash(self):
+        for document in ([], [passing_result()], "pass", None, {"schema_version": 1, "checkpoints": [None]}):
+            with self.subTest(document=document):
+                with self.assertRaises(ValueError):
+                    summarize(document)
+
+    def test_main_reports_invalid_evidence_without_traceback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "result.json"
+            path.write_text(json.dumps([passing_result()]), encoding="utf-8")
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()):
+                code = main([str(path)])
+        self.assertEqual(code, 1)
+        self.assertIn("Build Lab evidence invalid", stderr.getvalue())
+
+    def test_incremental_time_is_na_when_not_applicable(self):
+        result = passing_result()
+        result["checkpoints"][0]["correctness"]["incremental_applicable"] = False
+        result["checkpoints"][0]["correctness"]["incremental_equal"] = False
+        output = summarize(result)
+        row = next(line for line in output.splitlines() if line.startswith("| 1:"))
+        self.assertEqual(row.split("|")[4].strip(), "n/a")
 
 
 if __name__ == "__main__":

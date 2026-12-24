@@ -69,6 +69,7 @@ jobs:
             --candidate "$RUNNER_TEMP/markata" \
             --check-determinism=true \
             --volatile ".well-known/time,.markata/diagnostics.json" \
+            --env "MARKATA_GO_ENCRYPTION_ENABLED=false,MARKATA_GO_OFFLINE=true" \
             --result "$RUNNER_TEMP/buildlab-repro.json"
 
       - name: Verify evidence and publish timing summary
