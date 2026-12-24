@@ -11,8 +11,9 @@ const assets = path.join(repo, 'pkg/themes/default/static');
 const output = process.env.MODEL_VIEWER_PROOF_DIR || path.join(repo, 'docs-site/_site/.screenshots/model-viewer');
 fs.mkdirSync(output, {recursive:true});
 const origin = 'http://markata.test';
+// A UUID filename with a caption mirrors real Dropper posts.
 const markup = execFileSync('go', ['run', './cmd/markata-go', 'render'], {
-  cwd:repo, input:'![Asymmetric bracket](https://dropper.waylonwalker.com/file/bracket.stl)\n',
+  cwd:repo, input:'![b21e74c9-c4ed-45f2-878d-61d752d28863.stl](https://dropper.waylonwalker.com/file/bracket.stl)\nAsymmetric bracket\n',
   encoding:'utf8', maxBuffer:4 * 1024 * 1024,
 }).replaceAll('https://dropper.waylonwalker.com', origin);
 assert.match(markup, /data-markata-stl-model/);
@@ -43,6 +44,31 @@ const syntheticFixture = stl.replace(/facet normal 0 0 0\nouter loop\nvertex ([^
 // Opt-in local/live model proof without changing the deterministic CI fixture.
 const fixture = process.env.MODEL_VIEWER_STL_PATH ? fs.readFileSync(process.env.MODEL_VIEWER_STL_PATH) : syntheticFixture;
 
+// Fill = the model's projected extent over the limiting canvas dimension.
+// Model pixels are blue-dominant and differ from the sampled background;
+// the grey contact shadow and overlays are excluded.
+async function measureFill(page, file) {
+  await page.addStyleTag({content:'.md-3d-model-view-cube,.md-3d-model-actions,.md-3d-model-chip,.md-3d-model-hint{visibility:hidden!important}'});
+  const shot = await page.locator('.md-3d-model-canvas canvas').screenshot({path:file});
+  const fill = await page.evaluate(async (b64) => {
+    const img = new Image(); img.src = 'data:image/png;base64,'+b64; await img.decode();
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    const o = (Math.floor(c.height/2)*c.width+10)*4; const bg = [d[o], d[o+1], d[o+2]];
+    let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1; const m = 8;
+    for (let y = m; y < c.height-m; y++) for (let x = m; x < c.width-m; x++) {
+      const i = (y*c.width+x)*4;
+      if (Math.abs(d[i]-bg[0])+Math.abs(d[i+1]-bg[1])+Math.abs(d[i+2]-bg[2]) > 40 && d[i+2]-d[i] > 25) {
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      }
+    }
+    return Math.max((x1-x0+1)/c.width, (y1-y0+1)/c.height);
+  }, shot.toString('base64'));
+  await page.evaluate(()=>document.querySelectorAll('style').forEach(s=>{if(s.textContent.includes('visibility:hidden!important'))s.remove();}));
+  return fill;
+}
+
 for (const [width, theme] of [[1100,'dark'],[1100,'light'],[390,'dark'],[390,'light']]) {
   test('model viewer '+width+'px '+theme, async () => {
     const browser = await chromium.launch({headless:true, executablePath:process.env.CHROMIUM_EXECUTABLE || undefined,
@@ -65,6 +91,10 @@ for (const [width, theme] of [[1100,'dark'],[1100,'light'],[390,'dark'],[390,'li
         return route.fulfill({status:404,body:''});
       });
       await page.goto(origin+'/');
+      assert.equal(await page.locator('.md-3d-model-trigger').getAttribute('aria-label'), 'Load interactive 3D view of Asymmetric bracket',
+        'a UUID filename alt falls back to the figure caption');
+      assert.equal(await page.locator('.md-3d-model-poster-download').getAttribute('href'), origin+'/file/bracket.stl');
+      await page.locator('.md-3d-model').screenshot({path:path.join(output, width+'-'+theme+'-poster.png')});
       const viewer = page.locator('.md-3d-model-viewer');
       const canvas = page.locator('.md-3d-model-canvas canvas');
       assert.equal(await canvas.count(),0,'viewer must be lazy');
@@ -72,7 +102,12 @@ for (const [width, theme] of [[1100,'dark'],[1100,'light'],[390,'dark'],[390,'li
       await canvas.waitFor({state:'visible'});
       await page.locator('.md-3d-model-fit:enabled').waitFor();
       const cube = page.locator('[data-markata-view-cube]');
+      await page.waitForFunction(()=>!document.querySelector('.md-3d-model-cover'));
       await viewer.screenshot({path:path.join(output, width+'-'+theme+'-iso.png')});
+      const fill = await measureFill(page, path.join(output, width+'-'+theme+'-fill.png'));
+      console.log('fill', width, theme, fill.toFixed(3));
+      assert.ok(fill >= 0.8, 'model should fill at least 80% of the viewport: '+fill);
+      assert.equal(await viewer.getAttribute('data-engaged'), 'true', 'a mouse open engages the viewer');
       assert.equal(await page.locator('.md-3d-model-help').getAttribute('open'), null);
       assert.equal(await page.locator('.md-3d-model-binding').first().isVisible(), false);
       const chromeHeight = await viewer.evaluate(el=>el.getBoundingClientRect().bottom-el.querySelector('.md-3d-model-stage').getBoundingClientRect().bottom);
@@ -128,7 +163,8 @@ for (const [width, theme] of [[1100,'dark'],[1100,'light'],[390,'dark'],[390,'li
         }
         requestAnimationFrame(sample);
       });
-      await face('right');
+      // Home matches the Dropper poster (front-left-top), so LEFT faces the reader.
+      await face('left');
       assert.notDeepEqual(isoImage, await canvas.screenshot(), 'rendered model must rotate as well as cube');
       const after = await cube.evaluate(el=>el.style.transform);
       assert.notEqual(before, after);

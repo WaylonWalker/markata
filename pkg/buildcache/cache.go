@@ -45,8 +45,11 @@ import (
 	"github.com/WaylonWalker/markata/pkg/diagnostics"
 )
 
-// CacheVersion is incremented when the cache format changes.
-const CacheVersion = 3
+// CacheVersion is incremented when the cache format changes, or when cached
+// HTML from older versions must not be reused.
+// v4 (v0.17.1): pages may hold unsanitized native Mermaid SVG or raw
+// admonition titles from earlier versions, so rebuild them once.
+const CacheVersion = 4
 
 // DefaultCacheDir is the directory for cache files.
 const DefaultCacheDir = ".markata"

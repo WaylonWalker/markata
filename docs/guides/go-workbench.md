@@ -161,10 +161,22 @@ keep the editor PVC as-is.
 Private repositories need a preseeded editor PVC because the bootstrap init
 container has no Git publish credential.
 The hosted editor fetches origin through its publisher sidecar every five
-minutes by default. It fast-forwards the editor checkout when incoming paths
-do not overlap saved drafts. An overlap or old local commit leaves the draft
-and branch unchanged and logs the reason for operator review. The builder's
-checkout and publication continue independently.
+minutes by default, and again right after each confirmed **Publish post**. It
+fast-forwards the editor checkout when incoming paths do not overlap saved
+drafts. A post you published from this editor does not count as an overlap:
+the editor already has origin's copy, so the checkout moves forward and keeps
+any edits you made after publishing. The builder's checkout and publication
+continue independently.
+
+If another device or a command-line push changes a post that also has a draft
+here (even when it only reverts the post to the copy you published), or the checkout has old local commits, the editor leaves the draft and
+branch unchanged. The **Changes** panel then shows **Origin updates paused**
+with the reason and the affected paths, and the Changes tab shows `!`. To
+resume, open the post and publish it (**Publish my version** after review), or
+choose **Use origin version**. The next check, at most five minutes later,
+catches up. When the checkout matches origin, the panel shows **Up to date with
+origin** and the time of the last check. The reason is also logged for the
+operator.
 
 The chart reuses the Builder Admin ForwardAuth service URL and trusted proxy
 CIDRs. It creates a separate middleware, service, ingress, and NetworkPolicy
@@ -221,10 +233,19 @@ does not make the image bytes available, the workbench shows an error in the
 editor toolbar. Try copying the image again or drop the image file into the
 editor.
 
-With the Vim keymap, press `p` or `P` in normal or visual mode to upload an image
-from the system clipboard. If the clipboard has no image, those keys keep their
-usual Vim register-paste behavior. `Ctrl+V` remains Vim's blockwise selection
-command.
+With the Vim keymap, yank, delete and change copy the text to the system
+clipboard, like Neovim's `unnamedplus`. Press `p` or `P` in normal or visual mode
+to paste the system clipboard. When the clipboard holds an image, the workbench
+uploads it to Dropper and inserts the image link. When the browser denies
+clipboard access, `p` and `P` paste Vim's own register. Named registers such as
+`"ay` stay private to the editor. To keep all Vim registers private, turn off
+**Vim system clipboard** in **Editor settings → Writing**. `Ctrl+V` remains
+Vim's blockwise selection command.
+
+To insert an image without the clipboard, select **Image** in the source toolbar
+or run **Insert Image via Dropper** from the command palette. On a phone, this
+opens the system photo picker. The workbench uploads the image and inserts the
+link at the cursor.
 
 If an upload fails, the workbench restores the selected text when the marker is
 still present. If you remove the marker while an upload is running, the editor
@@ -763,6 +784,20 @@ disk. You can keep the browser draft after confirming the overwrite, or replace
 it with the disk copy. Autosave resumes against the version you reviewed. On a
 phone the two panels stack vertically. If the server is unavailable, the
 browser draft can still be downloaded.
+
+If a save fails because the network dropped or the editor server is
+restarting (a network error, or HTTP 408, 429 or 5xx), you do not need to type
+again. The status shows **Not saved to site yet**, the reason, and when the
+next attempt runs; the draft stays on this device. The browser retries after
+2, 4, 8, 16 and 32 seconds and then every minute, up to eight times, and at
+once when the device comes back online. If an expired sign-in returns a login
+page instead of the editor's reply, the status asks you to sign in again and
+keeps retrying. When a save reached the disk but its reply was lost, the next
+save recognizes your own text and does not report a conflict. After the last attempt, the status
+asks you to edit again or reconnect. If you close the tab before a retry
+succeeds, opening the post again sends the saved device draft to the site, as
+long as nobody changed the file in the meantime. If somebody did, you get the
+usual **Compare copies…** conflict instead.
 An older recovery record without a version token also
 fails closed. An acknowledged save updates the browser's recovery version so a
 normal reload does not invent a conflict. The current local Go handler

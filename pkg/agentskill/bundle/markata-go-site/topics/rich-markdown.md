@@ -1,9 +1,10 @@
 # Rich Markdown Authoring
 
 Use this topic for the syntax of Markata's article primitives: icons, cards,
-feature rows, tabs, metrics, searchable tables, checklists, terminal
-transcripts, and source disclosures. Read `topics/visual-authoring.md` first
-for *which* primitives to compose and how to pace them, and
+feature rows, tabs, metrics, searchable tables, checklists, published diffs,
+terminal transcripts, display math, and source disclosures. Read
+`topics/visual-authoring.md` first for *which* primitives to compose and how to
+pace them, and
 `topics/chart-authoring.md` for `chartjs` data charts. The skill is
 vendor-neutral: do not copy proprietary chat-chart syntax into a Markata
 Markdown page. These containers can be authored in any repository; only their
@@ -180,9 +181,17 @@ optional, and a `:::` line inside a code fence never closes a container.
 
 Wrap one GFM table in `::: md-table` to opt in to reader-side search and a column selector. Ordinary Markdown tables remain sortable without search controls. Keep all data in the Markdown body for static reading and print. Do not use the component for a two-row table when ordinary prose or a comparison is clearer.
 
+## Published code diffs
+
+Use a `diff` fence inside `md-diff` for a single-file unified patch with computed addition/deletion counts. Provide actual hunk headers and original patch lines; do not fabricate counts. Use the existing fence title syntax for filenames. Rename, copy or mode headers, multiple files, or more than 10,000 lines leave the patch without a summary. This is a static report, not an editor or apply action.
+
 ## Terminal and engineering reports
 
 Use `md-terminal` around separate command and output fences, with optional `data-label`, `data-exit-code` and `data-duration-ms`. Include metadata only from actual observed evidence; if unknown, omit it. Never fabricate successful exits or present a recorded transcript as live. Strip control sequences and secrets before publishing. Compose multiple steps with existing Markdown headings, roads or collapsible admonitions.
+
+## Display mathematics
+
+Use an explicit `math` fence containing supported LaTeX math syntax, including `cases`, `align`, `aligned`, `split`, `\boxed`, `\overline` and `\color{red}`. Native MathML is generated at render time. Do not use dollar delimiters yet. Unsupported or oversized input remains escaped source, and the build prints a `[math] warning` naming the post and reason; fix those warnings before publishing. No remote service or executable commands are needed.
 
 ## Reference docs
 

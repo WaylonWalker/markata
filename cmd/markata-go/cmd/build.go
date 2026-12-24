@@ -114,9 +114,7 @@ func init() {
 
 func runBuildCommand(cmd *cobra.Command, args []string) error {
 	managedCacheDir := os.Getenv(runtimeenv.EnvBuilderCleanCacheDir)
-	if err := validateDAGEnvironment(cmd); err != nil {
-		return err
-	}
+	warnRetiredDAGOptIn(cmd)
 	if err := validateBuildOptions(); err != nil {
 		return err
 	}
@@ -416,9 +414,6 @@ func printBuildResult(result *BuildResult) {
 	printBuildBenchmarkSummary(result.Benchmark)
 
 	outlnf("  %s %.2fs", buildLabel("Duration:"), result.Duration)
-	if result.Executor == lifecycle.BuildExecutorDAG {
-		outlnf("  %s %s", buildLabel("Executor:"), "serial DAG (experimental)")
-	}
 }
 
 func printContentSummary(snapshot diagnostics.ContentLedgerSnapshot) {
@@ -659,12 +654,12 @@ func writeBenchmarkSummaryJSONAndClose(w io.WriteCloser, result *BuildResult) (e
 
 func writeBenchmarkSummaryJSON(w io.Writer, result *BuildResult) error {
 	executor := result.Executor
-	if executor == "" {
-		executor = lifecycle.BuildExecutorLegacy
-	}
-	if !executor.Valid() {
+	if executor != "" && !executor.Valid() {
 		return fmt.Errorf("unsupported benchmark executor %q", executor)
 	}
+	// The normal lifecycle is the only executor; the retired "dag" identity
+	// is accepted and reported as legacy.
+	executor = lifecycle.BuildExecutorLegacy
 	encoder := json.NewEncoder(w)
 	encoder.SetIndent("", "  ")
 	return encoder.Encode(benchmarkSummaryJSONOutput{

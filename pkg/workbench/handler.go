@@ -125,6 +125,8 @@ type Handler struct {
 	dropperUploader    DropperUploader
 	// publishSyncTimeouts overrides sync phase budgets; zero uses defaults.
 	publishSyncTimeouts publishSyncTimeouts
+	// originSync records hosted origin sync outcomes for the Changes panel.
+	originSync originSyncTracker
 }
 
 // New builds immutable appearance assets once. Reuse the handler for all requests.
@@ -329,6 +331,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.render(w, r)
+	case r.URL.Path == pwaShareTargetPath:
+		h.handleShareTargetFallback(w, r)
 	case r.Method != http.MethodGet && r.Method != http.MethodHead:
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -336,6 +340,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveIndex(w, r)
 	case r.URL.Path == "/manifest.webmanifest":
 		h.handlePWAManifest(w, r)
+	case r.URL.Path == pwaShareHandoffPath:
+		h.handlePWAShareHandoff(w, r)
 	case r.URL.Path == "/sw.js":
 		h.handlePWAServiceWorker(w, r)
 	case r.URL.Path == "/pwa-icon.svg":

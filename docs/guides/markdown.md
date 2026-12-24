@@ -76,7 +76,7 @@ Filter this table to jump to any Markdown feature:
 |---|---|---|
 | Core & GFM | Headings, lists, links, images, tables, searchable tables, task lists, autolinks | [Basic Markdown](#basic-markdown) · [Extended Markdown (GFM)](#extended-markdown-gfm) |
 | Typography & Blocks | Smart quotes, definition lists, CJK line breaks, figures, blockquote attribution | [Smart Quotes](#smart-quotes-typographer) · [Definition Lists](#definition-lists) · [Figures](#figures) · [Blockquote Attribution](#blockquote-attribution) |
-| Code & Attributes | Syntax highlighting, copy controls, terminal transcripts, `{.class #id}` syntax | [Code Blocks](#code-blocks) · [Attribute Syntax](#attribute-syntax) |
+| Code & Attributes | Syntax highlighting, copy controls, unified diffs, terminal transcripts, display math, `{.class #id}` syntax | [Code Blocks](#code-blocks) · [Unified Diffs](#published-unified-diffs) · [Display Math](#native-display-mathematics) · [Attribute Syntax](#attribute-syntax) |
 | Callouts & Links | `!!!`/`???` admonitions, marginal asides, `[[wikilinks]]`, hover cards | [Admonitions](#admonitions) · [Wikilinks](#wikilinks) · [Hover Cards](#hover-cards) |
 | Navigation & Notes | Automatic TOC, heading anchor IDs, footnotes & inline footnotes | [Table of Contents](#table-of-contents-1) · [Heading Anchors](#heading-anchors) · [Footnotes](#footnotes) |
 | Media | GLightbox zoom, per-image/post/site toggles, galleries, keyboard & touch | [Image Zoom / Lightbox](#image-zoom-lightbox) |
@@ -311,12 +311,13 @@ to load an interactive browser viewer in the page. Drag to tumble freely
 without pole locking, or use the arrow keys to rotate. The view cube snaps to
 six faces and eight isometric corners. Dragging the cursor down tilts the
 camera upward; dragging up tilts it downward, following CAD conventions. Choose
-SolidWorks, Fusion, Blender, Tinkercad, or Web / Three.js navigation below the
-viewer, then expand **Help** to see its mouse chords and the active chord. Use
+a navigation layout below the viewer, then expand **Help** (or press **?**) to
+see its mouse chords and the active chord. Use
 **Home** to restore the isometric view. The stage overlay provides **Fit**,
 **Full screen**, and **Close**; press **F** to frame the model.
 Scroll or press **+**/**−** to zoom; press **0** for isometric, **1** for front,
-**2** for top, or **3** for right. Dropper must allow the page origin through CORS so
+**2** for top, **3** for right, **4** for back, **5** for left, or **6** for
+bottom. Dropper must allow the page origin through CORS so
 the browser can fetch the model. The
 site build and editor preview use the same rendering for Dropper models.
 
@@ -332,6 +333,46 @@ authenticated, sandbox-preserving bridge (64 MiB maximum per model).
 Page-relative model URLs use the active post's known published slug; use a
 root-relative URL for an unsaved draft with no known slug. Readers without
 JavaScript see a link to the original model file.
+
+##### Viewer navigation and scrolling
+
+The viewer starts in **Auto (detect)**: drag or middle-drag orbits, right-drag
+or Shift+middle-drag pans, and the wheel zooms. When it sees a trackpad, it
+switches Auto to trackpad gestures: drag orbits, two-finger scroll pans, and
+pinch zooms. On a phone, one finger orbits and two fingers pinch and pan. The
+menu also offers **Slicer** (Prusa, Bambu, Orca), **Trackpad / Touch**,
+**SolidWorks**, **Fusion**, **Onshape**, **Blender**, **Tinkercad**, and
+**Web / Three.js**. The browser remembers the reader's choice. Set an author
+default for one post with `model_navigation` frontmatter, or for the site with
+`[markata-go.md_video] model_navigation`:
+
+```yaml
+---
+title: Flip panel hanger
+model_navigation: slicer
+---
+```
+
+The wheel scrolls the page until the reader clicks or taps the
+viewer (keyboard focus enables keys only); Ctrl+scroll zooms at any time. **Esc**, moving the pointer away for a
+second, or scrolling past releases the viewer again. Shift+arrow keys pan.
+A short tip may appear once per visit when the chosen layout does not match
+the reader's mouse or trackpad.
+
+Use the figure caption to name a model. When the image alt text is a file
+name, such as a Dropper UUID, the viewer labels the model from the caption on
+the next line:
+
+```markdown
+![b21e74c9-c4ed-45f2-878d-61d752d28863.stl](https://dropper.waylonwalker.com/file/b21e74c9-c4ed-45f2-878d-61d752d28863.stl)
+wall hanger
+```
+
+Add `edges=0` to the model URL to hide feature edges, or `grid=1` to show a
+10 mm grid. Restyle the viewer with the `--md-model-bg`, `--md-model-color`,
+`--md-model-edge`, `--md-model-grid`, `--md-model-shadow`, and
+`--md-model-aspect` CSS custom properties; the viewer re-reads them when the
+theme or palette changes.
 
 STL (`.stl`) is the only enabled model format. Images of other model formats,
 such as `.3mf`, `.obj`, or `.step`, stay ordinary images until a bundled viewer
@@ -1100,6 +1141,36 @@ No syntax highlighting applied
 </code></pre>
 ```
 
+### Published unified diffs
+
+Use a normal `diff` code fence for a patch. Wrap a single-file unified patch
+in `md-diff` to show a static addition/deletion summary, calculated from
+validated hunk lengths. File headers are not counted. The original patch
+remains available through the usual code copy controls. Malformed or
+unsupported patches remain visible without a misleading summary. This
+component never applies patches or reads a Git repository.
+
+Blank lines inside a hunk count as unchanged context, as with `git apply`, so
+a patch survives an editor that strips trailing spaces. CRLF line endings are
+accepted. A patch gets no summary when it is longer than 10,000 lines, covers
+more than one file, or carries rename, copy or mode headers such as
+`rename from`, `similarity index` or `old mode`; it still renders as a normal
+diff.
+
+~~~~markdown
+::: md-diff
+
+```diff title="deployment.yaml"
+@@ -1,2 +1,3 @@
+ spec:
+-  replicas: 1
++  replicas: 3
++  minReadySeconds: 10
+```
+
+:::
+~~~~
+
 ### Recorded terminal transcripts
 
 Wrap separate command and output fences in `md-terminal` for an authored
@@ -1125,6 +1196,20 @@ exit status 1
 ```
 
 :::
+~~~~
+
+### Native display mathematics
+
+Use a `math` fence for a display equation written in the supported LaTeX math subset. Markata converts it to native MathML during Markdown rendering, with no math JavaScript or external service. The subset includes fractions, roots, scripts, matrices, `cases`, `align`, `aligned`, `split`, `alignat`, `array` rules, `\boxed`, `\overline`, `\cancel`, negative spaces such as `\!`, and `\color`/`\textcolor` with standard xcolor names. Ordinary dollar amounts, inline code and other code languages are unchanged. Inline delimiters and equation references are not yet supported.
+
+Unsupported commands, oversized formulas (over 4096 bytes of source) and invalid input stay visible as an escaped code block. The build prints one warning for each such fence, naming the post and the reason, for example `[math] warning: posts/calculus.md: math fence shown as source (unsupported or invalid LaTeX: unknown-command)`. Readers can focus a wide equation with the keyboard and scroll it sideways.
+
+Existing posts that already contained `math` fences keep their cached plain code block until the post is edited or the build cache is cleared, because the article cache is keyed on the post's content.
+
+~~~~markdown
+```math
+\frac{-b\pm\sqrt{b^2-4ac}}{2a}
+```
 ~~~~
 
 ### Syntax Highlighting
@@ -1435,6 +1520,12 @@ A short paragraph
 | `{#id .class}` | ID and class | `id="id" class="class"` |
 | `{data-attr=value}` | Custom attribute | `data-attr="value"` |
 
+When raw HTML is off (standalone rendering, `markata-go render` and Python
+`markata.render()`), attribute blocks cannot set `href`, `src`, `srcset`,
+`ping` or `formaction`. Markata drops those names and keeps the rest of the
+block. Give a link or image its URL in the Markdown itself. Site builds allow
+raw HTML, so they keep these attributes.
+
 ### Common Use Cases
 
 **Image galleries:**
@@ -1552,6 +1643,11 @@ Use `!!!` followed by the type and optional title:
   <p>Warning without custom title uses type as title.</p>
 </div>
 ```
+
+A title is plain text when raw HTML is off (standalone rendering,
+`markata-go render` and Python `markata.render()`). Characters such as `<`
+and `&` show as written. Site builds allow raw HTML, so inline HTML in a title
+still renders there.
 
 ### Admonition Types
 

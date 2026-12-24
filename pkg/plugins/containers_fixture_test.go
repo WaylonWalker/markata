@@ -70,15 +70,16 @@ func TestNestedContainersFixture(t *testing.T) {
 	})
 }
 
-// containerOutline summarizes rendered block structure: a div is its first
-// class with its children in brackets, p is "p", and a code block is "code".
+// containerOutline summarizes rendered block structure: a div or section is
+// its first class with its children in brackets, p is "p", and a code block
+// is "code".
 func containerOutline(n *html.Node) string {
 	class := strings.Fields(fixtureAttr(n, "class"))
 	if len(class) > 0 && strings.HasPrefix(class[0], "code-block") {
 		return "code"
 	}
 	name := n.Data
-	if n.Data == "div" && len(class) > 0 {
+	if (n.Data == "div" || n.Data == "section") && len(class) > 0 {
 		name = class[0]
 	}
 	var children []string
@@ -89,7 +90,7 @@ func containerOutline(n *html.Node) string {
 		switch c.Data {
 		case "pre":
 			children = append(children, "code")
-		case "div", "p":
+		case "div", "section", "p":
 			children = append(children, containerOutline(c))
 		}
 	}

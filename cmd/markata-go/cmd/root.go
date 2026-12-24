@@ -98,13 +98,11 @@ Profiling:
 		currentCmd = cmd
 		// The agent handoff is a fast, read-only introspection command. Do not
 		// load a workspace, execute config/plugin setup or require a valid site.
-		if cmd.Parent() == nil && rootSkillRequested {
+		if (cmd.Parent() == nil && rootSkillRequested) || cmd == cliInventoryCmd {
 			return nil
 		}
-		if cmd.Flags().Lookup("dag") != nil {
-			if err := validateDAGEnvironment(cmd); err != nil {
-				return err
-			}
+		if cmd.Flags().Lookup(retiredDAGFlag) != nil {
+			warnRetiredDAGOptIn(cmd)
 		}
 		// Build Lab resolves and binds every child to its copied workspace. Do
 		// not let the caller's site-directory selection change the parent
@@ -112,7 +110,7 @@ Profiling:
 		// Triage must still work when a requested site directory is broken.
 		// It reports the inaccessible path rather than failing before diagnostics.
 		// Standalone rendering never depends on the selected site directory.
-		if !isBuildLabCommand(cmd) && cmd != triageCmd && cmd.Name() != "render" {
+		if !isBuildLabCommand(cmd) && !isTriageCommand(cmd) && cmd.Name() != renderCommandName {
 			if err := activateSiteDir(); err != nil {
 				return err
 			}

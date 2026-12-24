@@ -5221,6 +5221,29 @@ body.reader-mode::after {
     .post-content .md-section-head > h2 { font-size: clamp(1.35rem, 1rem + .8vw, 1.6rem); }
     .post-content .md-section-head > p { font-size: .8em; }
   }
+  /* md-section {.sticky}: the H2 band (kicker + title) sticks under
+     --md-sticky-top while its own section is on screen. Works without JS;
+     the scrollytelling runtime only adds a really sticky site header's height. See
+     spec/spec/SCROLLYTELLING.md. */
+  .post-content .md-section.sticky:has(> .md-section-head) { display: block; }
+  .post-content .md-section.sticky > .md-section-head { display: contents; }
+  .post-content .md-section.sticky > .md-section-head > h2 {
+    position: sticky;
+    top: var(--md-sticky-top);
+    z-index: 3;
+    margin-inline: calc(-1 * var(--space-2, .5rem));
+    padding: .55rem var(--space-2, .5rem);
+    background: var(--md-sticky-bg);
+    border-bottom: 1px solid var(--color-border);
+  }
+  .post-content .md-section.sticky > .md-section-head .md-section-kicker {
+    display: inline;
+    margin: 0 .45em 0 0;
+    font-size: inherit;
+    line-height: inherit;
+    letter-spacing: inherit;
+  }
+  .post-content .md-section.sticky > .md-section-head + .md-section-body { margin-top: 2.25rem; }
   @media (max-width: 640px) {
     article.post.post--wide { max-width: 100%; }
   }
@@ -5358,6 +5381,7 @@ body.reader-mode::after {
   @media print {
     .post-content .md-section-head { position: static; }
     .post-content .md-section { display: block; }
+    .post-content .md-section.sticky > .md-section-head > h2 { position: static; }
     .post-content .md-grid.rail::before,
     .post-content .md-grid.rail > .md-card::before { display: none; }
   }
@@ -5842,6 +5866,32 @@ body.reader-mode::after {
 }
 
 @layer components {
+  .post-content .md-diff-summary {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: .8rem;
+    font-family: var(--font-mono, monospace);
+    font-size: .85em;
+    margin-block: .5rem;
+  }
+  /* Counts stay on the readable text token; the accent is a decorative marker. */
+  .post-content .md-diff-added,
+  .post-content .md-diff-removed {
+    display: inline-flex;
+    align-items: center;
+    gap: .35em;
+    color: var(--color-text);
+  }
+  .post-content .md-diff-added::before,
+  .post-content .md-diff-removed::before {
+    content: "";
+    inline-size: .6em;
+    block-size: .6em;
+    border-radius: 2px;
+  }
+  .post-content .md-diff-added::before { background: var(--color-success, currentColor); }
+  .post-content .md-diff-removed::before { background: var(--color-error, currentColor); }
   .post-content .md-terminal {
     border: 1px solid var(--color-border);
     border-radius: var(--radius-lg, .75rem);
@@ -5869,5 +5919,14 @@ body.reader-mode::after {
   .post-content .md-terminal-duration {
     color: var(--color-text-muted);
     font-variant-numeric: tabular-nums;
+  }
+  .post-content .md-math {
+    max-width: 100%;
+    overflow-x: auto;
+    padding-block: .5rem;
+  }
+  .post-content .md-math:focus-visible {
+    outline: 2px solid var(--color-primary, currentColor);
+    outline-offset: 2px;
   }
 }
