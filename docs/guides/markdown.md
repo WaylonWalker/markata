@@ -1541,7 +1541,7 @@ A short paragraph
 Site builds keep every custom attribute. Standalone renders (`markata render`,
 the Python renderer and the browser editor) keep only the `data-*` names that
 Markata components read; see
-[data attributes in standalone renders](python-renderer.md#data-attributes-in-standalone-renders).
+[data attributes in standalone renders](/docs/guides/python-renderer/#data-attributes-in-standalone-renders).
 
 When raw HTML is off (standalone rendering, `markata-go render` and Python
 `markata.render()`), attribute blocks cannot set `href`, `src`, `srcset`,

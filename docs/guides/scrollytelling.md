@@ -113,7 +113,7 @@ Any `data-*` attribute on a step is kept in the HTML of a site build. In
 standalone renders (the Python renderer, `markata render`, the browser
 editor), raw HTML is off and only the step attributes Markata knows pass:
 `data-highlight`, `data-show`, `data-mark`, `data-caption`, `data-value` and
-the other [component data attributes](python-renderer.md#data-attributes-in-standalone-renders).
+the other [component data attributes](/docs/guides/python-renderer/#data-attributes-in-standalone-renders).
 Applications add their own names with `safe_data_attrs`. When a step becomes
 active, the runtime:
 

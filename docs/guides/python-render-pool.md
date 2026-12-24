@@ -72,7 +72,7 @@ Set `inline_assets=True` to embed styles and scripts in the returned result
 or serve `result.assets` separately, as with `markata.render_async`. Rendering
 options `unsafe`, `asset_base`, `inline_assets`, `safe_attrs`, and `video_hosts`
 can be supplied on individual pool requests. For notes written by other people,
-see [Render Markdown from many authors](python-renderer.md#render-markdown-from-many-authors).
+see [Render Markdown from many authors](/docs/guides/python-renderer/#render-markdown-from-many-authors).
 
 ## Lifecycle and limits
 

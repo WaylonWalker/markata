@@ -103,7 +103,7 @@ editor preview, a container keeps only these attributes:
 - `role`, `title` and `aria-*` attributes
 - the `data-*` attributes that Markata components read, such as
   `data-columns`, `data-tone`, `data-label` and `data-highlight` (see the
-  [full list](python-renderer.md#data-attributes-in-standalone-renders)), plus
+  [full list](/docs/guides/python-renderer/#data-attributes-in-standalone-renders)), plus
   any names the application adds with `safe_data_attrs`
 - component settings: `caption`, `content`, `label`, `navigation`,
   `pagination`, `position`, `summary`, `text`, `value` and `variant`
@@ -113,7 +113,7 @@ attributes such as `href`, `tabindex`, `popover`, and attributes that
 front-end libraries act on, such as `hx-post` or `data-bind`. In the example
 above, `data-state` is removed too. This is not a sanitizer: if you render
 Markdown from people you do not trust, also use
-[the multi-author options](python-renderer.md#render-markdown-from-many-authors).
+[the multi-author options](/docs/guides/python-renderer/#render-markdown-from-many-authors).
 
 ## Native tabs (no Web Awesome required)
 
