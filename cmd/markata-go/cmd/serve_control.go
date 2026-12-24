@@ -226,41 +226,51 @@ func finishServeJob(id string, m *lifecycle.Manager, result *BuildResult, buildE
 			runtime.AddDiagnostic(servecontrol.Diagnostic{Code: "serve.plugin_warning", Severity: "warning", Message: warning, JobID: id, SuggestedFix: "Inspect the job steps and source files associated with this warning."})
 		}
 	}
+	// The job state follows the same outcome as the CLI build headline: a
+	// build error or a content error fails the job. Other error- or
+	// warning-level diagnostics (for example log lines that mention
+	// "error:") are surfaced as warnings, because the build completed.
 	state := servecontrol.StateSuccess
-	if buildErr != nil {
+	message := ""
+	outcome := summarizeBuildOutcome(result)
+	switch {
+	case buildErr != nil:
 		state = servecontrol.StateFailed
+		message = buildErr.Error()
 		runtime.AddDiagnostic(servecontrol.Diagnostic{Code: "serve.build_failed", Severity: "error", Message: buildErr.Error(), JobID: id, SuggestedFix: "Inspect the failed step and correct its source or configuration, then trigger a build."})
-	} else {
-		snapshot := runtime.Snapshot()
-		for i := range snapshot.Jobs {
-			job := snapshot.Jobs[i]
-			if job.ID != id {
-				continue
-			}
-			for i := range job.Diagnostics {
-				diagnostic := job.Diagnostics[i]
-				if diagnostic.Severity == buildStatusError {
-					state = servecontrol.StateFailed
-					break
-				}
-				if diagnostic.Severity == buildStatusWarning && state == servecontrol.StateSuccess {
-					state = servecontrol.StateWarning
-				}
-			}
-			break
-		}
+	case outcome.Errors > 0:
+		state = servecontrol.StateFailed
+		message = buildOutcomeHeadline(result)
+	case outcome.Warnings > 0 || serveJobHasProblems(runtime, id):
+		state = servecontrol.StateWarning
 	}
 	runtime.FinishJob(id, state)
-	message := ""
-	if buildErr != nil {
-		message = buildErr.Error()
-	}
 	runtime.SetSite(servecontrol.SiteState{Status: state, Message: message, PageCount: len(runtime.Snapshot().Pages)})
 	serveControl.Lock()
 	if serveControl.jobID == id {
 		serveControl.jobID = ""
 	}
 	serveControl.Unlock()
+}
+
+// serveJobHasProblems reports whether the job recorded any warning- or
+// error-level diagnostic.
+func serveJobHasProblems(runtime *servecontrol.Runtime, id string) bool {
+	snapshot := runtime.Snapshot()
+	for i := range snapshot.Jobs {
+		job := &snapshot.Jobs[i]
+		if job.ID != id {
+			continue
+		}
+		for j := range job.Diagnostics {
+			severity := job.Diagnostics[j].Severity
+			if severity == buildStatusError || severity == buildStatusWarning {
+				return true
+			}
+		}
+		return false
+	}
+	return false
 }
 
 func runServeBuild(m *lifecycle.Manager, id string) (*BuildResult, error) {

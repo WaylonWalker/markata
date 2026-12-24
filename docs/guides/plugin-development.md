@@ -291,8 +291,8 @@ Here's a minimal plugin that adds a custom field to each post:
 package plugins
 
 import (
-    "github.com/example/markata-go/pkg/lifecycle"
-    "github.com/example/markata-go/pkg/models"
+    "github.com/WaylonWalker/markata/pkg/lifecycle"
+    "github.com/WaylonWalker/markata/pkg/models"
 )
 
 // HelloPlugin is a minimal example plugin.
@@ -608,8 +608,8 @@ import (
     "strings"
     "unicode"
 
-    "github.com/example/markata-go/pkg/lifecycle"
-    "github.com/example/markata-go/pkg/models"
+    "github.com/WaylonWalker/markata/pkg/lifecycle"
+    "github.com/WaylonWalker/markata/pkg/models"
 )
 
 // ReadingTimePlugin calculates word count and estimated reading time
@@ -729,8 +729,8 @@ package plugins
 import (
     "testing"
 
-    "github.com/example/markata-go/pkg/lifecycle"
-    "github.com/example/markata-go/pkg/models"
+    "github.com/WaylonWalker/markata/pkg/lifecycle"
+    "github.com/WaylonWalker/markata/pkg/models"
 )
 
 func TestReadingTimePlugin_Transform(t *testing.T) {
