@@ -675,6 +675,14 @@ $ my-ssg config init --full
 Created my-ssg.toml with all options documented
 ```
 
+The generated file MUST place every setting under the tool namespace
+(`[markata-go]` and `[markata-go.<plugin>]` in TOML, a top-level `markata-go`
+key in YAML and JSON), so loading it yields the generated values rather than
+the built-in defaults. A test loads each generated format and checks the
+title and glob patterns. The default `glob.patterns` are
+`["pages/**/*.md", "posts/**/*.md", "docs/**/*.md"]`, matching the directories
+of the built-in `new` starters.
+
 ### `config validate`
 
 Validate configuration:

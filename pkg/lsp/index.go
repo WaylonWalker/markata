@@ -9,10 +9,13 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/BurntSushi/toml"
+	siteconfig "github.com/WaylonWalker/markata/pkg/config"
 	"github.com/WaylonWalker/markata/pkg/filter"
 	"github.com/WaylonWalker/markata/pkg/models"
 	"github.com/WaylonWalker/markata/pkg/plugins"
+
+	"github.com/BurntSushi/toml"
+	"github.com/bmatcuk/doublestar/v4"
 	"gopkg.in/yaml.v3"
 )
 
@@ -134,6 +137,10 @@ func (idx *Index) Build(rootPath string) error {
 	// Index blogroll mentions from config
 	idx.indexBlogrollMentions(rootPath)
 
+	// Index the same content files the build reads: the site's glob patterns,
+	// never hidden directories such as .git, .claude, or .github.
+	patterns := idx.workspaceGlobPatterns(rootPath)
+
 	// Walk the directory tree
 	err := filepath.Walk(rootPath, func(path string, info os.FileInfo, walkErr error) error {
 		if walkErr != nil {
@@ -142,15 +149,21 @@ func (idx *Index) Build(rootPath string) error {
 
 		// Skip directories and non-markdown files
 		if info.IsDir() {
-			// Skip common non-content directories
+			if path == rootPath {
+				return nil
+			}
+			// Skip hidden and common non-content directories
 			name := info.Name()
-			if name == ".git" || name == "node_modules" || name == "output" || name == ".markata" {
+			if strings.HasPrefix(name, ".") || name == "node_modules" || name == "output" {
 				return filepath.SkipDir
 			}
 			return nil
 		}
 
 		if !strings.HasSuffix(strings.ToLower(path), ".md") {
+			return nil
+		}
+		if patterns != nil && !matchesWorkspaceGlob(rootPath, path, patterns) {
 			return nil
 		}
 
@@ -170,6 +183,85 @@ func (idx *Index) Build(rootPath string) error {
 	idx.indexFromPostsMentions(rootPath)
 
 	return nil
+}
+
+// workspaceConfigFiles are the site configuration files the LSP reads, in
+// priority order.
+var workspaceConfigFiles = []string{"markata-go.toml", "markata.toml", "markata-go.yaml", "markata.yaml"}
+
+// workspaceGlobPatterns returns the content glob patterns of the site at
+// rootPath. A site config without glob patterns uses the build's default
+// patterns. It returns nil when the workspace has no site config, which
+// indexes every non-hidden Markdown file.
+func (idx *Index) workspaceGlobPatterns(rootPath string) []string {
+	for _, name := range workspaceConfigFiles {
+		content, err := os.ReadFile(filepath.Join(rootPath, name))
+		if err != nil {
+			continue
+		}
+		var patterns []string
+		if strings.HasSuffix(name, ".toml") {
+			patterns = parseGlobPatternsTOML(content)
+		} else {
+			patterns = parseGlobPatternsYAML(content)
+		}
+		if len(patterns) == 0 {
+			patterns = siteconfig.DefaultConfig().GlobConfig.Patterns
+		}
+		idx.logger.Printf("Indexing files matching %v from %s", patterns, name)
+		return patterns
+	}
+	return nil
+}
+
+type globPatternsConfig struct {
+	Patterns []string `toml:"patterns" yaml:"patterns"`
+}
+
+func parseGlobPatternsTOML(content []byte) []string {
+	var cfg struct {
+		MarkataGo struct {
+			Glob globPatternsConfig `toml:"glob"`
+		} `toml:"markata-go"`
+		Glob globPatternsConfig `toml:"glob"`
+	}
+	if err := toml.Unmarshal(content, &cfg); err != nil {
+		return nil
+	}
+	if len(cfg.MarkataGo.Glob.Patterns) > 0 {
+		return cfg.MarkataGo.Glob.Patterns
+	}
+	return cfg.Glob.Patterns
+}
+
+func parseGlobPatternsYAML(content []byte) []string {
+	var cfg struct {
+		MarkataGo struct {
+			Glob globPatternsConfig `yaml:"glob"`
+		} `yaml:"markata-go"`
+		Glob globPatternsConfig `yaml:"glob"`
+	}
+	if err := yaml.Unmarshal(content, &cfg); err != nil {
+		return nil
+	}
+	if len(cfg.MarkataGo.Glob.Patterns) > 0 {
+		return cfg.MarkataGo.Glob.Patterns
+	}
+	return cfg.Glob.Patterns
+}
+
+func matchesWorkspaceGlob(rootPath, path string, patterns []string) bool {
+	relativePath, err := filepath.Rel(rootPath, path)
+	if err != nil {
+		return false
+	}
+	relativePath = filepath.ToSlash(relativePath)
+	for _, pattern := range patterns {
+		if doublestar.MatchUnvalidated(filepath.ToSlash(pattern), relativePath) {
+			return true
+		}
+	}
+	return false
 }
 
 // indexFile indexes a single markdown file.

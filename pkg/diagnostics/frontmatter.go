@@ -53,12 +53,14 @@ type FrontmatterAnalysis struct {
 }
 
 var (
-	frontmatterKeyRegex       = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*\s*:`)
-	frontmatterDateLineRegex  = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_-]*)\s*:\s*(.+)$`)
-	yamlErrorLineRegex        = regexp.MustCompile(`(?i)\bline\s+(\d+)`)
-	dateKeyRegex              = regexp.MustCompile(`^(date|publishdate|pubdate|published_date|created|modified|lastmod|updated|updated_at|last_modified)$`)
-	diagnosticTimeRegex       = regexp.MustCompile(`(\d{1,2}):0*(\d{1,2}):0*(\d{1,2})`)
-	diagnosticSingleHourRegex = regexp.MustCompile(`([ T])(\d):(\d{2})`)
+	frontmatterKeyRegex         = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*\s*:`)
+	frontmatterDateLineRegex    = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_-]*)\s*:\s*(.+)$`)
+	yamlErrorPrefixRegex        = regexp.MustCompile(`^line\s+(\d+):\s*(.*)$`)
+	yamlParserProblemRegex      = regexp.MustCompile(`^did not find expected (key|node content|<document start>|'-' indicator|',' or '[\]}]')`)
+	frontmatterQuotedValueRegex = regexp.MustCompile(`^\s*(?:-\s+)?[^\s:#][^:]*:\s+(["'])(.*)$`)
+	dateKeyRegex                = regexp.MustCompile(`^(date|publishdate|pubdate|published_date|created|modified|lastmod|updated|updated_at|last_modified)$`)
+	diagnosticTimeRegex         = regexp.MustCompile(`(\d{1,2}):0*(\d{1,2}):0*(\d{1,2})`)
+	diagnosticSingleHourRegex   = regexp.MustCompile(`([ T])(\d):(\d{2})`)
 )
 
 // InspectFrontmatter finds a strict frontmatter block and detects likely
@@ -289,18 +291,89 @@ func frontmatterLineOffset(frontmatter string) int {
 }
 
 func frontmatterParseIssue(filePath string, inspection FrontmatterInspection, err error) Issue {
-	line := inspection.OpeningLine
-	if matches := yamlErrorLineRegex.FindStringSubmatch(err.Error()); len(matches) == 2 {
-		if relativeLine, parseErr := strconv.Atoi(matches[1]); parseErr == nil {
-			line = inspection.OpeningLine + relativeLine
-		}
+	relativeLine, problem := yamlErrorLocation(inspection.Frontmatter, err)
+	line := inspection.OpeningLine + relativeLine
+	message := fmt.Sprintf("frontmatter YAML could not be parsed at line %d: %s", line, problem)
+	if hint := yamlProblemHint(problem); hint != "" {
+		message += " (" + hint + ")"
 	}
 	return Issue{
 		File:     filePath,
 		Range:    lineRange(line, 0),
 		Code:     ReasonFrontmatterParseError,
 		Severity: SeverityError,
-		Message:  "frontmatter YAML could not be parsed",
+		Message:  message,
+	}
+}
+
+// yamlErrorLocation maps a yaml.v3 error to a one-based line inside the
+// frontmatter and returns the parser's problem text without the "yaml:" and
+// relative "line N:" prefixes.
+//
+// yaml.v3 reports scanner errors with one-based lines but parser errors
+// ("did not find expected ...") with zero-based lines, omits the line entirely
+// when the problem is on the first line, and reports an unterminated quoted
+// scalar that starts on the first line at the end of the stream. These cases
+// are corrected here so authors see the real source line.
+func yamlErrorLocation(frontmatter string, err error) (line int, problem string) {
+	lines := strings.Split(frontmatter, "\n")
+	problem = strings.TrimSpace(strings.TrimPrefix(err.Error(), "yaml:"))
+	line = 1
+	if matches := yamlErrorPrefixRegex.FindStringSubmatch(problem); len(matches) == 3 {
+		if reported, parseErr := strconv.Atoi(matches[1]); parseErr == nil {
+			line = reported
+			if yamlParserProblemRegex.MatchString(matches[2]) {
+				line++
+			}
+		}
+		problem = matches[2]
+	}
+	if strings.Contains(problem, "unexpected end of stream") {
+		if quoteLine := firstUnterminatedQuoteLine(lines); quoteLine > 0 && quoteLine < line {
+			line = quoteLine
+		}
+	}
+	if line > len(lines) {
+		line = len(lines)
+	}
+	if line < 1 {
+		line = 1
+	}
+	return line, problem
+}
+
+// firstUnterminatedQuoteLine returns the one-based line of the first value
+// that opens a quoted scalar without closing it on the same line.
+func firstUnterminatedQuoteLine(lines []string) int {
+	for index, line := range lines {
+		match := frontmatterQuotedValueRegex.FindStringSubmatch(line)
+		if match == nil {
+			continue
+		}
+		quote, rest := match[1], match[2]
+		if quote == `"` {
+			rest = strings.ReplaceAll(rest, `\\`, "")
+			rest = strings.ReplaceAll(rest, `\"`, "")
+		} else {
+			rest = strings.ReplaceAll(rest, "''", "")
+		}
+		if !strings.Contains(rest, quote) {
+			return index + 1
+		}
+	}
+	return 0
+}
+
+func yamlProblemHint(problem string) string {
+	switch {
+	case strings.Contains(problem, "unexpected end of stream"):
+		return "check for a quote that is opened but not closed"
+	case strings.Contains(problem, "mapping values are not allowed"):
+		return "quote values that contain \": \" and check indentation"
+	case strings.Contains(problem, "cannot start any token"):
+		return "indent with spaces, not tabs"
+	default:
+		return ""
 	}
 }
 
@@ -320,7 +393,7 @@ func checkMetadataTypes(filePath string, inspection FrontmatterInspection, docum
 		field := strings.ToLower(key.Value)
 		expected, ok := frontmatterFieldType(field)
 		if ok && !frontmatterFieldHasType(field, value) {
-			issue := invalidTypeIssue(filePath, inspection, key, field, expected)
+			issue := invalidTypeIssue(filePath, inspection, key, value, field, expected)
 			if field == frontmatterTagsField && value.Kind == yaml.ScalarNode && value.Tag == yamlStringTag {
 				issue.Message = `frontmatter field "tags" uses scalar shorthand; use a list of strings`
 			}
@@ -364,11 +437,20 @@ func frontmatterFieldHasType(field string, node *yaml.Node) bool {
 	}
 }
 
-func invalidTypeIssue(filePath string, inspection FrontmatterInspection, key *yaml.Node, field, expected string) Issue {
+func invalidTypeIssue(filePath string, inspection FrontmatterInspection, key, value *yaml.Node, field, expected string) Issue {
 	line := inspection.OpeningLine + key.Line
 	startCol := key.Column - 1
 	if startCol < 0 {
 		startCol = 0
+	}
+	severity := SeverityWarning
+	message := fmt.Sprintf("frontmatter field %q must be %s", field, expected)
+	if value != nil && value.Kind == yaml.ScalarNode && !isNullNode(value) {
+		message += fmt.Sprintf(", got %q", value.Value)
+	}
+	if consequence, excludes := invalidTypeExclusion(field); excludes {
+		severity = SeverityError
+		message += "; " + consequence
 	}
 	return Issue{
 		File: filePath,
@@ -379,8 +461,24 @@ func invalidTypeIssue(filePath string, inspection FrontmatterInspection, key *ya
 			EndCol:    startCol + len(key.Value),
 		},
 		Code:     ReasonFrontmatterInvalidType,
-		Severity: SeverityWarning,
-		Message:  fmt.Sprintf("frontmatter field %q must be %s", field, expected),
+		Severity: severity,
+		Message:  message,
+	}
+}
+
+// invalidTypeExclusion reports whether the loader drops or unpublishes a page
+// when field has an invalid type. Such problems are errors, because the author
+// loses output; other type problems are warnings.
+func invalidTypeExclusion(field string) (string, bool) {
+	switch {
+	case field == "published":
+		return "the page is treated as unpublished and left out of feeds", true
+	case field == "private":
+		return "the page is excluded from the build", true
+	case loaderDateFields[field]:
+		return "the page is excluded from the build", true
+	default:
+		return "", false
 	}
 }
 

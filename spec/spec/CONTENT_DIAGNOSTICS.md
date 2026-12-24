@@ -323,6 +323,53 @@ The following rules apply:
 6. Markdown that has no frontmatter remains valid and produces no frontmatter
    warning merely because YAML-shaped text appears later in the body.
 
+### YAML parse errors
+
+A `frontmatter.parse_error` diagnostic MUST keep the YAML parser's problem
+text and point at the source line in the file, not at a delimiter. The
+human-readable message has the form:
+
+```text
+frontmatter YAML could not be parsed at line <file line>: <parser problem> (<hint>)
+```
+
+The `yaml: line N:` prefix is removed because `N` is relative to the
+frontmatter block. The range and the message use the same file line. The
+mapping corrects these yaml.v3 reporting quirks:
+
+- parser errors that start with `did not find expected` use zero-based lines
+  and are shifted by one;
+- an error without a line refers to the first frontmatter line;
+- an unterminated quoted scalar that starts on the first line is reported at
+  the end of the stream, so `found unexpected end of stream` is moved to the
+  first line that opens a quote without closing it; and
+- a line past the end of the block is clamped to the last frontmatter line.
+
+The optional hint names the usual cause: an unclosed quote, an unquoted
+`: ` or bad indentation, or a tab used for indentation. Lint, the LSP, the
+build summary, and the serve Control Center show this message. The public
+diagnostics artifact keeps its canonical sanitized message.
+
+### Severity
+
+A diagnostic is an error when the problem removes the page from output or
+from public listings. The author loses content, so a warning is not enough:
+
+| Problem | Severity | Effect |
+| --- | --- | --- |
+| Invalid YAML or malformed delimiters | error | The file is not loaded. |
+| Unparseable `date`, `publishdate`, `pubdate`, `lastmod`, `modified`, `updated`, `updated_at`, or `last_modified` | error | The loader rejects the post. |
+| Unparseable value in another date-like field, such as `created` | warning | Metadata only. |
+| Non-boolean `published` (for example `published: yes please`) | error | The post is treated as unpublished and left out of feeds. |
+| Non-boolean `private` | error | The loader rejects the post. |
+| Other invalid types (`title`, `draft`, `skip`, `tags`, `templates`, ...) | warning | The page is still built. |
+
+Invalid date messages keep the parser detail, for example
+`invalid date format for 'date': unable to parse date: 24/12/2026; the page is
+excluded from the build`. Invalid type messages include the received scalar
+value, for example `frontmatter field "published" must be a boolean, got "yes
+please"`.
+
 Malformed frontmatter, invalid YAML, and invalid frontmatter metadata are
 source-local authoring errors. They do not cause a valid sibling file to
 disappear. The loader records the affected candidate and continues the content
@@ -356,6 +403,26 @@ eligibility reason.
 The normal `build` summary MUST include a `Content:` section with the summary
 counts. Content warnings identify the relative source path, line when known,
 reason code, and concise message.
+
+The first line of the summary states the build outcome, and it MUST agree
+with the counts:
+
+| Outcome | Headline |
+| --- | --- |
+| No warnings or errors | `Build completed successfully!` |
+| Warnings only (content warnings plus plugin warnings) | `Build completed with N warning(s)` |
+| One or more content errors | `Build completed with N content error(s)` |
+
+When content errors exist, the summary ends with a line that tells the author
+to fix the listed errors and names `lint` as the command that fails CI on
+content errors. The serve Control Center derives its job state from the same
+outcome (see [Serve Control Center](SERVE_CONTROL_CENTER.md)).
+
+Content errors are recoverable authoring errors (see Frontmatter Detection),
+so `build` still exits `0` when it completes. Changing this exit code would
+break existing CI pipelines that publish sites with known content errors.
+`lint` exits `1` on content errors and is the supported CI gate. Operational
+errors continue to fail the build with a non-zero exit.
 
 The existing global `-v, --verbose` flag is the explain mode for builds. It MUST
 show every excluded or shadow entry and its sorted reason codes. It MAY also

@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/WaylonWalker/markata/pkg/filter"
 	"github.com/WaylonWalker/markata/pkg/lifecycle"
@@ -281,8 +282,22 @@ func loadListApp(ctx context.Context) (*services.App, error) {
 	if err := app.Build.LoadForTUI(ctx); err != nil {
 		return nil, fmt.Errorf("failed to load posts: %w", err)
 	}
+	reportSkippedListFiles(listcache.SkippedFiles(manager))
 
 	return app, nil
+}
+
+// reportSkippedListFiles prints one line per file that could not be listed,
+// in path order, to stderr so stdout stays usable in pipelines.
+func reportSkippedListFiles(skipped []listcache.FileError) {
+	if len(skipped) == 0 {
+		return
+	}
+	for _, file := range skipped {
+		errlnf("Skipped %s: %v", sourcePathForOutput(file.Path), file.Err)
+	}
+	errlnf("%d %s could not be listed; run '%s' for details.",
+		len(skipped), pluralize(len(skipped), "file", "files"), cliCommand("lint"))
 }
 
 func parseListFormat(format string) (string, error) {
@@ -344,6 +359,7 @@ func isValidFeedSort(field string) bool {
 type postRow struct {
 	Title       string   `json:"title"`
 	Date        string   `json:"date"`
+	Status      string   `json:"status"`
 	Words       int      `json:"words"`
 	ReadingTime int      `json:"reading_time"`
 	Tags        []string `json:"tags"`
@@ -352,8 +368,11 @@ type postRow struct {
 
 func renderPosts(format string, posts []*models.Post) error {
 	rows := make([]postRow, 0, len(posts))
+	now := time.Now()
 	for _, post := range posts {
-		rows = append(rows, postToRow(post))
+		row := postToRow(post)
+		row.Status = postStatus(post, now)
+		rows = append(rows, row)
 	}
 
 	switch format {
@@ -386,12 +405,13 @@ func postToRow(post *models.Post) postRow {
 
 func renderPostsTable(rows []postRow) error {
 	w := tabwriter.NewWriter(outWriter(), 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "TITLE\tDATE\tWORDS\tREAD\tTAGS\tPATH")
-	fmt.Fprintln(w, "-----\t----\t-----\t----\t----\t----")
+	fmt.Fprintln(w, "TITLE\tDATE\tSTATUS\tWORDS\tREAD\tTAGS\tPATH")
+	fmt.Fprintln(w, "-----\t----\t------\t-----\t----\t----\t----")
 	for _, row := range rows {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n",
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 			row.Title,
 			row.Date,
+			row.Status,
 			formatWordCount(row.Words),
 			formatReadingTime(row.ReadingTime),
 			strings.Join(row.Tags, ", "),
@@ -403,7 +423,8 @@ func renderPostsTable(rows []postRow) error {
 
 func renderPostsCSV(rows []postRow) error {
 	w := csv.NewWriter(outWriter())
-	if err := w.Write([]string{"title", listSortDate, "words", "reading_time", "tags", "path"}); err != nil {
+	// status is appended so existing column positions stay stable for scripts.
+	if err := w.Write([]string{"title", listSortDate, "words", "reading_time", "tags", "path", listColumnStatus}); err != nil {
 		return err
 	}
 	for _, row := range rows {
@@ -415,6 +436,7 @@ func renderPostsCSV(rows []postRow) error {
 			fmt.Sprintf("%d", row.ReadingTime),
 			tags,
 			row.Path,
+			row.Status,
 		}
 		if err := w.Write(record); err != nil {
 			return err
@@ -820,4 +842,28 @@ func resolveFeed(ctx context.Context, app *services.App, feedName string) (*life
 	}
 
 	return nil, nil
+}
+
+const (
+	postStatusPublished = "published"
+	listColumnStatus    = "status"
+)
+
+// postStatus summarizes why a post will or will not appear on the site.
+// "future" marks a published post whose date is after now.
+func postStatus(post *models.Post, now time.Time) string {
+	switch {
+	case post == nil:
+		return ""
+	case post.Skip:
+		return "skipped"
+	case post.Draft:
+		return "draft"
+	case !post.Published:
+		return "unpublished"
+	case post.Date != nil && post.Date.After(now):
+		return "future"
+	default:
+		return postStatusPublished
+	}
 }

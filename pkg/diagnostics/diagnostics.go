@@ -132,6 +132,14 @@ func checkDuplicateKeys(filePath, frontmatter string) []Issue {
 	return issues
 }
 
+// loaderDateFields lists the frontmatter keys whose values the loader parses
+// as the post date or modified date. These keys are case-sensitive, matching
+// the loader's lookup.
+var loaderDateFields = map[string]bool{
+	"date": true, "publishdate": true, "pubdate": true,
+	"lastmod": true, "modified": true, "updated": true, "updated_at": true, "last_modified": true,
+}
+
 // checkDateFormats validates date formats in frontmatter.
 func checkDateFormats(filePath, frontmatter string) []Issue {
 	var issues []Issue
@@ -151,6 +159,15 @@ func checkDateFormats(filePath, frontmatter string) []Issue {
 			if isNullDateValue(value) || isSupportedDateString(value) {
 				continue
 			}
+			// The loader rejects a post whose date or modified date cannot be
+			// parsed, so the page is missing from output: report an error.
+			// Other date-like fields are informational metadata.
+			severity := SeverityWarning
+			consequence := ""
+			if loaderDateFields[match[1]] {
+				severity = SeverityError
+				consequence = "; the page is excluded from the build"
+			}
 			issues = append(issues, Issue{
 				File: filePath,
 				Range: Range{
@@ -160,9 +177,10 @@ func checkDateFormats(filePath, frontmatter string) []Issue {
 					EndCol:    len(line),
 				},
 				Code:     diagnosticCodeInvalidDate,
-				Severity: SeverityWarning,
-				Message:  fmt.Sprintf("invalid date format for '%s'", key),
-				Fixable:  true,
+				Severity: severity,
+				Message: fmt.Sprintf("invalid date format for '%s': unable to parse date: %s%s",
+					key, normalizeDiagnosticDate(value), consequence),
+				Fixable: true,
 			})
 		}
 	}
