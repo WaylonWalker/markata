@@ -131,7 +131,7 @@ To make that work cleanly, the site navbar needs a config-driven bleve endpoint 
 Recommended CORS configuration:
 
 ```toml
-[search.bleve]
+[markata-go.search.bleve]
 cors_origins = ["https://waylonwalker.com"]
 ```
 
@@ -196,7 +196,7 @@ As of markata-go v0.2.x, Pagefind is automatically downloaded and cached when yo
 ### Configuring Auto-Installation
 
 ```toml
-[search.pagefind]
+[markata-go.search.pagefind]
 # Disable auto-install (requires manual Pagefind installation)
 auto_install = false
 
@@ -240,7 +240,7 @@ Download from [Pagefind releases](https://github.com/CloudCannon/pagefind/releas
 To require manual installation:
 
 ```toml
-[search.pagefind]
+[markata-go.search.pagefind]
 auto_install = false
 ```
 
@@ -255,12 +255,12 @@ Pagefind remains the default backend today. The bleve server uses the same top-l
 Planned production-oriented bleve configuration:
 
 ```toml
-[search]
+[markata-go.search]
 enabled = true
 position = "navbar"
 placeholder = "Search..."
 
-[search.bleve]
+[markata-go.search.bleve]
 endpoint = "https://search.example.com/api/search"
 fuzzy = false
 limit = 20
@@ -275,7 +275,7 @@ When `endpoint` is configured, the navbar should use the bleve client instead of
 Configure search in your `markata-go.toml`:
 
 ```toml
-[search]
+[markata-go.search]
 enabled = true              # Default: true
 position = "navbar"         # Where to show search: navbar, sidebar, footer
 placeholder = "Search..."   # Search input placeholder text
@@ -286,14 +286,14 @@ placeholder = "Search..."   # Search input placeholder text
 To disable search entirely:
 
 ```toml
-[search]
+[markata-go.search]
 enabled = false
 ```
 
 ### Advanced Configuration
 
 ```toml
-[search]
+[markata-go.search]
 enabled = true
 position = "navbar"
 placeholder = "Search..."
@@ -301,7 +301,7 @@ show_images = true          # Show thumbnails in results (default: true)
 excerpt_length = 200        # Characters for result excerpts (default: 200)
 
 # Pagefind CLI options
-[search.pagefind]
+[markata-go.search.pagefind]
 bundle_dir = "_pagefind"    # Output directory for index (default: "_pagefind")
 root_selector = "main"      # Element containing searchable content
 exclude_selectors = [       # Elements to exclude from indexing
@@ -528,7 +528,7 @@ Safer patterns:
 
 2. **Verify search is enabled:**
    ```toml
-   [search]
+   [markata-go.search]
    enabled = true  # Should be true (default)
    ```
 
@@ -560,7 +560,7 @@ Safer patterns:
 
 4. **Fallback to manual installation:**
    ```toml
-   [search.pagefind]
+   [markata-go.search.pagefind]
    auto_install = false
    ```
    Then install Pagefind manually via npm, Homebrew, or direct download.
@@ -589,18 +589,18 @@ Safer patterns:
 For sites with multiple content types, you can configure feed-specific search instances:
 
 ```toml
-[search]
+[markata-go.search]
 enabled = true
 position = "navbar"
 
 # Feed-specific search instances
-[[search.feeds]]
+[[markata-go.search.feeds]]
 name = "guides"
 filter = "published && feed:guides"
 position = "sidebar"
 placeholder = "Search guides..."
 
-[[search.feeds]]
+[[markata-go.search.feeds]]
 name = "blog"
 filter = "published && feed:blog"
 position = "navbar"

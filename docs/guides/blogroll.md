@@ -856,7 +856,7 @@ Many RSS feed entries don't include featured images. The `fallback_image_service
 Set a URL template with `{url}` as a placeholder for the entry URL:
 
 ```toml
-[blogroll]
+[markata-go.blogroll]
 enabled = true
 fallback_image_service = "https://shots.so/s/{url}"
 ```
@@ -940,7 +940,7 @@ Result:    https://shots.so/s/https%3A%2F%2Fexample.com%2Fblog%2Fpost%3Fid%3D123
 4. **Local Caching** - Consider the blogroll plugin's `cache_duration` setting to reduce build frequency and screenshot service requests:
 
 ```toml
-[blogroll]
+[markata-go.blogroll]
 cache_duration = "6h"    # Reduces rebuild frequency
 fallback_image_service = "https://shots.so/s/{url}"
 ```
@@ -954,13 +954,13 @@ fallback_image_service = "https://shots.so/s/{url}"
 ### Example Configuration
 
 ```toml
-[blogroll]
+[markata-go.blogroll]
 enabled = true
 cache_duration = "6h"              # Cache for 6 hours to reduce rebuilds
 max_entries_per_feed = 20          # Limit entries to reduce screenshot requests
 fallback_image_service = "https://shots.so/s/{url}?width=1200&height=630"
 
-[[blogroll.feeds]]
+[[markata-go.blogroll.feeds]]
 url = "https://simonwillison.net/atom/everything/"
 title = "Simon Willison"
 category = "Technology"
@@ -1025,7 +1025,7 @@ pagination_type = "manual"    # "manual", "htmx", or "js"
 fallback_image_service = ""   # Used only after article and source images are exhausted
 
 # Custom templates
-[blogroll.templates]
+[markata-go.blogroll.templates]
 blogroll = "blogroll.html"
 reader = "reader.html"
 

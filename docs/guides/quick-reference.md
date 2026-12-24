@@ -212,7 +212,7 @@ position = "right"
 min_depth = 2
 max_depth = 4
 
-[search]
+[markata-go.search]
 enabled = true
 position = "navbar"
 ```
