@@ -202,12 +202,7 @@ resolved if that document is opened again. If the author removes the placeholder
 the editor MUST preserve the current source and report the uploaded Markdown so
 it can be recovered.
 
-In Vim normal or visual mode, `p` and `P` MUST check the browser clipboard for
-an image before invoking Vim's register paste. A clipboard image MUST use the
-same upload placeholder and Dropper flow as a native paste event. When no image
-is available, the editor MUST replay the original Vim paste command. Clipboard
-read failures MUST be reported accessibly and MUST preserve Vim's register paste
-behavior. `Ctrl+V` MUST retain Vim's blockwise visual-selection behavior.
+By default Vim yank, delete and change MUST synchronize the unnamed register to the system clipboard; plain `p` and `P` MUST accept clipboard text and images, falling back to the local register if clipboard access is denied. Named private registers MUST remain available. A persisted Writing setting MUST allow opting out of system clipboard synchronization. Native browser image paste MUST remain available in either mode. `Ctrl+V` MUST retain Vim blockwise visual selection. The source toolbar and command palette MUST offer an Insert Image via Dropper action opening the native file picker, uploading through the existing guarded endpoint and inserting Markdown at the saved selection.
 
 `POST /workspace/dropper-upload` MUST accept one multipart `image` file only
 for same-origin loopback workspace requests. It MUST enforce the existing
@@ -383,6 +378,93 @@ When the local cursor follows trailing spaces that Markdown collapses, the
 preview SHOULD show subtle whitespace markers across the collapsed spaces and
 place the caret after the spaces before the source cursor. This cue MUST NOT
 change rendered Markdown or apply to non-trailing spaces.
+
+
+## Installable PWA and Android share target
+
+`GET /manifest.webmanifest` MUST return an installable manifest with `id`,
+`start_url` and `scope` of `/`, `display: standalone`, 192 and 512 pixel PNG
+icons (the 512 icon also as `maskable`) and an SVG icon. The page MUST link the
+manifest with `crossorigin="use-credentials"` so a hosted editor behind an
+authenticating proxy can fetch it.
+
+The manifest `share_target` MUST use `action: /share-target`, `method: POST`
+and `enctype: multipart/form-data`. Its `params` MUST map `title`, `text` and
+`url` to `share_title`, `share_text` and `share_url`. The `files` list MUST be
+nested in `params`; a top-level `files` key is invalid, and Android Chrome then
+does not offer the app for files. `params.files` MUST contain, in order:
+
+1. `images`, accepting `image/png`, `image/jpeg`, `image/gif` and `image/webp`
+   and their file extensions;
+2. `documents`, accepting `text/markdown`, `text/x-markdown`, `text/plain`,
+   `.md`, `.markdown` and `.txt`.
+
+The service worker (`/sw.js`, scope `/`) MUST handle `POST /share-target`
+without contacting the server. It MUST accept at most 8 files: images of at
+most 15 MiB each and 48 MiB total, and at most one document of at most
+200,000 bytes, decoded as UTF-8 text. It MUST reject any other file type.
+A valid share MUST be stored in this origin's IndexedDB
+(`markata-share-captures-v1`) with a random ID and creation time. A navigation
+MUST receive a 303 redirect to `/?share_id=<id>`; a script request MUST
+receive `201 {"share_id": ...}`. A rejected navigation MUST redirect to
+`/?share_error=<message>`. The service worker MUST NOT intercept other
+requests, with one exception: when a navigation to `/` carries `share_id` and
+the network is unavailable, it MUST return a small offline page that says the
+share is kept on this device until the editor is reachable.
+
+Staged shares MUST expire after 24 hours. Opening `/` without share, flow or
+error parameters MUST reopen the newest unexpired staged share that the author
+has not closed. A share made offline, before sign-in, or while the editor was
+closed is then not lost when the redirect loses its query string. Closing the
+dialog without Save or Discard MUST mark the share as dismissed: a plain start
+MUST NOT reopen it, but its `?share_id=` URL MUST still open it until it
+expires.
+
+When no service worker controls the request, the server MUST handle
+`POST /share-target`. It MUST read the multipart body as a stream of at most
+50 MiB and keep only `share_title` (2,048 bytes), `share_text` (8,192 bytes)
+and `share_url` (4,096 bytes), truncated on a UTF-8 character boundary. It MUST
+discard file content without storing it. Shared values MUST NOT be put in a
+response header or redirect URL: percent-encoding can exceed proxy header
+limits (often 8 KiB), and URLs are written to access logs.
+
+The server MUST respond `200` with a small `no-store`, `no-referrer` HTML page.
+The page carries the values as a JSON data block
+(`<script type="application/json" id="markata-share">`, with `<`, `>` and `&`
+escaped) and loads the same-origin script `/share-target-handoff.js`. Its CSP
+MUST be `default-src 'none'; script-src 'self'; base-uri 'none';
+form-action 'none'; frame-ancestors 'none'`, so the page has no inline script.
+The script MUST store the values as a staged share in the service worker's
+IndexedDB store and replace the location with `/?share_id=<id>`. If the browser
+cannot store the share, it MUST go to `/?share_error=` with a fixed message
+that contains no shared text. When file parts were present or the body could
+not be read, the staged share MUST carry a `notice` that asks the author to open
+the editor once and share again; the editor shows it when it opens the share.
+Other methods MUST receive 405 with `Allow: POST`. In hosted mode, the existing
+hosted authentication MUST apply before this handler.
+
+`/share-target` MUST NOT change the workspace. Both handlers only stage data or
+forward it to the Quick Note dialog. Only an explicit Save writes a file, through
+the existing same-origin workspace routes. A cross-site form that posts to
+`/share-target` can prefill the dialog, but it cannot create, change or publish
+content. The dialog MUST NOT preselect publishing. When the dialog shows a share
+error and also has shared text or a URL, it MUST show the error and still open
+the dialog with that text.
+
+The Quick Note dialog MUST map shared content as follows:
+
+- One or more images: a draft photo post with `template: photo`, tag `photo`
+  and `draft: true`, saved through `POST /workspace/new-post`. The first image
+  becomes the cover, and all images are added to the body.
+- A URL, from `share_url` or from a `share_text` that is only an `http(s)` URL:
+  a draft link post with `template: link`, `link: <url>` and tag `link`. The
+  editor MAY fetch the page title and description.
+- Text without a URL: a draft quick note.
+- A Markdown or text document: its body without YAML frontmatter becomes the
+  note text. When no title was shared, the title is the document's frontmatter
+  `title`, else its first `#` heading, else its file name without extension.
+
+Saving or discarding a staged share MUST delete it from IndexedDB.
 
 
 ## Integration benchmark
