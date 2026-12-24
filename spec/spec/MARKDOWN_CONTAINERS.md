@@ -58,12 +58,38 @@ Authors SHOULD use exact, undecorated colon-only lines as closers rather than de
 
 ## Nesting semantics
 
-Each container records the number of colons used by its opener.
+Each container records the number of colons used by its opener (its depth).
 
-- A colon-only marker with the same depth closes the current container and consumes the marker.
-- Authors SHOULD use a longer delimiter for each nested level and close each level with its matching delimiter.
+A colon-only line is resolved against the stack of open containers:
+
+1. It closes the nearest (innermost) open container whose depth equals the
+   line's colon count, and consumes the line.
+2. Closing a container also closes every container still open inside it
+   (implicit unwind). For example, `::::` while `:::: outer` holds an open
+   `::: inner` closes both.
+3. When no open container has that depth, the line closes the innermost open
+   container.
+4. Outside any open container, a colon-only line is ordinary paragraph text.
+
+Further requirements:
+
+- Both nesting orders MUST work: an outer container MAY use fewer colons than
+  its children (`::: md-columns` around `:::: md-stat`) or more colons
+  (`:::: md-scrolly` around `::: md-step`, the Pandoc/MyST convention).
+- Fences MUST resolve the same way with or without blank lines around them. A
+  closing line MUST close an open paragraph, list or other block inside the
+  container, so it never becomes paragraph text (the tight form).
+- An empty container, whose opener is followed directly by its closing line,
+  MUST close there and render an empty element, at every depth and with
+  attributes (`::: md-chapters {#rail}` then `:::`).
 - Content after a matching inner close MUST remain inside the still-open parent container.
-- Authors MUST NOT rely on a shorter parent marker to implicitly unwind deeper open containers; nested containers should be closed from the inside out.
+- Lines inside a fenced code block (backtick or tilde) nested in a container
+  are code. A colon-only line there MUST NOT close any container. Lines that
+  belong to an indented code block are also code.
+- Leading and trailing whitespace around a closing line is ignored.
+- A container still open at the end of the document closes there.
+- Authors SHOULD give each nesting level its own colon count and close
+  containers from the inside out. Siblings at the same level use the same count.
 
 Recommended example:
 
@@ -235,6 +261,15 @@ Implementations SHOULD test at minimum:
 5. bare colon-only markers are the documented closing form
 6. with raw HTML disabled, event-handler, `style` and dangerous-URL attributes
    are dropped while `data-*`, `aria-*` and component attributes are kept
+7. both nesting orders (outer longer and outer shorter) at two and three
+   levels, tight and blank-line separated, with siblings at one level
+8. colon-only lines inside backtick and tilde code fences in a container
+9. a closing line with trailing whitespace, an unclosed container at the end
+   of the document, and a fence that matches an outer container (unwind)
+10. empty containers, tight and blank-line, with attributes, and nested
+
+The rendering fixture `rendering-fixtures/nested-containers.md` holds these
+nesting cases and is checked by `TestNestedContainersFixture`.
 
 ## Searchable tables
 
