@@ -399,7 +399,7 @@ func (r *containerHTMLRenderer) renderSectionKicker(w util.BufWriter, _ []byte, 
 // renderContainer renders a Container node to HTML.
 //
 //nolint:errcheck // WriteString errors are handled at a higher level in goldmark
-func (r *containerHTMLRenderer) renderContainer(w util.BufWriter, _ []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
+func (r *containerHTMLRenderer) renderContainer(w util.BufWriter, source []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
 	container, ok := n.(*Container)
 	if !ok {
 		return ast.WalkContinue, nil
@@ -446,70 +446,79 @@ func (r *containerHTMLRenderer) renderContainer(w util.BufWriter, _ []byte, n as
 	if slices.Contains(container.Classes, "md-section") || slices.Contains(container.Classes, "md-scrolly") {
 		tag = "section"
 	}
-	// A decorative stage only repeats its steps, so assistive technology
-	// reads the steps alone (spec/spec/SCROLLYTELLING.md).
-	decorativeStage := slices.Contains(container.Classes, "md-stage") && slices.Contains(container.Classes, "decorative")
 	if entering {
-		_, _ = w.WriteString("<" + tag)
-
-		// Add ID if present
-		if container.ContainerID != "" {
-			_, _ = w.WriteString(` id="`)
-			_, _ = w.WriteString(escapeHTMLAttr(container.ContainerID))
-			_, _ = w.WriteString(`"`)
-		}
-
-		// Add classes if present
-		if len(container.Classes) > 0 {
-			_, _ = w.WriteString(` class="`)
-			for i, class := range container.Classes {
-				if i > 0 {
-					_, _ = w.WriteString(" ")
-				}
-				_, _ = w.WriteString(escapeHTMLAttr(class))
-			}
-			_, _ = w.WriteString(`"`)
-		}
-
-		// Add other attributes in a stable order. Without raw HTML, an attribute
-		// block must not add what raw HTML would have provided.
-		keys := make([]string, 0, len(container.ExtraAttrs))
-		names := make(map[string]string, len(container.ExtraAttrs))
-		for key := range container.ExtraAttrs {
-			if containerAttributeWritable(container, key, r.Unsafe) {
-				keys = append(keys, key)
-				names[key] = key
-				if container.attrPolicy != nil {
-					names[key] = strings.ToLower(key)
-				}
-			}
-		}
-		sort.Slice(keys, func(i, j int) bool {
-			if names[keys[i]] != names[keys[j]] {
-				return names[keys[i]] < names[keys[j]]
-			}
-			return keys[i] < keys[j]
-		})
-		for _, key := range keys {
-			_, _ = w.WriteString(` `)
-			_, _ = w.WriteString(escapeHTMLAttr(names[key]))
-			_, _ = w.WriteString(`="`)
-			_, _ = w.WriteString(escapeHTMLAttr(container.ExtraAttrs[key]))
-			_, _ = w.WriteString(`"`)
-		}
-
-		if decorativeStage && container.ExtraAttrs["aria-hidden"] == "" {
-			_, _ = w.WriteString(` aria-hidden="true"`)
-		}
-		_, _ = w.WriteString(">\n")
+		r.writeContainerOpenTag(w, tag, container)
 		r.renderGauge(w, container)
 		r.renderSparkline(w, container)
 		r.renderTerminalSummary(w, container)
+		r.renderDiffSummary(w, source, container)
 	} else {
 		_, _ = w.WriteString("</" + tag + ">\n")
 	}
 
 	return ast.WalkContinue, nil
+}
+
+// writeContainerOpenTag writes a container's opening tag with its ID, classes
+// and permitted attributes.
+//
+//nolint:errcheck // WriteString errors are handled at a higher level in goldmark
+func (r *containerHTMLRenderer) writeContainerOpenTag(w util.BufWriter, tag string, container *Container) {
+	_, _ = w.WriteString("<" + tag)
+
+	// Add ID if present
+	if container.ContainerID != "" {
+		_, _ = w.WriteString(` id="`)
+		_, _ = w.WriteString(escapeHTMLAttr(container.ContainerID))
+		_, _ = w.WriteString(`"`)
+	}
+
+	// Add classes if present
+	if len(container.Classes) > 0 {
+		_, _ = w.WriteString(` class="`)
+		for i, class := range container.Classes {
+			if i > 0 {
+				_, _ = w.WriteString(" ")
+			}
+			_, _ = w.WriteString(escapeHTMLAttr(class))
+		}
+		_, _ = w.WriteString(`"`)
+	}
+
+	// Add other attributes in a stable order. Without raw HTML, an attribute
+	// block must not add what raw HTML would have provided.
+	keys := make([]string, 0, len(container.ExtraAttrs))
+	names := make(map[string]string, len(container.ExtraAttrs))
+	for key := range container.ExtraAttrs {
+		if containerAttributeWritable(container, key, r.Unsafe) {
+			keys = append(keys, key)
+			names[key] = key
+			if container.attrPolicy != nil {
+				names[key] = strings.ToLower(key)
+			}
+		}
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if names[keys[i]] != names[keys[j]] {
+			return names[keys[i]] < names[keys[j]]
+		}
+		return keys[i] < keys[j]
+	})
+	for _, key := range keys {
+		_, _ = w.WriteString(` `)
+		_, _ = w.WriteString(escapeHTMLAttr(names[key]))
+		_, _ = w.WriteString(`="`)
+		_, _ = w.WriteString(escapeHTMLAttr(container.ExtraAttrs[key]))
+		_, _ = w.WriteString(`"`)
+	}
+
+	// A decorative stage only repeats its steps, so assistive technology
+	// reads the steps alone (spec/spec/SCROLLYTELLING.md).
+	decorativeStage := slices.Contains(container.Classes, "md-stage") && slices.Contains(container.Classes, "decorative")
+	if decorativeStage && container.ExtraAttrs["aria-hidden"] == "" {
+		_, _ = w.WriteString(` aria-hidden="true"`)
+	}
+	_, _ = w.WriteString(">\n")
 }
 
 func nativeTabID(group, index int) string {

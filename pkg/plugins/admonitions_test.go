@@ -1212,14 +1212,24 @@ func TestAdmonitionParser_FirstBodyLineIsNotCodeBlock(t *testing.T) {
 }
 
 func TestAdmonitionRender_TitleEscapedWithoutRawHTML(t *testing.T) {
-	source := "!!! note \"<img src=x onerror=alert(1)> Q&amp;A\"\n    body\n\n??? tip <svg onload=alert(2)>\n    body\n\n!!! aside left \"<b>x</b>\"\n    body\n"
+	source := "!!! note \"<img src=x onerror=alert(1)> Q&A\"\n    body\n\n" +
+		"??? tip <svg onload=alert(2)>\n    body\n\n" +
+		"???+ warning \"<script>alert(3)</script>\"\n    body\n\n" +
+		"!!! aside left \"<b>x</b>\"\n    body\n\n" +
+		"!!! my-custom-type \"<a href=javascript:alert(4)>go</a>\"\n    body\n"
 	html := renderMarkdownModeForTest(t, source, false)
-	for _, never := range []string{"<img", "<svg", "<b>"} {
+	for _, never := range []string{"<img", "<svg", "<script", "<b>", "<a "} {
 		if strings.Contains(html, never) {
 			t.Errorf("admonition title without raw HTML rendered %s:\n%s", never, html)
 		}
 	}
-	for _, want := range []string{`&lt;img src=x onerror=alert(1)&gt; Q&amp;A</p>`, `&lt;svg onload=alert(2)&gt;</summary>`, `&lt;b&gt;x&lt;/b&gt;</p>`} {
+	for _, want := range []string{
+		`<p class="admonition-title">&lt;img src=x onerror=alert(1)&gt; Q&amp;A</p>`,
+		`<summary class="admonition-title">&lt;svg onload=alert(2)&gt;</summary>`,
+		`<summary class="admonition-title">&lt;script&gt;alert(3)&lt;/script&gt;</summary>`,
+		`<aside class="admonition aside aside-left">` + "\n" + `<p class="admonition-title">&lt;b&gt;x&lt;/b&gt;</p>`,
+		`<div class="admonition my-custom-type">` + "\n" + `<p class="admonition-title">&lt;a href=javascript:alert(4)&gt;go&lt;/a&gt;</p>`,
+	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("escaped admonition title missing %s:\n%s", want, html)
 		}

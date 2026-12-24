@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	stdhtml "html"
 	"regexp"
 	"strings"
 
@@ -274,18 +275,14 @@ func (r *AdmonitionRenderer) renderEntering(w util.BufWriter, ad *Admonition) {
 	}
 }
 
-// admonitionTitleEscaper escapes tag delimiters in a title. Character
-// references such as &amp; keep working, and "&" alone cannot start markup.
-var admonitionTitleEscaper = strings.NewReplacer("<", "&lt;", ">", "&gt;")
-
-// title returns the admonition title for HTML text. Site builds allow raw
-// HTML (plugins such as mentions add markup to titles); without raw HTML a
+// title returns the admonition title as HTML text. Site builds allow raw
+// HTML (plugins such as mentions add markup to titles). Without raw HTML a
 // title is authored text, so it must not add elements or attributes.
 func (r *AdmonitionRenderer) title(ad *Admonition) string {
 	if r.Unsafe {
 		return ad.AdmonitionTitle
 	}
-	return admonitionTitleEscaper.Replace(ad.AdmonitionTitle)
+	return stdhtml.EscapeString(ad.AdmonitionTitle)
 }
 
 // renderExiting renders the closing tags for an admonition.

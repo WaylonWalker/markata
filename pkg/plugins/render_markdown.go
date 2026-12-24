@@ -230,7 +230,7 @@ func newMarkdownRenderer(chromaTheme string, lineNumbers bool, extConfig Markdow
 			parser.WithAttribute(),
 			// Enable inline attribute syntax for inline and block elements
 			parser.WithASTTransformers(
-				util.Prioritized(&AttributeTransformer{}, -100),
+				util.Prioritized(&AttributeTransformer{RawHTML: unsafeHTML}, -100),
 				util.Prioritized(&HeadingIDTransformer{}, -90),
 				util.Prioritized(&codeFenceTransformer{}, -85),
 			),
