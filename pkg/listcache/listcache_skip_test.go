@@ -28,7 +28,9 @@ func TestLoadOrRefresh_SkipsBadFilesWithDeterministicErrors(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	wantSkipped := []string{"a-bad-date.md", "b-broken.md", filepath.Join("nested", "c-break.md")}
+	// Skipped paths use the same slash-separated, content-relative form as
+	// post.Path on every platform.
+	wantSkipped := []string{"a-bad-date.md", "b-broken.md", "nested/c-break.md"}
 
 	// The first run parses every file; later runs reuse the list cache and
 	// must still report the files that could not be listed.
