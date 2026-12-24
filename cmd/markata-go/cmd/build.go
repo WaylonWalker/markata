@@ -175,7 +175,7 @@ func runBuildCommand(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if buildPageWeight {
-		if err := reportGeneratedPageWeight(m.Config().OutputDir); err != nil {
+		if err := reportGeneratedPageWeight(m.Config().OutputDir, buildCacheDir(m)); err != nil {
 			return err
 		}
 	}
@@ -201,15 +201,22 @@ func validateBuildOptions() error {
 	return nil
 }
 
-func reportGeneratedPageWeight(outputDir string) error {
+// reportGeneratedPageWeight scans the generated HTML. Pages whose bytes did
+// not change since the previous build reuse their measurements from cacheDir.
+func reportGeneratedPageWeight(outputDir, cacheDir string) error {
 	if outputDir == "" {
 		outputDir = defaultOutputDir
 	}
 	limits := pageweight.DefaultLimits()
 	limits.PostHTMLBytes = buildPageWeightHTMLKB * 1024
-	report, err := pageweight.Scan(outputDir, limits)
+	report, stats, err := pageweight.ScanWithOptions(outputDir, limits, pageweight.ScanOptions{CacheDir: cacheDir})
 	if err != nil {
 		return fmt.Errorf("page weight diagnostics: %w", err)
+	}
+	verbosef("Page weight: analyzed=%d reused_identity=%d reused_hash=%d cache_written=%t",
+		stats.Analyzed, stats.ReusedByIdentity, stats.ReusedByHash, stats.CacheWritten)
+	if stats.CacheError != nil {
+		verbosef("Page weight: could not save cache: %v", stats.CacheError)
 	}
 	reportPath := filepath.Join(outputDir, ".markata", "page-weight.json")
 	if err := pageweight.WriteJSON(reportPath, report); err != nil {
@@ -271,6 +278,21 @@ func writeBuildReport(result *BuildResult) error {
 // cleanBuildDirs removes build artifacts before a fresh build.
 // --clean removes output dir and .markata/ build cache (Tier 1).
 // --clean-all additionally removes external plugin caches (Tier 2).
+// buildCacheDir returns the build cache directory: the configured cache_dir,
+// or .markata/ beside the output directory.
+func buildCacheDir(m *lifecycle.Manager) string {
+	outputPath := m.Config().OutputDir
+	if outputPath == "" {
+		outputPath = defaultOutputDir
+	}
+	if extra := m.Config().Extra; extra != nil {
+		if dir, ok := extra["cache_dir"].(string); ok && dir != "" {
+			return dir
+		}
+	}
+	return filepath.Join(outputPath, "..", ".markata")
+}
+
 func cleanBuildDirs(m *lifecycle.Manager) error {
 	outputPath := m.Config().OutputDir
 	if outputPath == "" {
@@ -279,12 +301,7 @@ func cleanBuildDirs(m *lifecycle.Manager) error {
 
 	// Build cache directory (.markata/) is a sibling of the output directory.
 	// Without cleaning it, the glob cache retains stale file lists.
-	cacheDir := filepath.Join(outputPath, "..", ".markata")
-	if extra := m.Config().Extra; extra != nil {
-		if dir, ok := extra["cache_dir"].(string); ok && dir != "" {
-			cacheDir = dir
-		}
-	}
+	cacheDir := buildCacheDir(m)
 
 	if verbose {
 		verbosef("Cleaning output directory: %s", outputPath)

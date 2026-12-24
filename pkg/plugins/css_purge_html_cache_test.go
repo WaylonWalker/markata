@@ -373,3 +373,71 @@ func TestCSSPurgeHTMLFingerprint_StreamsExactBytes(t *testing.T) {
 		t.Fatalf("stream fingerprint = %x/%d, want %x/%d", result.sum, result.size, want, len(content))
 	}
 }
+
+func TestCSSPurgeHTMLCache_IdentityPartialKeepsUnchangedFileCache(t *testing.T) {
+	if !fileidentity.Available {
+		t.Skip("verified file identity is available on Linux only")
+	}
+	root := t.TempDir()
+	output := filepath.Join(root, "output")
+	cache := filepath.Join(root, "cache")
+	rewritten := filepath.Join(output, "rewritten.html")
+	stable := filepath.Join(output, "stable.html")
+	writeHTML(t, rewritten, `<div class="alpha"></div>`)
+	writeHTML(t, stable, `<div class="beta"></div>`)
+	time.Sleep(1100 * time.Millisecond)
+	first, _, err := scanHTMLFilesForSelectorsWithStats(output, cache, 2, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Publishing the same bytes again changes only the file identity.
+	writeHTML(t, rewritten, `<div class="alpha"></div>`)
+	same, sameStats, err := scanHTMLFilesForSelectorsWithStats(output, cache, 2, false)
+	if err != nil || sameStats.CacheMode != htmlSelectorCacheModeIdentityPartial || sameStats.FilesParsed != 0 || sameStats.FileCacheWritten {
+		t.Fatalf("identical republish: stats=%+v err=%v", sameStats, err)
+	}
+	if !reflect.DeepEqual(first, same) {
+		t.Fatalf("identical republish changed selectors: first=%+v same=%+v", first, same)
+	}
+
+	// A content change must update the per-file cache and the selectors.
+	writeHTML(t, rewritten, `<div class="gamma"></div>`)
+	changed, changedStats, err := scanHTMLFilesForSelectorsWithStats(output, cache, 2, false)
+	if err != nil || changedStats.FilesParsed != 1 || !changedStats.FileCacheWritten {
+		t.Fatalf("content change: stats=%+v err=%v", changedStats, err)
+	}
+	if !changed.Classes["gamma"] || changed.Classes["alpha"] || !changed.Classes["beta"] {
+		t.Fatalf("content change selectors = %+v", changed)
+	}
+	// The next scan must reuse the rewritten per-file cache.
+	again, againStats, err := scanHTMLFilesForSelectorsWithStats(output, cache, 2, false)
+	if err != nil || againStats.FilesParsed != 0 || !reflect.DeepEqual(changed, again) {
+		t.Fatalf("reuse after change: stats=%+v selectors=%+v err=%v", againStats, again, err)
+	}
+}
+
+func TestFindHTMLAndCSSFiles_OneWalkFindsBothLists(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"index.html", "a/PAGE.HTML", "a/b/site.css", "c/THEME.CSS", "c/readme.txt", "d/x.html.bak"} {
+		writeHTML(t, filepath.Join(root, filepath.FromSlash(name)), "x")
+	}
+	if err := os.MkdirAll(filepath.Join(root, "dir.html"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	htmlFiles, cssFiles, err := findHTMLAndCSSFiles(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantHTML, err := findHTMLFiles(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCSS := []string{filepath.Join(root, "a", "b", "site.css"), filepath.Join(root, "c", "THEME.CSS")}
+	if !reflect.DeepEqual(htmlFiles, wantHTML) || !reflect.DeepEqual(cssFiles, wantCSS) {
+		t.Fatalf("findHTMLAndCSSFiles = %v, %v; want %v, %v", htmlFiles, cssFiles, wantHTML, wantCSS)
+	}
+	if _, _, err := findHTMLAndCSSFiles(filepath.Join(root, "missing")); err == nil {
+		t.Fatal("missing directory must return an error")
+	}
+}

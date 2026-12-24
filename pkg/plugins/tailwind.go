@@ -2,6 +2,7 @@
 package plugins
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"io"
@@ -319,7 +320,17 @@ func (p *TailwindPlugin) runTailwindBuild(config *lifecycle.Config, contentPaths
 	if cliPath == "" {
 		return nil
 	}
-	args := []string{"-i", inputPath, "-o", outputPath}
+	// The CLI writes to a temporary file beside the output. The output is
+	// replaced only when its bytes change, so an identical rebuild keeps the
+	// file, its timestamps, and every content fingerprint of it.
+	stagedOutput, err := os.CreateTemp(filepath.Dir(outputPath), ".markata-tailwind-*.css")
+	if err != nil {
+		return fmt.Errorf("tailwind: creating staged output: %w", err)
+	}
+	stagedPath := stagedOutput.Name()
+	_ = stagedOutput.Close()
+	defer os.Remove(stagedPath)
+	args := []string{"-i", inputPath, "-o", stagedPath}
 	if configPath != "" {
 		args = append(args, "--config", configPath)
 	}
@@ -361,7 +372,43 @@ func (p *TailwindPlugin) runTailwindBuild(config *lifecycle.Config, contentPaths
 	}
 	tailwindLog.Printf("Subprocess completed in %v", time.Since(start))
 
+	replaced, err := replaceFileIfChanged(stagedPath, outputPath)
+	if err != nil {
+		return fmt.Errorf("tailwind: publishing built css: %w", err)
+	}
+	if !replaced {
+		tailwindLog.Printf("Built CSS unchanged; kept %s", outputPath)
+	}
 	return nil
+}
+
+// replaceFileIfChanged moves staged onto target unless target already holds
+// the same bytes. It reports whether target was replaced.
+func replaceFileIfChanged(staged, target string) (bool, error) {
+	built, err := os.ReadFile(staged)
+	if err != nil {
+		return false, err
+	}
+	if existing, err := os.ReadFile(target); err == nil && bytes.Equal(existing, built) {
+		return false, nil
+	}
+	if err := os.Chmod(staged, 0o644); err != nil {
+		return false, err
+	}
+	if err := os.Rename(staged, target); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// writeFileIfChanged writes data to path unless path already holds it.
+func writeFileIfChanged(path string, data []byte) error {
+	//nolint:gosec // path is the Tailwind output copy inside the configured output directory.
+	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, data) {
+		return nil
+	}
+	//nolint:gosec // Generated CSS must be readable by the web server.
+	return os.WriteFile(path, data, 0o644)
 }
 
 func (p *TailwindPlugin) findOrInstallTailwind() (string, error) {
@@ -539,8 +586,7 @@ func (p *TailwindPlugin) syncBuiltCSSToOutput(config *lifecycle.Config) error {
 	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
 		return fmt.Errorf("tailwind: creating output css directory: %w", err)
 	}
-	//nolint:gosec // Generated CSS must be readable by the web server.
-	if err := os.WriteFile(destPath, data, 0o644); err != nil {
+	if err := writeFileIfChanged(destPath, data); err != nil {
 		return fmt.Errorf("tailwind: syncing built css to output: %w", err)
 	}
 	return p.writeHashedTailwindCopy(destPath, data)
@@ -559,8 +605,7 @@ func (p *TailwindPlugin) writeHashedTailwindCopy(destPath string, data []byte) e
 	if hashedPath == destPath {
 		return nil
 	}
-	//nolint:gosec // Generated CSS must be readable by the web server.
-	if err := os.WriteFile(hashedPath, data, 0o644); err != nil {
+	if err := writeFileIfChanged(hashedPath, data); err != nil {
 		return fmt.Errorf("tailwind: writing hashed css copy: %w", err)
 	}
 	relPath := filepath.ToSlash(filepath.Base(destPath))

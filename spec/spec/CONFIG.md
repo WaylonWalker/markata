@@ -947,6 +947,13 @@ Behavior:
   rendered page HTML plus local JS/template sources. The generated config also
   sets `corePlugins.preflight` from `tailwind.preflight`. The manifest is hashed
   and cached so Tailwind is skipped when the effective utility set is unchanged.
+- The Tailwind CLI writes to a temporary file beside `output`. markata-go
+  replaces `output` only when the built bytes differ, and copies it to the
+  output directory (plain and hashed names) only when those copies differ. A
+  rebuild that produces the same CSS leaves every file and its timestamps
+  unchanged, so it does not change the static-asset fingerprint
+  (`static_assets` hashes asset bytes, never timestamps) or start a full
+  rebuild on the next build.
 - `include = "css"` ensures the output CSS is included in templates. If
   `theme.custom_css` is unset, it is set to the output path. The plugin does not
   override explicit `theme.custom_css` values.
