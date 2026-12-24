@@ -246,7 +246,7 @@ separate worker/WASM CSP policy. These are lab requirements, not a guarantee
 about unrelated authored links, images, or other rendering features.
 
 Supported: Markata's Markdown extensions, syntax highlighting, containers,
-admonitions, Mermaid, Chart.js, roads, sortable tables, and opt-in checklists. Rendering does not run a site build;
+admonitions, Mermaid, Chart.js, roads, [scrollytelling](scrollytelling.md), sortable tables, and opt-in checklists. Rendering does not run a site build;
 site-dependent link resolution, embeds, image transforms, and other lifecycle
 plugins are outside this API.
 

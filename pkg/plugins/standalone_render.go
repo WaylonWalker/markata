@@ -40,6 +40,7 @@ const (
 	standaloneFeatureCode        = "code"
 	standaloneFeatureRoads       = "roads"
 	standaloneFeatureSTLModel    = "stl_model"
+	standaloneFeatureScrolly     = "scrolly"
 )
 
 // RenderAsset is an ordered dependency for a rendered Markdown fragment.
@@ -159,7 +160,7 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 	for signal, feature := range map[string]string{
 		"needs_code_css": standaloneFeatureCode, "needs_admonitions_css": standaloneFeatureAdmonitions,
 		"needs_roads": standaloneFeatureRoads, "has_figure": "figures", "has_anchor_links": "anchors",
-		"needs_md_tabs": standaloneFeatureTabs,
+		"needs_md_tabs": standaloneFeatureTabs, "needs_md_scrolly": standaloneFeatureScrolly,
 	} {
 		r.Features[feature] = post.Extra[signal] == true
 	}
@@ -323,6 +324,7 @@ func (r *StandaloneResult) addPresentationAssets() error {
 	for _, item := range []struct{ feature, path string }{
 		{standaloneFeatureAdmonitions, "css/admonitions.css"}, {standaloneFeatureCode, "css/code.css"},
 		{featureFenceMermaid, "css/mermaid.css"}, {standaloneFeatureRoads, "css/roads.css"},
+		{standaloneFeatureScrolly, "css/md-scrolly.css"},
 	} {
 		if r.Features[item.feature] {
 			files = append(files, item.path)
@@ -346,7 +348,7 @@ func (r *StandaloneResult) addPresentationAssets() error {
 	for _, item := range []struct{ feature, path string }{
 		{standaloneFeatureRoads, "js/roads.js"}, {"tables", "js/sortable-tables.js"},
 		{"checklists", "js/markdown-checklists.js"},
-		{standaloneFeatureTabs, "js/md-tabs.js"},
+		{standaloneFeatureTabs, "js/md-tabs.js"}, {standaloneFeatureScrolly, "js/md-scrolly.js"},
 	} {
 		if r.Features[item.feature] {
 			if err := r.addBundled(item.path, standaloneScriptKind, "body_end"); err != nil {
