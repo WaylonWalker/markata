@@ -564,6 +564,9 @@ Each feed can generate multiple output formats simultaneously.
 Paginated HTML index pages.
 
 ```toml
+[[markata-go.feeds]]
+slug = "blog"
+
 [markata-go.feeds.formats]
 html = true
 ```
@@ -579,6 +582,9 @@ html = true
 A compact, dense list view of posts designed to fit many entries on screen. Each post renders as a single line with title (as a link), date, and reading time. The simple feed is generated alongside the standard HTML feed automatically.
 
 ```toml
+[[markata-go.feeds]]
+slug = "blog"
+
 [markata-go.feeds.formats]
 simple_html = true
 ```
@@ -611,6 +617,9 @@ formats = { simple_html = false }
 RSS feed for feed readers.
 
 ```toml
+[[markata-go.feeds]]
+slug = "blog"
+
 [markata-go.feeds.formats]
 rss = true
 ```
@@ -643,6 +652,9 @@ rss = true
 Atom feed (RFC 4287).
 
 ```toml
+[[markata-go.feeds]]
+slug = "blog"
+
 [markata-go.feeds.formats]
 atom = true
 ```
@@ -691,6 +703,9 @@ A custom stylesheet without this block is copied as-is. To change what is inject
 JSON Feed (version 1.1) for modern feed readers and APIs.
 
 ```toml
+[[markata-go.feeds]]
+slug = "blog"
+
 [markata-go.feeds.formats]
 json = true
 ```
@@ -723,6 +738,9 @@ json = true
 Markdown list of posts (useful for READMEs, documentation).
 
 ```toml
+[[markata-go.feeds]]
+slug = "blog"
+
 [markata-go.feeds.formats]
 markdown = true
 ```
@@ -743,6 +761,9 @@ Latest blog posts
 Simple text list (useful for APIs, scripts, minimal readers).
 
 ```toml
+[[markata-go.feeds]]
+slug = "blog"
+
 [markata-go.feeds.formats]
 text = true
 ```
@@ -769,6 +790,9 @@ Text output always produces clean plain text -- HTML entities are decoded to the
 XML sitemap for search engines.
 
 ```toml
+[[markata-go.feeds]]
+slug = "blog"
+
 [markata-go.feeds.formats]
 sitemap = true
 ```

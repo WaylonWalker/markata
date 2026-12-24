@@ -379,3 +379,43 @@ func TestLinkAvatarsJSModeScriptIsDeferred(t *testing.T) {
 		t.Fatalf("js mode must inject one deferred script, got %+v", modelsConfig.Head.Script)
 	}
 }
+
+// Regression for #2422: the build cache invalidates rendered pages when the
+// Validate-time asset registry changes. Link avatar assets registered only in
+// Write, so a changed script left cached pages pointing at the old hash.
+func TestLinkAvatars_RegistersAssetHashesBeforeValidate(t *testing.T) {
+	modelsConfig := &models.Config{URL: "https://mysite.test"}
+	m := lifecycle.NewManager()
+	m.SetConfig(&lifecycle.Config{
+		OutputDir: t.TempDir(),
+		Extra: map[string]interface{}{
+			"models_config": modelsConfig,
+			"link_avatars":  map[string]any{"enabled": true, "mode": "js"},
+		},
+	})
+	plugin := NewLinkAvatarsPlugin()
+	if err := plugin.Configure(m); err != nil {
+		t.Fatalf("configure error: %v", err)
+	}
+	jsHash := m.GetAssetHash("js/link-avatars.js")
+	cssHash := m.GetAssetHash("css/link-avatars.css")
+	if jsHash == "" || cssHash == "" {
+		t.Fatalf("asset hashes not registered at Configure: js=%q css=%q", jsHash, cssHash)
+	}
+	if len(modelsConfig.Head.Script) == 0 || modelsConfig.Head.Script[len(modelsConfig.Head.Script)-1].Src != "/js/link-avatars."+jsHash+".js" {
+		t.Fatalf("head script does not use the registered hash %q: %+v", jsHash, modelsConfig.Head.Script)
+	}
+	if len(modelsConfig.Head.Link) == 0 || modelsConfig.Head.Link[len(modelsConfig.Head.Link)-1].Href != "/css/link-avatars."+cssHash+".css" {
+		t.Fatalf("head link does not use the registered hash %q: %+v", cssHash, modelsConfig.Head.Link)
+	}
+
+	cache := buildcache.New(t.TempDir())
+	m.Cache().Set("build_cache", cache)
+	if err := NewStaticAssetsPlugin().Validate(m); err != nil {
+		t.Fatal(err)
+	}
+	m.SetAssetHash("js/link-avatars.js", "00000000")
+	if !cache.SetAssetsHash(buildcache.HashAssetMap(m.AssetHashes())) {
+		t.Fatal("a changed link-avatars script hash must invalidate cached pages")
+	}
+}

@@ -168,6 +168,7 @@ Paths are matched using **longest prefix wins**:
 
 ### Path Sidebar Options
 
+<!-- config-check: skip (lists alternative item sources with a placeholder) -->
 ```toml
 [markata-go.sidebar.paths."/docs/"]
 title = "Documentation"       # Section title

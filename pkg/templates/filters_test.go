@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"encoding/binary"
 	"os"
 	"strings"
 	"testing"
@@ -1376,5 +1377,61 @@ func TestAvatarSrcUsesRegisteredDerivative(t *testing.T) {
 	}
 	if got != "/assets/markata/avatars/me-96.png /other.png" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestFilterSummary_MemoizedByContentAndLimit(t *testing.T) {
+	body := "<p>alpha beta gamma delta epsilon</p>"
+	first, err := filterSummary(pongo2.AsValue(body), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := filterSummary(pongo2.AsValue(body), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.String() != again.String() || first.String() != "alpha beta gamma delta epsilon" {
+		t.Fatalf("summary = %q then %q", first.String(), again.String())
+	}
+	short, err := filterSummary(pongo2.AsValue(body), pongo2.AsValue(5))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if short.String() != "alpha…" {
+		t.Fatalf("limited summary = %q, want a separate memo entry per limit", short.String())
+	}
+	other, err := filterSummary(pongo2.AsValue("<p>alpha beta gamma delta epsilon!</p>"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.String() == first.String() {
+		t.Fatal("different content returned a memoized summary")
+	}
+}
+
+func TestSummaryCache_ResetsWhenFullAndSkipsLargeEntries(t *testing.T) {
+	cache := &summaryCache{}
+	key := func(i uint32) summaryCacheKey {
+		var k summaryCacheKey
+		binary.BigEndian.PutUint32(k.digest[:4], i)
+		k.limit = 300
+		return k
+	}
+	for i := uint32(0); i < summaryCacheMaxEntries; i++ {
+		cache.put(key(i), "s")
+	}
+	if len(cache.entries) != summaryCacheMaxEntries {
+		t.Fatalf("entries = %d, want %d", len(cache.entries), summaryCacheMaxEntries)
+	}
+	cache.put(key(summaryCacheMaxEntries), "new")
+	if len(cache.entries) != 1 {
+		t.Fatalf("full cache was not reset: %d entries", len(cache.entries))
+	}
+	if got, ok := cache.get(key(summaryCacheMaxEntries)); !ok || got != "new" {
+		t.Fatalf("entry after reset = %q, %v", got, ok)
+	}
+	cache.put(key(1), strings.Repeat("x", summaryCacheMaxEntryBytes+1))
+	if _, ok := cache.get(key(1)); ok {
+		t.Fatal("oversized summary was cached")
 	}
 }

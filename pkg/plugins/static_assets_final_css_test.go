@@ -367,3 +367,32 @@ func TestFontCatalogueStaysByteStable(t *testing.T) {
 		t.Fatal("unrelated fonts-all.css must still be purged")
 	}
 }
+
+// Regression for #2421: html.Tokenizer reads <noscript> content as raw text,
+// so stylesheet links inside it were never rewritten and kept a stale hash.
+func TestRewriteCSSLinkReferencesInsideNoscript(t *testing.T) {
+	matcher := regexp.MustCompile(`^css/search\.[0-9a-fA-F]{8}\.css$`)
+	changes := []finalCSSReplacement{{matcher: matcher, destination: "css/search.12e42e88.css"}}
+	input := []byte(`<html><head>
+<link rel="stylesheet" href="/css/search.93169e94.css" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="/css/search.93169e94.css"></noscript>
+<NOSCRIPT><p>css/search.93169e94.css</p><link rel="canonical" href="/css/search.93169e94.css"></NOSCRIPT>
+</head><body><noscript>No JavaScript</noscript></body></html>`)
+	got, err := rewriteCSSLinkReferences(input, "index.html", changes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`<link rel="stylesheet" href="/css/search.12e42e88.css" media="print"`,
+		`<noscript><link rel="stylesheet" href="/css/search.12e42e88.css"></noscript>`,
+		`<p>css/search.93169e94.css</p><link rel="canonical" href="/css/search.93169e94.css"></NOSCRIPT>`,
+		`<body><noscript>No JavaScript</noscript></body>`,
+	} {
+		if !bytes.Contains(got, []byte(want)) {
+			t.Fatalf("missing %q in:\n%s", want, got)
+		}
+	}
+	if bytes.Contains(got, []byte(`rel="stylesheet" href="/css/search.93169e94.css"`)) {
+		t.Fatalf("stale stylesheet hash remains:\n%s", got)
+	}
+}

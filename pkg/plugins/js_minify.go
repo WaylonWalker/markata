@@ -4,6 +4,7 @@ package plugins
 import (
 	"bytes"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -140,13 +141,16 @@ func (p *JSMinifyPlugin) Write(m *lifecycle.Manager) error {
 func (p *JSMinifyPlugin) findJSFiles(dir string) ([]string, error) {
 	var files []string
 
-	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+	// WalkDir uses directory entry types, so it does not stat each of the
+	// tens of thousands of HTML files in a large output tree. Symbolic links
+	// are skipped and never followed, as before.
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 
-		// Skip directories
-		if info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		// Skip directories and symbolic links
+		if d.IsDir() || d.Type()&fs.ModeSymlink != 0 {
 			return nil
 		}
 

@@ -432,7 +432,8 @@ exclude_fingerprint = ["robots.txt", "favicon.ico"]  # Files to skip
 - Support CDN prefix: `{{ 'css/style.css' | asset_url(cdn=True) }}`
 
 After minification and CSS purging, local versioned stylesheet links MUST
-resolve to assets named by their final bytes. A build MAY reuse verification
+resolve to assets named by their final bytes. This includes links inside
+`<noscript>`, whose content HTML tokenizers read as raw text. A build MAY reuse verification
 for existing HTML if the complete replacement rule set and the file's trusted
 identity and change timestamps match a previous successful reconciliation.
 New, replaced, or modified files, changed rules, unreliable file identity,

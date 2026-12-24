@@ -689,6 +689,7 @@ themes/
 
 ### theme.toml
 
+<!-- config-check: skip (theme.toml manifest, not site config) -->
 ```toml
 [theme]
 name = "Default"
@@ -1787,6 +1788,7 @@ comments = false              # Disable comments integration
 
 Themes declare supported features in `theme.toml`:
 
+<!-- config-check: skip (theme.toml manifest, not site config) -->
 ```toml
 [theme.features]
 dark_mode = { default = true, description = "Dark mode toggle in header" }
@@ -3286,6 +3288,7 @@ themes/my-theme/
 
 Inherit from an existing theme and override only what you need:
 
+<!-- config-check: skip (theme.toml manifest, not site config) -->
 ```toml
 # themes/my-theme/theme.toml
 [theme]
