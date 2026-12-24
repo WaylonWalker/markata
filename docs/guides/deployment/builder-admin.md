@@ -542,8 +542,10 @@ Forgejo uses the same URL and secret; select its push event. Builder admin accep
 `X-Hub-Signature-256` and Forgejo's `X-Gitea-Signature` headers. Invalid signatures, events other
 than push, and pushes to another branch are ignored or rejected without running a build.
 
-For an accepted matching push, builder admin runs `git -C <source-dir> pull --ff-only origin <branch>`. It queues
-a build only when that changes the checkout. Ensure the deployed source directory is a clean clone
+For an accepted matching push, builder admin runs `git -C <source-dir> pull --ff-only origin <branch>`. It skips
+the build only when the checkout is unchanged and the live release already matches that revision.
+A missed webhook, a restart that fast-forwards source before the builder starts, or a failed build
+after a successful pull still publishes on the next catch-up. Ensure the deployed source directory is a clean clone
 with an authenticated `origin` remote and that its checked-out branch tracks the configured branch.
 The normal source watcher remains active during the pull so a local author edit is never ignored.
 That safety measure can produce a follow-up file-watch build after a push.
@@ -583,7 +585,13 @@ builderAdmin:
 `sourceGit` only seeds an empty source directory or refreshes an existing Git
 checkout. If the directory contains files but no `.git` repository, startup
 fails without deleting those files. The webhook continues to use a
-fast-forward-only pull and queues a build only when the checkout changes.
+fast-forward-only pull. With source sync enabled, Builder Admin also catches
+up on leadership and every two minutes: it fast-forwards the configured branch
+and publishes when the live release is behind. A failed catch-up build leaves
+the current public release in place. Catch-up does not retry a revision whose
+latest build failed, and it does not replace a release you rolled back to while
+HEAD stays on the same commit. Both hold across restarts. Push a new commit,
+redeliver the webhook, or start a manual build to publish again.
 An existing checkout is fast-forwarded only when it has no local tracked
 changes and no divergent commits. Startup fails instead of resetting it.
 With `sourceGit.enabled`, the chart also passes
@@ -600,8 +608,8 @@ secret with preview environments.
 
 If GitHub or Forgejo reports a successful delivery but no build appears, verify the delivery branch,
 the service's configured branch, the HMAC secret, and that `git -C <source-dir> pull --ff-only origin <branch>`
-succeeds in the builder container. A delivery for an unchanged commit intentionally does not queue
-a build.
+succeeds in the builder container. A delivery for an unchanged commit does not
+rebuild when the live release already matches that commit.
 
 ## Rollback
 
