@@ -1746,8 +1746,10 @@ The `_redirects` file follows Netlify's format - one redirect per line with sour
 2. Parse each line into redirect rules
 3. For each redirect rule:
    - Create directory at `{output_dir}/{original_path}/`
-   - Generate `index.html` with meta refresh redirect
+   - Generate `index.html` with meta refresh redirect; an existing generated
+     stub with identical bytes is left untouched (no write, stable mtime)
 4. Cache results based on file content hash
+5. `redirects.conf` is likewise rewritten only when its bytes change
 
 **Output:**
 For each redirect rule, creates `{output_dir}/{original_path}/index.html`:
@@ -2001,11 +2003,19 @@ Both `css_minify` and `js_minify` use shared helper functions in `minify_helpers
   source snapshot. Stripped comments require regeneration from authoritative
   source, not recovery from this cache.
 - Every successful fresh transform atomically replaces the target with mode
-  `0644`, even when bytes are identical, preserving uncached publication behavior
-  and existing hardlinked releases. The existing empty-JavaScript exception
-  remains a no-write operation. Verified cache hits publish by the same atomic
-  replacement, even if result bytes already match. Never chmod an inode
-  potentially shared with an existing release.
+  `0644`, preserving uncached publication behavior and existing hardlinked
+  releases. The existing empty-JavaScript exception remains a no-write
+  operation. Verified cache hits publish by the same atomic replacement.
+  Exception: when the target already holds the exact result bytes as a regular
+  file with a hard-link count of 1 and an ordinary web mode (readable by all,
+  no execute bits, not world-writable, such as `0644` or `0664`), it is already
+  in published form and is left untouched (no write, no chmod, stable mtime).
+  Accepting `0664` keeps static copies of group-writable sources (umask 002),
+  whose mode `static_assets` aligns to the source, from alternating with a
+  `0644` republish on every build. When the current digest
+  equals both the recorded `source_hash` and `output_hash`, that check needs no
+  blob read. Platforms that do not report link counts (Windows) always
+  republish. Never chmod an inode potentially shared with an existing release.
 - Source hashes are optional: absent means unavailable, not empty. A missing or
   corrupt result blob needed for exact-input reuse triggers a warned transform
   of current bytes and repair. Historical source snapshots may remain stored,
@@ -2027,7 +2037,8 @@ Both `css_minify` and `js_minify` use shared helper functions in `minify_helpers
   clean provenance for assets not normally recopied.
 - Retain warning-only transform failure policy. Report transformed (engine
   calls), restored (exact-input result reuse), excluded, and failed counts
-  separately; no unchanged/no-write counter is promised. Raw recopies can avoid
+  separately; no unchanged/no-write counter is promised. A persisted record
+  identical to the one already stored is not rewritten. Raw recopies can avoid
   engine work after priming, but retained non-idempotent output may transform
   every time. StaticAssets Cleanup must
   continue creating hashed aliases from the final minified canonical bytes.

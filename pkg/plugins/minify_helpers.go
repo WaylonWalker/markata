@@ -2,12 +2,15 @@
 package plugins
 
 import (
+	"bytes"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/WaylonWalker/markata/pkg/fsutil"
 )
 
 const minifyStatusRestored = "restored"
@@ -33,9 +36,15 @@ func (c *minifyCache) reuse(path, digest, recipe string, current []byte, record 
 	// prior output may need another transform: CSS comment handling is not
 	// necessarily idempotent. Historical input/source blobs are never selected.
 	if digest == record.SourceHash {
+		// The stage input already is the recorded output (the transform left
+		// these bytes unchanged) and is published normally: nothing to read
+		// or write.
+		if digest == record.OutputHash && publishedInPlace(path) {
+			return minifyStatusRestored, nil
+		}
 		result, err := c.readBlob(record.OutputHash)
 		if err == nil {
-			if !isEmptyJSAsset(path, current, result) {
+			if !isEmptyJSAsset(path, current, result) && !samePublishedBytes(path, current, result) {
 				if err := writeGeneratedFile(path, result); err != nil {
 					return "", fmt.Errorf("restoring asset: %w", err)
 				}
@@ -45,6 +54,31 @@ func (c *minifyCache) reuse(path, digest, recipe string, current []byte, record 
 		log.Printf("[asset_minify] Warning: cached result for %s unavailable: %v; transforming current stage-input bytes", path, err)
 	}
 	return "", nil
+}
+
+// samePublishedBytes reports whether the target already holds result as a
+// normally published file, so republishing it would change nothing but its
+// inode and modification time.
+func samePublishedBytes(path string, current, result []byte) bool {
+	return bytes.Equal(current, result) && publishedInPlace(path)
+}
+
+// publishedInPlace reports whether path is already in a published form that
+// can stay in place: a regular file that shares its inode with no other path
+// (for example a hard-linked release) and has ordinary web permissions.
+// writeGeneratedFile publishes 0644, but a static copy keeps its source mode
+// (for example 0664 under umask 002); accepting any readable, non-executable,
+// non-world-writable mode keeps those files stable instead of alternating
+// between the two modes every build. Other files are republished atomically.
+func publishedInPlace(path string) bool {
+	perm, ok := fsutil.UnsharedRegularPerm(path)
+	return ok && publishablePerm(perm)
+}
+
+// publishablePerm reports whether perm is readable by everyone, has no execute
+// bits, and is not world-writable (0644 and 0664 qualify; 0600 and 0666 do not).
+func publishablePerm(perm os.FileMode) bool {
+	return perm&0o444 == 0o444 && perm&0o111 == 0 && perm&0o002 == 0
 }
 
 func writeGeneratedFile(path string, data []byte) error {
@@ -87,8 +121,10 @@ func minifyAsset(path, recipe string, cache *minifyCache, transform minifyFunc) 
 	}
 	digest := minifyHash(current)
 	mayHaveOldRecord := false
+	var previous *minifyRecord
 	if cache != nil {
 		record, readErr := cache.readRecord(asset)
+		previous = record
 		mayHaveOldRecord = record != nil || readErr != nil
 		if readErr != nil {
 			log.Printf("[asset_minify] Warning: reading cache record for %s: %v", path, readErr)
@@ -111,7 +147,7 @@ func minifyAsset(path, recipe string, cache *minifyCache, transform minifyFunc) 
 			Version: 1, Scope: cache.scope, Asset: asset, Recipe: recipe,
 			OutputHash: outputHash, SourceHash: digest,
 		}
-		if err := cache.persist(record, result); err != nil {
+		if err := cache.persist(record, previous, result); err != nil {
 			log.Printf("[asset_minify] Warning: persisting cache for %s: %v", path, err)
 			// Publishing new bytes while an old many-to-one relation survives
 			// would allow a later recipe change to resurrect the wrong source.
@@ -125,7 +161,9 @@ func minifyAsset(path, recipe string, cache *minifyCache, transform minifyFunc) 
 			}
 		}
 	}
-	if !isEmptyJSAsset(path, current, result) {
+	// Leave the file untouched when the transform did not change its bytes,
+	// so warm builds keep its modification time.
+	if !isEmptyJSAsset(path, current, result) && !samePublishedBytes(path, current, result) {
 		if err := writeGeneratedFile(path, result); err != nil {
 			return minifyResult{}, fmt.Errorf("writing minified asset: %w", err)
 		}

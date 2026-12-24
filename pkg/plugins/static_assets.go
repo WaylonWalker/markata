@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/WaylonWalker/markata/pkg/buildcache"
+	"github.com/WaylonWalker/markata/pkg/fsutil"
 	"github.com/WaylonWalker/markata/pkg/lifecycle"
 	"github.com/WaylonWalker/markata/pkg/models"
 	"github.com/WaylonWalker/markata/pkg/templates"
@@ -302,8 +303,9 @@ func (p *StaticAssetsPlugin) copyEmbeddedStaticWithRoot(outputDir string, output
 			}
 		}
 
-		// Write file
-		if err := outputFS.WriteFile(relative, content, 0o644); err != nil {
+		// Write the file only when its bytes changed, so warm builds keep
+		// unchanged embedded assets (and their mtimes) in place.
+		if _, err := fsutil.RootWriteFileIfChanged(outputFS, relative, content, 0o644); err != nil {
 			return fmt.Errorf("writing file %s: %w", dstPath, err)
 		}
 
@@ -387,6 +389,14 @@ func (p *StaticAssetsPlugin) copyFileWithRoot(src, sourceRelative, outputRoot, d
 	}
 	defer srcFile.Close()
 
+	// Leave an identical destination untouched so warm builds do not rewrite
+	// unchanged assets or bump their modification times.
+	if unchanged, err := p.destinationMatchesSource(srcFile, relative, outputFS); err != nil {
+		return err
+	} else if unchanged {
+		return nil
+	}
+
 	// Create destination file below the descriptor-backed output root.
 	dstFile, err := outputFS.OpenFile(relative, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
@@ -405,6 +415,40 @@ func (p *StaticAssetsPlugin) copyFileWithRoot(src, sourceRelative, outputRoot, d
 		return nil // Non-critical, continue without preserving permissions
 	}
 	return dstFile.Chmod(srcInfo.Mode())
+}
+
+// destinationMatchesSource reports whether the destination already holds the
+// source bytes. When it does, the destination permissions are aligned with the
+// source (as a copy would) without rewriting content. When it does not, the
+// source is rewound so the caller can copy it.
+func (p *StaticAssetsPlugin) destinationMatchesSource(srcFile *os.File, relative string, outputFS *os.Root) (bool, error) {
+	dstFile, err := outputFS.Open(relative)
+	if err != nil {
+		return false, nil // Missing or unreadable: copy normally.
+	}
+	same, compareErr := fsutil.SameFileContent(srcFile, dstFile)
+	dstInfo, dstStatErr := dstFile.Stat()
+	_ = dstFile.Close()
+	if compareErr == nil && same {
+		// Align the same mode bits a fresh copy would set (permissions plus
+		// setuid, setgid and sticky), without rewriting content.
+		srcInfo, err := srcFile.Stat()
+		if err == nil && dstStatErr == nil && copiedModeBits(srcInfo.Mode()) != copiedModeBits(dstInfo.Mode()) {
+			if err := outputFS.Chmod(relative, copiedModeBits(srcInfo.Mode())); err != nil {
+				return false, fmt.Errorf("updating destination permissions: %w", err)
+			}
+		}
+		return true, nil
+	}
+	if _, err := srcFile.Seek(0, io.SeekStart); err != nil {
+		return false, fmt.Errorf("rewinding source file: %w", err)
+	}
+	return false, nil
+}
+
+// copiedModeBits returns the mode bits a copy applies with Chmod.
+func copiedModeBits(mode os.FileMode) os.FileMode {
+	return mode & (os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky)
 }
 
 // shouldHashAsset returns true if the file should be content-hashed for cache busting.

@@ -7,7 +7,10 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 
+	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/formatters"
 	"github.com/alecthomas/chroma/v2/lexers"
 	"github.com/alecthomas/chroma/v2/styles"
@@ -453,8 +456,36 @@ func (r *Renderer) renderDetails(node *html.Node) string {
 	return joinBlocks(content)
 }
 
-func (r *Renderer) highlightCode(code, lang string) string {
+// lexerCache memoizes chroma lexer lookups by language name. lexers.Get
+// falls back to matching the name against every lexer's filename globs, which
+// dominated ANSI rendering when called once per code block. Misses are cached
+// as nil so unknown languages skip the scan too. The number of distinct
+// language names is bounded to keep long-running servers from growing it.
+var (
+	lexerCache      sync.Map // map[string]chroma.Lexer (nil for no match)
+	lexerCacheCount atomic.Int64
+)
+
+const lexerCacheLimit = 4096
+
+func lookupLexer(lang string) chroma.Lexer {
+	if cached, ok := lexerCache.Load(lang); ok {
+		if lexer, isLexer := cached.(chroma.Lexer); isLexer {
+			return lexer
+		}
+		return nil
+	}
 	lexer := lexers.Get(lang)
+	if lexerCacheCount.Load() < lexerCacheLimit {
+		if _, loaded := lexerCache.LoadOrStore(lang, lexer); !loaded {
+			lexerCacheCount.Add(1)
+		}
+	}
+	return lexer
+}
+
+func (r *Renderer) highlightCode(code, lang string) string {
+	lexer := lookupLexer(lang)
 	if lexer == nil {
 		//nolint:misspell // Chroma exposes Analyse with British spelling.
 		lexer = lexers.Analyse(code)

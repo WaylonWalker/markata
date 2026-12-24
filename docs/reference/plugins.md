@@ -4870,7 +4870,9 @@ outside published output, under `<content_dir>/.markata/asset-minify/v1/` or the
 nonempty top-level `cache_dir` override. Only an exact current-input digest and
 matching recipe authorize result reuse; the source hash names exact transform
 input, not original author source. Hits atomically publish verified results with
-mode `0644` even when bytes already match, except empty JavaScript.
+mode `0644`, except empty JavaScript; a target that already holds those bytes
+with an ordinary web mode (such as `0644` or `0664`) and no other hard links is
+left untouched.
 There is no processed-output shortcut: important CSS comments can make the
 transform non-idempotent. Recopied exact inputs restore verified results without
 invoking the engine, but retained output may need fresh transformations.

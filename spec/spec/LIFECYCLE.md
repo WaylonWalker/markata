@@ -951,6 +951,66 @@ because they use the same base template. Final CSS
 fingerprints that change after purge and minification are instead reconciled
 in Cleanup by rewriting the stylesheet links in every output HTML file.
 
+### Unchanged Output Writes
+
+Warm builds SHOULD NOT rewrite an output or cache file whose bytes would not
+change. Not every writer meets this yet: for example `page-weight.json`,
+`diagnostics.json`, and the CSS-purge cache are still rewritten on every
+build. The writers listed below MUST meet it. They compare before writing:
+size first, then content (or an equivalent digest already in hand). An
+unchanged file keeps its bytes and modification time, so deploy tools that
+compare mtimes see no change. A missing, unreadable, or non-regular
+destination is never treated as equal.
+
+- `static_assets`: embedded theme files, theme and project `static/` copies
+  (including vendored icon trees), and Cleanup's hashed aliases. A copy whose
+  destination already holds the source bytes only aligns the mode bits a copy
+  would set (permissions plus setuid, setgid, and sticky).
+- `cdn_assets`: vendored library files and extracted archives copied from the
+  download cache.
+- `redirects`: generated HTML fallback stubs and `redirects.conf`.
+- `css_minify` / `js_minify`: see their publication rules.
+- The build cache (`.markata/build-cache.json`): `Save` writes only when the
+  cache is dirty, and does not hash the serialized cache to decide. The
+  setters that warm builds call for unchanged content (the glob list, post
+  mod times and slugs, per-post derived caches, feed hashes, dependency
+  edges, rebuild records) mark the cache dirty only when a stored value
+  changes. Code that edits exported cache fields directly calls `MarkDirty`.
+- Per-post feed, tag, and garden hashes are updated more than once per build
+  (at load, then after inline titles). The first change to a post's hashes
+  since load or the last save records the previous values as a baseline.
+  `Save` treats those hashes as changed only when the final values differ
+  from that baseline, so a change that returns to the loaded value is not a
+  persisted change. The baseline is cleared after each successful save.
+
+Writers that publish by atomic replacement keep doing so when bytes differ.
+Layered writers (for example a static copy later minified in place) still
+write when an earlier layer's bytes differ from the final published bytes.
+
+### Garbage Collector Defaults
+
+At process start, before any command runs, the CLI applies collector defaults
+only when both `GOGC` and `GOMEMLIMIT` are unset and a memory budget is known.
+The budget is the smaller of `/proc/meminfo` `MemTotal` and the tightest cgroup
+memory limit that applies to the process. Detection follows
+`/proc/self/cgroup`, because without a private cgroup namespace (systemd units
+or slices with `MemoryMax=`, `systemd-run -p MemoryMax=`, CI using the host
+namespace) the limit sits on the process's cgroup or an ancestor, not on the
+namespace root:
+
+- cgroup v2: the minimum `memory.max` over the process's cgroup and every
+  ancestor up to `/sys/fs/cgroup`.
+- cgroup v1: `hierarchical_memory_limit` from the process's `memory.stat`,
+  with `memory.limit_in_bytes` along the same path as a fallback.
+- The namespace-root files (`/sys/fs/cgroup/memory.max` and
+  `/sys/fs/cgroup/memory/memory.limit_in_bytes`) are always included, which
+  covers containers that mount their own cgroup there.
+
+`max` and sentinel values mean no limit. The defaults are `GOGC=200` and
+a soft memory limit of 70% of the budget. Without a known budget (for example
+on non-Linux platforms) the Go runtime defaults stay in effect. Setting either
+variable keeps the runtime defaults for both.
+
 ### Serve Incremental Rebuilds
 
 The development server (`serve`) prioritizes deterministic rebuilds by default and a faster

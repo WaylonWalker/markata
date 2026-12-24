@@ -190,10 +190,12 @@ func TestMinifyCache_ExactInputRestoresAtomically(t *testing.T) {
 			if !bytes.Equal(readMinifyFixture(t, path), result) || !bytes.Equal(readMinifyFixture(t, release), result) {
 				t.Fatal("normalization changed output or release bytes")
 			}
+			// The target is now an unshared 0644 file with the restored bytes,
+			// so a further hit leaves it in place (stable inode and mtime).
 			requireMinifyStatus(t, path, recipe, cache, noTransform, "restored")
 			warm := statMinifyFixture(t, path)
-			if os.SameFile(after, warm) || warm.Mode().Perm() != 0o644 {
-				t.Fatal("exact-input hit did not atomically republish normally permissioned target")
+			if !os.SameFile(after, warm) || warm.Mode().Perm() != 0o644 || !warm.ModTime().Equal(after.ModTime()) {
+				t.Fatal("exact-input hit rewrote an identical, normally published target")
 			}
 		})
 	}
