@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/WaylonWalker/markata/pkg/lifecycle"
@@ -13,7 +14,8 @@ import (
 	"github.com/WaylonWalker/markata/pkg/templates"
 )
 
-// MDVideoPlugin converts markdown image syntax for video files into HTML video elements.
+// MDVideoPlugin converts video images to HTML video elements and trusted Dropper
+// STL images to click-to-load browser viewers.
 // It runs at the render stage (late priority, after markdown conversion).
 //
 // Example input (markdown):
@@ -131,6 +133,11 @@ func (p *MDVideoPlugin) Render(m *lifecycle.Manager) error {
 // It handles both src="..." and alt="..." in either order.
 var imgTagRegex = regexp.MustCompile(`<img\s+([^>]*)>`)
 
+// linkedSTLImageRegex matches a Markdown link whose only content is an image.
+// Authored destinations are preserved; generated lightbox links become the
+// inline model trigger instead of opening the STL file separately.
+var linkedSTLImageRegex = regexp.MustCompile(`(?is)<a\b([^>]*)>\s*(<img\s+[^>]*>)\s*</a\s*>`)
+
 var videoTagRegex = regexp.MustCompile(`(?i)<video\b[^>]*>`)
 
 var videoBlockRegex = regexp.MustCompile(`(?is)<video\b[^>]*>.*?</video\s*>`)
@@ -152,6 +159,24 @@ var srcAttrRegex = regexp.MustCompile(`src="([^"]*)"`)
 
 // altAttrRegex extracts the alt attribute value.
 var altAttrRegex = regexp.MustCompile(`alt="([^"]*)"`)
+
+const (
+	dropperSTLPosterWidth  = 768
+	dropperSTLPosterHeight = 576
+)
+
+// modelPreviewFormat identifies enabled browser preview adapters. Keep this list
+// limited to formats that have a bundled, tested viewer implementation.
+func modelPreviewFormat(filename string) string {
+	switch strings.ToLower(filepath.Ext(filename)) {
+	case ".stl":
+		return "stl"
+	default:
+		return ""
+	}
+}
+
+var dropperSTLTransformQueryKeys = strings.Fields("w h width height format fit crop crop_x crop_y crop_w crop_h x y cw ch quality q at so eo du start end duration time t")
 
 // processPost processes a single post's HTML for video image tags.
 func (p *MDVideoPlugin) processPost(post *models.Post) error {
@@ -175,6 +200,9 @@ func (p *MDVideoPlugin) processPost(post *models.Post) error {
 	if !strings.Contains(post.ArticleHTML, "<img") {
 		return nil
 	}
+
+	// Replace Dropper-hosted STL images before checking for video extensions.
+	post.ArticleHTML = replaceDropperSTLImages(post.ArticleHTML)
 
 	// Replace img tags that have video extensions
 	result := imgTagRegex.ReplaceAllStringFunc(post.ArticleHTML, func(match string) string {
@@ -203,6 +231,209 @@ func (p *MDVideoPlugin) processPost(post *models.Post) error {
 
 	post.ArticleHTML = result
 	return nil
+}
+
+// replaceDropperSTLImages turns trusted Dropper STL images into lightweight
+// posters that load an interactive browser viewer when selected.
+func replaceDropperSTLImages(articleHTML string, trustedDomains ...[]string) string {
+	if !strings.Contains(articleHTML, "<img") {
+		return articleHTML
+	}
+	previewURLs := dropperSTLPreviewURLs
+	if len(trustedDomains) > 0 {
+		domains := trustedDomains[0]
+		previewURLs = func(raw string) (string, string, bool) {
+			return dropperSTLPreviewURLsWithTrust(raw, func(candidate string) bool {
+				return templates.IsTrustedMediaURLForDomains(candidate, domains)
+			})
+		}
+	}
+	// Keep Dropper-specific poster derivation separate from generic model URLs.
+	dropperPreview := previewURLs
+	previewURLs = func(raw string) (string, string, bool) {
+		if poster, model, ok := dropperPreview(raw); ok {
+			return poster, model, true
+		}
+		if model, ok := directModelURL(raw); ok {
+			return "", model, true
+		}
+		return "", "", false
+	}
+	articleHTML = linkedSTLImageRegex.ReplaceAllStringFunc(articleHTML, func(match string) string {
+		parts := linkedSTLImageRegex.FindStringSubmatch(match)
+		if len(parts) != 3 {
+			return match
+		}
+		image := parts[2]
+		srcMatch := srcAttrRegex.FindStringSubmatch(image)
+		if len(srcMatch) < 2 {
+			return match
+		}
+		posterURL, modelURL, ok := previewURLs(html.UnescapeString(srcMatch[1]))
+		if !ok {
+			return match
+		}
+		alt := ""
+		if altMatch := altAttrRegex.FindStringSubmatch(image); len(altMatch) >= 2 {
+			alt = html.UnescapeString(altMatch[1])
+		}
+		poster := html.EscapeString(alt)
+		if posterURL != "" {
+			poster = dropperSTLPosterImage(posterURL, alt)
+		} else if poster == "" {
+			poster = "3D model"
+		}
+		if strings.Contains(parts[1], `glightbox-link`) {
+			return dropperSTLModelHTML(modelURL, posterURL, alt)
+		}
+		return `<span class="md-3d-model-linked"><a` + parts[1] + `>` + poster + `</a>` + dropperSTLModelHTML(modelURL, "", alt, posterURL != "") + `</span>`
+	})
+
+	return imgTagRegex.ReplaceAllStringFunc(articleHTML, func(match string) string {
+		srcMatch := srcAttrRegex.FindStringSubmatch(match)
+		if len(srcMatch) < 2 {
+			return match
+		}
+		source := html.UnescapeString(srcMatch[1])
+		posterURL, modelURL, ok := previewURLs(source)
+		if !ok {
+			return match
+		}
+
+		alt := ""
+		if altMatch := altAttrRegex.FindStringSubmatch(match); len(altMatch) >= 2 {
+			alt = html.UnescapeString(altMatch[1])
+		}
+		return dropperSTLModelHTML(modelURL, posterURL, alt)
+	})
+}
+
+// mdVideoEnabled mirrors MDVideoPlugin's default-on setting for standalone
+// renders such as the editor preview.
+func mdVideoEnabled(config *models.Config) bool {
+	if config == nil || config.Extra == nil {
+		return true
+	}
+	mdVideoConfig, ok := config.Extra["md_video"].(map[string]interface{})
+	if !ok {
+		return true
+	}
+	enabled, ok := mdVideoConfig["enabled"].(bool)
+	return !ok || enabled
+}
+
+func dropperSTLPosterImage(posterURL, alt string) string {
+	return `<img src="` + html.EscapeString(posterURL) + `" alt="` + html.EscapeString(alt) + `" width="` + strconv.Itoa(dropperSTLPosterWidth) + `" height="` + strconv.Itoa(dropperSTLPosterHeight) + `" loading="lazy" decoding="async">`
+}
+
+func dropperSTLViewCubeHTML() string {
+	return `<div class="md-3d-model-view-cube" role="group" aria-label="View cube. Click a face or corner to snap the camera."><div class="md-3d-model-cube" data-markata-view-cube>` +
+		`<button type="button" class="face front" data-markata-camera-view="front" aria-pressed="false" aria-label="Front view">FRONT</button>` +
+		`<button type="button" class="face back" data-markata-camera-view="back" aria-pressed="false" aria-label="Back view">BACK</button>` +
+		`<button type="button" class="face right" data-markata-camera-view="right" aria-pressed="false" aria-label="Right view">RIGHT</button>` +
+		`<button type="button" class="face left" data-markata-camera-view="left" aria-pressed="false" aria-label="Left view">LEFT</button>` +
+		`<button type="button" class="face top" data-markata-camera-view="top" aria-pressed="false" aria-label="Top view">TOP</button>` +
+		`<button type="button" class="face bottom" data-markata-camera-view="bottom" aria-pressed="false" aria-label="Bottom view">BOTTOM</button>` +
+		`<button type="button" class="corner corner-front-left-top" data-markata-camera-view="iso-front-left-top" aria-pressed="false" aria-label="Isometric front left top view"></button>` +
+		`<button type="button" class="corner corner-front-right-top" data-markata-camera-view="iso-front-right-top" aria-pressed="false" aria-label="Isometric front right top view"></button>` +
+		`<button type="button" class="corner corner-back-left-top" data-markata-camera-view="iso-back-left-top" aria-pressed="false" aria-label="Isometric back left top view"></button>` +
+		`<button type="button" class="corner corner-back-right-top" data-markata-camera-view="iso-back-right-top" aria-pressed="false" aria-label="Isometric back right top view"></button>` +
+		`<button type="button" class="corner corner-front-left-bottom" data-markata-camera-view="iso-front-left-bottom" aria-pressed="false" aria-label="Isometric front left bottom view"></button>` +
+		`<button type="button" class="corner corner-front-right-bottom" data-markata-camera-view="iso-front-right-bottom" aria-pressed="false" aria-label="Isometric front right bottom view"></button>` +
+		`<button type="button" class="corner corner-back-left-bottom" data-markata-camera-view="iso-back-left-bottom" aria-pressed="false" aria-label="Isometric back left bottom view"></button>` +
+		`<button type="button" class="corner corner-back-right-bottom" data-markata-camera-view="iso-back-right-bottom" aria-pressed="false" aria-label="Isometric back right bottom view"></button>` +
+		`</div></div>`
+}
+
+func dropperSTLModelHTML(modelURL, posterURL, alt string, linkedDropper ...bool) string {
+	accessibleLabel := "Load interactive 3D view"
+	if alt != "" {
+		accessibleLabel += " of " + alt
+	}
+	poster := ""
+	if posterURL != "" {
+		poster = dropperSTLPosterImage(posterURL, alt)
+	}
+	modelSource := "direct"
+	if posterURL != "" || (len(linkedDropper) > 0 && linkedDropper[0]) {
+		modelSource = "dropper"
+	}
+	fallback := ""
+	if modelSource == "direct" && len(linkedDropper) == 0 {
+		fallback = `<noscript><a href="` + html.EscapeString(modelURL) + `">Open original 3D model</a></noscript>`
+	}
+	modelLabel := "Interactive 3D model"
+	if alt != "" {
+		modelLabel += " of " + alt
+	}
+	return `<div class="md-3d-model" data-markata-stl-model data-markata-model data-model-format="stl" data-model-source="` + modelSource + `" data-model-url="` + html.EscapeString(modelURL) + `">` +
+		`<button class="md-3d-model-trigger" type="button" aria-expanded="false" aria-label="` + html.EscapeString(accessibleLabel) + `">` + poster + `<span>Load interactive 3D view</span></button>` +
+		fallback +
+		`<div class="md-3d-model-viewer" hidden><div class="md-3d-model-stage"><div class="md-3d-model-canvas" role="group" tabindex="0" aria-label="` + html.EscapeString(modelLabel+". Use the selected mouse layout to orbit, pan, and zoom. Click a view cube face or corner to snap. Use arrow keys to rotate, F to fit, plus and minus to zoom, and 0 through 3 to snap views.") + `"></div>` + dropperSTLViewCubeHTML() + `<div class="md-3d-model-actions" role="group" aria-label="Viewport actions"><button class="md-3d-model-home" type="button" data-markata-camera-view="iso" aria-label="Home view" title="Home view"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10h-6v-7H9v7H3z"/></svg><span>Home</span></button><button class="md-3d-model-fit" type="button" aria-label="Fit view" title="Fit view" disabled><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6M9 9h6v6H9z"/></svg><span>Fit</span></button><button class="md-3d-model-fullscreen" type="button" aria-label="Full screen" title="Full screen" aria-pressed="false"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5"/></svg><span>Full screen</span></button><button class="md-3d-model-close" type="button" aria-label="Close 3D view" title="Close 3D view"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg><span>Close</span></button></div></div>` +
+		`<div class="md-3d-model-toolbar"><div class="md-3d-model-navigation" role="group" aria-label="Mouse navigation layout"><label class="md-3d-model-nav-picker"><span>Navigation</span><select data-markata-nav-layout aria-label="Mouse navigation layout"><option value="solidworks">SolidWorks</option><option value="fusion">Fusion</option><option value="blender">Blender</option><option value="tinkercad">Tinkercad</option><option value="three">Web / Three.js</option></select></label></div><details class="md-3d-model-help"><summary aria-label="Navigation help">Help</summary><div class="md-3d-model-bindings" data-markata-nav-bindings role="list" aria-label="Mouse navigation shortcuts"></div><p>Hold the selected mouse chord and drag to orbit, pan, or zoom. Use the view cube or keys 0–3 for standard views, arrow keys to rotate, F to fit, and +/− to zoom.</p></details></div><p class="md-3d-model-status" role="status" aria-live="polite"></p></div></div>`
+}
+
+// directModelURL recognizes ordinary published model assets. It does not read
+// local files, invent posters, or contact remote servers during rendering.
+// Relative paths retain normal browser URL semantics, including site subpaths.
+func directModelURL(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	u, err := url.Parse(raw)
+	if err != nil || u.Opaque != "" || u.User != nil || strings.ContainsAny(raw, "\\\r\n\t") || strings.HasPrefix(raw, "//") {
+		return "", false
+	}
+	if u.IsAbs() {
+		if (u.Scheme != schemeHTTPS && u.Scheme != schemeHTTP) || u.Host == "" {
+			return "", false
+		}
+	} else if u.Host != "" {
+		return "", false
+	}
+	if modelPreviewFormat(u.Path) == "" {
+		return "", false
+	}
+	return u.String(), true
+}
+
+// dropperSTLPreviewURLs returns the Dropper poster and source URLs for an
+// absolute, trusted Dropper /file/*.stl URL.
+func dropperSTLPreviewURLs(raw string) (posterURL, modelURL string, ok bool) {
+	return dropperSTLPreviewURLsWithTrust(raw, templates.IsTrustedMediaURL)
+}
+
+func dropperSTLPreviewURLsWithTrust(raw string, isTrustedMediaURL func(string) bool) (posterURL, modelURL string, ok bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || !u.IsAbs() || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || !isTrustedMediaURL(raw) {
+		return "", "", false
+	}
+	path := u.Path
+	fileRoute := strings.LastIndex(path, "/file/")
+	if fileRoute < 0 {
+		return "", "", false
+	}
+	filename := strings.TrimPrefix(path[fileRoute+len("/file/"):], "/")
+	if filename == "" || modelPreviewFormat(filename) != "stl" {
+		return "", "", false
+	}
+
+	query := u.Query()
+	for _, key := range dropperSTLTransformQueryKeys {
+		query.Del(key)
+	}
+	posterURLParts := *u
+	posterURLParts.Path = path[:fileRoute] + "/fmt" + path[fileRoute:] + ".webp"
+	posterQuery := query
+	posterQuery.Set("width", strconv.Itoa(dropperSTLPosterWidth))
+	posterQuery.Set("height", strconv.Itoa(dropperSTLPosterHeight))
+	posterURLParts.RawQuery = posterQuery.Encode()
+
+	modelURLParts := *u
+	modelQuery := u.Query()
+	for _, key := range dropperSTLTransformQueryKeys {
+		modelQuery.Del(key)
+	}
+	modelURLParts.RawQuery = modelQuery.Encode()
+	return posterURLParts.String(), modelURLParts.String(), true
 }
 
 func (p *MDVideoPlugin) normalizeVideoTag(post *models.Post, tag, block string) string {

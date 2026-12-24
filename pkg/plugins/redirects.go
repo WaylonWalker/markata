@@ -446,15 +446,6 @@ func (p *RedirectsPlugin) writeRedirect(redirect Redirect, tmpl *template.Templa
 	return nil
 }
 
-// hashContent creates a simple deterministic hash of content.
-func hashContent(content []byte) uint64 {
-	var hash uint64 = 5381
-	for _, b := range content {
-		hash = ((hash << 5) + hash) + uint64(b)
-	}
-	return hash
-}
-
 // defaultRedirectTemplate is the built-in HTML template for redirect pages.
 const defaultRedirectTemplate = `<!DOCTYPE html>
 <html lang="en">

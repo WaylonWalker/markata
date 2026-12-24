@@ -72,21 +72,6 @@ func IsServeIncremental(m *Manager) bool {
 	return false
 }
 
-// IsServeIncrementalFromConfig is the config-only form used by plugins during
-// output cleanup.
-func IsServeIncrementalFromConfig(config *Config) bool {
-	if config == nil {
-		return false
-	}
-	if IsServeFastModeFromConfig(config) {
-		return true
-	}
-	if enabled, ok := config.Extra["incremental_mode"].(bool); ok {
-		return enabled
-	}
-	return false
-}
-
 // GetServeChangedPaths returns the changed content paths if present.
 func GetServeChangedPaths(m *Manager) []string {
 	if m == nil {
@@ -215,19 +200,6 @@ func IsServeFastMode(m *Manager) bool {
 		return false
 	}
 	if extra := m.Config().Extra; extra != nil {
-		if fast, ok := extra["fast_mode"].(bool); ok {
-			return fast
-		}
-	}
-	return false
-}
-
-// IsServeFastModeFromConfig returns true when fast_mode is enabled on the config.
-func IsServeFastModeFromConfig(config *Config) bool {
-	if config == nil {
-		return false
-	}
-	if extra := config.Extra; extra != nil {
 		if fast, ok := extra["fast_mode"].(bool); ok {
 			return fast
 		}

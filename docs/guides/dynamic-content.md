@@ -9,21 +9,23 @@ tags:
   - templates
 ---
 
-## Dynamic Content (Jinja in Markdown)
+Use Jinja2 template syntax directly inside Markdown files via the built-in `jinja_md` plugin to render live post lists, feed snippets, related articles, and series navigation before Markdown-to-HTML conversion.
 
-The `jinja_md` plugin lets you use Jinja2 template syntax directly inside your Markdown files. This enables dynamic content generation: listing recent posts, showing related articles, creating series navigation, and more.
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to opt posts into `jinja: true`, query `posts` and `core.filter(...)`, embed feeds with `render_feed` / `feed_posts`, browse all available variables and filters, and copy practical examples.
 
 ## Table of Contents
 
-- [Overview](#overview)
-- [Enabling Jinja in Markdown](#enabling-jinja-in-markdown)
-- [Accessing Posts in Markdown](#accessing-posts-in-markdown)
-- [Including Recent Posts from a Feed](#including-recent-posts-from-a-feed)
-- [Common Use Cases](#common-use-cases)
-- [Available Variables](#available-variables)
-- [Available Filters](#available-filters)
-- [Practical Examples](#practical-examples)
-- [Tips and Troubleshooting](#tips-and-troubleshooting)
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Getting Started | How `jinja_md` works, enabling `jinja: true` per post | [Overview](#overview) · [Enabling Jinja in Markdown](#enabling-jinja-in-markdown) |
+| Querying Content | Accessing posts, `core.filter(...)`, recent posts from a feed, common use cases | [Accessing Posts](#accessing-posts-in-markdown) · [Recent Posts from a Feed](#including-recent-posts-from-a-feed) · [Common Use Cases](#common-use-cases) |
+| Reference | Available template variables and filters inside Markdown | [Available Variables](#available-variables) · [Available Filters](#available-filters) |
+| Examples & Help | Practical dynamic pages, tips, and troubleshooting | [Practical Examples](#practical-examples) · [Tips and Troubleshooting](#tips-and-troubleshooting) |
+
+:::
 
 ---
 

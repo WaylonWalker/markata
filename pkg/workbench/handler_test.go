@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/WaylonWalker/markata/pkg/editorworkspace"
 	"github.com/WaylonWalker/markata/pkg/lsp"
+	"github.com/WaylonWalker/markata/pkg/plugins"
 	"github.com/WaylonWalker/markata/pkg/visualizations"
 
 	"golang.org/x/net/html"
@@ -116,6 +118,17 @@ func TestHandler_CMSShellAssetsServed(t *testing.T) {
 			t.Fatalf("GET %s returned %d (%d bytes)", asset, rec.Code, rec.Body.Len())
 		}
 	}
+	version := regexp.MustCompile(`/editor/publish-review\.js\?v=([0-9a-f]{16})`).FindStringSubmatch(body)
+	if len(version) != 2 {
+		t.Fatal("editor index has no versioned publish script")
+	}
+	head := httptest.NewRecorder()
+	h.ServeHTTP(head, httptest.NewRequestWithContext(context.Background(), http.MethodHead, "http://localhost/editor/publish-review.js", http.NoBody))
+	if head.Code != http.StatusOK || head.Body.Len() != 0 ||
+		!strings.HasPrefix(strings.Trim(head.Header().Get("ETag"), `"`), version[1]) {
+		t.Fatalf("editor script HEAD does not match loaded version: status=%d etag=%q version=%q",
+			head.Code, head.Header().Get("ETag"), version[1])
+	}
 }
 
 func TestHandler_PWAManifestAndFlowsServed(t *testing.T) {
@@ -150,8 +163,8 @@ func TestHandler_PWAManifestAndFlowsServed(t *testing.T) {
 		t.Fatal("share files must be nested in params")
 	}
 	files, ok := params["files"].([]any)
-	if !ok || len(files) != 1 {
-		t.Fatalf("share target must accept one image collection: %#v", params["files"])
+	if !ok || len(files) != 2 {
+		t.Fatalf("share target must accept image and document collections: %#v", params["files"])
 	}
 	fields, isMap := files[0].(map[string]any)
 	if !isMap {
@@ -269,6 +282,51 @@ func request(h *Handler, body string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	return w
+}
+
+func TestHandler_KubernetesLabs(t *testing.T) {
+	h := newHandler(t)
+	source := "```k8s-cluster\nname: demo\nfixture: selector-match\n```\n\n```k8s-view\ncluster: demo\n```\n"
+	for i, mode := range []string{"off", "static", "interactive", "interactive", "static", "off"} {
+		body, err := json.Marshal(map[string]string{"markdown": source, "kubernetes_labs": mode})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := request(h, string(body))
+		if w.Code != 200 {
+			t.Fatalf("%s: %d %s", mode, w.Code, w.Body)
+		}
+		var result renderResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(result.HTML, "data-markata-k8s-scope") != (mode != "off") ||
+			strings.Contains(result.BodyEndHTML, "markataKubernetesEngine") != (mode == "interactive") {
+			t.Fatalf("mode %s not honored", mode)
+		}
+		if result.Cached != (i == 3) {
+			t.Fatalf("mode %s: unexpected cache hit %v", mode, result.Cached)
+		}
+	}
+	w := request(h, `{"markdown":"ok","kubernetes_labs":"bad"}`)
+	if w.Code != 400 {
+		t.Fatalf("invalid mode accepted: %d", w.Code)
+	}
+	for _, name := range []string{"article.css", "article.mjs", "engine.mjs", "LICENSES.txt"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), "GET",
+			"/appearance/assets/kubernetes-lab/"+name, http.NoBody))
+		if w.Code != 200 || w.Body.Len() == 0 {
+			t.Fatalf("asset %s: %d", name, w.Code)
+		}
+		appearance, err := plugins.BuildStandaloneAppearance()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(w.Body.Bytes(), appearance.Assets["assets/kubernetes-lab/"+name]) {
+			t.Fatalf("rendering modified the exported asset %s", name)
+		}
+	}
 }
 
 func TestHandler_RenderAndAssets(t *testing.T) {
@@ -395,6 +453,44 @@ func TestHandler_RenderMarksContainerSourceLines(t *testing.T) {
 	if len(result.SourceAnchors) != 2 || result.SourceAnchors[0] != 0 || result.SourceAnchors[1] != 4 {
 		t.Fatalf("source anchors = %v, want [0 4]", result.SourceAnchors)
 	}
+}
+
+func TestHandler_RenderDropperSTLImageInPreviewAndDocument(t *testing.T) {
+	h := newHandler(t)
+	response := request(h, `{"markdown":"![Part](https://dropper.waylonwalker.com/file/part.stl?token=secret)"}`)
+	if response.Code != http.StatusOK {
+		t.Fatalf("render returned %d: %s", response.Code, response.Body.String())
+	}
+	var result renderResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	for _, rendered := range []string{result.HTML, dereferenceDocument(result.Document)} {
+		for _, want := range []string{
+			`class="md-3d-model"`,
+			`data-model-url="https://dropper.waylonwalker.com/file/part.stl?token=secret"`,
+			`src="https://dropper.waylonwalker.com/fmt/file/part.stl.webp?height=576&amp;token=secret&amp;width=768"`,
+		} {
+			if !strings.Contains(rendered, want) {
+				t.Errorf("editor rendering is missing %q: %s", want, rendered)
+			}
+		}
+	}
+	if !strings.Contains(result.BodyEndHTML, `/appearance/js/md-3d-model.js`) {
+		t.Fatalf("editor preview did not include the STL viewer asset: %s", result.BodyEndHTML)
+	}
+	asset := httptest.NewRecorder()
+	h.ServeHTTP(asset, httptest.NewRequestWithContext(context.Background(), "GET", "/appearance/assets/vendor/three-r128/three.min.js", http.NoBody))
+	if asset.Code != http.StatusOK || !strings.Contains(asset.Body.String(), "REVISION=") {
+		t.Fatalf("editor preview did not serve the Three.js runtime: status=%d", asset.Code)
+	}
+}
+
+func dereferenceDocument(document *string) string {
+	if document == nil {
+		return ""
+	}
+	return *document
 }
 
 func TestHandler_RequestContract(t *testing.T) {
@@ -610,5 +706,47 @@ func TestHandler_FragmentUpdatesOmitSharedCSS(t *testing.T) {
 	invalid := request(h, `{"markdown":"# Invalid","include_document":"false"}`)
 	if invalid.Code != http.StatusBadRequest {
 		t.Fatalf("invalid option: %d", invalid.Code)
+	}
+}
+
+func TestHandler_WorkspaceModelEndpoint(t *testing.T) {
+	h := newHandler(t)
+	root := t.TempDir()
+	dir := filepath.Join(root, "static", "assets", "models")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	want := []byte("solid part\nendsolid part\n")
+	if err := os.WriteFile(filepath.Join(dir, "part.stl"), want, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	workspace, err := editorworkspace.New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.workspace = workspace
+	for _, tc := range []struct {
+		query string
+		want  int
+	}{
+		{"assets/models/part.stl", http.StatusOK},
+		{"../private.stl", http.StatusNotFound},
+		{"assets/models/missing.stl", http.StatusNotFound},
+		{"assets/models/part.step", http.StatusNotFound},
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "http://localhost/workspace/model?path="+tc.query, http.NoBody)
+		h.ServeHTTP(rec, req)
+		if rec.Code != tc.want {
+			t.Fatalf("GET model %q = %d, want %d", tc.query, rec.Code, tc.want)
+		}
+		if tc.want == http.StatusOK {
+			if !bytes.Equal(rec.Body.Bytes(), want) || rec.Header().Get("Content-Type") != "application/octet-stream" {
+				t.Fatal("model bytes or content type changed")
+			}
+			if rec.Header().Get("Access-Control-Allow-Origin") != "" || !strings.Contains(rec.Header().Get("Cache-Control"), "no-store") {
+				t.Fatal("workspace model endpoint must not enable cross-origin access or caching")
+			}
+		}
 	}
 }

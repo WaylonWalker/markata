@@ -57,6 +57,25 @@ spec:
     requests:
       storage: {{ .Values.storage.search.size | quote }}
 {{- end }}
+{{- if and .Values.builderAdmin.enabled .Values.builderAdmin.editor.enabled (eq .Values.builderAdmin.editor.workspace.mode "separate") (not .Values.storage.editor.existingClaimName) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: "{{ include "markata-notes.editorPvcName" . }}"
+  namespace: "{{ include "markata-notes.namespace" . }}"
+  labels:
+    {{- include "markata-notes.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    {{- toYaml .Values.storage.editor.accessModes | nindent 4 }}
+  {{- with .Values.storage.editor.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.storage.editor.size | quote }}
+{{- end }}
 {{- if .Values.storage.cache.enabled }}
 ---
 apiVersion: v1

@@ -4,6 +4,7 @@ Set MARKATA_GO_EDITOR_BINARY to a built markata-go executable to run this
 end-to-end test. It creates a temporary site repository and bare remote.
 """
 import base64
+import json
 import os
 import re
 import socket
@@ -49,6 +50,41 @@ class GoEditorPublishFlowTest(unittest.TestCase):
             "---\npublished: false\ndraft: false\n---\n\n# Quick before\n",
             encoding="utf-8",
         )
+        sent_post = posts / "sent-status.md"
+        sent_post.write_text(
+            "---\npublished: true\ndraft: false\n---\n\n# Before send\n",
+            encoding="utf-8",
+        )
+        review_post = posts / "review-publish.md"
+        review_post.write_text(
+            "---\npublished: true\ndraft: false\n---\n\n# Before review\n",
+            encoding="utf-8",
+        )
+        sync_post = posts / "sync-publish.md"
+        sync_post.write_text(
+            "---\npublished: false\ndraft: false\n---\n\n# Sync before\n",
+            encoding="utf-8",
+        )
+        conflict_post = posts / "conflict-publish.md"
+        conflict_post.write_text(
+            "---\npublished: true\ndraft: false\n---\n\n# Conflict before\n",
+            encoding="utf-8",
+        )
+        take_origin_post = posts / "take-origin.md"
+        take_origin_post.write_text(
+            "---\npublished: true\ndraft: false\n---\n\n# Take before\n",
+            encoding="utf-8",
+        )
+        unreadable_origin_post = posts / "unreadable-origin.md"
+        unreadable_origin_post.write_text(
+            "---\npublished: true\ndraft: false\n---\n\n# Unreadable before\n",
+            encoding="utf-8",
+        )
+        recovery_review_post = posts / "recovery-review.md"
+        recovery_review_post.write_text(
+            "---\npublished: true\ndraft: false\n---\n\n# Recovery before\n",
+            encoding="utf-8",
+        )
         long_post = posts / "long-gutter.md"
         long_post.write_text(
             "---\ntitle: Long gutter fixture\npublished: false\n---\n\n"
@@ -61,7 +97,9 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         external_post.write_text("# First external version\n", encoding="utf-8")
         clean_post = posts / "autosave-clean.md"
         clean_post.write_text("# Initial clean draft\n", encoding="utf-8")
-        cls.git(cls.site, "add", "markata-go.toml", "posts/publish-flow.md", "posts/long-gutter.md", "posts/discard-flow.md", "posts/external-edit.md", "posts/autosave-clean.md", "posts/quick-publish.md")
+        update_post = posts / "editor-update.md"
+        update_post.write_text("# Before editor update\n", encoding="utf-8")
+        cls.git(cls.site, "add", "markata-go.toml", "posts/publish-flow.md", "posts/long-gutter.md", "posts/discard-flow.md", "posts/external-edit.md", "posts/autosave-clean.md", "posts/editor-update.md", "posts/quick-publish.md", "posts/sent-status.md", "posts/review-publish.md", "posts/sync-publish.md", "posts/conflict-publish.md", "posts/take-origin.md", "posts/unreadable-origin.md", "posts/recovery-review.md")
         cls.git(cls.site, "commit", "-m", "Fixture baseline")
         cls.git(cls.site, "push", "-u", "origin", "main")
 
@@ -466,11 +504,25 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         self.assertIn("browser-test", committed_post)
         self.assertIn("Revised copy for browser verification.", committed_post)
 
-        commit = self.git(self.site, "rev-parse", "HEAD")
+        original_commit = self.git(self.site, "rev-parse", "HEAD")
+        remote_work = self.root / "push-race-remote-work"
+        self.git(self.root, "clone", "--branch", "main", str(self.remote), str(remote_work))
+        self.git(remote_work, "config", "user.name", "Remote Push Race Test")
+        self.git(remote_work, "config", "user.email", "remote-push-race@example.invalid")
+        (remote_work / "remote-push-race.txt").write_text("Origin moved during review.\n", encoding="utf-8")
+        self.git(remote_work, "add", "remote-push-race.txt")
+        self.git(remote_work, "commit", "-m", "Remote changed during review")
+        self.git(remote_work, "push", "origin", "main")
+        remote_parent = self.git(remote_work, "rev-parse", "HEAD")
         review.get_by_role("button", name="Push to origin").click()
-        expect(review.get_by_role("button", name="Check live status")).to_be_visible()
+        expect(review).not_to_be_visible(timeout=30000)
+        expect(page.locator("#markata-publish-status")).to_contain_text("Sent to site", timeout=10000)
+        commit = self.git(self.site, "rev-parse", "HEAD")
+        self.assertNotEqual(commit, original_commit, "sync should rebase the reviewed post commit")
+        self.assertEqual(self.git(self.site, "rev-parse", "HEAD^"), remote_parent)
         self.assertEqual(self.git(self.remote, "rev-parse", "refs/heads/main"), commit)
         self.assertEqual(self.git(self.remote, "log", "-1", "--format=%B", "refs/heads/main"), message)
+        self.assertEqual(self.git(self.remote, "show", "refs/heads/main:remote-push-race.txt"), "Origin moved during review.")
         self.assertEqual(errors, [])
 
 
@@ -487,6 +539,33 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         page.keyboard.type("Local-first editor probe")
         page.wait_for_function("""() => document.querySelector('.CodeMirror').CodeMirror
             .getValue().includes('Local-first editor probe')""")
+
+    def test_editor_update_notice_saves_before_reload(self):
+        post = self.site / "posts" / "editor-update.md"
+        original = post.read_text(encoding="utf-8")
+        self.addCleanup(lambda: post.write_text(original, encoding="utf-8"))
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.goto(self.url)
+        self.open_site_file(page, "posts/editor-update.md")
+        self.edit_source(page, "# Saved through update notice\n")
+
+        def newer_asset(route):
+            if route.request.method == "HEAD":
+                route.fulfill(status=200, headers={"ETag": '"' + "f" * 64 + '"'})
+            else:
+                route.continue_()
+
+        page.route(re.compile(r"/editor/publish-review\.js"), newer_asset)
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+        notice = page.locator("#markata-editor-update")
+        expect(notice).to_contain_text("Editor update ready")
+        with page.expect_navigation():
+            notice.get_by_role("button", name="Save and reload").click()
+        page.wait_for_function("""() => document.querySelector('.CodeMirror')?.CodeMirror
+            .getValue().includes('Saved through update notice')""")
+        self.assertIn("Saved through update notice", post.read_text(encoding="utf-8"))
 
     def test_changes_panel_lists_all_unopened_files(self):
         # The workspace-wide inventory must include files never opened in
@@ -511,9 +590,17 @@ class GoEditorPublishFlowTest(unittest.TestCase):
             expect(panel.locator("#workspace-changes-list")).to_contain_text("changes-outside.txt")
             expect(panel.locator("#workspace-changes-list")).to_contain_text("staged")
             expect(panel.locator("#workspace-changes-list")).to_contain_text("New / untracked")
-            expect(panel.locator("#workspace-changes-summary")).to_contain_text("files with changes")
+            expect(panel.locator("#workspace-changes-summary")).to_contain_text("to review")
             # A mobile bottom sheet should never exceed the device viewport.
             assert panel.bounding_box()["width"] <= 391
+            panel.locator("#workspace-changes-review-open").click()
+            review = page.locator("#workspace-changes-review")
+            review.locator(".workspace-review-item").filter(has_text="posts/changes-untracked.md").click()
+            publish = review.locator("#workspace-review-publish")
+            expect(publish).to_be_visible()
+            button_box = publish.bounding_box()
+            assert button_box["x"] >= 0 and button_box["x"] + button_box["width"] <= 391
+            review.locator("#workspace-review-close").click()
             panel.locator("#workspace-changes-close").click()
             expect(panel).not_to_be_visible()
         finally:
@@ -544,6 +631,136 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         finally:
             post.write_text(original, encoding="utf-8")
 
+    def test_changes_review_publishes_selected_post_after_final_review(self):
+        post = self.site / "posts" / "review-publish.md"
+        original = post.read_text(encoding="utf-8")
+        self.addCleanup(lambda: post.write_text(original, encoding="utf-8"))
+        post.write_text(original.replace("# Before review", "# Published from review"), encoding="utf-8")
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.goto(self.url)
+        self.open_site_file(page, "posts/quick-publish.md")
+        self.open_changes(page)
+        page.locator("#workspace-changes-review-open").click()
+        queue = page.locator("#workspace-changes-review")
+        queue.locator(".workspace-review-item").filter(has_text="posts/review-publish.md").click()
+        expect(queue.locator("#workspace-review-publish")).to_be_enabled()
+        self.assertIn("# Before review", self.git(self.remote, "show", "refs/heads/main:posts/review-publish.md"))
+        queue.locator("#workspace-review-publish").click()
+        expect(queue).not_to_be_visible()
+        review = page.locator("#publish-review")
+        expect(review).to_be_visible()
+        expect(review.locator("#publish-path")).to_have_text("posts/review-publish.md")
+        expect(review.locator("#publish-commit-and-push")).to_be_enabled(timeout=10000)
+        self.assertIn("# Before review", self.git(self.remote, "show", "refs/heads/main:posts/review-publish.md"))
+        review.locator("#publish-commit-and-push").click()
+        expect(page.locator("#markata-publish-status")).to_contain_text("Sent to site", timeout=30000)
+        self.assertIn("# Published from review", self.git(self.remote, "show", "refs/heads/main:posts/review-publish.md"))
+
+    def test_changes_badge_excludes_post_already_sent_to_github(self):
+        post = self.site / "posts" / "sent-status.md"
+        original = post.read_text(encoding="utf-8")
+        self.addCleanup(lambda: post.write_text(original, encoding="utf-8"))
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.goto(self.url)
+        self.open_site_file(page, "posts/sent-status.md")
+        source = page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()")
+        self.edit_source(page, source.replace("# Before send", "# Sent to GitHub"))
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+        before = page.request.get(self.url + "workspace/changes").json()
+        self.assertEqual(before["attention"], before["total"])
+        page.locator("#publish-open").click()
+        expect(page.locator("#markata-publish-status")).to_contain_text("Sent to site", timeout=30000)
+        expect(page.locator("#markata-gutter-status")).to_contain_text("No unsent changes", timeout=10000)
+        expect(page.locator(".markata-change-marker")).to_have_count(0)
+        after = page.request.get(self.url + "workspace/changes").json()
+        sent = next(item for item in after["entries"] if item["path"] == "posts/sent-status.md")
+        self.assertTrue(sent["confirmed_sent"])
+        self.assertEqual(after["attention"], after["total"] - 1)
+        badge = page.locator("#workspace-tab-changes .workspace-changes-count")
+        if after["attention"]:
+            expect(badge).to_have_text(str(after["attention"]))
+        else:
+            expect(badge).to_be_hidden()
+        self.open_changes(page)
+        panel = page.locator("#workspace-changes-panel")
+        row = panel.locator(".workspace-change").filter(has_text="posts/sent-status.md")
+        expect(row).to_have_count(0)
+        expect(panel.locator("#workspace-changes-summary")).to_contain_text("already sent")
+        expect(panel.locator(".workspace-changes-git-details")).not_to_have_attribute("open", "")
+        expect(panel.locator("#workspace-changes-raw-summary")).to_contain_text("local Git")
+        review = page.locator("#workspace-changes-review")
+        if panel.locator("#workspace-changes-review-open").is_enabled():
+            panel.locator("#workspace-changes-review-open").click()
+            expect(review.locator(".workspace-review-item").filter(has_text="posts/sent-status.md")).to_have_count(0)
+            review.locator("#workspace-review-close").click()
+        panel.locator('[data-inventory-filter="sent"]').click()
+        expect(row).to_contain_text("Sent to GitHub")
+        expect(row).to_have_attribute("data-sent", "true")
+        row.click()
+        expect(review.locator('[data-review-filter="sent"]')).to_have_attribute("aria-pressed", "true")
+        review.locator(".workspace-review-item").filter(has_text="posts/sent-status.md").click()
+        expect(review.locator("#workspace-review-baseline")).to_contain_text("Older local commit")
+        expect(review.locator("#workspace-review-keep")).to_be_hidden()
+        expect(review.locator("#workspace-review-reset")).to_be_hidden()
+        expect(review.locator("#workspace-review-publish")).to_be_hidden()
+        review.locator("#workspace-review-close").click()
+        panel.locator("#workspace-changes-close").click()
+        self.edit_source(page, page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()") + "\nAnother edit.\n")
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+        expect(page.locator("#markata-gutter-status")).to_contain_text("unsent change region")
+        expect(page.locator(".markata-change-marker").first).to_be_visible()
+        changed = page.request.get(self.url + "workspace/changes").json()
+        edited = next(item for item in changed["entries"] if item["path"] == "posts/sent-status.md")
+        self.assertFalse(edited["confirmed_sent"])
+        self.assertEqual(changed["attention"], changed["total"])
+        self.open_changes(page)
+        panel.locator('[data-inventory-filter="all"]').click()
+        expect(row).to_contain_text("posts/sent-status.md")
+
+    def test_new_numbered_ping_keeps_entered_title(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.goto(self.url)
+        navigations = []
+        page.on("framenavigated", lambda frame: navigations.append(frame.url) if frame == page.main_frame else None)
+        page.evaluate("window.MarkataSiteTree.import('# Scratch kept across creation\\n')")
+        page.wait_for_function(
+            "() => Boolean(window.MarkataShortcuts?.all?.().some(c => c.id === 'workbench.newPost'))"
+        )
+        self.assertTrue(page.evaluate("window.MarkataShortcuts.execute('workbench.newPost')"))
+        expect(page.locator("#template-picker")).to_be_visible()
+        page.locator("#template-picker-query").fill("Ping")
+        page.locator(".template-choice").filter(has_text="A short ping post.").click()
+        expect(page.locator("#create-dialog")).to_be_visible()
+        expect(page.locator("#create-filename-mode")).to_have_value("numbered")
+        page.locator("#create-title").fill("A ping with a real title")
+        page.locator("#create-directory").fill("posts")
+        page.locator("#create-remember-defaults").uncheck()
+        destination = page.locator("#create-path-preview").inner_text().split(" · ")[0]
+        self.assertRegex(destination, r"^posts/ping-\d+\.md$")
+        post = self.site / destination
+        self.addCleanup(lambda: post.unlink(missing_ok=True))
+        page.locator("#create-submit").click()
+        expect(page.locator("#active-file")).to_contain_text(destination, timeout=10000)
+        self.assertEqual(navigations, [], "creating a post must not reload the editor")
+        self.assertIn('title: "A ping with a real title"', post.read_text(encoding="utf-8"))
+        page.evaluate("window.MarkataFrontmatter.open()")
+        expect(page.locator("#fm-summary-title")).to_have_text("A ping with a real title")
+        page.evaluate("window.MarkataSiteTree.openPicker()")
+        page.locator("#files-query").fill(destination.split("/")[-1])
+        expect(page.locator("#files-results")).to_contain_text(destination)
+        page.locator(".file-picker .commands-close").click()
+        page.locator("#workspace-tab-files").click()
+        expect(page.locator("#site-files").get_by_role("treeitem", name=destination.split("/")[-1])).to_be_visible()
+        page.locator("#site-files").get_by_role("treeitem", name="draft.md").click()
+        self.assertEqual(page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()"),
+                         "# Scratch kept across creation\n")
+
     def test_quick_publish_only_active_post(self):
         context = self.browser.new_context()
         self.addCleanup(context.close)
@@ -558,21 +775,199 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         self.open_changes(page)
         panel = page.locator("#workspace-changes-panel")
         expect(panel.locator("#workspace-changes-list")).to_contain_text("posts/quick-publish.md")
+        local_head = self.git(self.site, "rev-parse", "HEAD")
         page.locator(".CodeMirror").click()
         page.keyboard.press("Control+S")
-        expect(page.locator("#markata-publish-status")).to_contain_text("Published to Git", timeout=30000)
-        expect(panel.locator("#workspace-changes-list")).not_to_contain_text("posts/quick-publish.md")
-        self.assertIn("# Quick after", self.git(self.site, "show", "HEAD:posts/quick-publish.md"))
-        self.assertIn("published: true", self.git(self.site, "show", "HEAD:posts/quick-publish.md"))
-        self.assertEqual(self.git(self.site, "rev-parse", "HEAD"),
-                         self.git(self.remote, "rev-parse", "refs/heads/main"))
+        expect(page.locator("#markata-publish-status")).to_contain_text("Sent to site", timeout=30000)
+        self.assertIn("# Quick after", self.git(self.remote, "show", "refs/heads/main:posts/quick-publish.md"))
+        self.assertIn("published: true", self.git(self.remote, "show", "refs/heads/main:posts/quick-publish.md"))
+        self.assertEqual(self.git(self.site, "rev-parse", "HEAD"), local_head)
         publish_button = page.locator("#publish-open")
-        expect(publish_button).to_have_text("Up to date", timeout=15000)
-        expect(publish_button).to_be_disabled()
+        expect(publish_button).to_have_text("Publish post", timeout=15000)
+        expect(publish_button).to_be_enabled()
         source = page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()")
         self.edit_source(page, source + "\nA later edit to publish.\n")
         expect(publish_button).to_have_text("Publish post", timeout=15000)
         expect(publish_button).to_be_enabled()
+        self.assertEqual(errors, [])
+
+    def test_quick_publish_syncs_disjoint_origin_change(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(self.url)
+        self.open_site_file(page, "posts/sync-publish.md", errors)
+        source = page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()")
+        self.edit_source(page, source.replace("# Sync before", "# Sync after"))
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+
+        remote_work = self.root / "quick-sync-remote-work"
+        self.git(self.root, "clone", "--branch", "main", str(self.remote), str(remote_work))
+        self.git(remote_work, "config", "user.name", "Remote Sync Test")
+        self.git(remote_work, "config", "user.email", "remote-sync@example.invalid")
+        (remote_work / "remote-only.txt").write_text("Remote changed another file.\n", encoding="utf-8")
+        self.git(remote_work, "add", "remote-only.txt")
+        self.git(remote_work, "commit", "-m", "Remote unrelated change")
+        self.git(remote_work, "push", "origin", "main")
+
+        local_head = self.git(self.site, "rev-parse", "HEAD")
+        page.locator(".CodeMirror").click()
+        page.keyboard.press("Control+S")
+        expect(page.locator("#markata-publish-status")).to_contain_text("Sent to site", timeout=30000)
+        self.assertIn("# Sync after", self.git(self.remote, "show", "refs/heads/main:posts/sync-publish.md"))
+        self.assertEqual(self.git(self.site, "rev-parse", "HEAD"), local_head)
+        self.assertEqual(self.git(self.remote, "show", "refs/heads/main:remote-only.txt"), "Remote changed another file.")
+        self.assertEqual(errors, [])
+
+    def test_quick_publish_shows_one_same_post_conflict(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(self.url)
+        self.open_site_file(page, "posts/conflict-publish.md", errors)
+        source = page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()")
+        self.edit_source(page, source.replace("# Conflict before", "# My edit"))
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+
+        remote_work = self.root / "conflict-remote-work"
+        self.git(self.root, "clone", "--branch", "main", str(self.remote), str(remote_work))
+        self.git(remote_work, "config", "user.name", "Remote Conflict Test")
+        self.git(remote_work, "config", "user.email", "remote-conflict@example.invalid")
+        remote_post = remote_work / "posts" / "conflict-publish.md"
+        remote_post.write_text(source.replace("# Conflict before", "# Origin edit"), encoding="utf-8")
+        self.git(remote_work, "add", "posts/conflict-publish.md")
+        self.git(remote_work, "commit", "-m", "Origin changed same post")
+        self.git(remote_work, "push", "origin", "main")
+
+        page.locator(".CodeMirror").click()
+        page.keyboard.press("Control+S")
+        review = page.locator("#publish-review")
+        expect(review).to_be_visible(timeout=30000)
+        expect(review.locator("#publish-notice")).to_contain_text("The published post changed")
+        expect(page.locator("#markata-publish-status")).to_have_text("Review needed")
+        expect(page.locator("#cms-publish-toast")).to_be_hidden()
+        expect(review.locator("#publish-source-diff")).to_contain_text("# My edit")
+        expect(review.locator("#publish-source-diff")).to_contain_text("# Origin edit")
+        self.assertIn("# My edit", (self.site / "posts" / "conflict-publish.md").read_text(encoding="utf-8"))
+
+        # Publish my version resolves the review instead of asking again.
+        local_head = self.git(self.site, "rev-parse", "HEAD")
+        expect(review.locator("#publish-take-origin")).to_be_visible()
+        review.locator("#publish-keep-mine").click()
+        expect(review).to_be_hidden(timeout=30000)
+        expect(page.locator("#markata-publish-status")).to_contain_text("Sent to site", timeout=30000)
+        self.assertIn("# My edit", self.git(self.remote, "show", "refs/heads/main:posts/conflict-publish.md"))
+        self.assertEqual(self.git(self.site, "rev-parse", "HEAD"), local_head)
+
+        # The pushed version is the new baseline, so a later edit publishes directly.
+        source = page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()")
+        self.edit_source(page, source + "\nAfter resolving.\n")
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+        page.locator(".CodeMirror").click()
+        page.keyboard.press("Control+S")
+        expect(page.locator("#markata-publish-status")).to_contain_text("Sent to site", timeout=30000)
+        self.assertIn("After resolving.", self.git(self.remote, "show", "refs/heads/main:posts/conflict-publish.md"))
+        expect(review).to_be_hidden()
+        self.assertEqual(errors, [])
+
+    def test_same_post_conflict_can_use_origin_version(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(self.url)
+        self.open_site_file(page, "posts/take-origin.md", errors)
+        source = page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()")
+        self.edit_source(page, source.replace("# Take before", "# Mine"))
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+
+        remote_work = self.root / "take-origin-remote-work"
+        self.git(self.root, "clone", "--branch", "main", str(self.remote), str(remote_work))
+        self.git(remote_work, "config", "user.name", "Remote Take Test")
+        self.git(remote_work, "config", "user.email", "remote-take@example.invalid")
+        origin_source = source.replace("# Take before", "# Origin wins")
+        (remote_work / "posts" / "take-origin.md").write_text(origin_source, encoding="utf-8")
+        self.git(remote_work, "add", "posts/take-origin.md")
+        self.git(remote_work, "commit", "-m", "Origin changed same post")
+        self.git(remote_work, "push", "origin", "main")
+        origin_head = self.git(self.remote, "rev-parse", "refs/heads/main")
+
+        page.locator(".CodeMirror").click()
+        page.keyboard.press("Control+S")
+        review = page.locator("#publish-review")
+        expect(review.locator("#publish-take-origin")).to_be_visible(timeout=30000)
+        review.locator("#publish-take-origin").click()
+        expect(review).to_be_hidden(timeout=15000)
+        self.assertEqual(page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()"), origin_source)
+        self.assertEqual((self.site / "posts" / "take-origin.md").read_text(encoding="utf-8"), origin_source)
+        self.assertEqual(self.git(self.remote, "rev-parse", "refs/heads/main"), origin_head)
+
+        # Edits on top of the origin copy publish without another review.
+        self.edit_source(page, origin_source + "\nBuilt on origin.\n")
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+        page.locator(".CodeMirror").click()
+        page.keyboard.press("Control+S")
+        expect(page.locator("#markata-publish-status")).to_contain_text("Sent to site", timeout=30000)
+        published = self.git(self.remote, "show", "refs/heads/main:posts/take-origin.md")
+        self.assertIn("# Origin wins", published)
+        self.assertIn("Built on origin.", published)
+        expect(review).to_be_hidden()
+        self.assertEqual(errors, [])
+
+    def review_with_stubbed_isolated_publish(self, path, marker, body):
+        """Open path, edit it, and quick-publish against a stubbed review response."""
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.route("**/workspace/publish/isolated", lambda route: route.fulfill(
+            status=409, content_type="application/json", body=json.dumps(body)))
+        page.goto(self.url)
+        self.open_site_file(page, path, errors)
+        source = page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()")
+        self.edit_source(page, source.replace(marker, "# Mine"))
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+        page.locator(".CodeMirror").click()
+        page.keyboard.press("Control+S")
+        review = page.locator("#publish-review")
+        expect(review).to_be_visible(timeout=30000)
+        return page, review, errors
+
+    def test_unreadable_origin_copy_offers_no_version_choice(self):
+        # The publisher could not load origin's copy. remote_exists is false but
+        # says nothing, so this must not read as a deleted post or offer a choice.
+        head = self.git(self.remote, "rev-parse", "refs/heads/main")
+        message = "The published post changed. Compare it with your saved draft. The origin copy could not be loaded here; keep the local file and review origin in Git."
+        page, review, errors = self.review_with_stubbed_isolated_publish("posts/unreadable-origin.md", "# Unreadable before", {
+            "status": "review-required", "head": head, "remote_head": head, "message": message,
+            "remote_exists": False, "remote_readable": False, "resolvable": False,
+        })
+        expect(review.locator("#publish-notice")).to_have_text(message)
+        expect(review.locator("#publish-before-name")).to_have_text("Origin copy unavailable")
+        expect(review.locator("#publish-body")).to_be_hidden()
+        expect(review.locator("#publish-keep-mine")).to_be_hidden()
+        expect(review.locator("#publish-take-origin")).to_be_hidden()
+        self.assertEqual(errors, [])
+
+    def test_sync_recovery_review_keeps_its_instructions(self):
+        # Interrupted-rebase recovery is not a version choice: the comparison may
+        # show, but the instructions stand alone with no publish actions.
+        head = self.git(self.remote, "rev-parse", "refs/heads/main")
+        message = "Git stopped while replaying this post. Your drafts are saved in refs/markata/publish-sync/drafts/x; run git rebase --abort, then git stash apply."
+        page, review, errors = self.review_with_stubbed_isolated_publish("posts/recovery-review.md", "# Recovery before", {
+            "status": "review-required", "head": head, "remote_head": head, "message": message,
+            "remote_exists": True, "remote_source": "# Origin\n", "remote_readable": True, "resolvable": False,
+        })
+        expect(review.locator("#publish-notice")).to_have_text(message)
+        expect(review.locator("#publish-before-name")).to_have_text("Origin version")
+        expect(review.locator("#publish-keep-mine")).to_be_hidden()
+        expect(review.locator("#publish-take-origin")).to_be_hidden()
         self.assertEqual(errors, [])
 
     def test_git_gutter_large_document(self):
@@ -764,15 +1159,17 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         context = self.browser.new_context(viewport={"width": 390, "height": 844})
         self.addCleanup(context.close)
         page = context.new_page()
-        page.add_init_script("""() => {
+        # add_init_script evaluates source text; a bare arrow function would be
+        # declared but never invoked, leaving the default keymap active.
+        page.add_init_script("""(() => {
             let text = 'external';
-            Object.defineProperty(navigator, 'clipboard', {value: {
+            Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {
                 writeText: async value => { text = value; },
                 readText: async () => text,
                 read: async () => [{types:['text/plain'], getType: async () => new Blob([text], {type:'text/plain'})}]
             }});
             localStorage.setItem('markata-editor-keymap', 'vim');
-        }""")
+        })();""")
         page.goto(self.url)
         page.locator('#mobile-nav [data-mobile-tab="write"]').click()
         expect(page.locator(".CodeMirror")).to_be_visible()
@@ -853,7 +1250,8 @@ class GoEditorPublishFlowTest(unittest.TestCase):
 
         post_path = page.locator("#active-file").inner_text()
         source = (self.site / post_path).read_text(encoding="utf-8")
-        self.assertIn("type: photo", source)
+        self.assertIn("template: photo", source)
+        self.assertIn("draft: true", source)
         self.assertIn("![Shared photo 1](/images/", source)
         self.assertIn("![Shared photo 2](/images/", source)
         self.assertIn('image: "/images/', source)
@@ -906,6 +1304,202 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         dialog.locator("#cms-qn-discard-share").click()
         expect(dialog).not_to_be_visible()
         self.assertNotIn("share_id=", page.url)
+
+    def _share_page(self, **context_options):
+        context = self.browser.new_context(viewport={"width": 390, "height": 844}, **context_options)
+        self.addCleanup(context.close)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(self.url)
+        return context, page, errors
+
+    def _wait_for_share_worker(self, page):
+        page.evaluate("""async () => {
+            await navigator.serviceWorker.ready;
+            if (!navigator.serviceWorker.controller) {
+                await new Promise((resolve, reject) => {
+                    const timeout = setTimeout(() => reject(Error('No controller')), 10000);
+                    navigator.serviceWorker.addEventListener('controllerchange', () => {
+                        clearTimeout(timeout); resolve();
+                    }, {once: true});
+                });
+            }
+        }""")
+
+    def _submit_share_form(self, page, fields, file_field=None, file_payload=None):
+        """Submit a multipart POST navigation to /share-target, as Android
+        Chrome does when an installed PWA is picked in the share sheet."""
+        page.evaluate("""fields => {
+            const form = document.createElement('form');
+            form.action = '/share-target';
+            form.method = 'POST';
+            form.enctype = 'multipart/form-data';
+            form.id = 'android-share-form';
+            for (const [name, value] of Object.entries(fields)) {
+                const input = document.createElement('input');
+                input.type = 'hidden'; input.name = name; input.value = value;
+                form.append(input);
+            }
+            document.body.append(form);
+        }""", fields)
+        if file_field:
+            page.evaluate("""name => {
+                const input = document.createElement('input');
+                input.type = 'file'; input.name = name; input.id = 'android-share-file';
+                document.querySelector('#android-share-form').append(input);
+            }""", file_field)
+            page.locator("#android-share-file").set_input_files(file_payload)
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            page.evaluate("document.querySelector('#android-share-form').submit()")
+
+    def test_android_share_url_text_creates_draft_link_post(self):
+        _, page, errors = self._share_page()
+        self._wait_for_share_worker(page)
+        # Android browsers send the page URL in share_text with share_url empty.
+        self._submit_share_form(page, {
+            "share_title": "Shared article",
+            "share_text": "https://example.com/articles/shared",
+        })
+        self.assertIn("share_id=", page.url)
+        dialog = page.locator("#cms-quick-note-dialog")
+        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog.locator("#cms-qn-heading")).to_have_value("Shared article")
+        expect(dialog.locator("#cms-qn-url")).to_have_value("https://example.com/articles/shared")
+        expect(dialog.locator("#cms-qn-body")).to_have_value("")
+        expect(dialog.locator("#cms-qn-tags")).to_have_value("link")
+        expect(dialog.locator("#cms-qn-publish")).not_to_be_checked()
+        expect(dialog.locator("#cms-qn-discard-share")).to_be_visible()
+        dialog.locator("#cms-qn-submit").click()
+        expect(dialog).not_to_be_visible(timeout=15000)
+        expect(page.locator("#active-file")).to_contain_text("shared-article-", timeout=15000)
+        self.assertNotIn("share_id=", page.url)
+        source = (self.site / page.locator("#active-file").inner_text()).read_text(encoding="utf-8")
+        self.assertIn("template: link", source)
+        self.assertIn('link: "https://example.com/articles/shared"', source)
+        self.assertIn("draft: true", source)
+        self.assertIn("published: false", source)
+        self.assertIn("[Shared article](https://example.com/articles/shared)", source)
+        # The saved share is removed, so a fresh start does not reopen it.
+        page.goto(self.url)
+        page.wait_for_timeout(1000)
+        expect(dialog).not_to_be_visible()
+        self.assertEqual(errors, [])
+
+    def test_android_share_markdown_file_becomes_draft_note(self):
+        _, page, errors = self._share_page()
+        self._wait_for_share_worker(page)
+        markdown = b"---\ntitle: Notes from my phone\ntags: [x]\n---\n\n# Heading\n\nBody from **Markdown**.\n"
+        self._submit_share_form(page, {}, "documents",
+                                {"name": "phone-notes.md", "mimeType": "text/markdown", "buffer": markdown})
+        dialog = page.locator("#cms-quick-note-dialog")
+        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog.locator("#cms-qn-heading")).to_have_value("Notes from my phone")
+        expect(dialog.locator("#cms-qn-body")).to_have_value("# Heading\n\nBody from **Markdown**.")
+        expect(dialog.locator("#cms-qn-photo-list img")).to_have_count(0)
+        dialog.locator("#cms-qn-submit").click()
+        expect(dialog).not_to_be_visible(timeout=15000)
+        expect(page.locator("#active-file")).to_contain_text("notes-from-my-phone-", timeout=15000)
+        source = (self.site / page.locator("#active-file").inner_text()).read_text(encoding="utf-8")
+        self.assertIn('title: "Notes from my phone"', source)
+        self.assertIn("Body from **Markdown**.", source)
+        self.assertEqual(source.count("\n---\n"), 1, source)
+        self.assertNotIn("template:", source)
+        self.assertEqual(errors, [])
+
+    def test_android_share_rejects_unsupported_file_types(self):
+        _, page, _ = self._share_page()
+        self._wait_for_share_worker(page)
+        self._submit_share_form(page, {"share_title": "Archive"}, "images",
+                                {"name": "photos.zip", "mimeType": "application/zip", "buffer": b"PK"})
+        expect(page.locator(".cms-toast-message")).to_contain_text(
+            "Share failed: Only PNG, JPEG, GIF, and WebP photos", timeout=10000)
+        self.assertNotIn("share_", page.url)
+        expect(page.locator("#cms-quick-note-dialog")).not_to_be_visible()
+
+    def test_android_share_normalizes_nonstandard_jpeg_type(self):
+        _, page, _ = self._share_page()
+        self._wait_for_share_worker(page)
+        self._submit_share_form(page, {"share_title": "Camera upload"}, "images",
+                                {"name": "IMG_0001.jpg", "mimeType": "image/jpg", "buffer": b"\xff\xd8\xff\xd9"})
+        dialog = page.locator("#cms-quick-note-dialog")
+        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog.locator("#cms-qn-photo-list img")).to_have_count(1)
+        self.assertEqual(page.evaluate("""async () => {
+            const id = new URLSearchParams(location.search).get('share_id');
+            const db = await new Promise((resolve, reject) => {
+                const req = indexedDB.open('markata-share-captures-v1', 1);
+                req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error);
+            });
+            const capture = await new Promise(resolve => {
+                const req = db.transaction('captures').objectStore('captures').get(id);
+                req.onsuccess = () => resolve(req.result);
+            });
+            db.close();
+            return capture.files[0].type;
+        }"""), "image/jpeg")
+        dialog.locator("#cms-qn-discard-share").click()
+
+    def test_android_share_is_reopened_when_redirect_loses_share_id(self):
+        _, page, _ = self._share_page()
+        self._wait_for_share_worker(page)
+        share_id = page.evaluate("""async () => {
+            const form = new FormData();
+            form.set('share_title', 'Shared before sign-in');
+            form.set('share_text', 'Captured while the editor was away');
+            const response = await fetch('/share-target', {method: 'POST', body: form});
+            return (await response.json()).share_id;
+        }""")
+        self.assertTrue(share_id)
+        # An auth proxy (or an offline launch) can drop the redirect's query.
+        page.goto(self.url)
+        dialog = page.locator("#cms-quick-note-dialog")
+        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog.locator("#cms-qn-heading")).to_have_value("Shared before sign-in")
+        self.assertIn("share_id=" + share_id, page.url)
+        dialog.locator("#cms-qn-discard-share").click()
+        expect(dialog).not_to_be_visible()
+        page.goto(self.url)
+        page.wait_for_timeout(1000)
+        expect(dialog).not_to_be_visible()
+
+    def test_android_share_offline_redirect_keeps_share_on_device(self):
+        context, page, _ = self._share_page()
+        self._wait_for_share_worker(page)
+        share_id = page.evaluate("""async () => {
+            const form = new FormData();
+            form.set('share_text', 'Offline thought');
+            const response = await fetch('/share-target', {method: 'POST', body: form});
+            return (await response.json()).share_id;
+        }""")
+        context.set_offline(True)
+        page.goto(self.url + "?share_id=" + share_id)
+        expect(page.locator("h1")).to_have_text("Share saved on this device")
+        context.set_offline(False)
+        page.goto(self.url + "?share_id=" + share_id)
+        dialog = page.locator("#cms-quick-note-dialog")
+        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog.locator("#cms-qn-body")).to_have_value("Offline thought")
+        dialog.locator("#cms-qn-discard-share").click()
+
+    def test_share_target_server_fallback_without_service_worker(self):
+        _, page, errors = self._share_page(service_workers="block")
+        tiny_png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLhqQAAAABJRU5ErkJggg=="
+        )
+        self._submit_share_form(page, {
+            "share_title": "No worker yet",
+            "share_url": "https://example.com/fallback",
+        }, "images", {"name": "nav.png", "mimeType": "image/png", "buffer": tiny_png})
+        dialog = page.locator("#cms-quick-note-dialog")
+        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog.locator("#cms-qn-heading")).to_have_value("No worker yet")
+        expect(dialog.locator("#cms-qn-url")).to_have_value("https://example.com/fallback")
+        expect(dialog.locator("#cms-qn-photo-list img")).to_have_count(0)
+        expect(page.locator(".cms-toast-message")).to_contain_text("Open the editor once")
+        self.assertNotIn("share_", page.url)
+        self.assertFalse(list(self.site.rglob("no-worker-yet*")))
+        self.assertEqual(errors, [])
 
     def test_pwa_android_single_photo_is_visible_in_post_body(self):
         context = self.browser.new_context(viewport={"width": 390, "height": 844})

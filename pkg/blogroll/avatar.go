@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
-	"strings"
 )
 
 // Pre-compiled regex patterns for avatar extraction.
@@ -238,32 +237,4 @@ func extractUPhoto(content, baseURL string) string {
 	}
 
 	return ""
-}
-
-// isValidAvatarURL checks if a URL looks like a valid avatar image.
-func isValidAvatarURL(avatarURL string) bool {
-	if avatarURL == "" {
-		return false
-	}
-
-	lower := strings.ToLower(avatarURL)
-
-	// Check for common image extensions
-	imageExtensions := []string{".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".ico"}
-	for _, ext := range imageExtensions {
-		if strings.HasSuffix(lower, ext) {
-			return true
-		}
-	}
-
-	// Also accept URLs without extensions (might be served dynamically)
-	// But filter out obviously non-image URLs
-	nonImagePatterns := []string{".css", ".js", ".html", ".xml", ".json"}
-	for _, pattern := range nonImagePatterns {
-		if strings.HasSuffix(lower, pattern) {
-			return false
-		}
-	}
-
-	return true
 }

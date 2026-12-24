@@ -27,6 +27,8 @@ type StandaloneOptions struct {
 	AssetBase    string
 	// MermaidMode selects "go" (native SVG, default on native builds) or "client".
 	MermaidMode string
+	// KubernetesLabs selects "off" (default), "static", or experimental "interactive".
+	KubernetesLabs string
 	// OmitAssetContent keeps bundled assets linked and omits their bytes.
 	// Browser hosts must export and serve the native presentation bundle.
 	OmitAssetContent bool
@@ -37,6 +39,7 @@ const (
 	standaloneFeatureAdmonitions = "admonitions"
 	standaloneFeatureCode        = "code"
 	standaloneFeatureRoads       = "roads"
+	standaloneFeatureSTLModel    = "stl_model"
 )
 
 // RenderAsset is an ordered dependency for a rendered Markdown fragment.
@@ -59,6 +62,7 @@ type StandaloneResult struct {
 	HeadHTML         string          `json:"head_html"`
 	BodyEndHTML      string          `json:"body_end_html"`
 	omitAssetContent bool
+	inlineAssets     bool
 }
 
 // RenderStandalone uses the site's Markdown, Mermaid, and Chart.js renderers.
@@ -114,19 +118,38 @@ func NewStandaloneRenderer(options StandaloneOptions) *StandaloneRenderer {
 // Render renders one independent document with fresh IDs and feature signals.
 func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, error) {
 	p, options := renderer.parser, renderer.options
+	if options.KubernetesLabs != "" && options.KubernetesLabs != labModeOff &&
+		options.KubernetesLabs != labModeStatic && options.KubernetesLabs != labModeInteractive {
+		return nil, fmt.Errorf("unsupported standalone Kubernetes labs mode %q", options.KubernetesLabs)
+	}
 	post := &models.Post{Content: source, Extra: map[string]interface{}{}}
 	article, err := p.renderArticleHTML(source)
 	if err != nil {
 		return nil, fmt.Errorf("render markdown: %w", err)
 	}
 	post.ArticleHTML = article
-	r := &StandaloneResult{omitAssetContent: options.OmitAssetContent, SchemaVersion: StandaloneSchemaVersion, Features: map[string]bool{featureFenceMermaid: false, featureFenceChartJS: false, excalidrawName: false}, Assets: []RenderAsset{}, ExternalURLs: []string{}}
+	if mdVideoEnabled(options.Config) {
+		if options.Config == nil {
+			post.ArticleHTML = replaceDropperSTLImages(post.ArticleHTML)
+		} else {
+			post.ArticleHTML = replaceDropperSTLImages(post.ArticleHTML, options.Config.Templates.Media.TrustedDomains)
+		}
+	}
+	r := &StandaloneResult{omitAssetContent: options.OmitAssetContent, inlineAssets: options.InlineAssets, SchemaVersion: StandaloneSchemaVersion, Features: map[string]bool{featureFenceMermaid: false, featureFenceChartJS: false, excalidrawName: false, standaloneFeatureSTLModel: false}, Assets: []RenderAsset{}, ExternalURLs: []string{}}
 	if err := r.renderDiagrams(post, options); err != nil {
 		return nil, err
+	}
+	r.Features["kubernetes_labs"], r.Features["kubernetes_labs_error"] = false, false
+	labHTML := ""
+	if options.KubernetesLabs == labModeStatic || options.KubernetesLabs == labModeInteractive {
+		labHTML = r.renderStandaloneLabs(expandStandaloneIcons(post.ArticleHTML), options.KubernetesLabs)
+		// Lab fallback tables and YAML are read-only, not enhancement targets.
+		post.ArticleHTML = standaloneLabBlockPattern.ReplaceAllString(post.ArticleHTML, "")
 	}
 	post.Extra = map[string]interface{}{}
 	p.detectCSSRequirements(post)
 	r.HTML = expandStandaloneIcons(post.ArticleHTML)
+	r.Features[standaloneFeatureSTLModel] = strings.Contains(r.HTML, `data-markata-stl-model`)
 	r.detectEnhancements()
 	for signal, feature := range map[string]string{
 		"needs_code_css": standaloneFeatureCode, "needs_admonitions_css": standaloneFeatureAdmonitions,
@@ -137,6 +160,14 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 	}
 	if err := r.addPresentationAssets(); err != nil {
 		return nil, err
+	}
+	if labHTML != "" {
+		r.HTML = labHTML
+	}
+	if r.Features["kubernetes_labs"] && options.KubernetesLabs == labModeInteractive {
+		if err := r.addLabAssets(options); err != nil {
+			return nil, err
+		}
 	}
 	for _, asset := range r.Assets {
 		tag := asset.tag(options)
@@ -318,8 +349,40 @@ func (r *StandaloneResult) addPresentationAssets() error {
 			}
 		}
 	}
+	if modelAssets := standaloneModelAssets(r.HTML); len(modelAssets) > 0 {
+		kind := "resource"
+		if r.inlineAssets {
+			kind = standaloneScriptKind
+		}
+		for _, name := range modelAssets {
+			if err := r.addBundled(name, kind, "body_end"); err != nil {
+				return err
+			}
+		}
+		if err := r.addBundled("js/md-3d-model.js", standaloneScriptKind, "body_end"); err != nil {
+			return err
+		}
+	}
 	r.Assets = append(r.Assets, scripts...)
 	return nil
+}
+
+// standaloneModelAssets selects bundled resources for enabled adapters only.
+// Preserve the legacy STL feature and markup for older standalone consumers.
+// Adapter paths are constants, never derived from authored format attributes.
+func standaloneModelAssets(articleHTML string) []string {
+	const vendor = "assets/vendor/three-r128/"
+	assets := []string{}
+	if strings.Contains(articleHTML, `data-markata-stl-model`) ||
+		(strings.Contains(articleHTML, `data-markata-model`) && strings.Contains(articleHTML, `data-model-format="stl"`)) {
+		assets = append(assets, vendor+"STLLoader.js")
+	}
+	if len(assets) == 0 {
+		return nil
+	}
+	shared := make([]string, 0, 3+len(assets))
+	shared = append(shared, vendor+"three.min.js", vendor+"OrbitControls.js", vendor+"BufferGeometryUtils.js")
+	return append(shared, assets...)
 }
 
 func (r *StandaloneResult) addBundled(name, kind, placement string) error {
@@ -401,8 +464,12 @@ func (r *StandaloneResult) collectScripts(fragment string) {
 }
 
 func (a RenderAsset) tag(options StandaloneOptions) string {
+	if a.Kind == "resource" {
+		return ""
+	}
 	url := a.URL
-	bundled := strings.HasPrefix(a.ID, "css/") || strings.HasPrefix(a.ID, "js/") || strings.HasPrefix(a.ID, "assets/vendor/")
+	lab := strings.HasPrefix(a.ID, standaloneLabAssetPrefix)
+	bundled := strings.HasPrefix(a.ID, "css/") || strings.HasPrefix(a.ID, "js/") || strings.HasPrefix(a.ID, "assets/vendor/") || lab
 	if bundled && (!options.InlineAssets || options.OmitAssetContent) {
 		base := options.AssetBase
 		if base == "" {
@@ -414,6 +481,9 @@ func (a RenderAsset) tag(options StandaloneOptions) string {
 		if url != "" {
 			return `<link rel="stylesheet" href="` + html.EscapeString(url) + `">`
 		}
+		if lab {
+			return "<style>" + a.Content + "</style>"
+		}
 		return "<style>" + strings.ReplaceAll(a.Content, "</style", `<\/style`) + "</style>"
 	}
 	typeAttr := ""
@@ -422,6 +492,9 @@ func (a RenderAsset) tag(options StandaloneOptions) string {
 	}
 	if url != "" {
 		return `<script` + typeAttr + ` src="` + html.EscapeString(url) + `"></script>`
+	}
+	if lab {
+		return "<script" + typeAttr + ">" + a.Content + "</script>"
 	}
 	return "<script" + typeAttr + ">" + strings.ReplaceAll(a.Content, "</script", `<\/script`) + "</script>"
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"path/filepath"
 	"sort"
@@ -14,22 +15,25 @@ import (
 // workspaceChange is intentionally a read-only Git observation. A candidate
 // Markdown path is not authorization to publish or discard that path.
 type workspaceChange struct {
-	Path         string `json:"path"`
-	PreviousPath string `json:"previous_path,omitempty"`
-	EditorPath   string `json:"editor_path,omitempty"`
-	Status       string `json:"status"`
-	Kind         string `json:"kind"`
-	Staged       bool   `json:"staged"`
-	Unstaged     bool   `json:"unstaged"`
-	Untracked    bool   `json:"untracked"`
-	Workspace    bool   `json:"workspace"`
-	Markdown     bool   `json:"markdown"`
+	Path          string `json:"path"`
+	PreviousPath  string `json:"previous_path,omitempty"`
+	EditorPath    string `json:"editor_path,omitempty"`
+	Status        string `json:"status"`
+	Kind          string `json:"kind"`
+	ConfirmedSent bool   `json:"confirmed_sent"`
+	Staged        bool   `json:"staged"`
+	Unstaged      bool   `json:"unstaged"`
+	Untracked     bool   `json:"untracked"`
+	Workspace     bool   `json:"workspace"`
+	Markdown      bool   `json:"markdown"`
 }
 
 type workspaceChanges struct {
 	Head      string            `json:"head"`
 	Entries   []workspaceChange `json:"entries"`
 	Total     int               `json:"total"`
+	Attention int               `json:"attention"`
+	Sent      int               `json:"sent"`
 	Staged    int               `json:"staged"`
 	Unstaged  int               `json:"unstaged"`
 	Untracked int               `json:"untracked"`
@@ -61,6 +65,10 @@ func parseWorkspaceChanges(status, workspacePrefix string) ([]workspaceChange, e
 			if !ok || entry.PreviousPath == "" {
 				return nil, fmt.Errorf("malformed Git rename/copy source")
 			}
+		}
+		if code == "??" && name == ".markata-notes-source-ready" {
+			// This source-volume startup marker is not a writer's draft.
+			continue
 		}
 		entry.Kind = workspaceChangeKind(code)
 		// Git status paths are repository-relative, even when the editor
@@ -122,10 +130,14 @@ func (h *Handler) serveWorkspaceChanges(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	root = strings.TrimSpace(root)
-	prefix, err := filepath.Rel(root, workspace)
+	prefix, err := gitOutput(ctx, workspace, "rev-parse", "--show-prefix")
 	if err != nil {
 		fail(w, http.StatusUnprocessableEntity, "cannot locate Git workspace")
 		return
+	}
+	prefix = strings.TrimSuffix(strings.TrimSuffix(prefix, "\n"), "/")
+	if prefix == "" {
+		prefix = "."
 	}
 	head, err := gitOutput(ctx, root, "rev-parse", "--verify", "HEAD")
 	if err != nil {
@@ -143,9 +155,27 @@ func (h *Handler) serveWorkspaceChanges(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	result := workspaceChanges{
-		Head: strings.TrimSpace(head), Entries: entries, Total: len(entries),
+		Head: strings.TrimSpace(head), Entries: entries, Total: len(entries), Attention: len(entries),
 	}
-	for _, entry := range entries {
+	receipts, receiptErr := workspacePublishReceipts(ctx, root)
+	if receiptErr != nil {
+		// Keep the full local inventory if optional publication status is unavailable.
+		log.Printf("editor changes: cannot inspect confirmed publish receipts: %v", receiptErr)
+	}
+	for index := range result.Entries {
+		entry := &result.Entries[index]
+		if !entry.Staged && entry.Workspace && entry.Markdown && entry.EditorPath != "" &&
+			(entry.Kind == "modified" || entry.Kind == "untracked") {
+			if receipt := receipts[isolatedPublishRef(entry.Path)]; receipt != "" {
+				current, readErr := h.workspace.Read(entry.EditorPath)
+				confirmed, exists, receiptErr := publishSourceAtRevision(ctx, root, receipt, entry.Path)
+				if readErr == nil && receiptErr == nil && exists && current == confirmed {
+					entry.ConfirmedSent = true
+					result.Sent++
+					result.Attention--
+				}
+			}
+		}
 		if entry.Staged {
 			result.Staged++
 		}
@@ -161,4 +191,19 @@ func (h *Handler) serveWorkspaceChanges(w http.ResponseWriter, r *http.Request) 
 	if err := json.NewEncoder(w).Encode(result); err != nil {
 		return
 	}
+}
+
+func workspacePublishReceipts(ctx context.Context, root string) (map[string]string, error) {
+	output, err := publishGitOutput(ctx, root, "for-each-ref", "--format=%(refname) %(objectname)", "refs/markata/published")
+	if err != nil {
+		return nil, err
+	}
+	receipts := make(map[string]string)
+	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && gitHashPattern.MatchString(fields[1]) {
+			receipts[fields[0]] = fields[1]
+		}
+	}
+	return receipts, nil
 }

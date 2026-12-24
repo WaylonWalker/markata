@@ -3,20 +3,55 @@ package workbench
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"math"
+	"mime"
+	"mime/multipart"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 )
 
 const (
-	pwaImageType        = "image/png"
-	rasterLargeIconPath = "/pwa-icon-512.png"
-	pwaSharePhotosField = "images"
-	pwaGalleryFlagTrue  = "true"
+	pwaImageType           = "image/png"
+	rasterLargeIconPath    = "/pwa-icon-512.png"
+	pwaSharePhotosField    = "images"
+	pwaShareDocumentsField = "documents"
+	pwaGalleryFlagTrue     = "true"
+	pwaShareTargetPath     = "/share-target"
+	pwaShareTitleField     = "share_title"
+	pwaShareTextField      = "share_text"
+	pwaShareURLField       = "share_url"
+	pwaShareErrorField     = "share_error"
+
+	// Server fallback limits; file bytes are discarded.
+	pwaShareFallbackMaxTitle = 2048
+	pwaShareFallbackMaxText  = 8192
+	pwaShareFallbackMaxURL   = 4096
+	pwaShareFallbackFilesMsg = "Photos and files need the installed editor's share helper. Open the editor once, then share again."
+	pwaShareFallbackReadMsg  = "The shared content could not be read. Open the editor once, then share again."
+)
+
+// pwaShareFallbackMaxBody bounds the server fallback's streamed body. It
+// covers the service worker's 48 MiB photo budget plus multipart overhead.
+var pwaShareFallbackMaxBody int64 = 50 << 20
+
+// Accept lists for the manifest's params.files entries. The service worker
+// enforces the same types; keep them in sync with pwaServiceWorkerBytes.
+var (
+	pwaShareImageAccept = []string{
+		"image/png", "image/jpeg", "image/gif", "image/webp",
+		".png", ".jpg", ".jpeg", ".gif", ".webp",
+	}
+	pwaShareDocumentAccept = []string{
+		"text/markdown", "text/x-markdown", "text/plain",
+		".md", ".markdown", ".txt",
+	}
 )
 
 var pwaIconBytes = []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
@@ -113,14 +148,18 @@ func (h *Handler) handlePWARasterIcon(w http.ResponseWriter, r *http.Request) {
 }
 
 var pwaServiceWorkerBytes = []byte(`// Markata Web Share Target. POST bodies never reach the workspace server:
-// stage images temporarily in this origin's IndexedDB and redirect to the
+// stage shares temporarily in this origin's IndexedDB and redirect to the
 // editor, which asks the user to review/save using its existing guarded API.
 const SHARE_DB = 'markata-share-captures-v1';
 const SHARE_STORE = 'captures';
 const MAX_FILES = 8;
 const MAX_IMAGE = 15 * 1024 * 1024;
 const MAX_TOTAL = 48 * 1024 * 1024;
+const MAX_DOCUMENT = 200000;
 const SHARE_TTL = 24 * 60 * 60 * 1000;
+const IMAGE_TYPES = {png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+  gif: 'image/gif', webp: 'image/webp'};
+const DOCUMENT_TYPES = {md: 'text/markdown', markdown: 'text/markdown', txt: 'text/plain'};
 
 function openShareDatabase() {
   return new Promise((resolve, reject) => {
@@ -151,37 +190,81 @@ async function stageShare(capture) {
       store.put(capture);
       tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error || Error('Cannot stage shared photo'));
+      tx.onabort = () => reject(tx.error || Error('Cannot stage shared content'));
     });
   } finally {
     db.close();
   }
 }
 
+function suffix(file) {
+  return String(file.name || '').split('.').pop().toLowerCase();
+}
+// Some Android providers omit File.type or report nonstandard JPEG types;
+// normalize them so the editor's save route sees a supported type.
+function imageType(file) {
+  let type = String(file.type || '').toLowerCase();
+  if (type === 'image/jpg' || type === 'image/pjpeg') type = 'image/jpeg';
+  if (Object.values(IMAGE_TYPES).includes(type)) return type;
+  return type && type !== 'application/octet-stream' ? '' : (IMAGE_TYPES[suffix(file)] || '');
+}
+function documentType(file) {
+  const type = String(file.type || '').toLowerCase().split(';')[0];
+  if (['text/markdown', 'text/x-markdown', 'text/plain'].includes(type)) return type;
+  return type && type !== 'application/octet-stream' ? '' : (DOCUMENT_TYPES[suffix(file)] || '');
+}
+
+// Shown only when the post-share redirect cannot reach the editor. The share
+// is already in IndexedDB; the editor reopens it on its next start.
+const OFFLINE_SHARE_PAGE = '<!doctype html><meta charset="utf-8">' +
+  '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+  '<title>Share saved</title>' +
+  '<style>body{font:16px system-ui,sans-serif;margin:0;padding:24px;background:#0f172a;color:#f8fafc}' +
+  'main{max-width:32rem;margin:10vh auto}a{color:#f59e0b}</style>' +
+  '<main><h1>Share saved on this device</h1>' +
+  '<p>The editor cannot be reached right now. Your share is kept in this browser for 24 hours.</p>' +
+  '<p>When you are back online, open the editor. It opens the share so you can review and save it.</p>' +
+  '<p><a href="">Try again</a></p></main>';
+
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  if (url.origin === self.location.origin && url.pathname === '/share-target'
-      && event.request.method === 'POST') {
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname === '/' && event.request.method === 'GET'
+      && event.request.mode === 'navigate' && url.searchParams.has('share_id')) {
+    event.respondWith(fetch(event.request).catch(() => new Response(OFFLINE_SHARE_PAGE, {
+      status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+    })));
+    return;
+  }
+  if (url.pathname === '/share-target' && event.request.method === 'POST') {
     event.respondWith((async () => {
       try {
         const form = await event.request.formData();
-        const photos = form.getAll('images').filter((item) => item instanceof File && item.size);
-        const mediaType = (photo) => {
-          const suffix = String(photo.name || '').split('.').pop().toLowerCase();
-          const types = {png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
-            gif: 'image/gif', webp: 'image/webp'};
-          return photo.type || types[suffix] || '';
-        };
-        if (photos.length > MAX_FILES) throw Error('Share a maximum of 8 photos at once');
+        const files = [...form.getAll('images'), ...form.getAll('documents')]
+          .filter((item) => item instanceof File && item.size);
+        if (files.length > MAX_FILES) throw Error('Share a maximum of 8 files at once');
+        const photos = [];
+        const documents = [];
+        for (const file of files) {
+          const type = imageType(file);
+          if (type) photos.push(file.type === type ? file : new File([file], file.name || 'shared-photo', { type }));
+          else if (documentType(file)) documents.push(file);
+          else throw Error('Only PNG, JPEG, GIF, and WebP photos or Markdown and text files are supported');
+        }
         const size = photos.reduce((sum, photo) => sum + photo.size, 0);
         if (size > MAX_TOTAL || photos.some((photo) => photo.size > MAX_IMAGE)) {
           throw Error('Each photo must be 15 MiB or less; 48 MiB total');
         }
-        if (photos.some((photo) => !['image/png','image/jpeg','image/gif','image/webp'].includes(mediaType(photo)))) {
-          throw Error('Only PNG, JPEG, GIF, and WebP photos are supported');
+        if (documents.length > 1) throw Error('Share one Markdown or text file at a time');
+        if (documents.some((file) => file.size > MAX_DOCUMENT)) {
+          throw Error('Markdown and text files must be 200,000 bytes or less');
+        }
+        const sharedDocuments = [];
+        for (const file of documents) {
+          sharedDocuments.push({ name: String(file.name || '').slice(0, 255), text: await file.text() });
         }
         const id = crypto.randomUUID();
         await stageShare({
@@ -190,6 +273,7 @@ self.addEventListener('fetch', (event) => {
           text: String(form.get('share_text') || '').slice(0, 200000),
           url: String(form.get('share_url') || '').slice(0, 4096),
           files: photos,
+          documents: sharedDocuments,
         });
         if (event.request.mode === 'navigate') {
           return Response.redirect(new URL('/?share_id=' + encodeURIComponent(id), self.location.origin).href, 303);
@@ -198,7 +282,7 @@ self.addEventListener('fetch', (event) => {
           status: 201, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
         });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Could not receive shared photos';
+        const message = error instanceof Error ? error.message : 'Could not receive shared content';
         if (event.request.mode === 'navigate') {
           return Response.redirect(new URL('/?share_error=' + encodeURIComponent(message), self.location.origin).href, 303);
         }
@@ -207,9 +291,8 @@ self.addEventListener('fetch', (event) => {
         });
       }
     })());
-    return;
   }
-  // Non-share requests go directly to the network; no GET interception.
+  // Other requests go directly to the network; no GET interception.
   // This keeps editor APIs responsive and makes browser request routing reliable.
 });
 `)
@@ -313,17 +396,17 @@ func (h *Handler) handlePWAManifest(w http.ResponseWriter, r *http.Request) {
 			},
 		},
 		ShareTarget: pwaShareTarget{
-			Action:  "/share-target",
+			Action:  pwaShareTargetPath,
 			Method:  "POST",
 			Enctype: "multipart/form-data",
 			Params: pwaShareTargetParams{
-				Files: []pwaShareTargetFile{{
-					Name:   pwaSharePhotosField,
-					Accept: []string{"image/png", "image/jpeg", "image/gif", "image/webp"},
-				}},
-				Title: "share_title",
-				Text:  "share_text",
-				URL:   "share_url",
+				Files: []pwaShareTargetFile{
+					{Name: pwaSharePhotosField, Accept: pwaShareImageAccept},
+					{Name: pwaShareDocumentsField, Accept: pwaShareDocumentAccept},
+				},
+				Title: pwaShareTitleField,
+				Text:  pwaShareTextField,
+				URL:   pwaShareURLField,
 			},
 		},
 	}
@@ -356,5 +439,80 @@ func (h *Handler) handlePWAIcon(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "public, max-age=86400")
 	if _, err := w.Write(pwaIconBytes); err != nil {
 		return
+	}
+}
+
+// handleShareTargetFallback receives a Web Share Target POST that no service
+// worker intercepted, for example after site data was cleared while the
+// installed app remained. It never writes to the workspace: it forwards the
+// bounded text fields to the editor's Quick Note dialog and discards files.
+func (h *Handler) handleShareTargetFallback(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	query := url.Values{}
+	hadFiles, readErr := readShareTargetFields(http.MaxBytesReader(w, r.Body, pwaShareFallbackMaxBody), r.Header.Get("Content-Type"), query)
+	switch {
+	case readErr != nil:
+		query.Set(pwaShareErrorField, pwaShareFallbackReadMsg)
+	case hadFiles:
+		query.Set(pwaShareErrorField, pwaShareFallbackFilesMsg)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	target := "/"
+	if encoded := query.Encode(); encoded != "" {
+		target += "?" + encoded
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+// readShareTargetFields streams a multipart share body into query, keeping
+// only the bounded title, text and URL fields. It reports whether any file
+// part was present.
+func readShareTargetFields(body io.Reader, contentType string, query url.Values) (bool, error) {
+	mediaType, params, err := mime.ParseMediaType(contentType)
+	if err != nil || mediaType != "multipart/form-data" || params["boundary"] == "" {
+		return false, errors.New("share target requires multipart/form-data")
+	}
+	limits := map[string]int{
+		pwaShareTitleField: pwaShareFallbackMaxTitle,
+		pwaShareTextField:  pwaShareFallbackMaxText,
+		pwaShareURLField:   pwaShareFallbackMaxURL,
+	}
+	reader := multipart.NewReader(body, params["boundary"])
+	hadFiles := false
+	for {
+		part, partErr := reader.NextPart()
+		if errors.Is(partErr, io.EOF) {
+			return hadFiles, nil
+		}
+		if partErr != nil {
+			return hadFiles, partErr
+		}
+		name := part.FormName()
+		limit, wanted := limits[name]
+		if part.FileName() != "" || !wanted {
+			hadFiles = hadFiles || part.FileName() != ""
+			if _, err := io.Copy(io.Discard, part); err != nil {
+				return hadFiles, err
+			}
+			continue
+		}
+		value, err := io.ReadAll(io.LimitReader(part, int64(limit)+1))
+		if err != nil {
+			return hadFiles, err
+		}
+		if len(value) > limit {
+			value = value[:limit]
+			// Drain the remainder so the next part can be read.
+			if _, err := io.Copy(io.Discard, part); err != nil {
+				return hadFiles, err
+			}
+		}
+		if text := strings.TrimSpace(strings.ToValidUTF8(string(value), "")); text != "" && query.Get(name) == "" {
+			query.Set(name, text)
+		}
 	}
 }

@@ -71,6 +71,62 @@ workspace `static/` directory. Preview rendering MUST NOT fetch page metadata
 or modify source. Invalid YAML MUST leave the Markdown body preview available
 and show that frontmatter metadata could not be rendered.
 
+## Site template companions
+
+For Markdown posts with nonempty valid frontmatter, Go preview MUST resolve
+the HTML template using production precedence: `templates.html`, a
+`template`/legacy `templateKey` preset, an explicit template, site layout rules,
+`default_templates.html`, then `post.html`. The optional `source_path` is a
+selection hint, never a source-file read. An absent hint or unsafe Markdown
+path uses `draft.md`. A supplied non-post path MUST NOT render metadata or companions;
+supported post extensions are `.md`, `.markdown`, `.mdown`, and `.mkd`
+(case-insensitive). Empty frontmatter MUST produce no metadata prefix or
+companion.
+
+The companion for a resolved `project.html` is
+`<templates_dir>/editor/project.html`; nested names retain their directories
+(for example `editor/layouts/docs.html`). `templates_dir` defaults to
+`templates` and MUST remain within the selected workspace. Preview MUST NOT
+use external themes or the unrestricted build loader. Template and include
+names MUST be local slash-separated `.html` paths without traversal or
+backslashes. Includes first resolve relative to the including template, then
+relative to the configured template root. All reads, including symlinks, MUST
+remain inside that root.
+
+Each template read MUST be a regular file of at most 200,000 bytes. A render
+MUST perform at most 64 template reads, including the entry fragment and
+repeated includes. Invalid paths, nonregular files, read/parse/execute errors,
+recursive includes, and exceeded limits MUST fall back safely. The `ssi` tag
+MUST be unavailable.
+
+Companions receive an uncached production `post` projection of unsaved
+frontmatter, including `post.Extra`, generated slug/href, escaped `title_html`,
+and raw Markdown `content`. Production template filters and top-level post
+aliases (`title`, `date`, `tags`, `slug`, `href`, `published`, `draft`, `private`,
+`description`, `article_html`) are available. Custom post fields MAY also be
+exposed at top level without replacing existing context keys. Public `config`
+contains only `title`, `url`, `description`, `author`, and `theme`; arbitrary
+configuration extras, lifecycle/build helpers, and the site post collection
+MUST NOT be exposed.
+
+A successful companion replaces the basic metadata prefix inside
+`workbench-template-preview`. It MUST be a fragment, not a full-page layout,
+and SHOULD NOT contain scripts, navigation, or the Markdown body. The
+standalone renderer renders the body exactly once beneath it; generated
+metadata/companion markup MUST NOT create source-line mappings.
+
+Missing template directories or optional companions normally fall back to
+the basic metadata preview without a notice. A missing companion MUST show
+the accessible "Site template preview unavailable" notice only when
+frontmatter explicitly selects an HTML template (including a preset or legacy
+key) and that resolved template has a local full-page override. Inferred site
+layouts/defaults MUST NOT warn solely because their companion is absent.
+An existing companion that cannot be read or rendered, an unsafe resolved
+template, or another template-root access failure MUST show the notice with
+the fallback. Invalid frontmatter retains its separate YAML warning.
+Preview MUST NOT save, publish, build, fetch metadata, or cache draft posts in
+the global build template cache.
+
 Pasting a PNG, JPEG, GIF, or WebP image into the Markdown editor MUST upload it
 through the workbench's Dropper integration and insert an image Markdown link at
 the selection. The editor MUST accept image files exposed through either
@@ -229,6 +285,78 @@ When the local cursor follows trailing spaces that Markdown collapses, the
 preview SHOULD show subtle whitespace markers across the collapsed spaces and
 place the caret after the spaces before the source cursor. This cue MUST NOT
 change rendered Markdown or apply to non-trailing spaces.
+
+
+## Installable PWA and Android share target
+
+`GET /manifest.webmanifest` MUST return an installable manifest with `id`,
+`start_url` and `scope` of `/`, `display: standalone`, 192 and 512 pixel PNG
+icons (the 512 icon also as `maskable`) and an SVG icon. The page MUST link the
+manifest with `crossorigin="use-credentials"` so a hosted editor behind an
+authenticating proxy can fetch it.
+
+The manifest `share_target` MUST use `action: /share-target`, `method: POST`
+and `enctype: multipart/form-data`. Its `params` MUST map `title`, `text` and
+`url` to `share_title`, `share_text` and `share_url`. The `files` list MUST be
+nested in `params`; a top-level `files` key is invalid, and Android Chrome then
+does not offer the app for files. `params.files` MUST contain, in order:
+
+1. `images`, accepting `image/png`, `image/jpeg`, `image/gif` and `image/webp`
+   and their file extensions;
+2. `documents`, accepting `text/markdown`, `text/x-markdown`, `text/plain`,
+   `.md`, `.markdown` and `.txt`.
+
+The service worker (`/sw.js`, scope `/`) MUST handle `POST /share-target`
+without contacting the server. It MUST accept at most 8 files: images of at
+most 15 MiB each and 48 MiB total, and at most one document of at most
+200,000 bytes, decoded as UTF-8 text. It MUST reject any other file type.
+A valid share MUST be stored in this origin's IndexedDB
+(`markata-share-captures-v1`) with a random ID and creation time. A navigation
+MUST receive a 303 redirect to `/?share_id=<id>`; a script request MUST
+receive `201 {"share_id": ...}`. A rejected navigation MUST redirect to
+`/?share_error=<message>`. The service worker MUST NOT intercept other
+requests, with one exception: when a navigation to `/` carries `share_id` and
+the network is unavailable, it MUST return a small offline page that says the
+share is kept on this device until the editor is reachable.
+
+Staged shares MUST expire after 24 hours. Opening `/` without share, flow or
+error parameters MUST reopen the newest unexpired staged share. A share made
+offline, before sign-in, or while the editor was closed is then not lost when
+the redirect loses its query string.
+
+When no service worker controls the request, the server MUST handle
+`POST /share-target`. It MUST read the multipart body as a stream of at most
+50 MiB and keep only `share_title` (2,048 bytes), `share_text` (8,192 bytes)
+and `share_url` (4,096 bytes). It MUST discard file content without storing it.
+It MUST respond `303 See Other` to `/` with those values as `share_title`,
+`share_text` and `share_url` query parameters. When file parts were present or
+the body could not be read, it MUST add a `share_error` that asks the author to
+open the editor once and share again. Other methods MUST receive 405 with
+`Allow: POST`. In hosted mode, the existing hosted authentication MUST apply
+before this handler.
+
+`/share-target` MUST NOT change the workspace. Both handlers only stage data or
+forward it to the Quick Note dialog. Only an explicit Save writes a file, through
+the existing same-origin workspace routes. A cross-site form that posts to
+`/share-target` can prefill the dialog, but it cannot create, change or publish
+content. The dialog MUST NOT preselect publishing. When the dialog shows a share
+error and also has shared text or a URL, it MUST show the error and still open
+the dialog with that text.
+
+The Quick Note dialog MUST map shared content as follows:
+
+- One or more images: a draft photo post with `template: photo`, tag `photo`
+  and `draft: true`, saved through `POST /workspace/new-post`. The first image
+  becomes the cover, and all images are added to the body.
+- A URL, from `share_url` or from a `share_text` that is only an `http(s)` URL:
+  a draft link post with `template: link`, `link: <url>` and tag `link`. The
+  editor MAY fetch the page title and description.
+- Text without a URL: a draft quick note.
+- A Markdown or text document: its body without YAML frontmatter becomes the
+  note text. When no title was shared, the title is the document's frontmatter
+  `title`, else its first `#` heading, else its file name without extension.
+
+Saving or discarding a staged share MUST delete it from IndexedDB.
 
 
 ## Integration benchmark

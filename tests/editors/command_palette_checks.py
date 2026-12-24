@@ -75,6 +75,40 @@ def check_commands(page, preview):
     page.evaluate("document.querySelector('.CodeMirror').CodeMirror.undo()")
     assert value() == 'Before\nfirst\nsecond\nAfter'
 
+    # Three contextual prompt suggestions can be rerolled, inserted as a
+    # hidden-marker Markdown block, and omitted from the next suggestion set.
+    select_text('Before\nAfter', 7, 7)
+    page.locator('#commands').click()
+    query.fill('writer block')
+    prompt_rows = dialog.locator('[role=option][id^="markdown-command-writing-prompt-"]:not(#markdown-command-writing-prompt-more)')
+    expect(prompt_rows).to_have_count(3)
+    first_set = prompt_rows.evaluate_all('(rows) => rows.map(row => row.id)')
+    dialog.locator('#markdown-command-writing-prompt-more').click()
+    expect(dialog).to_be_visible()
+    expect(query).to_have_value('prompt')
+    rerolled_set = prompt_rows.evaluate_all('(rows) => rows.map(row => row.id)')
+    assert set(first_set) != set(rerolled_set)
+    prompt_rows.first.click()
+    source = value()
+    assert source.startswith('Before\n\n> **Writing prompt**\n>\n> ')
+    assert source.endswith('<!-- #prompt -->\n\nAfter')
+    prompt_text = source.split('\n> ', 2)[2].split(' <!-- #prompt -->', 1)[0]
+    assert page.evaluate("""text => window.MarkataWritingPrompts.extractPromptOccurrences(text).map(item => item.text)""", source) == [prompt_text]
+    prompt_preview = preview.locator('blockquote').filter(has_text='Writing prompt')
+    expect(prompt_preview).to_contain_text(prompt_text)
+    expect(prompt_preview).not_to_contain_text('#prompt')
+    cursor_index = page.evaluate("""() => {
+      const editor = document.querySelector('.CodeMirror').CodeMirror;
+      return editor.indexFromPos(editor.getCursor());
+    }""")
+    assert cursor_index == source.index('After')
+    page.locator('#commands').click()
+    query.fill('writing prompt')
+    expect(dialog.get_by_role('option').filter(has_text=prompt_text)).to_have_count(0)
+    page.keyboard.press('Escape')
+    page.evaluate("document.querySelector('.CodeMirror').CodeMirror.undo()")
+    assert value() == 'Before\nAfter'
+
     # Keyboard navigation updates the accessible active descendant.
     select_text('')
     page.locator('#commands').click()

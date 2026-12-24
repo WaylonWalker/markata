@@ -24,6 +24,7 @@ This chart deploys a reusable markata-go notes workload that:
 - If your new namespace does not already have `aws-default`, enable `aws.sealedSecret` and provide sealed credentials in values.
 - By default the chart reuses a shared `markata-go-encryption` Secret name for `MARKATA_GO_ENCRYPTION_KEY_DEFAULT`; override `markataEncryption.secretName` only if your established secret uses a different name.
 - If your notes contain private content, provide that Secret externally in the namespace or enable `markataEncryption.sealedSecret`.
+- For hosted editor publishing, set `builderAdmin.editor.workspace.mode: separate` and enable `builderAdmin.sourceGit`. The chart gives the editor and builder different persistent checkouts. Use `bootstrap: clone` for a new public repository or `bootstrap: copy-legacy` to preserve an existing shared checkout's commits and drafts during migration. The editor publisher needs a local `.git` directory; an init container grants its group access to Git objects and sync refs.
 - Hosted editor deployments can enable `builderAdmin.editor.dropperUploader` to add Dropper image uploads. The chart mounts its token Secret only into a restricted uploader sidecar; the editor receives access to that sidecar over a Unix socket.
 - The nginx site adds `Access-Control-Allow-Origin: *` to all public file responses by default. Set `site.cors.enabled` to `false` to disable this header. Protected release previews never receive it.
 - Public HTML is `no-cache` by default. Set `site.cacheHtmlAtEdge: true` for a 60-second shared-cache TTL while browsers continue to revalidate each visit. Protected release previews never receive this policy.
@@ -112,8 +113,10 @@ offline:
 ### Git-backed Builder Admin source
 
 Builder Admin can seed a persistent source volume from a public Git repository before it starts.
-The source checkout is refreshed to the configured branch on pod startup. Enable signed webhooks
-to pull and build changes between restarts:
+The source checkout fast-forwards to the configured branch on pod startup. It
+does not reset local commits or changed files. With `sourceGit.enabled`, each
+build pulls first and fails if the source cannot fast-forward. Enable signed
+webhooks to pull and build changes between restarts:
 
 ```yaml
 builderAdmin:

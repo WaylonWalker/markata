@@ -2,9 +2,11 @@ package pageweight
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -84,5 +86,76 @@ func TestNoWarningsOnSmallPage(t *testing.T) {
 	p := Analyze("index.html", []byte("<h1>Hi</h1>"), DefaultLimits())
 	if len(p.Findings) != 0 {
 		t.Fatalf("unexpected findings: %+v", p.Findings)
+	}
+}
+
+func TestScanParallelMatchesSerial(t *testing.T) {
+	root := t.TempDir()
+	for i := 0; i < 48; i++ {
+		name := filepath.Join(root, "posts", strings.Repeat("a", i%5), filepath.FromSlash("post"+strings.Repeat("x", i%11)+"/index.html"))
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		body := `<article class="post h-entry"><script>var value = "` + strings.Repeat("x", i*13) + `";</script></article>`
+		if err := os.WriteFile(name, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	previous := runtime.GOMAXPROCS(1)
+	defer runtime.GOMAXPROCS(previous)
+	serial, err := Scan(root, DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.GOMAXPROCS(4)
+	parallel, err := Scan(root, DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(serial, parallel) {
+		t.Fatal("parallel scan report differs from single-worker report")
+	}
+}
+
+func TestScanMissingOutputReturnsActionableError(t *testing.T) {
+	_, err := Scan(filepath.Join(t.TempDir(), "missing"), DefaultLimits())
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("Scan() error = %v, want an os.ErrNotExist wrapper", err)
+	}
+}
+
+func TestScanReadErrorsAreDeterministic(t *testing.T) {
+	files := []scanFile{
+		{path: "a.html", relative: "a.html"},
+		{path: "z.html", relative: "z.html"},
+	}
+	zRead := make(chan struct{})
+	readFile := func(path string) ([]byte, error) {
+		if filepath.Base(path) == "a.html" {
+			<-zRead
+		} else {
+			close(zRead)
+		}
+		return nil, os.ErrPermission
+	}
+	_, err := analyzeGeneratedPages(files, DefaultLimits(), 2, readFile)
+	if !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("analyzeGeneratedPages() error = %v, want an os.ErrPermission wrapper", err)
+	}
+	if !strings.Contains(err.Error(), "read generated page a.html") {
+		t.Fatalf("first reported read error = %v, want a.html from traversal order", err)
+	}
+}
+
+func TestPageWeightScanWorkerCountIsBounded(t *testing.T) {
+	previous := runtime.GOMAXPROCS(1)
+	defer runtime.GOMAXPROCS(previous)
+	if got := pageWeightScanWorkerCount(); got != 1 {
+		t.Fatalf("worker count at GOMAXPROCS=1 = %d, want 1", got)
+	}
+	runtime.GOMAXPROCS(maxScanWorkers + 4)
+	if got := pageWeightScanWorkerCount(); got != maxScanWorkers {
+		t.Fatalf("worker count at high GOMAXPROCS = %d, want capped at %d", got, maxScanWorkers)
 	}
 }

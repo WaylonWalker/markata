@@ -8,6 +8,22 @@ tags:
   - diagrams
 ---
 
+Render **Mermaid diagrams** natively inside the Go build process as static SVGs—no Chromium, no `mmdc`, and no client-side `mermaid.js` required—with automatic Markata palette integration.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to understand the default native SVG mode vs `client`/`cli`/`chromium` modes, customize Mermaid rendering in your site config, configure the Python/FastAPI render pool, and check CI compatibility and performance.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Defaults & Config | Native SVG default behavior, customizing Mermaid mode and palettes | [Native Mermaid SVG renderer (default)](#native-mermaid-svg-renderer-default) · [Customize in a site](#customize-in-a-site) |
+| Pool & CI | Python/FastAPI warm pool, compatibility, performance, and CI notes | [Python/FastAPI pool](#pythonfastapi-pool) · [Compatibility, performance and CI](#compatibility-performance-and-ci) |
+
+:::
+
 ## Native Mermaid SVG renderer (default)
 
 Markata can render Mermaid diagrams entirely inside its Go process, without
@@ -73,6 +89,24 @@ mode by default. Explicitly pass `mermaid_mode="client"` to use browser mode.
 Native mode returns SVG immediately and does not require the Mermaid.js asset.
 The existing presentation CSS still applies. No extra subprocess is created
 per diagram; the warm pool's Go process renders each request.
+
+### Upgrading an application from 0.15
+
+In 0.15 the Python `render(...)` and `render_async(...)` APIs had no
+`mermaid_mode` option and always produced browser Mermaid. Native SVG is now the
+default, which changes two things an application may rely on:
+
+- Rendered diagrams are `<svg>` elements, not `<pre class="mermaid">` blocks,
+  so code that finds those blocks and runs `mermaid.initialize()` or
+  `mermaid.run()` on them finds nothing.
+- No Mermaid.js asset is listed in `result.assets`. An application that renders
+  a sample diagram to obtain the Mermaid.js file, or serves it at a fixed URL,
+  no longer gets it.
+
+To keep browser Mermaid, pass `mermaid_mode="client"` to `render`,
+`render_async` and `RendererPool.render`. Otherwise remove the application's
+own Mermaid start-up code and serve the SVG as is. Native SVG colors are fixed
+when rendered; use client mode if diagrams must follow a live theme switch.
 
 ## Compatibility, performance and CI
 

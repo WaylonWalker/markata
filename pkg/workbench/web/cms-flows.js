@@ -119,6 +119,15 @@
     );
   }
 
+  // Shared photos follow `markata new photo` (pages/photo) when the site has
+  // such a directory; otherwise they sit beside quick notes.
+  function resolvePhotoDir() {
+    return detectDirectory(
+      ['photo', 'pages/photo', 'photos', 'pages/photos', 'notes', 'pages/notes', 'posts', 'pages'],
+      'notes'
+    );
+  }
+
   function resolveDailyDir() {
     return detectDirectory(['daily', 'pages/daily', 'journal', 'posts/daily'], 'daily');
   }
@@ -237,7 +246,7 @@
       </label>
       <p id="cms-qn-status" class="cms-flow-status" role="status" hidden></p>
       <footer class="cms-flow-actions">
-        <button type="button" id="cms-qn-discard-share" hidden>Discard shared photos</button>
+        <button type="button" id="cms-qn-discard-share" hidden>Discard share</button>
         <button type="button" class="cms-flow-cancel">Cancel</button>
         <button type="submit" id="cms-qn-submit" class="cms-flow-primary">Save Note</button>
       </footer>
@@ -358,6 +367,7 @@
     const daily = quickDialog.querySelector('[data-qn-dest="daily"]');
     daily.disabled = qnPhotos.length > 0;
     if (qnPhotos.length && qnDest === 'daily') setQuickDest('note');
+    else updateQuickSubmitLabel();
   }
   qnImageInput.addEventListener('change', () => {
     try {
@@ -375,7 +385,7 @@
       qnSubmit.textContent = `Append to ${resolveDailyDir()}/${todayISO()}.md`;
       return;
     }
-    const dir = resolveQuickNoteDir(qnUrl.value.trim());
+    const dir = qnPhotos.length ? resolvePhotoDir() : resolveQuickNoteDir(qnUrl.value.trim());
     qnSubmit.textContent = `Save to ${dir}/`;
   }
 
@@ -400,10 +410,10 @@
       updatePhotos([]);
       history.replaceState(null, '', location.pathname + location.hash);
       quickDialog.close();
-      toast('Discarded unsaved shared photos.', 'info');
+      toast('Discarded the unsaved share.', 'info');
     } catch (error) {
       qnStatus.hidden = false;
-      qnStatus.textContent = 'Could not discard shared photos: ' + error.message;
+      qnStatus.textContent = 'Could not discard the share: ' + error.message;
     }
   });
 
@@ -495,7 +505,7 @@
       }
 
       const date = todayISO();
-      const dir = resolveQuickNoteDir(url);
+      const dir = qnPhotos.length ? resolvePhotoDir() : resolveQuickNoteDir(url);
       const slug = slugify(title) || (qnPhotos.length ? 'shared-photos' : 'quick-note');
       // Titles can repeat, and share targets can arrive seconds apart; keep
       // independent captures from colliding with existing filenames.
@@ -510,7 +520,10 @@
         'draft: true',
         yamlTags,
       ];
-      if (qnPhotos.length) lines.push('type: photo');
+      // Match `markata new photo` / `markata new link`: themes choose photo
+      // and link layouts and cards from the template key.
+      if (qnPhotos.length) lines.push('template: photo');
+      else if (url) lines.push('template: link');
       if (url) lines.push(`link: ${JSON.stringify(url)}`);
       lines.push('---', '');
       if (url) lines.push(`[${title || url}](${url})`, '');
@@ -735,6 +748,63 @@
     });
   }
 
+  // A shared Markdown or text file becomes the note body. Its frontmatter is
+  // dropped (the quick note writes its own); its title seeds the heading.
+  function sharedDocumentPrefill(documents) {
+    const doc = (documents || [])[0];
+    if (!doc || typeof doc.text !== 'string') return { title: '', text: '' };
+    let body = doc.text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+    let title = '';
+    const frontmatter = body.match(/^---\n([\s\S]*?)\n(?:---|\.\.\.)\n?/);
+    if (frontmatter) {
+      body = body.slice(frontmatter[0].length);
+      const line = frontmatter[1].match(/^title:\s*(.+)$/m);
+      if (line) title = line[1].trim().replace(/^(['"])(.*)\1$/, '$2');
+    }
+    if (!title) title = (body.match(/^#\s+(.+)$/m) || [])[1]?.trim() || '';
+    if (!title) title = String(doc.name || '').replace(/\.(md|markdown|txt)$/i, '');
+    return { title, text: body.trim() };
+  }
+
+  // Android often puts the shared URL inside share_text when share_url is empty.
+  function splitSharedURL(url, text) {
+    const trimmed = String(text || '').trim();
+    if (!url && /^https?:\/\/\S+$/i.test(trimmed)) return { url: trimmed, text: '' };
+    return { url: url || '', text: url && trimmed === url ? '' : text || '' };
+  }
+
+  async function newestStagedShare() {
+    const db = await shareDatabase();
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(SHARE_STORE, 'readonly');
+        const req = tx.objectStore(SHARE_STORE).getAll();
+        req.onsuccess = () => {
+          const fresh = (req.result || []).filter((item) =>
+            item?.createdAt && Date.now() - item.createdAt <= 24 * 60 * 60 * 1000);
+          fresh.sort((a, b) => b.createdAt - a.createdAt);
+          resolve(fresh[0] || null);
+        };
+        req.onerror = () => reject(req.error);
+      });
+    } finally { db.close(); }
+  }
+
+  async function openStagedShare(shareId) {
+    const capture = await readStagedShare(shareId);
+    if (!capture || Date.now() - capture.createdAt > 24 * 60 * 60 * 1000) {
+      if (capture) await removeStagedShare(shareId);
+      throw new Error('The share expired or is no longer available.');
+    }
+    const doc = sharedDocumentPrefill(capture.documents);
+    const shared = splitSharedURL(capture.url || '', capture.text || '');
+    const text = [shared.text, doc.text].filter((part) => part && part.trim()).join('\n\n');
+    openQuickNote({
+      shareId, title: capture.title || doc.title, text,
+      url: shared.url, files: capture.files || [],
+    });
+  }
+
   // Handle PWA shortcuts (?flow=daily|quick|new) and OS Share Target (?share_title=...&share_text=...&share_url=...)
   function handleIncomingURL() {
     const params = new URLSearchParams(location.search);
@@ -744,10 +814,25 @@
     const shareUrl = params.get('share_url') || '';
     const shareId = params.get('share_id');
     const shareError = params.get('share_error');
-    if (!flow && !shareTitle && !shareText && !shareUrl && !shareId && !shareError) return;
-
     const cleanURL = location.pathname + location.hash;
-    // Keep a photo share's ID in the URL until it is successfully saved:
+    if (!flow && !shareTitle && !shareText && !shareUrl && !shareId && !shareError) {
+      // A share staged offline, before sign-in, or whose redirect lost its
+      // query string is still in IndexedDB. Reopen the newest one.
+      setTimeout(async () => {
+        try {
+          const pending = await newestStagedShare();
+          if (!pending || new URLSearchParams(location.search).toString() || quickDialog.open) return;
+          history.replaceState(null, '', location.pathname + '?share_id=' + encodeURIComponent(pending.id) + location.hash);
+          await openStagedShare(pending.id);
+          toast('Reopened an unsaved share. Save it or choose Discard share.', 'info');
+        } catch {
+          // Storage may be unavailable (private mode); nothing to resume.
+        }
+      }, 350);
+      return;
+    }
+
+    // Keep a staged share's ID in the URL until it is successfully saved:
     // cancel/reload should not silently discard the staged attachment.
     if (!shareId) history.replaceState(null, '', cleanURL);
 
@@ -755,31 +840,17 @@
     setTimeout(async () => {
       if (shareError) {
         toast('Share failed: ' + shareError, 'warning');
-      } else if (shareId) {
+      }
+      if (shareId) {
         try {
-          const capture = await readStagedShare(shareId);
-          if (!capture || Date.now() - capture.createdAt > 24 * 60 * 60 * 1000) {
-            if (capture) await removeStagedShare(shareId);
-            throw new Error('Shared photos expired or are no longer available.');
-          }
-          const text = capture.text || '';
-          const sharedURL = capture.url || (/^https?:\/\/\S+$/i.test(text.trim()) ? text.trim() : '');
-          openQuickNote({
-            shareId, title: capture.title || '', text: sharedURL === text.trim() ? '' : text,
-            url: sharedURL, files: capture.files || [],
-          });
+          await openStagedShare(shareId);
         } catch (error) {
-          toast('Could not open shared photos: ' + error.message, 'warning');
+          history.replaceState(null, '', cleanURL);
+          toast('Could not open the share: ' + error.message, 'warning');
         }
       } else if (shareTitle || shareText || shareUrl) {
-        // Android often puts the shared URL inside share_text when share_url is empty
-        let url = shareUrl;
-        let text = shareText;
-        if (!url && /^https?:\/\/\S+$/i.test(text.trim())) {
-          url = text.trim();
-          text = '';
-        }
-        openQuickNote({ title: shareTitle, text, url });
+        const shared = splitSharedURL(shareUrl, shareText);
+        openQuickNote({ title: shareTitle, text: shared.text, url: shared.url });
       } else if (flow === 'daily') {
         openOrCreateDailyNote();
       } else if (flow === 'quick') {

@@ -9,6 +9,22 @@ tags:
   - markdown
 ---
 
+Render Markata Markdown directly from **Python and FastAPI** using the bundled Go renderer—complete with feature signals, conditional CSS/JS assets, and appearance controls.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to install the `markata` wheel, render complete or fragment HTML with feature signals, serve bundled assets separately, reuse appearance controls, and understand the CLI protocol and offline icon size.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Python & FastAPI API | Fragments and signals, serving assets separately, scope and trusted content | [Fragments and signals](#fragments-and-signals) · [Serve assets separately](#serve-assets-separately) · [Scope and trusted content](#scope-and-trusted-content) |
+| Protocol & Assets | CLI protocol, appearance controls, installation size and offline icons | [CLI protocol](#cli-protocol) · [Reuse the site's appearance controls](#reuse-the-sites-appearance-controls) · [Installation size and offline icons](#installation-size-and-offline-icons) |
+
+:::
+
 Install the official Go-based `markata` wheel containing this API (available with
 the release that includes this feature):
 
@@ -109,13 +125,136 @@ assigning `innerHTML` does not execute them.
 
 ## Scope and trusted content
 
+### Embed an experimental Kubernetes lab
+
+`render()`, `render_async()`, and `RendererPool.render()` accept
+`kubernetes_labs="off"|"static"|"interactive"`; omission means `off`, and
+invalid values raise `ValueError`. Static mode produces read-only, script-free
+lab output. Interactive mode requires explicit reader activation; it is a fixed
+simulation, not access to a real cluster. Neither enabled mode resolves authored
+`source` declarations. Invalid fences return safe diagnostics and
+`features["kubernetes_labs_error"]`, not a partially live lab.
+
+This complete embedding host renders a linked lab and serves the reusable
+appearance export under the same `asset_base`. Save it as `app.py` and run
+`uvicorn app:app`. No site build or CDN is needed:
+
+````python
+import base64
+import hashlib
+import mimetypes
+import re
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse, Response
+from markata import appearance, render
+
+app = FastAPI()
+asset_base = "/markata-assets"
+presentation = appearance(asset_base=asset_base)
+source = """```k8s-cluster
+name: demo
+fixture: selector-match
+```
+
+```k8s-view
+cluster: demo
+```
+"""
+page = render(source, kubernetes_labs="interactive", asset_base=asset_base)
+document = page.document(title="Fixed simulation", appearance=presentation)
+
+def hashes(tag):
+    contents = re.findall(r"<" + tag + r"\b[^>]*>(.*?)</" + tag + ">",
+                          document, flags=re.DOTALL)
+    return " ".join("'sha256-" + base64.b64encode(
+        hashlib.sha256(content.encode("utf-8")).digest()).decode("ascii") + "'"
+        for content in contents if content)
+
+csp = ("default-src 'none'; base-uri 'none'; connect-src 'none'; "
+       "script-src 'self' " + hashes("script") + "; "
+       "style-src 'self' " + hashes("style") + "; "
+       "font-src 'self'; img-src 'self'")
+
+@app.get(asset_base + "/{asset_id:path}")
+def asset(asset_id: str):
+    content = presentation.assets.get(asset_id)
+    if content is None:
+        raise HTTPException(status_code=404)
+    media_type = mimetypes.guess_type(asset_id)[0] or "application/octet-stream"
+    return Response(content, media_type=media_type)
+
+@app.get("/", response_class=HTMLResponse)
+def index():
+    return HTMLResponse(document, headers={"Content-Security-Policy": csp})
+````
+
+The result preserves `<div data-markata-k8s-scope>` around the lab; keep this
+explicit scope root when mounting `page.html`. `page.head_html` and
+`page.body_end_html` supply ordered styles and module scripts. The appearance
+export contains `assets/kubernetes-lab/article.css`, `article.mjs`, `engine.mjs`,
+and `LICENSES.txt`, but does not eagerly load them. Serve `.mjs` with a JavaScript
+MIME type and preserve notices. Manifest `kind: "resource"` entries are files
+to serve, **not** script tags.
+
+Before removing a scope or replacing its children, await disposal and surface
+cleanup errors; do not replace the content after a failed disposal:
+
+```javascript
+async function replaceMarkdown(container, nextHTML) {
+  for (const root of container.querySelectorAll('[data-markata-k8s-scope]')) {
+    if (globalThis.markataKubernetesLabs) {
+      await globalThis.markataKubernetesLabs.dispose(root);
+    }
+  }
+  container.innerHTML = nextHTML;
+}
+```
+
+Also load the new result's ordered asset tags; `innerHTML` alone does not
+execute scripts. Handle a rejected replacement promise with the host's visible
+error UI. `appearance_bridge=True` performs disposal before its own replacements.
+
+Keep scope roots flat: never wrap one renderer scope inside another or add a
+scope marker to an individual scene. `dispose(root)` retires only that exact
+root; it never recurses into descendants. Starting, running and draining labs
+share the two-live-engine limit in a root. Three question views can share that
+root, but the third Start reports capacity until Reset confirms cleanup of
+another engine; a completed Job alone does not release its slot.
+
+Sanitizers used with published interactive article fragments must preserve
+`markata-k8s-job` and `markata-k8s-cronjob` alongside the other lab components.
+Both need `data-cluster`, `data-fixture`, `data-operation`, renderer-owned
+control/evidence markers, classes, text and accessibility attributes. Job also
+uses `data-outcome`, `data-completions`, `data-parallelism`, `data-backoff-limit`.
+CronJob uses `data-schedule`, `data-suspend`, `data-deadline`, `data-missed`,
+`data-runs`, `data-success-history`, `data-failure-history`, `data-outcome`.
+Preserve `data-markata-k8s-scope` on the one outer root only. This allowlist
+does not enable a fence that an adapter does not support; its unsupported-fence
+diagnostic remains authoritative. Never allow authored event handlers or
+`data-engine-url`. See the [host contract](../../spec/spec/KUBERNETES_LABS.md)
+for the complete interactive and separate static sanitizer surfaces.
+
+The linked example uses `script-src 'self'` for module/engine loads and
+`connect-src 'none'` for the simulation. For `inline_assets=True`, hash each
+lab asset's **exact decoded `content` bytes**, or apply a nonce to every emitted
+style/module tag; keep the engine before the article module. Neither mode needs
+`'unsafe-inline'`, `'unsafe-eval'`, blob URLs, COOP/COEP, or lab WebAssembly.
+An iframe needs `sandbox="allow-scripts"`; opaque-origin linked modules need
+CORS, so inline modules may be simpler. The host's own Go/WASM worker needs its
+separate worker/WASM CSP policy. These are lab requirements, not a guarantee
+about unrelated authored links, images, or other rendering features.
+
 Supported: Markata's Markdown extensions, syntax highlighting, containers,
 admonitions, Mermaid, Chart.js, roads, sortable tables, and opt-in checklists. Rendering does not run a site build;
 site-dependent link resolution, embeds, image transforms, and other lifecycle
 plugins are outside this API.
 
-Raw authored HTML is disabled by default. Set `unsafe=True` only for trusted
-content. Rich Markdown output is **not an HTML sanitizer**; sanitize untrusted
+Raw authored HTML is disabled by default. In that mode, container attribute
+blocks also drop event handlers, `style`, and script URLs (see
+[Markdown containers](markdown-containers.md#classes-and-attributes)). Set
+`unsafe=True` only for trusted content. Rich Markdown output is **not an HTML
+sanitizer**; sanitize untrusted
 content using your application's policy. Inline styles and scripts also require
 a compatible Content Security Policy. Applications with strict CSP should serve
 assets themselves and apply their own nonce/hash policy to initialization scripts.
@@ -178,6 +317,16 @@ icons, appearance picker, and assets. Applications must explicitly enable
 
 The renderer retains the full pinned `lucide-static` 1.48.0 catalog for offline icon shortcodes.
 This provides consistent icon availability without downloads or a configurable subset.
+
+`render()`, `render_async()`, `RendererPool.render()` and `markata render` expand
+`:lucide-name:` shortcodes themselves, so applications do not need their own
+icon pass or icon data. `Launch :lucide-rocket: now` renders as inline SVG:
+
+```html
+<p>Launch <span class="icon" data-icon="lucide/rocket" aria-hidden="true" …><svg class="lucide lucide-rocket" …>…</svg></span> now</p>
+```
+
+Unknown icon names are left as written.
 The catalog contains 2,118 SVG files: 1,026,506 source bytes, or approximately 0.98 MiB.
 Compressing their concatenated bytes with gzip produces approximately 97 KiB.
 These asset measurements do not measure the catalog's exact contribution to a compiled binary or wheel.

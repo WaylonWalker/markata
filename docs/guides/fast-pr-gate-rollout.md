@@ -9,6 +9,22 @@ tags:
 ---
 
 
+Track the staged rollout of Markata's **Fast PR Gate** (`pr-fast.yml`), including shadow validation rules, observed baselines, timing instrumentation, and the editor parity split.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to understand the current rollout stage, inspect baseline measurements and progression, and review the editor parity split before replacing any required check.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Rollout & Baselines | Current shadow validation stage, observed baseline, timing instrumentation | [Current stage: shadow validation](#current-stage-shadow-validation) · [Observed baseline: 2026-10-29 through 2026-10-31](#observed-baseline-2026-10-29-through-2026-10-31) · [Measurement in the timing instrumentation PR](#measurement-in-the-timing-instrumentation-pr) |
+| Progression & Splits | Baseline progression and editor parity split (#1927) | [Baseline and progression](#baseline-and-progression) · [Editor parity split — issue #1927](#editor-parity-split-issue-1927) |
+
+:::
+
 Tracking issue: [#1747](https://github.com/WaylonWalker/markata/issues/1747).
 
 ## Current stage: shadow validation

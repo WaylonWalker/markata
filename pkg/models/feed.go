@@ -42,6 +42,8 @@ const (
 	FeedViewCalendar = "calendar"
 	// FeedViewShorts is the immersive full-screen media presentation.
 	FeedViewShorts = "shorts"
+	// FeedViewDaily is the optional compact publishing-day view.
+	FeedViewDaily = "daily"
 )
 
 // DefaultFeedViews returns the presentation views enabled for feeds by default.
@@ -52,7 +54,7 @@ func DefaultFeedViews() []string {
 // IsKnownFeedView reports whether view names a built-in feed presentation.
 func IsKnownFeedView(view string) bool {
 	switch view {
-	case FeedViewDefault, FeedViewSimple, FeedViewCalendar, FeedViewShorts:
+	case FeedViewDefault, FeedViewSimple, FeedViewCalendar, FeedViewShorts, FeedViewDaily:
 		return true
 	default:
 		return false

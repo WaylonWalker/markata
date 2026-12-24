@@ -10,6 +10,21 @@ tags:
 ---
 
 
+Automatically generate **AVIF** and **WebP** variants for local images and rewrite `<img>` tags into progressive `<picture>` elements with the original format as fallback.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to enable `image_optimization` in `[markata-go]`, check system requirements, inspect generated `<picture>` HTML, and tune `[markata-go.image_optimization]` options.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Setup & Output | Quick start, encoder requirements, example `<picture>` output, configuration options | [Quick Start](#quick-start) · [Requirements](#requirements) · [Example Output](#example-output) · [Configuration](#configuration) |
+
+:::
+
 The `image_optimization` plugin generates AVIF and WebP variants for local images and rewrites HTML to use a `<picture>` element with the original image as the fallback.
 
 ## Quick Start

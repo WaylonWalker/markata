@@ -11,16 +11,31 @@ tags:
 ---
 
 
-Smooth, animated transitions between pages and views using the modern View Transitions API. This implementation provides a polished user experience with automatic transitions for all internal navigation.
+Deliver smooth, animated page transitions between internal pages using the browser **View Transitions API**—enabled by default with automatic graceful fallback.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to configure `[markata-go.view_transitions]`, understand browser support and the default animation, write custom CSS transition animations, verify performance and accessibility (`prefers-reduced-motion`), and troubleshoot skipped or stuttering transitions.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Essentials | Quick start, what it does, how it works, browser support, default animation | [Quick Start](#quick-start) · [What It Does](#what-it-does) · [How It Works](#how-it-works) · [Browser Support](#browser-support) |
+| Customization | `[markata-go.view_transitions]` options, custom CSS animations, advanced usage, examples | [Customization](#customization) · [Custom CSS Animations](#custom-css-animations) · [Advanced Usage](#advanced-usage) · [Examples](#examples) |
+| Quality & Debugging | Performance, accessibility, troubleshooting, related resources | [Performance](#performance) · [Accessibility](#accessibility) · [Troubleshooting](#troubleshooting) |
+
+:::
 
 ## Quick Start
 
 View Transitions are **enabled by default**. No configuration required!
 
-To customize behavior, add to your `markata.toml`:
+To customize behavior, add to your `markata-go.toml`:
 
 ```toml
-[view_transitions]
+[markata-go.view_transitions]
 enabled = true
 debug = false
 ```
@@ -161,21 +176,21 @@ See [[view-transitions-config|Configuration Reference]] for complete customizati
 **Enable debug logging:**
 
 ```toml
-[view_transitions]
+[markata-go.view_transitions]
 debug = true
 ```
 
 **Skip transitions for specific classes:**
 
 ```toml
-[view_transitions]
+[markata-go.view_transitions]
 skip_classes = ["instant-nav", "no-animation"]
 ```
 
 **Disable globally:**
 
 ```toml
-[view_transitions]
+[markata-go.view_transitions]
 enabled = false
 ```
 
@@ -305,7 +320,7 @@ Users who prefer reduced motion automatically get instant transitions:
 Enable debug mode to see why links are skipped:
 
 ```toml
-[view_transitions]
+[markata-go.view_transitions]
 debug = true
 ```
 
@@ -334,7 +349,7 @@ markata-go dispatches this event after the browser transition finishes. That kee
 If transitions stutter, enable debug mode and inspect the timing payload logged to the console:
 
 ```toml
-[view_transitions]
+[markata-go.view_transitions]
 debug = true
 ```
 

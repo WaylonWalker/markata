@@ -151,10 +151,3 @@ func TestExtractGistID(t *testing.T) {
 		t.Fatalf("expected gist id, got %s", got)
 	}
 }
-
-func TestRenderGistScriptEmbedHTML(t *testing.T) {
-	html := renderGistScriptEmbedHTML("https://gist.github.com/user/abcd", "example.go")
-	if !containsString(html, `gist.github.com/user/abcd.js?file=example.go`) {
-		t.Fatalf("expected gist script embed, got: %s", html)
-	}
-}

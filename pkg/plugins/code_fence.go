@@ -42,9 +42,14 @@ var (
 // <pre><code class="language-x"> markup. Chroma has lexers for some of them
 // (csv), so they are routed around the highlighter entirely.
 var pluginFenceLanguages = map[string]bool{
-	"csv":     true,
-	"chartjs": true, //nolint:goconst // Plugins match this exact fenced language identifier.
-	"mermaid": true, //nolint:goconst // Plugins match this exact fenced language identifier.
+	"k8s-cluster":  true,
+	"k8s-view":     true,
+	"k8s-topology": true,
+	"k8s-action":   true,
+	"k8s-traffic":  true,
+	"csv":          true,
+	"chartjs":      true,
+	"mermaid":      true,
 }
 
 // KindPluginFence is the AST node kind for fences handed to other plugins.
@@ -115,7 +120,7 @@ func (t *codeFenceTransformer) Transform(node *ast.Document, reader text.Reader,
 			return ast.WalkContinue, nil
 		}
 		info := strings.TrimSpace(string(fence.Info.Segment.Value(source)))
-		if lang := strings.ToLower(string(fence.Language(source))); pluginFenceLanguages[lang] {
+		if lang := strings.ToLower(string(fence.Language(source))); pluginFenceLanguages[lang] || strings.HasPrefix(lang, "k8s-") {
 			replacements = append(replacements, fence)
 			return ast.WalkContinue, nil
 		}

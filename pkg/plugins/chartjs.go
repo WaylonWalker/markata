@@ -214,8 +214,11 @@ func (p *ChartJSPlugin) processPost(post *models.Post) error {
 			}
 			description = fmt.Sprintf(` aria-describedby="%s-caption"`, chartID)
 		}
+		// Chart.js sizes a responsive canvas from its parent, so the canvas gets
+		// a box of its own; sharing one with the data table lets them grow each
+		// other without limit.
 		container := fmt.Sprintf(`<div class="%s">
-  <canvas id="%s" hidden role="img" aria-label="%s"%s></canvas>
+  <div class="chartjs-canvas"><canvas id="%s" hidden role="img" aria-label="%s"%s></canvas></div>
   <div id="%s-data">%s</div>
 </div>`, html.EscapeString(p.config.ContainerClass), chartID, html.EscapeString(label), description, chartID, fallback)
 		return chartFigureHTML(options, chartConfig, chartID, container)

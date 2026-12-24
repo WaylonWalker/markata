@@ -1,16 +1,12 @@
 package palettes
 
 import (
-	"embed"
 	"path"
 	"strings"
 	"sync"
 
 	"github.com/BurntSushi/toml"
 )
-
-//go:embed palettes/*.toml
-var builtinFS embed.FS
 
 // builtinPalettes holds the pre-loaded built-in palettes.
 var builtinPalettes map[string]*Palette
@@ -156,34 +152,6 @@ func HasBuiltin(name string) bool {
 	}
 	_, ok = builtinPalettes[normalizeFileName(name)]
 	return ok
-}
-
-// ReadBuiltinRaw reads the raw TOML content of a built-in palette by name.
-// This is useful for exporting palettes to the filesystem.
-// Returns ErrPaletteNotFound if the palette doesn't exist.
-func ReadBuiltinRaw(name string) (content []byte, filename string, err error) {
-	ensureBuiltinLoaded()
-
-	// Find the palette to get its source path
-	var p *Palette
-	if found, ok := builtinPalettes[name]; ok {
-		p = found
-	} else if found, ok := builtinPalettes[normalizeFileName(name)]; ok {
-		p = found
-	}
-
-	if p == nil {
-		return nil, "", NewPaletteLoadError(name, "", "built-in palette not found", ErrPaletteNotFound)
-	}
-
-	data, err := builtinFS.ReadFile(p.SourcePath)
-	if err != nil {
-		return nil, "", NewPaletteLoadError(name, p.SourcePath, "failed to read palette file", err)
-	}
-
-	// Extract filename from path (e.g., "palettes/catppuccin-mocha.toml" -> "catppuccin-mocha.toml")
-	filename = path.Base(p.SourcePath)
-	return data, filename, nil
 }
 
 // ListBuiltinFiles returns all built-in palette filenames and their raw content.
