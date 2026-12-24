@@ -44,6 +44,19 @@ Use a clean build and compare generated stylesheet links in article vs feed
 pages; verify transition navigation both ways, mobile LCP and layout shifts.
 The narrow optimization is not a universal critical CSS extractor.
 
+## Render-blocking defaults
+
+Check the `<head>` of a built page before adding new blocking assets:
+
+- Fonts: `css/fonts.css` holds only the packs pages use. Picker-only packs
+  load from `css/fonts-all.css` on demand. With the `system` pack the font
+  variables are inline and no font stylesheet is linked.
+- `[[markata-go.head.script]]` entries block parsing unless they set
+  `defer = true` (or `async = true`). Prefer `defer` for enhancement scripts.
+- `link_avatars` defaults to `mode = "local"`: icons are fetched at build time
+  and no favicon-service request or script reaches readers. Builds without
+  network access can set `mode = "js"`.
+
 ## Native navigation experiment
 
 The site can opt into full-document navigation with

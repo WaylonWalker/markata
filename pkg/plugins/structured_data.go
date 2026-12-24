@@ -4,6 +4,7 @@ package plugins
 import (
 	"encoding/json"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/WaylonWalker/markata/pkg/lifecycle"
@@ -12,7 +13,9 @@ import (
 
 // StructuredDataPlugin generates JSON-LD Schema.org markup, OpenGraph meta tags,
 // and Twitter Cards for SEO and social media optimization.
-type StructuredDataPlugin struct{}
+type StructuredDataPlugin struct {
+	images *imageDimensionResolver
+}
 
 // NewStructuredDataPlugin creates a new StructuredDataPlugin.
 func NewStructuredDataPlugin() *StructuredDataPlugin {
@@ -42,6 +45,8 @@ func (p *StructuredDataPlugin) Transform(m *lifecycle.Manager) error {
 	if !seoConfig.StructuredData.IsEnabled() {
 		return nil
 	}
+
+	p.images = newImageDimensionResolver(config)
 
 	posts := m.FilterPosts(func(post *models.Post) bool {
 		if post.Skip || post.Draft {
@@ -158,12 +163,14 @@ func (p *StructuredDataPlugin) generateOpenGraph(sd *models.StructuredData, post
 	imageURL := p.getOGImageURL(post, config, seoConfig)
 	if imageURL != "" {
 		sd.AddOpenGraph("og:image", imageURL)
-		sd.AddOpenGraph("og:image:width", "1200")
-		sd.AddOpenGraph("og:image:height", "600")
+		if width, height, ok := p.ogImageDimensions(post, seoConfig); ok {
+			sd.AddOpenGraph("og:image:width", strconv.Itoa(width))
+			sd.AddOpenGraph("og:image:height", strconv.Itoa(height))
+		}
 	}
 
-	// Locale
-	sd.AddOpenGraph("og:locale", "en_US")
+	// Locale follows the configured site language.
+	sd.AddOpenGraph("og:locale", ogLocale(getSiteLanguage(config)))
 
 	// Article-specific tags
 	if post.Date != nil {
@@ -185,6 +192,49 @@ func (p *StructuredDataPlugin) generateOpenGraph(sd *models.StructuredData, post
 			sd.AddOpenGraph("article:tag", tag)
 		}
 	}
+}
+
+// ogImageDimensions reports the real size of the OpenGraph image. The
+// screenshot service renders exactly 1200x600; other images use build-time
+// metadata and omit the size when it is unknown rather than guessing.
+func (p *StructuredDataPlugin) ogImageDimensions(post *models.Post, seoConfig *models.SEOConfig) (width, height int, ok bool) {
+	if seoConfig.OGImageService != "" {
+		return 1200, 600, true
+	}
+	if p.images == nil {
+		return 0, 0, false
+	}
+	return p.images.dimensions(p.getPostImage(post, seoConfig))
+}
+
+// ogLocale converts a site language tag (en, en-GB, pt_BR) to the
+// language_TERRITORY form OpenGraph expects. An empty language keeps en_US.
+func ogLocale(language string) string {
+	language = strings.TrimSpace(strings.ReplaceAll(language, "-", "_"))
+	if language == "" {
+		return "en_US"
+	}
+	parts := strings.Split(language, "_")
+	lang := strings.ToLower(parts[0])
+	if len(parts) > 1 && len(parts[1]) == 2 {
+		return lang + "_" + strings.ToUpper(parts[1])
+	}
+	if territory, ok := ogDefaultTerritories[lang]; ok {
+		return lang + "_" + territory
+	}
+	if len(lang) == 2 {
+		return lang + "_" + strings.ToUpper(lang)
+	}
+	return lang
+}
+
+// ogDefaultTerritories covers languages whose primary territory code differs
+// from the language code.
+var ogDefaultTerritories = map[string]string{
+	"en": "US", "ar": "AR", "cs": "CZ", "da": "DK", "el": "GR", "fa": "IR",
+	"he": "IL", "hi": "IN", "ja": "JP", "ko": "KR", "nb": "NO", "nn": "NO",
+	"sl": "SI", "sv": "SE", "uk": "UA", "vi": "VN", "zh": "CN", "ca": "ES",
+	"et": "EE", "ga": "IE", "ms": "MY", "sq": "AL", "sr": "RS", "bn": "BD",
 }
 
 // generateTwitterCard creates Twitter Card meta tags.

@@ -353,9 +353,10 @@ description_max_length = 160  # Maximum characters (default: 160)
 **Behavior:**
 1. Skips posts that already have a description
 2. Extracts first paragraph from content
-3. Strips markdown formatting (links, images, code, emphasis, headers, HTML)
-4. Truncates at word boundary with ellipsis
-5. Sets `post.Description`
+3. If that paragraph has no text (for example a lone image or embed), uses an excerpt instead: the next paragraph with text, then the first image alt text, then the section headings. Code-only posts still get no description.
+4. Strips markdown formatting (links, images, code, emphasis, headers, HTML)
+5. Truncates at word boundary with ellipsis
+6. Sets `post.Description`
 
 **Post fields set:**
 | Field | Type | Description |
@@ -832,7 +833,7 @@ logo = "/images/logo.png"
 1. Runs during Transform stage for each published post
 2. Skips posts without titles (required for structured data)
 3. Generates JSON-LD Schema.org BlogPosting markup
-4. Generates OpenGraph meta tags for social sharing
+4. Generates OpenGraph meta tags for social sharing. `og:image:width` and `og:image:height` give the image's real size (from `w`/`h` URL parameters or the local file); they are omitted when the size is unknown. `og:locale` follows the site `language` (`en-GB` becomes `en_GB`; unset means `en_US`).
 5. Generates Twitter Card meta tags
 6. Stores all data in `post.Extra["structured_data"]`
 
@@ -3058,6 +3059,7 @@ single-page builds.
 2. Adds all published posts with their dates
 3. Adds feed index pages
 4. Writes to `{output_dir}/sitemap.xml`
+5. Writes a fallback `{output_dir}/robots.txt` that allows all crawlers and names the sitemap, unless your site already provides one (`static/robots.txt` or a `robots` page)
 
 **Output example:**
 ```xml
@@ -3199,6 +3201,7 @@ theme = "default"  # Theme name for theme static files
 1. Copies theme static files from `themes/{theme}/static/`
 2. Copies project static files from `static/`
 3. Project files override theme files (local customization)
+4. Publishes a 96 px-wide PNG copy of each local `seo.author_image` and `[authors]` avatar wider than 96 px under `/assets/markata/avatars/`. Bylines use it through the `avatar_src` filter, so a large avatar is not downloaded on every post. An avatar on another origin gets a `<link rel="preconnect">` instead.
 
 **Directory structure:**
 ```

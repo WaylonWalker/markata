@@ -36,17 +36,20 @@ Enable link avatars with minimal configuration:
 enabled = true
 ```
 
-This will add a 16x16 pixel favicon icon before each external link using DuckDuckGo's icon service.
+This will add a 16x16 pixel favicon icon before each external link. The build downloads each icon once from DuckDuckGo's icon service and serves it from your site.
 
 ## How It Works
 
 The plugin supports three modes:
 
-- **js** (default): client-side enhancement with runtime favicon fetch
-- **local**: build-time caching, HTML points to site-relative icon URLs
+- **local** (default): build-time caching, HTML points to site-relative icon URLs
+- **js**: client-side enhancement; each visitor's browser fetches favicons from the icon service
 - **hosted**: build-time caching, HTML points to a hosted base URL (CDN)
 
 In all modes, the plugin applies the same ignore rules and uses the same CSS for sizing and positioning.
+
+!!! note "Why `local` is the default"
+    In `js` mode, every visitor's browser asks the icon service (for example `icons.duckduckgo.com`) for each linked site. That request tells the service which page the visitor is reading. In `local` mode the build fetches each icon once and your site serves it, so readers make no third-party request and the page loads no extra script. Before markata-go switched the default, unset `mode` meant `js`. Set `mode = "js"` to keep the old behavior, for example when your build machine has no network access.
 
 ## Configuration
 
@@ -65,8 +68,8 @@ size = 16
 # Position: "before" or "after" the link text (default: "before")
 position = "before"
 
-# Mode: "js", "local", or "hosted" (default: "js")
-mode = "js"
+# Mode: "local", "js", or "hosted" (default: "local")
+mode = "local"
 
 # Hosted base URL for mode = "hosted"
 # hosted_base_url = "https://cdn.example.com/markata/link-avatars"
@@ -212,8 +215,8 @@ Or use inline HTML:
 
 The plugin is designed for minimal performance impact:
 
-- **js mode**: client-side, lazy favicon loading via Intersection Observer
-- **local/hosted modes**: build-time caching, no runtime JS or external requests
+- **local/hosted modes** (default): build-time caching, no runtime JS or external requests from the reader's browser
+- **js mode**: a deferred script (it never blocks page rendering) with lazy favicon loading via Intersection Observer
 - **Deterministic builds** - Generated assets are stable between builds
 
 ## Generated Files

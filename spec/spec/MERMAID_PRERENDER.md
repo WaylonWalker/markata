@@ -111,9 +111,9 @@ mmdc --version
 
 **Output:**
 ```html
-<pre class="mermaid">
+<figure class="mermaid">
   <svg><!-- embedded SVG content --></svg>
-</pre>
+</figure>
 ```
 
 **Pros:**
@@ -134,6 +134,35 @@ mmdc --version
 ### Native Go Mode (Default)
 
 Native Mermaid generation runs inside the Go process without a browser, Node, or mmdc. Unsupported syntax produces an explicit error; select `client` or `chromium` explicitly to use Mermaid.js.
+
+Pre-rendered diagrams (native, CLI, and Chromium modes) are images, so they
+are wrapped in `<figure class="mermaid">`, never `<pre>`. Client mode keeps
+`<pre class="mermaid">` because Mermaid.js reads the source text from it.
+
+#### Accessible native SVGs
+
+Each native SVG has `role="img"`, a `<title>` referenced by
+`aria-labelledby`, and, when it has visible labels, a `<desc>` referenced by
+`aria-describedby`. The accessible name comes from the first available of:
+
+1. `accTitle:` in the diagram (go-mermaid already emits it as `<title>`; the
+   plugin only adds an id), with `accDescr:` as the existing `<desc>`
+2. The fence title: ```` ```mermaid title="Build flow" ```` or
+   ```` ```mermaid {title="Build flow"} ````. The Markdown renderer keeps it
+   as `data-title` on `<pre><code class="language-mermaid">`.
+3. The Mermaid frontmatter `title:`
+4. The diagram kind, such as `Flowchart` or `Sequence diagram`
+   (`Diagram` when unknown)
+
+The generated description reads `Includes <label>, <label>, ... and N more.`
+from at most six distinct visible labels, capped at 160 characters.
+
+Every `id` in a native SVG is prefixed with `mmd-<8 hex of the source>-<n>`,
+where `n` is the diagram's position in the post, and every local reference
+(`url(#id)`, `href="#id"`) is rewritten to match. Two diagrams on one page
+never share an arrow-marker id. The post-processing runs after the SVG cache,
+so cache entries stay independent of page position; the SVG cache key prefix
+is `mermaid-svg-v2`.
 
 ### Chromium Mode (chromedp)
 
@@ -217,9 +246,9 @@ choco install chromium
 
 **Output:**
 ```html
-<pre class="mermaid">
+<figure class="mermaid">
   <svg><!-- embedded SVG content --></svg>
-</pre>
+</figure>
 ```
 
 **Pros:**

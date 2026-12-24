@@ -1,8 +1,10 @@
 package plugins
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -145,7 +147,7 @@ func TestFontpackCacheKeyTracksVisibleGlyphCoverage(t *testing.T) {
 
 func TestFontpackOutputCachedRequiresMatchingKeyAndStylesheet(t *testing.T) {
 	output := t.TempDir()
-	if fontpackOutputCached(output, "key") {
+	if fontpackOutputCached(output, "key", false) {
 		t.Fatal("missing marker was treated as a cache hit")
 	}
 
@@ -153,7 +155,7 @@ func TestFontpackOutputCachedRequiresMatchingKeyAndStylesheet(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if fontpackOutputCached(output, "key") {
+	if fontpackOutputCached(output, "key", false) {
 		t.Fatal("missing stylesheet was treated as a cache hit")
 	}
 	if err := os.Mkdir(filepath.Join(output, "css"), 0o755); err != nil {
@@ -168,10 +170,10 @@ func TestFontpackOutputCachedRequiresMatchingKeyAndStylesheet(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(output, "assets", "fonts", ".markata-fonts.json"), []byte(`{"files":[]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if !fontpackOutputCached(output, "key") {
+	if !fontpackOutputCached(output, "key", false) {
 		t.Fatal("matching marker and stylesheet were not treated as a cache hit")
 	}
-	if fontpackOutputCached(output, "different") {
+	if fontpackOutputCached(output, "different", false) {
 		t.Fatal("mismatched marker was treated as a cache hit")
 	}
 }
@@ -328,5 +330,113 @@ func TestFontpackEditorialMetadataInvalidatesHTMLAndRequiresIntactOutput(t *test
 	delete(cache.EditorialURLs, "system")
 	if validFontpackPreloadCache(output, []string{"system"}, catalog, cache) {
 		t.Fatal("old or incomplete editorial metadata accepted")
+	}
+}
+
+func TestFontpackResolveSplitKeepsPickerPacksOutOfBlockingCSS(t *testing.T) {
+	source, err := fontpacks.BuiltinSource()
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := fontpacks.SortedKeys(source.Catalog.FontPacks)
+	coverage, err := fontpacks.CollectCoverage(strings.NewReader("<p>Hello</p>"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name       string
+		core       []string
+		wantFaces  bool
+		wantInline bool
+	}{
+		{"system site", []string{"system"}, false, true},
+		{"web font site", []string{"brush"}, true, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &FontpackPlugin{source: source}
+			build := &fontpackBuild{picker: true}
+			if err := p.resolveSplit(build, tt.core[0], tt.core, all, coverage); err != nil {
+				t.Fatal(err)
+			}
+			core := build.resolved.CSS
+			if got := strings.Contains(core, "@font-face"); got != tt.wantFaces {
+				t.Fatalf("core @font-face = %v, want %v", got, tt.wantFaces)
+			}
+			if strings.Contains(core, "--fontpack-manifest") {
+				t.Fatal("picker manifest must load on demand, not block first paint")
+			}
+			if !strings.Contains(core, "--fontpack-default") {
+				t.Fatal("core CSS must name the default pack")
+			}
+			if (build.preloads.InlineCSS != "") != tt.wantInline {
+				t.Fatalf("inline CSS = %q, want inline %v", build.preloads.InlineCSS, tt.wantInline)
+			}
+			if strings.Contains(core, "\n  ") {
+				t.Fatal("core font CSS is not minified")
+			}
+			if len(core) >= len(build.allCSS) {
+				t.Fatalf("core CSS (%d bytes) should be far smaller than the catalog (%d bytes)", len(core), len(build.allCSS))
+			}
+			for _, name := range all {
+				if slices.Contains(tt.core, name) {
+					continue
+				}
+				if fontpackSelectorIn(core, name) {
+					t.Fatalf("picker-only pack %q leaked into blocking CSS", name)
+				}
+				if !fontpackSelectorIn(build.allCSS, name) {
+					t.Fatalf("catalog CSS lacks pack %q", name)
+				}
+			}
+			if build.preloads.Hash != fontpackCSSHash(core) || build.preloads.AllHash != fontpackCSSHash(build.allCSS) {
+				t.Fatal("registered hashes must match the published bytes")
+			}
+			if !slices.Equal(build.preloads.CorePacks, tt.core) {
+				t.Fatalf("core packs = %v", build.preloads.CorePacks)
+			}
+			// Every offered pack keeps preload data and font binaries.
+			if len(build.preloads.URLs) != len(all) {
+				t.Fatalf("preload URLs cover %d packs, want %d", len(build.preloads.URLs), len(all))
+			}
+			assertFontpackManifestRoundTrips(t, build.allCSS, len(all))
+		})
+	}
+}
+
+// The minifier may drop the quotes around simple attribute values.
+func fontpackSelectorIn(css, name string) bool {
+	return strings.Contains(css, `[data-fontpack="`+name+`"]`) || strings.Contains(css, `[data-fontpack=`+name+`]`)
+}
+
+// The picker reads the manifest back from a custom property after minification.
+func assertFontpackManifestRoundTrips(t *testing.T, css string, want int) {
+	t.Helper()
+	const prop = "--fontpack-manifest:'"
+	start := strings.Index(css, prop)
+	if start < 0 {
+		t.Fatal("catalog CSS lacks the picker manifest")
+	}
+	raw := css[start+len(prop):]
+	end := strings.Index(raw, "'}")
+	if end < 0 {
+		end = strings.Index(raw, "';")
+	}
+	if end < 0 {
+		t.Fatalf("unterminated manifest: %.80s", raw)
+	}
+	var entries []FontpackManifestEntry
+	if err := json.Unmarshal([]byte(strings.ReplaceAll(raw[:end], `\'`, `'`)), &entries); err != nil {
+		t.Fatalf("manifest JSON did not survive minification: %v", err)
+	}
+	if len(entries) != want {
+		t.Fatalf("manifest has %d packs, want %d", len(entries), want)
+	}
+}
+
+func TestMarkPostFontpackKeepsInlineFontCSS(t *testing.T) {
+	in := "<html><head><style data-markata-fonts>:root{}</style></head><body></body></html>"
+	if got := markPostFontpack(in, "system"); strings.Contains(got, "/css/fonts.css") {
+		t.Fatalf("inline font CSS must not gain a blocking stylesheet: %s", got)
 	}
 }

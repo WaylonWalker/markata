@@ -400,6 +400,7 @@ extensions = ["tables"]
 | `title` | string | `""` | Site title |
 | `description` | string | `""` | Site description |
 | `author` | string | `""` | Default author |
+| `language` | string | `""` | Site language, such as `en` or `en-GB`. Sets `<html lang>` (templates read it as `config.lang`, `en` when unset), feed language, and `og:locale` (`en_GB`; `en_US` when unset). |
 | `license` | string `\|` bool | (unset) | Select a license key (see below). Set to `false` to skip the attribution and warning. |
 | `assets_dir` | string | `"static"` | Static assets directory |
 | `templates_dir` | string | `"templates"` | Templates directory |
@@ -1305,7 +1306,16 @@ crossorigin = true
 ```toml
 [[markata-go.head.script]]
 src = "/js/analytics.js"
+defer = true   # optional: do not block HTML parsing
 ```
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `src` | string | required | Script URL |
+| `defer` | bool | `false` | Add `defer`, so the script runs after the HTML is parsed |
+| `async` | bool | `false` | Add `async` |
+
+Scripts without `defer` or `async` block rendering. Add `defer` unless later inline code needs the script immediately.
 
 ### Glob Settings (`[markata-go.glob]`)
 
@@ -1931,8 +1941,8 @@ Add favicon icons next to external links.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `enabled` | bool | `false` | Enable link avatars |
-| `mode` | string | `"js"` | `"js"`, `"local"`, or `"hosted"` |
+| `enabled` | bool | `true` | Enable link avatars |
+| `mode` | string | `"local"` | `"local"`, `"js"`, or `"hosted"`. `local` downloads icons at build time and serves them from your site, so readers' browsers never contact the icon service. `js` loads a deferred script that fetches icons in each reader's browser. |
 | `selector` | string | `"a[href^='http']"` | CSS selector for links to enhance |
 | `service` | string | `"duckduckgo"` | Favicon service (`duckduckgo`, `google`, `custom`) |
 | `template` | string | `""` | Custom service template (used when `service = "custom"`) |

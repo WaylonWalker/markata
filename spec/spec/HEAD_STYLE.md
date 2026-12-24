@@ -126,13 +126,24 @@ src = "https://cdn.tailwindcss.com"
 
 [[markata-go.head.script]]
 src = "/js/analytics.js"
+defer = true
 ```
 
 **Generated HTML:**
 ```html
 <script src="https://cdn.tailwindcss.com"></script>
-<script src="/js/analytics.js"></script>
+<script src="/js/analytics.js" defer></script>
 ```
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `src` | string | required | Script URL |
+| `defer` | bool | `false` | Add `defer` so the script does not block HTML parsing |
+| `async` | bool | `false` | Add `async` |
+
+Author scripts keep their order and blocking behavior unless they opt in,
+because later inline code may depend on them. Plugin-injected enhancement
+scripts (for example `link_avatars` in `js` mode) MUST set `defer`.
 
 ### Raw HTML Text
 
@@ -425,7 +436,7 @@ Templates access head configuration through `config.head`:
 
   {# Render script tags #}
   {% for script in config.head.script %}
-    <script src="{{ script.src }}"></script>
+    <script src="{{ script.src }}"{% if script.defer %} defer{% endif %}{% if script.async %} async{% endif %}></script>
   {% endfor %}
 </head>
 ```

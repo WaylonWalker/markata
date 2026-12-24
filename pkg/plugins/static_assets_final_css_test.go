@@ -357,3 +357,13 @@ func TestFinalCSSFingerprint_AfterRealMinifyAndPurgeColdWarm(t *testing.T) {
 		t.Fatalf("cold/warm CSS fingerprints or HTML differ: %s vs %s", coldHash, warmHash)
 	}
 }
+
+// fonts-all.css is requested by a script, so later stages must not rewrite it.
+func TestFontCatalogueStaysByteStable(t *testing.T) {
+	if !NewCSSMinifyPlugin().isExcluded("css/fonts-all.css") || !shouldSkipCSSFile("css/fonts-all.css", nil) {
+		t.Fatal("css/fonts-all.css must be skipped by minify and purge")
+	}
+	if shouldSkipCSSFile("vendor/fonts-all.css", nil) {
+		t.Fatal("unrelated fonts-all.css must still be purged")
+	}
+}

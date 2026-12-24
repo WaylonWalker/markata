@@ -69,6 +69,31 @@ using its built-in metrics; it does not read Markata's bundled WOFF2 font faces
 for exact layout. Test decorative font packs for clipped or overlapping labels
 before relying on them. `sans-serif` is the conservative baseline.
 
+## Accessible diagrams
+
+Each rendered diagram is an image inside `<figure class="mermaid">`. Screen
+readers announce it by name, so give important diagrams a title:
+
+````markdown
+```mermaid title="Build pipeline"
+flowchart LR
+  Write --> Build --> Deploy
+```
+````
+
+The name comes from the first of these that is present:
+
+1. `accTitle: ...` inside the diagram (use `accDescr: ...` for a longer
+   description)
+2. The fence `title` (`title="..."` or `{title="..."}`)
+3. A Mermaid frontmatter `title:`
+4. The diagram type, such as "Flowchart" or "Sequence diagram"
+
+Without `accDescr`, Markata also adds a short description that lists the first
+labels in the diagram, such as "Includes Write, Build, Deploy." Markata gives
+the ids inside each SVG a per-diagram prefix, so several diagrams on one page
+do not share arrow-marker ids.
+
 ## Python/FastAPI pool
 
 ```python
@@ -96,7 +121,8 @@ In 0.15 the Python `render(...)` and `render_async(...)` APIs had no
 `mermaid_mode` option and always produced browser Mermaid. Native SVG is now the
 default, which changes two things an application may rely on:
 
-- Rendered diagrams are `<svg>` elements, not `<pre class="mermaid">` blocks,
+- Rendered diagrams are `<svg>` elements (in site builds, inside
+  `<figure class="mermaid">`), not `<pre class="mermaid">` blocks,
   so code that finds those blocks and runs `mermaid.initialize()` or
   `mermaid.run()` on them finds nothing.
 - No Mermaid.js asset is listed in `result.assets`. An application that renders

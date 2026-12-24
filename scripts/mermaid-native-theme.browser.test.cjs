@@ -62,7 +62,7 @@ test('native Mermaid SVG responds to live palette updates without Mermaid.js', a
   try {
     const page = await browser.newPage({viewport: {width: 360, height: 900}});
     await page.goto(baseURL + '/rich-markdown-gallery/');
-    const svg = page.locator('.post-content pre.mermaid svg').first();
+    const svg = page.locator('.post-content .mermaid svg').first();
     await svg.waitFor();
     assert.match(await svg.textContent(), /Raw water/);
 
@@ -91,9 +91,9 @@ test('native Mermaid SVG responds to live palette updates without Mermaid.js', a
 
     const noJS = await browser.newPage({javaScriptEnabled: false, viewport: {width: 320, height: 900}});
     await noJS.goto(baseURL + '/rich-markdown-gallery/');
-    assert.equal(await noJS.locator('.post-content pre.mermaid svg').count(), 1,
+    assert.equal(await noJS.locator('.post-content .mermaid svg').count(), 1,
       'native diagram must be visible without JavaScript');
-    assert.match(await noJS.locator('.post-content pre.mermaid svg').textContent(), /Raw water/);
+    assert.match(await noJS.locator('.post-content .mermaid svg').textContent(), /Raw water/);
     await noJS.close();
   } finally {
     await browser.close();

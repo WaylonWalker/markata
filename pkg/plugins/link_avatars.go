@@ -35,7 +35,8 @@ type LinkAvatarsConfig struct {
 	Enabled bool
 
 	// Mode controls how avatars are applied: "js", "local", or "hosted".
-	// Default: "js"
+	// Default: "local". Build-time icons are served from the site, so a
+	// visitor's browser never contacts the favicon service.
 	Mode string
 
 	// Selector is the CSS selector for links to enhance.
@@ -93,7 +94,7 @@ const (
 func defaultLinkAvatarsConfig() LinkAvatarsConfig {
 	return LinkAvatarsConfig{
 		Enabled:         true,
-		Mode:            linkAvatarModeJS,
+		Mode:            linkAvatarModeLocal,
 		Selector:        "a[href^='http']",
 		Service:         "duckduckgo",
 		Template:        "",
@@ -599,8 +600,11 @@ func (p *LinkAvatarsPlugin) injectHeadTags(cfg *lifecycle.Config) {
 	if p.config.Mode == linkAvatarModeJS {
 		jsPath := buildHashedURL("js/link-avatars.js", p.jsHash)
 
+		// Deferred: the enhancement runs on DOMContentLoaded anyway and must
+		// not block HTML parsing.
 		modelsConfig.Head.Script = append(modelsConfig.Head.Script, models.ScriptTag{
-			Src: jsPath,
+			Src:   jsPath,
+			Defer: true,
 		})
 	}
 
@@ -745,7 +749,7 @@ func (p *LinkAvatarsPlugin) validateConfig() error {
 		return nil
 	}
 	if p.config.Mode == "" {
-		p.config.Mode = linkAvatarModeJS
+		p.config.Mode = linkAvatarModeLocal
 	}
 
 	switch p.config.Mode {

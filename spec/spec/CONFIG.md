@@ -734,7 +734,7 @@ url = "https://example.com"      # Base URL for absolute links
 title = "My Site"                 # Site title
 description = "A great site"      # Site description
 author = "Jane Doe"               # Default author
-language = "en"                   # Site language for feeds and metadata
+language = "en"                   # Site language: feeds, <html lang> (config.lang), og:locale
 author_url = "https://example.com/about/"
 managing_editor = "editor@example.com (Jane Doe)"
 webmaster = "webmaster@example.com (Jane Doe)"
@@ -1054,7 +1054,8 @@ Special web files have an inverted structure to serve content at their expected 
 - HTML redirect at `/slug/index.txt/index.html` pointing to `/slug.txt`
 
 This enables standard web txt files to be served at their expected locations:
-- `/robots.txt` - Robot exclusion standard
+- `/robots.txt` - Robot exclusion standard (without one, the sitemap plugin
+  writes a permissive fallback that names the sitemap; see SPEC.md)
 - `/llms.txt` - AI/LLM guidance file  
 - `/humans.txt` - Human-readable site info
 - `/security.txt` - Security contact information

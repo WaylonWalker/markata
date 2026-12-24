@@ -183,6 +183,8 @@ func registerFilters() {
 		pongo2.RegisterFilter("media_url", filterMediaURL)
 		pongo2.RegisterFilter("with_size", filterWithSize)
 		pongo2.RegisterFilter("responsive_srcset", filterResponsiveSrcset)
+		pongo2.RegisterFilter("avatar_src", filterAvatarSrc)
+		pongo2.RegisterFilter("media_height", filterMediaHeight)
 		pongo2.RegisterFilter("editorial_card_image", filterEditorialCardImage)
 		pongo2.RegisterFilter("original_media_url", filterOriginalMediaURL)
 		pongo2.RegisterFilter("video_mime", filterVideoMIME)

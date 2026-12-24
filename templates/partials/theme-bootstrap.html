@@ -149,6 +149,41 @@
       });
     }
     {% endif %}
+    {% if config.Extra.fontpack_all_css %}
+    // The blocking font stylesheet holds only the packs pages render. Other
+    // packs offered by the picker load on demand, before paint when a
+    // returning visitor's stored choice needs them.
+    window.__markataFontStylesReady = window.__markataFontStylesReady || false;
+    var fontStylesPending = null;
+    window.__markataLoadFontStyles = function() {
+      if (window.__markataFontStylesReady) return Promise.resolve();
+      if (fontStylesPending) return fontStylesPending;
+      fontStylesPending = new Promise(function(resolve, reject) {
+        var link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = '{{ "css/fonts-all.css" | theme_asset_hashed }}';
+        link.setAttribute('blocking', 'render');
+        link.setAttribute('data-markata-persist', '');
+        link.onload = function() {
+          window.__markataFontStylesReady = true;
+          resolve();
+        };
+        link.onerror = function() {
+          link.remove();
+          fontStylesPending = null;
+          reject(new Error('Could not load fonts. Please try again.'));
+        };
+        document.head.appendChild(link);
+      });
+      return fontStylesPending;
+    };
+    var coreFontpacks = {{ config.Extra.fontpack_core_json | default:"[]" | safe }};
+    if (fontpack && coreFontpacks.indexOf(fontpack) === -1) {
+      window.__markataLoadFontStyles().catch(function() {
+        document.documentElement.dataset.fontpack = window.__markataPageFontpack;
+      });
+    }
+    {% endif %}
     if (fontpack) {
       document.documentElement.dataset.fontpack = fontpack;
     }

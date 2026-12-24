@@ -19,7 +19,7 @@ func TestLinkAvatarsRequiresBuildTimeRender(t *testing.T) {
 		extra map[string]interface{}
 		want  bool
 	}{
-		{name: "unset uses browser mode"},
+		{name: "unset uses build-time local mode", want: true},
 		{name: "browser mode", extra: map[string]interface{}{"link_avatars": map[string]any{"enabled": true, "mode": "js"}}},
 		{name: "disabled local mode", extra: map[string]interface{}{"link_avatars": map[string]any{"enabled": false, "mode": "local"}}},
 		{name: "local mode", extra: map[string]interface{}{"link_avatars": map[string]any{"enabled": true, "mode": "local"}}, want: true},
@@ -351,5 +351,31 @@ func TestLinkAvatars_Write_JSMode_WritesAssetsToCssAndJs(t *testing.T) {
 	}
 	if hash := m.GetAssetHash("js/link-avatars.js"); hash == "" {
 		t.Fatalf("expected js hash to be registered")
+	}
+}
+
+func TestLinkAvatarsDefaultModeKeepsVisitorsOffFaviconService(t *testing.T) {
+	if got := defaultLinkAvatarsConfig().Mode; got != linkAvatarModeLocal {
+		t.Fatalf("default mode = %q, want %q", got, linkAvatarModeLocal)
+	}
+	p := NewLinkAvatarsPlugin()
+	p.config = LinkAvatarsConfig{Enabled: true}
+	if err := p.validateConfig(); err != nil {
+		t.Fatal(err)
+	}
+	if p.config.Mode != linkAvatarModeLocal {
+		t.Fatalf("empty mode normalized to %q, want %q", p.config.Mode, linkAvatarModeLocal)
+	}
+}
+
+func TestLinkAvatarsJSModeScriptIsDeferred(t *testing.T) {
+	modelsConfig := &models.Config{}
+	cfg := &lifecycle.Config{Extra: map[string]interface{}{"models_config": modelsConfig}}
+	p := NewLinkAvatarsPlugin()
+	p.config.Mode = linkAvatarModeJS
+	p.computeHashes()
+	p.injectHeadTags(cfg)
+	if len(modelsConfig.Head.Script) != 1 || !modelsConfig.Head.Script[0].Defer {
+		t.Fatalf("js mode must inject one deferred script, got %+v", modelsConfig.Head.Script)
 	}
 }

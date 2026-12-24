@@ -1278,6 +1278,11 @@ func shouldSkipCSSFile(relPath string, patterns []string) bool {
 	if isVersionedCSSFile(relPath) {
 		return true
 	}
+	// The picker's font catalog holds packs no page renders yet, and a
+	// script requests it by fingerprinted URL; it must stay byte-stable.
+	if isFontpackCatalogStylesheet(relPath) {
+		return true
+	}
 	for _, pattern := range patterns {
 		matched, err := filepath.Match(pattern, relPath)
 		if err == nil && matched {

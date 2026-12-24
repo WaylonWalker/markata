@@ -19,11 +19,11 @@ Configuration is namespaced under the top-level `markata-go` section.
 [markata-go.link_avatars]
 enabled = true
 
-# Mode: "js" (default), "local", or "hosted"
-# js: client-side enhancement with runtime favicon fetch
+# Mode: "local" (default), "js", or "hosted"
 # local: build-time caching, HTML points to site-relative icons
+# js: client-side enhancement; each visitor's browser fetches favicons
 # hosted: build-time caching, HTML points to hosted_base_url
-mode = "js"
+mode = "local"
 
 # CSS selector for links to enhance (default: "a[href^='http']")
 selector = "a[href^='http']"
@@ -66,8 +66,8 @@ position = "before"
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `enabled` | bool | `false` | Enable/disable the plugin |
-| `mode` | string | `"js"` | Avatar mode: "js", "local", or "hosted" |
+| `enabled` | bool | `true` | Enable/disable the plugin |
+| `mode` | string | `"local"` | Avatar mode: "local", "js", or "hosted" |
 | `selector` | string | `"a[href^='http']"` | CSS selector for links to enhance |
 | `service` | string | `"duckduckgo"` | Avatar service: "duckduckgo", "google", "custom" |
 | `template` | string | `""` | Custom URL template (when service="custom") |
@@ -132,7 +132,18 @@ And injects into the HTML `<head>` (js mode):
 <script src="/js/link-avatars.js" defer></script>
 ```
 
-For local/hosted modes, only the CSS link is injected.
+The script MUST be deferred (`models.ScriptTag{Defer: true}`); it never blocks
+HTML parsing. For local/hosted modes, only the CSS link is injected.
+
+### Default mode and visitor privacy
+
+The default mode is `local`. In `js` mode every visitor's browser requests
+`icons.duckduckgo.com` (or the configured service) for each linked host,
+which tells that service which pages the visitor reads. Build-time modes
+fetch each icon once, at build time, and serve it from the site, so a page
+view makes no third-party request. Sites that prefer no build-time network
+work can set `mode = "js"` explicitly. Changing the default from `js` to
+`local` is called out in the release notes.
 
 ### JavaScript Behavior (js mode)
 
@@ -154,7 +165,7 @@ The CSS:
 
 ## Error Handling
 
-- If the plugin is disabled (default), it does nothing.
+- If the plugin is disabled, it does nothing.
 - If output directories cannot be created or files cannot be written, the plugin returns an error.
 - Invalid favicon URLs gracefully fail (favicon simply doesn't display).
 - Network errors for favicon fetches do not stop the build; affected links render without avatars.

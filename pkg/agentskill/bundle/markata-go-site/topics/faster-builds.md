@@ -318,6 +318,7 @@ reverse rotation and subsequent steady warm builds. Global cold-to-warm resets
 must not serve as accidental publication invalidation.
 
 - remote metadata or embed fetching
+- `link_avatars` icon downloads (the default `local` mode fetches each linked host's favicon at build time; set `mode = "js"` to skip them)
 - blogroll and reader feed refreshes during normal builds when cache-only mode is not configured
 - pagefind, minification, and purge steps
 - feed-heavy sites with many aggregate pages

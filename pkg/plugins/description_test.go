@@ -173,3 +173,25 @@ func TestDescriptionPlugin_StripWikilinks(t *testing.T) {
 		})
 	}
 }
+
+func TestDescriptionPlugin_FallsBackToExcerpt(t *testing.T) {
+	p := NewDescriptionPlugin()
+	tests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{"later paragraph", "<div class=\"embed\"></div>\n\nThe real opening text.", "The real opening text."},
+		{"image alt", "![Sunset over the lake](sunset.jpg)", "Sunset over the lake"},
+		{"headings around code", "## Trim branches\n\n```bash\ngit remote prune origin\n```\n\n## Find merged", "Trim branches. Find merged"},
+		{"first paragraph wins", "First words.\n\nSecond words.", "First words."},
+		{"code only", "```bash\nls\n```", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := p.generateDescription(tt.content); got != tt.want {
+				t.Fatalf("generateDescription() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

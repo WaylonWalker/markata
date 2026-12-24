@@ -173,9 +173,9 @@ Generated meta tags:
 | `og:url` | Canonical URL |
 | `og:site_name` | config.Title |
 | `og:image` | post.Extra["image"] or seo.default_image |
-| `og:image:width` | 1200 (if image set) |
-| `og:image:height` | 630 (if image set) |
-| `og:locale` | "en_US" (or config.lang) |
+| `og:image:width` | Real width: 1200 with `og_image_service`; otherwise `w` URL parameter or the site-local file header. Omitted when unknown |
+| `og:image:height` | Real height, same sources (600 with `og_image_service`). Omitted when unknown |
+| `og:locale` | Site `language` as `ll_TT` (`en-GB` → `en_GB`, `de` → `de_DE`, `ja` → `ja_JP`); `en_US` when unset |
 | `article:published_time` | post.Date (articles only) |
 | `article:modified_time` | post.Extra["modified"] (if set) |
 | `article:author` | Author URL |

@@ -12,7 +12,7 @@ func markPostFontpack(content, name string) string {
 		return content
 	}
 	content = markHTMLFontpack(content, name)
-	if !strings.Contains(content, `href="/css/fonts.`) {
+	if !strings.Contains(content, `href="/css/fonts.`) && !strings.Contains(content, `<style data-markata-fonts>`) {
 		content = strings.Replace(content, "</head>", `  <link rel="stylesheet" href="/css/fonts.css">`+"\n</head>", 1)
 	}
 	return content

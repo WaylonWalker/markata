@@ -339,7 +339,7 @@ func (p *MermaidPlugin) diagramRenderHash(diagramCode string) string {
 	}
 
 	var builder strings.Builder
-	builder.WriteString("mermaid-svg-v1\n")
+	builder.WriteString("mermaid-svg-v2\n")
 	builder.WriteString("renderer:")
 	builder.WriteString(p.renderKey)
 	builder.WriteString("mode:")
@@ -507,9 +507,11 @@ func (p *MermaidPlugin) processPost(post *models.Post) error {
 		mode = mermaidModeClient
 	}
 	var renderErr error
+	diagramIndex := 0
 	if hasLanguageMermaid {
 		result = mermaidCodeBlockRegex.ReplaceAllStringFunc(result, func(match string) string {
 			foundMermaid = true
+			diagramIndex++
 			if renderErr != nil {
 				return match
 			}
@@ -542,8 +544,11 @@ func (p *MermaidPlugin) processPost(post *models.Post) error {
 				return match
 			}
 
-			// Return the SVG wrapped in a mermaid container
-			return `<pre class="mermaid">` + "\n" + svgOutput + "\n</pre>"
+			// A rendered diagram is an image, not preformatted text.
+			if mode == mermaidModeGo {
+				svgOutput = accessibleNativeMermaidSVG(svgOutput, diagramCode, mermaidFenceTitle(match), diagramIndex)
+			}
+			return `<figure class="mermaid">` + "\n" + svgOutput + "\n</figure>"
 		})
 	}
 

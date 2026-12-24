@@ -60,7 +60,7 @@
 {# Single author fallback from config #}
 <div class="post-byline p-author h-card">
     {% if config.seo.author_image %}
-    <img class="u-photo post-byline__photo" src="{% if config.seo.author_image | startswith:'http' %}{{ config.seo.author_image }}{% else %}{{ config.url }}{{ config.seo.author_image }}{% endif %}" alt="{{ config.author }} avatar" width="44" height="44" loading="eager">
+    <img class="u-photo post-byline__photo" src="{% if config.seo.author_image | startswith:'http' %}{{ config.seo.author_image | avatar_src }}{% else %}{{ config.url }}{{ config.seo.author_image | avatar_src }}{% endif %}" alt="{{ config.author }} avatar" width="44" height="44" loading="eager">
     {% endif %}
     <div class="post-byline__author-info">
         {% if config.url %}

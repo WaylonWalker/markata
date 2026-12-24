@@ -523,6 +523,7 @@ func configToMap(c *models.Config) map[string]interface{} {
 		"title":         c.Title,
 		"description":   c.Description,
 		"author":        c.Author,
+		"language":      c.Language,
 		"assets_dir":    c.AssetsDir,
 		"templates_dir": c.TemplatesDir,
 		"nav":           navItems,
@@ -550,6 +551,12 @@ func configToMap(c *models.Config) map[string]interface{} {
 			},
 		},
 		"fontpack": c.Extra["fontpack"],
+	}
+
+	// Templates read config.lang for <html lang>. It mirrors the configured
+	// site language; templates keep their 'en' default when it is unset.
+	if c.Language != "" {
+		result["lang"] = c.Language
 	}
 
 	// Add Extra map for plugin configs (e.g., glightbox_enabled, glightbox_options)
@@ -791,7 +798,9 @@ func headToMap(h *models.HeadConfig) map[string]interface{} {
 	scriptTags := make([]map[string]interface{}, len(h.Script))
 	for i, script := range h.Script {
 		scriptTags[i] = map[string]interface{}{
-			"src": script.Src,
+			"src":   script.Src,
+			"defer": script.Defer,
+			"async": script.Async,
 		}
 	}
 

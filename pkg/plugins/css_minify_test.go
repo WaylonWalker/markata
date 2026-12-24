@@ -308,7 +308,7 @@ func TestCSSMinifyPlugin_IsExcluded_PagefindAssets(t *testing.T) {
 	if !p.isExcluded("/tmp/output/_pagefind/pagefind-ui.css") {
 		t.Fatal("expected _pagefind/pagefind-ui.css to be excluded")
 	}
-	if !p.isExcluded("/tmp/output/css/fonts.css") {
+	if !p.isExcluded("/tmp/output/css/fonts.css") || !p.isExcluded("/tmp/output/css/fonts-all.css") {
 		t.Fatal("expected generated font CSS to be excluded")
 	}
 	if p.isExcluded("/tmp/output/other/fonts.css") || p.isExcluded("/tmp/output/fonts.css") {

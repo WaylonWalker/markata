@@ -90,6 +90,9 @@ arrows, and short labels explain the idea better than prose. Excalidraw scenes
 publish as static SVG. The current renderer supports shapes, lines, arrows,
 freehand strokes, and text; do not add embedded images, links, or web embeds.
 Use Mermaid when the diagram needs a precise graph or flowchart layout.
+Name each diagram for screen readers with a fence title
+(```` ```mermaid title="Release flow" ````) or `accTitle:`; otherwise it is
+announced only by its type, such as "Flowchart".
 
 | User intent | First choice in a Markata post |
 | --- | --- |
