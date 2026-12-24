@@ -446,6 +446,9 @@ markata-go config show
 
 1. Verify RSS is enabled in feed formats:
    ```toml
+   [[markata-go.feeds]]
+   slug = "blog"
+
    [markata-go.feeds.formats]
    rss = true
    ```
