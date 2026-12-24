@@ -674,7 +674,7 @@ for stylesheet boundaries and runtime behavior.
 [markata-go.css_purge]
 enabled = false
 verbose = false
-preserve = ["js-*", "htmx-*", "theme-*", "palette-*", "md-code-*"]
+preserve = ["js-*", "htmx-*", "theme-*", "palette-*", "md-code-*", "bleve-search*"]
 preserve_attributes = ["data-theme", "data-palette", "data-text-size"]
 skip_files = ["vendor/*", "normalize.css"]
 warning_threshold = 0
@@ -687,6 +687,9 @@ button, which is created by JavaScript after HTML generation. Without it, the
 button still works but loses its positioning and can cover code. When setting a
 custom `preserve` list, include `"md-code-*"` alongside your own patterns;
 custom lists replace, rather than extend, the defaults.
+The built-in default safelist also includes `bleve-search*` for the search
+dropdown, which `bleve-search.js` renders after page load. When setting a custom
+`preserve` list, include `"bleve-search*"` to keep the dropdown styled.
  The purge logic always preserves key @-rules and keeps
 pseudo-only selectors like `:root` or `::selection` to avoid dropping base/theme styles.
 Full builds cache discovered selectors and purged CSS under
@@ -2227,7 +2230,10 @@ See the [[search|Search Guide]] for detailed usage and customization.
 ### Feed Defaults (`[markata-go.feed_defaults]`)
 
 Set `views = ["default", "simple", "calendar"]` to choose the available HTML
-presentations. All three are enabled by default. Per-feed `views` replaces this
+presentations. All three are enabled by default. Two opt-in views can be added:
+`shorts` (a full-screen photo/video player) and `daily` (one publishing day at
+a time under `/<feed>/daily/`, see [Daily activity feeds](./feed-daily-activity.md)).
+Per-feed `views` replaces this
 list; omitted values inherit it. Every explicit list must include `default`,
 and an empty list or unknown name is invalid. Disabling `simple` suppresses its
 HTML output even when `formats.simple_html` is true; disabling `calendar` removes
@@ -3234,3 +3240,10 @@ constrained Auto suppress expensive automatic playback. Raw HTML follows its
 own autoplay attribute rather than the Markdown setting. See
 [Adaptive loading](../adaptive-loading/) for user modes and no-JS behavior, and
 [md_video](../plugins/#md_video) for the full plugin configuration.
+
+### Local Kubernetes selector experiment
+
+Add `experimental_kubernetes_labs` to `markata-go.hooks` alongside `default`
+to render fixed selector lab fences. The default hook set leaves them as code.
+See the [local selector lab guide](/docs/guides/kubernetes-selector-lab/) and
+[readiness lab guide](/docs/guides/kubernetes-readiness-lab/).

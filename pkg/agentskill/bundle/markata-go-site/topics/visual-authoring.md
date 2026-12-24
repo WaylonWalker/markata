@@ -267,7 +267,7 @@ Awaiting production smoke test.
 | Live page | Pending | Browser audit |
 ~~~~
 
-Choose `md-progress` for a bounded task process; choose `md-meter` for a real measurement. If no denominator or reliable number exists, use descriptive statuses instead of an invented percent. All gauges require numeric `data-value` and `data-max` and a descriptive `data-label`. Keep values and labels readable in ordinary Markdown.
+Choose `md-progress` for a bounded task process; choose `md-meter` for a real measurement. If no denominator or reliable number exists, use descriptive statuses instead of an invented percent. All gauges require numeric `data-value` and `data-max` and a descriptive `data-label`. `data-label` on `md-meter`, `md-progress` and `md-sparkline` is only the screen-reader label; it is never shown, and gauges do not print their value or percent. Write the visible caption, value and unit in the container content.
 
 ### Example: a spacious visual story
 

@@ -57,6 +57,7 @@ The docs explain *why* and *usage* - user-friendly guides, examples, tutorials.
 | `EXCALIDRAW.md` | `docs/guides/excalidraw-editor.md` |
 | `EXCALIDRAW_RENDERING.md` | `docs/reports/excalidraw-renderer-comparison.md` |
 | `EDITOR_COMMAND_PALETTE.md` | `docs/guides/editor-command-palette.md` |
+| `PROSE.md` | `docs/reference/cli.md` |
 
 **Documentation lives in `docs/` and is built as part of the site itself.**
 
@@ -72,6 +73,7 @@ The docs explain *why* and *usage* - user-friendly guides, examples, tutorials.
 | [EXCALIDRAW.md](./spec/EXCALIDRAW.md) | Excalidraw scene format and workbench authoring behavior |
 | [EDITOR_WORKSPACE.md](./spec/EDITOR_WORKSPACE.md) | Editor workspace, local access, hosted ForwardAuth boundary, and mutations |
 | [EDITOR_COMMAND_PALETTE.md](./spec/EDITOR_COMMAND_PALETTE.md) | Shared Markdown commands and contextual writing prompts |
+| [PROSE.md](./spec/PROSE.md) | Project prose preferences and accepted spelling words |
 | [EXCALIDRAW_RENDERING.md](./spec/EXCALIDRAW_RENDERING.md) | Browserless static rendering contract and renderer comparison |
 | [CLI_LIST.md](./spec/CLI_LIST.md) | CLI list command and output formats |
 | [CLI_SITE_DIR.md](./spec/CLI_SITE_DIR.md) | Cross-directory site selection and agent workflows |
@@ -92,6 +94,8 @@ The docs explain *why* and *usage* - user-friendly guides, examples, tutorials.
 | [FEEDS.md](./spec/FEEDS.md) | **Feed system - the core differentiator** |
 | [REDIRECTS.md](./spec/REDIRECTS.md) | Native nginx redirects and portable HTML fallbacks |
 | [DEFAULT_PLUGINS.md](./spec/DEFAULT_PLUGINS.md) | All 15 built-in plugins |
+| [KUBERNETES_LABS.md](./spec/KUBERNETES_LABS.md) | Experimental fixed-fixture Kubernetes labs |
+| [KUBERNETES_LABS_SECURITY.md](./spec/KUBERNETES_LABS_SECURITY.md) | Current Kubernetes lab security baseline and proposed isolation gate |
 | [PLUGINS.md](./spec/PLUGINS.md) | Plugin development guide |
 | [DATA_MODEL.md](./spec/DATA_MODEL.md) | Post/Config schemas, querying, error types |
 | [CONTENT_INDEX.md](./spec/CONTENT_INDEX.md) | Versioned derived metadata artifact and parser contract |

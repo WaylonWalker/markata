@@ -30,6 +30,39 @@ and draft storage status. A storage error does not stop editing or export.
 
 ## Drafts and offline use
 
+### Kubernetes lab previews
+
+The **Kubernetes labs** selector defaults to **Off**. **Static** renders
+read-only fallback evidence without lab scripts; **Interactive (experimental)**
+emits fixed-simulation components and requires a reader to press Start.
+The generated `appearance/assets/kubernetes-lab/` directory includes the CSS,
+article module, lazy engine, and notices, and the offline bundle caches them.
+The preview disposes explicit scope roots before replacing content.
+
+Embedding workers can forward an options object:
+
+```javascript
+const result = JSON.parse(markataRender(source, {
+  kubernetes_labs: "interactive"
+}));
+// Worker message equivalent:
+worker.postMessage({type: "render", revision: 1, source,
+  options: {kubernetes_labs: "interactive"}});
+```
+
+The source-only call remains default-off. Unknown options and invalid modes
+return error envelopes. Results use schema v1 and linked assets under
+`./appearance`; the rendering worker does not start lab engines or own DOM
+scopes. Serve the exported files at those URLs with JavaScript MIME types.
+The opaque-origin static preview loads linked modules through the host's CORS
+asset endpoint; the native Go workbench inlines the lab engine before the
+article module and keeps lab previews on its authoritative Go renderer.
+
+See the [end-to-end embedding example](python-renderer/#embed-an-experimental-kubernetes-lab)
+for `asset_base`, mounting `data-markata-k8s-scope`, `dispose(root)`, notices,
+and CSP. Labs work with `connect-src 'none'`, without eval or blob URLs.
+Your Go worker's Worker/WebAssembly permissions remain a separate CSP concern.
+
 Drafts and keymap preferences stay in browser storage. Drafts use a separate
 key from the FastAPI editor. On first use, the workbench can copy that editor's
 draft when both apps share an origin. Different ports have separate storage.

@@ -245,3 +245,13 @@ A value of `0` or an omitted value means no cap. When capped, markata-go renders
 - if the task is “show publishing cadence/history as a calendar”, first use the feed's built-in Calendar view (`?view=calendar` for a deep link); do not create a duplicate calendar feed unless the site intentionally needs a separate custom route
 
 Wide dedicated calendar pages show four theme-surface month panels per row (three rows per year); smaller containers reduce columns to keep days readable. The year selector follows theme text and surface colors.
+
+### Recent publication times
+
+Use an RFC3339 publication timestamp (including timezone) when posting a rapid activity log. Default feed cards display relative time for recent timestamped posts; date-only frontmatter remains an absolute date. Do not fabricate a clock for date-only posts.
+
+### Daily activity view
+
+For busy publishing feeds opt in with `views = ["default", "simple", "calendar", "daily"]`. The Daily view groups dated posts into static pages with at most 100 rows per page and media counts. Preserve the default view. The Daily view includes hourly headings with page-local counts; date-only posts have a Time not specified heading. No separate hourly feed or custom template is required.
+
+Daily only replaces files listed in its `.markata-daily` manifest, including pages that later build steps (CSS link hashing, critical CSS, resource hints) rewrote. A "daily output ... is already occupied" warning means a file Daily did not write sits on a Daily route; move that file or change the feed slug instead of deleting `output/` on every build.

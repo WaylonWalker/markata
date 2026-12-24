@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"encoding/json"
+	"html"
 	"reflect"
 	"strings"
 	"testing"
@@ -434,7 +435,7 @@ func TestChartJSPlugin_LegacyMarkupUsesReadyStateAwareInitialization(t *testing.
 		t.Fatal(err)
 	}
 	want := `<div class="chartjs-container">
-  <canvas id="chartjs-1" hidden role="img" aria-label="Chart visualization; expand Chart data for exact values"></canvas>
+  <div class="chartjs-canvas"><canvas id="chartjs-1" hidden role="img" aria-label="Chart visualization; expand Chart data for exact values"></canvas></div>
   <div id="chartjs-1-data"><details class="chartjs-data" open><summary>Chart configuration</summary><pre><code>{&#34;type&#34;:&#34;pie&#34;}</code></pre></details></div>
 </div>`
 	want += `
@@ -524,6 +525,38 @@ func TestHorizontalBarDefaults_VerticalOverridesPreserveConfig(t *testing.T) {
 			applyHorizontalBarDefaults(got)
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("vertical chart changed: got %#v, want %#v", got, want)
+			}
+		})
+	}
+}
+
+func TestChartJSPlugin_CanvasHasItsOwnSizingBox(t *testing.T) {
+	// Chart.js sizes a responsive canvas from its parent. If that parent also
+	// holds the data table, the two grow each other without limit.
+	for name, source := range map[string]string{
+		"plain":  `{"type":"bar","data":{"labels":["a","b"],"datasets":[{"data":[1,2]}]}}`,
+		"figure": `{"type":"bar","title":"Sales","caption":"By quarter","data":{"labels":["a","b"],"datasets":[{"data":[1,2]}]}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			post := &models.Post{ArticleHTML: `<pre><code class="language-chartjs">` + html.EscapeString(source) + `</code></pre>`}
+			if err := NewChartJSPlugin().processPost(post); err != nil {
+				t.Fatal(err)
+			}
+			got := post.ArticleHTML
+			start := strings.Index(got, `<div class="chartjs-canvas">`)
+			if start < 0 {
+				t.Fatalf("canvas has no sizing box: %s", got)
+			}
+			box := got[start:]
+			box = box[:strings.Index(box, "</div>")+len("</div>")]
+			if !strings.HasPrefix(box, `<div class="chartjs-canvas"><canvas id="chartjs-1"`) || !strings.HasSuffix(box, `</canvas></div>`) {
+				t.Fatalf("sizing box must hold only the canvas: %s", box)
+			}
+			if strings.Contains(box, "chartjs-data") || strings.Contains(box, "<table") {
+				t.Fatalf("data fallback is inside the canvas box: %s", box)
+			}
+			if !strings.Contains(got, `<div id="chartjs-1-data">`) {
+				t.Fatalf("data fallback missing: %s", got)
 			}
 		})
 	}

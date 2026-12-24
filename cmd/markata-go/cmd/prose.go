@@ -14,6 +14,8 @@ import (
 	"github.com/WaylonWalker/markata/pkg/prose"
 )
 
+const proseDefaultDocument = "untitled.md"
+
 var proseJSON bool
 var proseIgnore []string
 var proseUseHarper bool
@@ -83,7 +85,7 @@ var proseIgnoreCmd = &cobra.Command{
 	Short: "Always ignore a style rule in this project",
 	Args:  cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		path := "untitled.md"
+		path := proseDefaultDocument
 		if len(args) > 1 {
 			path = args[1]
 		}
@@ -105,7 +107,7 @@ var proseIgnorePhraseCmd = &cobra.Command{
 	Short: "Always ignore one phrase without disabling the style rule",
 	Args:  cobra.RangeArgs(2, 3),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		path := "untitled.md"
+		path := proseDefaultDocument
 		if len(args) > 2 {
 			path = args[2]
 		}

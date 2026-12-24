@@ -385,6 +385,19 @@ Use `markata workspace --workspace <site>` to inspect discovered document metada
 Add `--file <relative-path>` to read a discovered source. Python exposes the same API as `markata.workspace_files`.
 
 The editor applies the selected site configuration to appearance defaults and Markdown highlighting. Python renderer APIs accept `workspace=`; CLI rendering accepts `render --workspace <site>`. Browser preferences can override appearance defaults.
+Standalone embedding opts out of Kubernetes labs by default. Use
+`render --kubernetes-labs static` for read-only lab evidence, or explicitly
+choose experimental `interactive`; Python render/async/pool APIs and worker
+options use `kubernetes_labs` with the same modes. Never resolve authored lab
+sources through standalone rendering. Export `render --appearance` and serve
+its exact `assets/kubernetes-lab/` paths under the chosen `asset_base`,
+including the engine and notices. Preserve emitted `data-markata-k8s-scope`
+roots and await `markataKubernetesLabs.dispose(root)` before replacement.
+Linked modules need a script-src-compatible asset origin; inline lab modules
+need exact decoded-content hashes or nonces, engine before article.
+The fixed simulation works with `connect-src 'none'`, without eval or blobs.
+Go/WASM preview lab selectors remain explicit opt-ins; the host rendering
+worker has a separate CSP policy from the lab.
 For quick content discovery, use `markata workspace --paths --workspace <site>`.
 The editor loads path discovery first and document metadata in the background.
 The workspace editor provides a fuzzy file picker with Ctrl/Cmd+P and the

@@ -242,6 +242,51 @@ markata-go version
 markata-go version --short
 ```
 
+### prose
+
+`markata-go prose` checks Markdown for non-blocking writing suggestions and
+manages project-level exceptions and accepted spelling words. Checks do not
+modify the source file.
+
+```bash
+markata-go prose check posts/example.md
+markata-go prose check posts/example.md --json
+markata-go prose check posts/example.md --ignore-rule prose/cliche
+markata-go prose check posts/example.md --harper
+markata-go prose ignore prose/cliche posts/example.md
+markata-go prose ignore-phrase prose/intensifier "very unique" posts/example.md
+markata-go prose dictionary add QuickSync posts/example.md
+markata-go prose dictionary list posts/example.md
+markata-go prose dictionary remove QuickSync posts/example.md
+```
+
+`check` reports Markata prose rules and can optionally include local Harper
+spelling and grammar suggestions with `--harper`; `--harper-bin` selects the
+executable. Use `--json` for machine-readable diagnostics and repeat
+`--ignore-rule` to suppress selected rule IDs for that check. `ignore` saves a
+rule-wide exception, while `ignore-phrase` saves an exception for one phrase
+without disabling the rule.
+
+Dictionary commands accept technical spelling terms that should not be flagged
+by Harper's spelling check. They read or update the nearest
+`.markata-prose.json` found by walking upward from the Markdown file. If no file
+exists, writes create it beside the Markdown file. Omitting the optional
+Markdown path uses `untitled.md` in the current directory, so the file is
+created there when needed. The `accepted_words` field is a JSON string array;
+words are stored lowercase and matched case-insensitively. For example:
+
+```json
+{
+  "accepted_words": ["quicksync"]
+}
+```
+
+Add, list, and remove affect only this dictionary and do not suppress unrelated
+grammar findings or Markata prose rules. The workbench also supports
+same-origin `POST /workspace/prose/dictionary/add` with
+`{"word":"QuickSync"}`; it writes the word at the workspace root and does not
+accept a client-supplied path.
+
 ### lsp
 
 Start the Markdown language server, check its local prerequisites, or print
@@ -2608,6 +2653,30 @@ sets the linked asset URL prefix (default `/markata-assets`). `--unsafe` permits
 raw authored HTML for trusted content. No site build or configuration is needed.
 See [Python and FastAPI rendering](/docs/guides/python-renderer/).
 
+Use `markata-go render --kubernetes-labs off|static|interactive` (also available
+through `markata render`) to opt into experimental fixed Kubernetes labs.
+The default is `off`; `static` emits read-only lab HTML without scripts, and
+`interactive` emits components plus ordered local assets. For example:
+
+```bash
+markata-go render --json --kubernetes-labs interactive \
+  --asset-base /markata-assets < lab.md
+markata-go render --appearance > appearance.json
+```
+
+Serve the appearance export's base64-decoded asset bytes under `/markata-assets`,
+including `assets/kubernetes-lab/{article.css,article.mjs,engine.mjs,LICENSES.txt}`.
+Preserve the result's `data-markata-k8s-scope` root, include its ordered head/body
+tags, and await `markataKubernetesLabs.dispose(root)` before replacing content.
+`resource` assets are served files, not executable tags. JSON output includes
+`features.kubernetes_labs` and `features.kubernetes_labs_error`; invalid modes
+fail, while invalid fences produce safe diagnostics. Capabilities include
+`kubernetes_labs_modes`. Labs do not resolve authored manifest sources.
+See the [complete embedding host and CSP example](../guides/python-renderer/#embed-an-experimental-kubernetes-lab):
+linked modules need `script-src 'self'`, the simulation needs no network
+connections (`connect-src 'none'`), and inline modules require exact-content
+hashes or nonces, with engine before article. No eval or blob URLs are required.
+
 `markata render --appearance` emits versioned JSON with reusable appearance picker
 markup, ordered style/script paths, and base64 asset bytes. It does not read stdin.
 Host applications serve these assets and insert the controls in their own layouts.
@@ -2622,8 +2691,10 @@ Use `markata render --stdio` for a long-running JSON Lines session. Send one
 JSON request per line with `id`, `op`, and, for rendering, `source`. Each
 nonempty request receives one JSON response line. Use `op: "capabilities"` to
 inspect support and `op: "shutdown"` to stop the process. Set render options
-per request in `options`; the command rejects `--workspace` and other render
-mode flags with `--stdio`. See the [stdio protocol](../../spec/spec/RENDERER_STDIO.md)
+per request in `options`, including `"kubernetes_labs":"interactive"`;
+the command rejects other render mode flags with `--stdio` (a host may pin
+site configuration using `--workspace`). The three lab modes share the existing
+eight-variant renderer cache bound. See the [stdio protocol](../../spec/spec/RENDERER_STDIO.md)
 for framing, limits, errors, and a working example.
 
 ## Go Markdown workbench demo

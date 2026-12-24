@@ -25,6 +25,8 @@ if (new URLSearchParams(location.search).has('example')) {
   }).catch(error => { errorBox.textContent = error.message; errorBox.hidden = false; });
 }
   const keymap = document.querySelector('#keymap');
+  const kubernetesLabs = document.querySelector('#kubernetes-labs');
+  kubernetesLabs.addEventListener('change',() => { revision++;pending=true;schedule(); });
   try { keymap.value = localStorage.getItem('markata-editor-keymap') || 'default'; } catch {}
   if (!keymap.value) keymap.value = 'default';
   editor.setOption('keyMap',keymap.value);
@@ -83,7 +85,8 @@ if (new URLSearchParams(location.search).has('example')) {
   async function populateAssets(result) {
     return {...result,assets:await Promise.all(result.assets.map(async asset => {
       if (asset.id.startsWith('generated-')) return asset;
-      return {...asset,content:await assetText(asset.id)};
+      return {...asset,content:await assetText(asset.id),
+        url:asset.url ? new URL('appearance/'+asset.id,location.href).href : asset.url};
     }))};
   }
   function schedule() {
@@ -93,7 +96,7 @@ if (new URLSearchParams(location.search).has('example')) {
     if (bytes > 200000) { showError('Document exceeds 200,000 UTF-8 bytes. Export it before shortening it.'); status.textContent='Preview paused · document too large'; return; }
     busy = true;
     status.textContent = 'Rendering on this device…';
-    worker.postMessage({source:source.value,revision});
+    worker.postMessage({source:source.value,revision,options:{kubernetes_labs:kubernetesLabs.value}});
   }
   function save() {
     try { localStorage.setItem(draftKey,source.value); saved.textContent='Draft saved on this device'; }

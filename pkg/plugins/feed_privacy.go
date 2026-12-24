@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/WaylonWalker/markata/pkg/models"
+	"github.com/WaylonWalker/markata/pkg/templates"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -24,7 +25,7 @@ func safeFeedPost(post *models.Post) *models.Post {
 	safe.HTML = ""
 	safe.SecretKey = ""
 	safe.InputHash = ""
-	safe.RawFrontmatter = ""
+	safe.RawFrontmatter = templates.FeedTimeFrontmatter(post)
 	safe.PrevNextFeed = ""
 	safe.PrivateOverride = nil
 	safe.Toc = nil

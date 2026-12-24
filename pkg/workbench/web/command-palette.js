@@ -31,7 +31,7 @@
     const query = dialog.querySelector('input');
     const results = dialog.querySelector('[role=listbox]');
     const count = dialog.querySelector('[role=status]');
-    let matches = entries(), active = 0, selection, commandSearch, promptPickerRoll = 0;
+    let matches = entries(), active = 0, selection, commandSearch, promptPickerRoll = 0, promptPickerRecent = [];
     function select(index) {
       active = index;
       [...results.children].forEach((row, i) => row.setAttribute('aria-selected', String(i === active)));
@@ -73,7 +73,12 @@
         ...prompts.promptHistory(),
         ...prompts.extractPromptOccurrences(editor.getValue(), {date:now.toISOString()}),
       ];
-      const choices = prompts.selectPrompts({now, occurrences, count:3, seed:promptPickerRoll++});
+      const choices = prompts.selectPrompts({
+        now, occurrences, count:3, seed:promptPickerRoll++,
+        excludedPromptIDs:promptPickerRecent.flat(),
+      });
+      promptPickerRecent.push(choices.map(prompt => prompt.id));
+      if (promptPickerRecent.length > 5) promptPickerRecent.shift();
       const commands = choices.map(prompt => ({
         id:`writing-prompt-${prompt.id.replace(/[^a-z0-9-]/giu, '-')}`,
         label:`Prompt: ${prompt.text}`,

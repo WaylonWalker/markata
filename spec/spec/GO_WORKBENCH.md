@@ -71,6 +71,62 @@ workspace `static/` directory. Preview rendering MUST NOT fetch page metadata
 or modify source. Invalid YAML MUST leave the Markdown body preview available
 and show that frontmatter metadata could not be rendered.
 
+## Site template companions
+
+For Markdown posts with nonempty valid frontmatter, Go preview MUST resolve
+the HTML template using production precedence: `templates.html`, a
+`template`/legacy `templateKey` preset, an explicit template, site layout rules,
+`default_templates.html`, then `post.html`. The optional `source_path` is a
+selection hint, never a source-file read. An absent hint or unsafe Markdown
+path uses `draft.md`. A supplied non-post path MUST NOT render metadata or companions;
+supported post extensions are `.md`, `.markdown`, `.mdown`, and `.mkd`
+(case-insensitive). Empty frontmatter MUST produce no metadata prefix or
+companion.
+
+The companion for a resolved `project.html` is
+`<templates_dir>/editor/project.html`; nested names retain their directories
+(for example `editor/layouts/docs.html`). `templates_dir` defaults to
+`templates` and MUST remain within the selected workspace. Preview MUST NOT
+use external themes or the unrestricted build loader. Template and include
+names MUST be local slash-separated `.html` paths without traversal or
+backslashes. Includes first resolve relative to the including template, then
+relative to the configured template root. All reads, including symlinks, MUST
+remain inside that root.
+
+Each template read MUST be a regular file of at most 200,000 bytes. A render
+MUST perform at most 64 template reads, including the entry fragment and
+repeated includes. Invalid paths, nonregular files, read/parse/execute errors,
+recursive includes, and exceeded limits MUST fall back safely. The `ssi` tag
+MUST be unavailable.
+
+Companions receive an uncached production `post` projection of unsaved
+frontmatter, including `post.Extra`, generated slug/href, escaped `title_html`,
+and raw Markdown `content`. Production template filters and top-level post
+aliases (`title`, `date`, `tags`, `slug`, `href`, `published`, `draft`, `private`,
+`description`, `article_html`) are available. Custom post fields MAY also be
+exposed at top level without replacing existing context keys. Public `config`
+contains only `title`, `url`, `description`, `author`, and `theme`; arbitrary
+configuration extras, lifecycle/build helpers, and the site post collection
+MUST NOT be exposed.
+
+A successful companion replaces the basic metadata prefix inside
+`workbench-template-preview`. It MUST be a fragment, not a full-page layout,
+and SHOULD NOT contain scripts, navigation, or the Markdown body. The
+standalone renderer renders the body exactly once beneath it; generated
+metadata/companion markup MUST NOT create source-line mappings.
+
+Missing template directories or optional companions normally fall back to
+the basic metadata preview without a notice. A missing companion MUST show
+the accessible "Site template preview unavailable" notice only when
+frontmatter explicitly selects an HTML template (including a preset or legacy
+key) and that resolved template has a local full-page override. Inferred site
+layouts/defaults MUST NOT warn solely because their companion is absent.
+An existing companion that cannot be read or rendered, an unsafe resolved
+template, or another template-root access failure MUST show the notice with
+the fallback. Invalid frontmatter retains its separate YAML warning.
+Preview MUST NOT save, publish, build, fetch metadata, or cache draft posts in
+the global build template cache.
+
 Pasting a PNG, JPEG, GIF, or WebP image into the Markdown editor MUST upload it
 through the workbench's Dropper integration and insert an image Markdown link at
 the selection. The editor MUST accept image files exposed through either

@@ -39,6 +39,16 @@ The iframe permits scripts and keeps the preview separate from the editor origin
 Authored HTML and inline styles are enabled for this local authoring tool.
 The preview remains isolated from the editor origin.
 
+The **Kubernetes labs** selector defaults to **Off**. **Static** produces
+read-only lab evidence, while **Interactive (experimental)** enables the fixed
+simulation with explicit Start controls. The `/render` request accepts
+`kubernetes_labs="off"|"static"|"interactive"` and forwards it to each pool
+render. Its preview bridge awaits scope disposal before replacing content;
+a cleanup failure is visible and preserves the prior lab. Appearance exports
+also include the engine and notices under `/appearance/assets/kubernetes-lab/`.
+See the [complete embedding and CSP example](python-renderer/#embed-an-experimental-kubernetes-lab)
+for hosting labs outside this local editor.
+
 The example limits input to 200,000 UTF-8 bytes and rendering to 15 seconds.
 Errors preserve the last successful preview. A crashed or timed-out renderer is
 replaced automatically; no new subprocess is started for ordinary requests.

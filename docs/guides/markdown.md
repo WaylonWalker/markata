@@ -260,9 +260,10 @@ to load an interactive browser viewer in the page. Drag to tumble freely
 without pole locking, or use the arrow keys to rotate. The view cube snaps to
 six faces and eight isometric corners. Dragging the cursor down tilts the
 camera upward; dragging up tilts it downward, following CAD conventions. Choose
-SolidWorks, Fusion, Blender, Tinkercad, or Web / Three.js navigation in the
-footer; it highlights the active mouse chord. Select **Full screen** to expand
-the viewer. Select **Fit view** or press **F** to frame the model.
+SolidWorks, Fusion, Blender, Tinkercad, or Web / Three.js navigation below the
+viewer, then expand **Help** to see its mouse chords and the active chord. Use
+**Home** to restore the isometric view. The stage overlay provides **Fit**,
+**Full screen**, and **Close**; press **F** to frame the model.
 Scroll or press **+**/**−** to zoom; press **0** for isometric, **1** for front,
 **2** for top, or **3** for right. Dropper must allow the page origin through CORS so
 the browser can fetch the model. The
@@ -278,8 +279,13 @@ The file must be available at the published URL. In the Go workspace editor,
 root-relative model URLs read from the configured asset directory through an
 authenticated, sandbox-preserving bridge (64 MiB maximum per model).
 Page-relative model URLs use the active post's known published slug; use a
-root-relative URL for an unsaved draft with no known slug. STL is currently
-the enabled format.
+root-relative URL for an unsaved draft with no known slug. Readers without
+JavaScript see a link to the original model file.
+
+STL (`.stl`) is the only enabled model format. Images of other model formats,
+such as `.3mf`, `.obj`, or `.step`, stay ordinary images until a bundled viewer
+adapter supports them. The viewer downloads its Three.js files from your own
+site only when a reader opens a model, so pages without models load no 3D code.
 
 ### Unordered Lists
 
@@ -507,6 +513,12 @@ numeric values sort numerically, and empty cells stay at the end. The sorting
 controls are keyboard accessible. The small sorting script is loaded only on
 pages that contain a header table.
 
+On pages without a sidebar, tables grow wider than the text column, up to
+1200px or the window width. On wide screens with a docs sidebar or table of
+contents, tables stay inside the text column so they never cover the
+navigation. There, headers wrap between words. A table that still does not
+fit scrolls sideways inside the column, not the whole page.
+
 **Input:**
 
 ```markdown
@@ -564,6 +576,30 @@ pages that contain a header table.
 | `\|:---\|` | Left (explicit) |
 | `\|:---:\|` | Center |
 | `\|---:\|` | Right |
+
+#### Searchable tables
+
+Wrap one regular Markdown table in `md-table` to add a search field,
+column selector, clear button, and visible row count. Search is case-insensitive
+substring matching within cells, optionally limited to a column. Existing sorting
+works on all rows and does not clear the search. With no JavaScript all rows remain
+visible, and printing includes all rows. Use one direct table per container;
+merged cells and multiple tables are not supported by the enhancement.
+Sites with custom CSS purge attribute allowlists should retain
+`data-markata-table-search` and `data-markata-search-hidden`.
+This is local reader-side state, not a change to the article or live data.
+
+````markdown
+::: md-table
+
+| Service | Latency | Status |
+| --- | ---: | --- |
+| API | 24 ms | Passing |
+| Database | 12 ms | Passing |
+| Worker | 250 ms | Failing |
+
+:::
+````
 
 ### Strikethrough
 
@@ -1012,6 +1048,33 @@ No syntax highlighting applied
 No syntax highlighting applied
 </code></pre>
 ```
+
+### Recorded terminal transcripts
+
+Wrap separate command and output fences in `md-terminal` for an authored
+execution report with a compact header. The optional `data-label` names the
+step; `data-exit-code` accepts decimal integers from 0 to 255 and
+`data-duration-ms` accepts decimal milliseconds from 0 to 4294967295.
+Missing or invalid values are omitted, not replaced with zero.
+The renderer does not execute, verify or replay the command. Include only
+actual recorded metadata; strip terminal control sequences and secrets from
+the pasted output before publishing. Normal code-copy controls remain separate
+for each fence; existing collapsible admonitions can group longer logs.
+
+~~~~markdown
+::: md-terminal {data-label="Unit tests" data-exit-code="1" data-duration-ms="1234"}
+
+```bash title="Command"
+go test ./...
+```
+
+```text title="Output"
+FAIL  example/pkg
+exit status 1
+```
+
+:::
+~~~~
 
 ### Syntax Highlighting
 

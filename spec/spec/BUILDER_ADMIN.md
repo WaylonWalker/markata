@@ -591,6 +591,12 @@ an existing checkout MUST be fast-forwarded to that branch before the service st
 directory without a Git checkout MUST fail without deleting its contents. The init step MUST NOT
 receive webhook secrets; subsequent signed push events remain responsible for source updates and
 queued builds.
+The init step MUST fail if the existing checkout has local commits or tracked
+changes that prevent a fast-forward. It MUST NOT reset or overwrite them.
+When source sync before build is enabled, every queued build MUST try a
+fast-forward pull before checking for a no-op or building. A failed pull MUST
+record a failed build rather than report a successful build of stale source.
+Webhook requests MAY skip the build when the pull finds no new revision.
 
 When the backing filesystem creates reserved root entries such as `lost+found`, the chart MUST
 place the checkout in a dedicated child directory and mount that checkout as the builder source.

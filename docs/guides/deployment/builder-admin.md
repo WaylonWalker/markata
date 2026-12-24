@@ -584,6 +584,12 @@ builderAdmin:
 checkout. If the directory contains files but no `.git` repository, startup
 fails without deleting those files. The webhook continues to use a
 fast-forward-only pull and queues a build only when the checkout changes.
+An existing checkout is fast-forwarded only when it has no local tracked
+changes and no divergent commits. Startup fails instead of resetting it.
+With `sourceGit.enabled`, the chart also passes
+`--sync-source-before-build`. Every manual, scheduled, or webhook build first
+tries a fast-forward pull. A failed pull records a failed build, so a manual
+rebuild cannot report success using stale source.
 Configure the builder's site config with `search.configPath` when the source
 repository uses a non-default config filename.
 

@@ -1,6 +1,8 @@
 
 const source = document.querySelector('#source');
 const frame = document.querySelector('#preview');
+const kubernetesLabs = document.querySelector('#kubernetes-labs');
+kubernetesLabs.addEventListener('change',()=>{revision++;schedulePreviewRender();});
 const sourceVisibleText = value => String(value||'').replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+\.\s+)/,'').replace(/!\[([^\]]*)\]\([^)]+\)/g,'$1').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/\[([^\]]+)\]\[[^\]]*\]/g,'$1').replace(/<[^>]*>/g,'').replace(/[`*_~]/g,'').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,'-').replace(/\s+/g,' ').trim();
 const placeEditorCursor = position => {
   const lines = editor.getValue().split(/\r?\n/);
@@ -89,6 +91,9 @@ async function servePreviewModel(event) {
 window.addEventListener('message',event=>{
   if (event.source !== frame.contentWindow) return;
   if (event.data?.type === 'preview-model-request') { void servePreviewModel(event); return; }
+  if (event.data?.type === 'preview-error') {
+    errorBox.textContent=event.data.error;errorBox.hidden=false;status.textContent='Preview failed.';
+  }
   if (event.data?.type === 'preview-content-ready') {
     markPreviewContentReady();
     previewFontpack=null;
@@ -816,8 +821,16 @@ document.querySelector('#create-form').addEventListener('submit',async event => 
     }
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Cannot create this file.');
-    window.MarkataSiteTree?.activate(path);
-    createDialog.close(); location.reload();
+    createDialog.close();
+    try {
+      await workspaceReady;
+      if (!await window.MarkataSiteTree.openCreatedFile(path,title))
+        throw new Error('The editor could not open the new file. Find it in Files.');
+    } catch (openError) {
+      const box=document.querySelector('#error');
+      box.textContent=`Created ${path}, but could not open it: ${openError.message}`;
+      box.hidden=false;
+    }
   } catch (error) { createError.textContent = error.message; createError.hidden = false; }
   finally {submitButton.disabled=false;}
 });
@@ -1098,7 +1111,7 @@ try {
 // are measured. Each site document must first match an authoritative Go render.
 const wasmPreviewOptIn = new URLSearchParams(location.search).get('wasm-preview') === '1';
 let wasmWorker = null, wasmReady = false, wasmParity = null, lastGoPreview = null;
-const previewDocumentIdentity = () => window.MarkataSiteTree?.filename() || 'draft.md';
+const previewDocumentIdentity = () => window.MarkataSiteTree?.activeFile() || 'draft.md';
 async function certifyWasm(snapshot) {
   if (!wasmReady || !wasmWorker || !snapshot ||
       !window.MarkataWasmPreview.simpleTextOnly(snapshot.markdown) ||
@@ -1165,6 +1178,7 @@ function startOptionalWasmPreview() {
   }
 }
 function canUseWasmPreview(markdown, frontmatter, sourceLineOffset) {
+  if(kubernetesLabs.value !== 'off')return false;
   if (!window.MarkataPreviewContract || !window.MarkataWasmPreview) return false;
   const rendererChoice = window.MarkataPreviewContract?.chooseRenderer({
     workerReady: wasmReady,
@@ -1172,7 +1186,7 @@ function canUseWasmPreview(markdown, frontmatter, sourceLineOffset) {
     siteFingerprint: wasmParity?.siteFingerprint || '',
     workerFingerprint: wasmParity?.workerFingerprint || '',
     parityCertified: Boolean(wasmParity),
-    requiresSiteRender: !window.MarkataWasmPreview.simpleTextOnly(markdown),
+    requiresSiteRender: Boolean(frontmatter) || !window.MarkataWasmPreview.simpleTextOnly(markdown),
   });
   return rendererChoice?.renderer === 'wasm' && wasmReady && wasmWorker && wasmParity && previewStarted && previewReady &&
     wasmParity.documentId === previewDocumentIdentity() &&
@@ -1195,8 +1209,13 @@ async function render() {
   // a form mirror and may lag a programmatic document replacement.
   const version = revision, originalMarkdown = editor.getValue();
   const initialDocument = !previewStarted;
-  const markdown = window.MarkataSiteTree?.markdown(originalMarkdown) ?? originalMarkdown;
-  const frontmatter = originalMarkdown.match(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/);
+  const sourcePath = previewDocumentIdentity();
+  const isMarkdown = /\.(md|markdown|mdown|mkd)$/i.test(sourcePath);
+  const frontmatter = isMarkdown ? originalMarkdown.match(/^---\r?\n(?:[\s\S]*?\r?\n)?---(?:\r?\n|$)/) : null;
+  // Do not synthesize Markdown image lines from frontmatter. They shift
+  // cursor anchors and can duplicate template-provided media.
+  const markdown = frontmatter ? originalMarkdown.slice(frontmatter[0].length) :
+    (window.MarkataSiteTree?.markdown(originalMarkdown) ?? originalMarkdown);
   const sourceLineOffset = frontmatter && markdown !== originalMarkdown
     ? (frontmatter[0].match(/\n/g) || []).length
     : 0;
@@ -1239,7 +1258,7 @@ async function render() {
     if (!data) {
       const response = await fetch('/render', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({markdown, frontmatter_source:frontmatter?.[0] || '', include_document:!previewStarted, appearance:Object.fromEntries(Object.entries(attributes()).filter(([,v])=>v))}),
+        body:JSON.stringify({markdown, kubernetes_labs:kubernetesLabs.value, frontmatter_source:frontmatter?.[0] || '', source_path:sourcePath, include_document:!previewStarted, appearance:Object.fromEntries(Object.entries(attributes()).filter(([,v])=>v))}),
         signal:controller.signal
       });
       const payload = await response.json();

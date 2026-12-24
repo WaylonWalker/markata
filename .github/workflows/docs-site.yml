@@ -6,12 +6,13 @@ on:
     paths:
       - 'docs/**'
       - 'docs-site/**'
-      - 'scripts/md-3d-model-direct.browser.test.cjs'
+      - 'scripts/md-3d-model*.test.cjs'
       - 'markata-docs.toml'
       - 'cmd/markata-go/**'
       - 'pkg/**'
       - 'templates/**'
       - 'static/**'
+      - 'install.sh'
       - 'go.mod'
       - 'go.sum'
       - '.github/workflows/docs-site.yml'
@@ -20,12 +21,13 @@ on:
     paths:
       - 'docs/**'
       - 'docs-site/**'
-      - 'scripts/md-3d-model-direct.browser.test.cjs'
+      - 'scripts/md-3d-model*.test.cjs'
       - 'markata-docs.toml'
       - 'cmd/markata-go/**'
       - 'pkg/**'
       - 'templates/**'
       - 'static/**'
+      - 'install.sh'
       - 'go.mod'
       - 'go.sum'
       - '.github/workflows/docs-site.yml'
@@ -62,6 +64,12 @@ jobs:
           test -s docs-site/_site/docs/guides/authoring/index.html
           test -s docs-site/_site/docs/guides/deployment/index.html
           test -s docs-site/_site/docs/guides/deployment-guide/index.html
+          # Verify the generated branded installer before advertising its URL.
+          test -s docs-site/_site/install.sh
+          cmp install.sh static/install.sh
+          cmp static/install.sh docs-site/_site/install.sh
+          bash -n docs-site/_site/install.sh
+          head -n 1 docs-site/_site/install.sh | grep -Fx '#!/bin/bash'
           test -s docs-site/_site/favicon.ico
           grep -F 'class="chroma"' docs-site/_site/docs/guides/authoring/index.html
           grep -F 'aria-label="Documentation navigation"' docs-site/_site/docs/guides/authoring/index.html
@@ -79,6 +87,8 @@ jobs:
           npx --no-install playwright install --with-deps chromium
       - name: Verify rendered homepage and documentation in browsers
         run: node --test scripts/docs-site.browser.test.cjs
+      - name: Verify inline model viewer math and capture Chromium proof
+        run: node --test scripts/md-3d-model.test.cjs scripts/md-3d-model.browser.test.cjs
       - name: Verify direct model loading in Chromium
         run: node --test scripts/md-3d-model-direct.browser.test.cjs
       - name: Save documentation screenshots

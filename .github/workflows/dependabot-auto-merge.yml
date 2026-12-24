@@ -65,11 +65,9 @@ jobs:
             exit 1
           fi
           required_checks=(
+            "PR Gate"
             "Lint"
             "Test (ubuntu-latest, 1.27)"
-            "Test (windows-latest, 1.27)"
-            "Test (macos-latest, 1.27)"
-            "GoReleaser Check"
           )
           for check in "${required_checks[@]}"; do
             if ! grep -Fxq -- "$check" <<< "$required_names"; then

@@ -289,10 +289,10 @@ func (p *ImageLibraryPlugin) writeImageLibrary(m *lifecycle.Manager, config *Ima
 		if err != nil {
 			return fmt.Errorf("marshal image index: %w", err)
 		}
-		if err := writeImageLibraryFile(outputFS, outputRoot, jsonPath, data); err != nil {
+		if err := writeOutputFileAtomic(outputFS, outputRoot, jsonPath, data); err != nil {
 			return fmt.Errorf("write image index: %w", err)
 		}
-		if err := writeImageLibraryFile(outputFS, outputRoot, flatJSONPath, data); err != nil {
+		if err := writeOutputFileAtomic(outputFS, outputRoot, flatJSONPath, data); err != nil {
 			return fmt.Errorf("write root image index: %w", err)
 		}
 	}
@@ -1259,7 +1259,7 @@ func (p *ImageLibraryPlugin) renderPage(m *lifecycle.Manager, config *ImageLibra
 	if err != nil {
 		return fmt.Errorf("rendering image library template: %w", err)
 	}
-	if err := writeImageLibraryFile(outputFS, outputRoot, pagePath, []byte(html)); err != nil {
+	if err := writeOutputFileAtomic(outputFS, outputRoot, pagePath, []byte(html)); err != nil {
 		return fmt.Errorf("writing image library page: %w", err)
 	}
 	return nil
@@ -1561,7 +1561,7 @@ func imageLibraryUses(uses []imageindex.Use) []imageindex.Use {
 
 var imageLibraryTempCounter uint64
 
-func writeImageLibraryFile(outputFS *os.Root, outputRoot, path string, data []byte) error {
+func writeOutputFileAtomic(outputFS *os.Root, outputRoot, path string, data []byte) error {
 	relative, err := outputRelativePath(outputRoot, path)
 	if err != nil {
 		return err

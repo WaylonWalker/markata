@@ -24,6 +24,10 @@ helm.sh/chart: "{{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }
 {{- printf "%s-notes-source%s-pvc" .Values.project_identifier (.Values.storage.source.pvcNameSuffix | default "") -}}
 {{- end -}}
 
+{{- define "markata-notes.editorPvcName" -}}
+{{- default (printf "%s-notes-editor%s-pvc" .Values.project_identifier (.Values.storage.editor.pvcNameSuffix | default "")) .Values.storage.editor.existingClaimName -}}
+{{- end -}}
+
 {{- define "markata-notes.searchPvcName" -}}
 {{- printf "%s-notes-search%s-pvc" .Values.project_identifier (.Values.storage.search.pvcNameSuffix | default "") -}}
 {{- end -}}

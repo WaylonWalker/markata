@@ -109,6 +109,31 @@ Content
 ```
 
 The rendered container MUST retain the declared classes, ID, and valid custom attributes.
+Attribute values MUST be HTML-escaped, and attributes MUST be written in a
+stable order (sorted by name) so the same source renders the same bytes.
+
+### Attributes when raw HTML is disabled
+
+Site builds allow raw HTML, so container attributes are written as authored.
+When raw HTML is disabled (the standalone renderer, the Python and WASM
+renderers, and the editor preview without `--unsafe`), an attribute block MUST
+NOT be able to add script or page behavior that raw HTML would have provided.
+In that mode the renderer MUST drop a container attribute when:
+
+- its name contains anything other than ASCII letters, digits and `-`
+  (this excludes namespaced names such as `xlink:href`); names are compared
+  case-insensitively
+- its name starts with `on` (event handlers)
+- its name is `style` or `srcdoc`
+- its name is `action`, `formaction`, `srcset`, `ping`, `codebase` or `data`
+- its name is `href`, `src`, `poster`, `cite` or `background` and its value is
+  a dangerous URL by the same rule that blanks `javascript:` links
+
+Every other attribute, including `data-*`, `aria-*` and component attributes
+such as `variant` or `label`, MUST be kept. Markata reads its own component
+attributes before filtering, so a dropped attribute never changes how a
+component such as `md-tabs` is built. This filter is not an HTML sanitizer:
+hosts that render untrusted Markdown still sanitize the output.
 
 The default theme gives some container classes extra behavior. For example,
 `::: road STYLE` creates a scroll-drawn road, as defined in [ROADS.md](ROADS.md).
@@ -164,6 +189,17 @@ monospace kickers. `::: md-grid pending` gives cards dashed borders, transparent
 backgrounds and muted icons. These features MUST work without JavaScript and
 respect reduced-motion preferences.
 
+## Gauges
+
+`::: md-meter` and `::: md-progress` with finite `data-value` and `data-max`
+(0 ≤ value ≤ max, max > 0) and a nonempty `data-label` MUST render a native
+`<meter>` or `<progress>` element as the first child of the container. The
+element MUST carry the canonical numbers as `value` and `max` and the escaped
+`data-label` as `aria-label`. `data-label` MUST NOT be rendered as visible
+text: the visible caption is the container body, which MUST render unchanged.
+Authors who want the label or the value shown MUST write it in the body. With
+invalid or missing data, no element is emitted and the body renders unchanged.
+
 ## Sparklines
 
 `::: md-sparkline` with a `data-values` attribute of 2–500 finite numbers
@@ -181,7 +217,8 @@ decimals. Finite input values MUST produce finite coordinates even when the
 series range exceeds the largest representable float.
 
 The SVG `aria-label` MUST be `<label>: <n> points from <first> to <last>, low
-<low>, high <high>`, HTML-escaped. With invalid, missing or unlabeled data, no
+<low>, high <high>`, HTML-escaped. As with gauges, `data-label` MUST NOT be
+rendered as visible text. With invalid, missing or unlabeled data, no
 SVG is emitted and the container body MUST render unchanged. Other containers
 MUST NOT emit a sparkline, even with the same attributes. The default theme
 colors the line with `data-tone` like the other reporting components. It MUST
@@ -196,3 +233,13 @@ Implementations SHOULD test at minimum:
 3. content after an inner close remains inside the outer container
 4. named and attributed `:::` lines are treated as openers
 5. bare colon-only markers are the documented closing form
+6. with raw HTML disabled, event-handler, `style` and dangerous-URL attributes
+   are dropped while `data-*`, `aria-*` and component attributes are kept
+
+## Searchable tables
+
+A `md-table` container with one direct simple table (one body, rectangular cells) opts in to client-side case-insensitive substring search across all cells or a selected column. It MUST preserve the source table, sorting, authored hidden rows, and complete no-JS/print output. Controls MUST be keyboard accessible, report the visible row count, and initialize idempotently during partial navigation and preview updates. Unsupported shapes remain readable ordinary tables. Search MUST NOT execute code, persist reader input, or make network requests.
+
+## Recorded terminal transcripts
+
+An `md-terminal` container MUST render a static summary with an escaped `data-label` or the default "Terminal transcript". When explicitly present and valid, `data-exit-code` (unsigned 8-bit decimal) and `data-duration-ms` (unsigned 32-bit decimal) MUST display canonical numeric text. Missing/invalid values MUST be omitted. The original Markdown body and code fences MUST remain unchanged, readable without JavaScript, and independently copyable. This is authored evidence, not verified execution; rendering MUST NOT execute commands or invoke a shell.

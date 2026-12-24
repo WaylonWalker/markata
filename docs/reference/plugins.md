@@ -1346,12 +1346,24 @@ the page. Drag to tumble freely without pole locking. Use the view cube to snap
 to six faces or eight isometric corners. Dragging the cursor down tilts the
 camera upward; dragging up tilts it downward, following CAD conventions. Press
 **0** for isometric, **1** for front, **2** for
-top, or **3** for right. Select **Fit view** or press **F** to frame the model.
-Choose one of the five mouse navigation layouts in the footer; it highlights
-the active chord. Select **Full screen** to expand the viewer. Scroll or press
+top, or **3** for right. Choose one of the five mouse navigation layouts below
+the viewer, then expand **Help** to see its mouse chords and the active chord.
+Use **Home** to restore the isometric view. The stage overlay provides **Fit**,
+**Full screen**, and **Close**; press **F** to frame the model. Scroll or press
 **+**/**−** to zoom. Dropper must allow the
-page origin through CORS. This works in site builds and editor previews. Local
-STL files and files on untrusted hosts stay as ordinary image links.
+page origin through CORS. This works in site builds and editor previews.
+
+Published site assets and direct HTTP(S) URLs use the same viewer without a
+Dropper poster:
+
+```markdown
+![Part name](/assets/models/part.stl)
+![Part name](https://models.example.com/part.stl)
+```
+
+The trigger shows the alt text, and readers without JavaScript get a link to
+the original file. A remote host must allow the page origin through CORS. STL is
+the only enabled format; images of other model formats stay ordinary images.
 
 **Behavior:**
 1. Scans `ArticleHTML` for `<img>` tags after markdown rendering
@@ -1361,6 +1373,7 @@ STL files and files on untrusted hosts stay as ordinary image links.
 5. Automatically detects MIME type from file extension
 6. Derives a `.webp` poster for trusted video URLs on every supported video format
 7. Converts trusted Dropper STL images to WebP posters with a click-to-load browser viewer
+   and converts local or direct STL URLs to a text trigger with a `<noscript>` file link
 8. Provides free CAD-style tumble, a clickable view cube, and fit-to-model controls in the STL viewer
 
 **HTML output:**
@@ -4883,3 +4896,71 @@ plugins.RegisterPluginConstructor("my_plugin", func() lifecycle.Plugin {
 ```
 
 See [[plugin-development|Plugin Development Guide]] for complete instructions.
+
+### Experimental Kubernetes labs
+
+The optional `experimental_kubernetes_labs` hook resolves named clusters in a
+single Markdown article and publishes the fixed selector simulation assets.
+Enable it for local fixture work. See the [selector lab guide](/docs/guides/kubernetes-selector-lab/)
+and [readiness lab guide](/docs/guides/kubernetes-readiness-lab/).
+
+For finite scheduled work, the self-contained `k8s-cronjob` fence accepts
+`name`, optional `title`, UTC minute `schedule`, `suspend`,
+`startingDeadlineSeconds` (0–120), `maxMissedRuns` (1–2), `maxRuns` (1–5),
+both successful/failed Jobs history limits (0–5), and `outcome` success/failure.
+It fixes Forbid concurrency and a single-attempt job-v1 template. Up to three
+question views share one article scope; at most two engines can be live across
+CronJob, Job and native labs. Reset a finished scene to release a slot after
+confirmed cleanup. No nested scope roots or recursive disposal are supported.
+The six-model/six-Pod generation budgets are unchanged.
+Visible clocks, schedule decisions and Job status are **Markata models**;
+Pod phases and exit codes are observed native engine evidence. No native
+CronJob, full cron/timezone, arbitrary image or garbage-collection claim.
+See [CronJob labs](/docs/guides/kubernetes-cronjob-lab/) for the three-scene
+lesson, clock stepping, deadline, suspend and history semantics.
+
+`k8s-topology` accepts `cluster` and optional plain-text `title`. It renders
+the adapter's observed Pod snapshots, reported node names, Service selector,
+ready endpoint count, and simulated request result. It shares state with other
+views and actions that use the same cluster name. Endpoint counts do not
+identify target Pods, and selector matching is labelled as expected. This
+fixed-fixture component does not display Deployment ownership, probes, Events,
+logs, latency, or real cluster state.
+
+`k8s-readiness` accepts `baseline`, `probe`, and an optional plain-text
+`title`. Both cluster definitions must use `fixture: readiness-probe`. It
+renders the verified fixed probe comparison with Start, Send request,
+Fail readiness probe, Restore readiness probe, and Reset experiment controls.
+Each lane shows the configured probe input separately from the observed Pod
+and EndpointSlice fields. A readiness `k8s-view` shows the same per-cluster
+Pod, probe, EndpointSlice, and request state. See the [readiness lab
+guide](/docs/guides/kubernetes-readiness-lab/) for the authoring example and
+limits. Arbitrary probe configuration, manifests, commands, and real cluster
+access are not supported.
+
+`k8s-scene` accepts `cluster`, `moment` (`lifecycle`, `traffic`, `probe`, or
+`compare`), an optional plain-text `title`, and, for `compare` only, a
+`baseline` cluster. Scene clusters must use `fixture: readiness-pair` (two
+Pods with per-Pod readiness probes). Those clusters work only with
+`k8s-scene`, and a scene cluster cannot also be a `k8s-readiness` lane. Each
+scene animates observed Pod, node, kubelet probe, EndpointSlice, and request
+evidence beside an exact excerpt of the fixture YAML. Scenes for one cluster
+share its state, traffic, and Start over control. See the [readiness lab
+guide](/docs/guides/kubernetes-readiness-lab/#tell-the-story-with-motion-scenes).
+
+`k8s-workspace` renders the combined compatibility view for a fixed selector
+fixture. Set `part: map` to place only its observed resource map. The separate
+`k8s-yaml` and `k8s-kubectl` fences render the admitted editor and simulated
+read-only command panel independently. Give each fence the same `cluster` and
+`fixture: selector-match` values to share one article-scoped store.
+
+The editor admits only the fixed Deployment and Service documents, in block
+style or the original compact flow-map form, with Deployment replicas written
+as unsigned base-10 digits from 1–5 and Service selector app `web` or `missing`.
+Extra fields and documents are rejected. The command adapter supports only
+documented `get` and `describe pod` forms; it is not the official kubectl
+binary. Pod list rows use compact NAME, READY, and STATUS columns. `describe`
+includes the observed Pod node and UID. Reset clears each shared placement to
+the stopped baseline. See the
+[selector lab guide](/docs/guides/kubernetes-selector-lab/) for the full
+workflow and limitations.

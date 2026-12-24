@@ -73,3 +73,95 @@ requirements:
     tests: []
     status: partial
     notes: markata-go exposes dynamic Extra fields rather than the runtime schema-composition API described by the portable spec.
+  - id: LAB_SEC-001
+    level: MUST
+    scope: markata-go
+    summary: Kubernetes lab simulation traffic is isolated from ambient browser networking, including redirects and workload-originated requests.
+    spec: spec/spec/KUBERNETES_LABS_SECURITY.md
+    implementation: []
+    tests: []
+    status: planned
+    notes: Proposed S7 gate; current main rejects caller-selected request targets but does not establish this broader boundary.
+  - id: LAB_SEC-002
+    level: MUST
+    scope: markata-go
+    summary: Kubernetes lab authoring and reader inputs use a closed, bounded schema and rejected data cannot reach public output or storage.
+    spec: spec/spec/KUBERNETES_LABS_SECURITY.md
+    implementation: []
+    tests: []
+    status: planned
+    notes: Proposed S7 gate, including editable YAML, simulated kubectl input, and command output from PR #2349 (merged as e8ae66ec). The workspace merge does not implement the broader security gate.
+  - id: LAB_SEC-003
+    level: MUST
+    scope: markata-go
+    summary: Kubernetes lab execution enforces measured resource/output limits and disposes owned work within a verified cancellation boundary.
+    spec: spec/spec/KUBERNETES_LABS_SECURITY.md
+    implementation: []
+    tests: []
+    status: planned
+    notes: Proposed S7 gate; CPU, memory, object, action, output, and disposal ceilings in the spec are provisional and are not current main guarantees.
+  - id: LAB_EMBED-001
+    level: MUST
+    scope: markata-go
+    summary: Standalone adapters share default-off Kubernetes lab modes, script-free static output, and safe atomic fence diagnostics without changing schema v1.
+    spec: spec/spec/KUBERNETES_LABS.md
+    implementation:
+      - pkg/plugins/standalone_kubernetes_labs.go
+      - pkg/plugins/standalone_render.go
+      - pkg/plugins/code_fence.go
+      - cmd/markata-go/cmd/render.go
+      - pkg/renderprotocol/protocol.go
+      - python/markata/rendering.py
+      - python/markata/pool.py
+      - cmd/markata-wasm/main.go
+      - pkg/workbench/handler.go
+      - examples/fastapi_editor.py
+    tests:
+      - pkg/plugins/standalone_kubernetes_labs_test.go
+      - cmd/markata-go/cmd/render_test.go
+      - pkg/renderprotocol/protocol_test.go
+      - python/tests/test_rendering.py
+      - python/tests/test_pool.py
+      - cmd/markata-wasm/options_test.go
+      - pkg/workbench/handler_test.go
+      - tests/editors/test_parity.py
+    status: implemented
+    notes: Go core and CLI, stdio, Python sync/async/pool, WASM worker, and preview adapters implement default-off/static/interactive modes and atomic diagnostics. Stdio modes share its eight-variant cache bound. Source declarations stay inert in off and receive source-not-supported in enabled modes without resolution.
+  - id: LAB_EMBED-002
+    level: MUST
+    scope: markata-go
+    summary: Interactive labs support stable linked asset IDs and a self-contained inline engine with ordered modules, notices, and explicit CSP requirements.
+    spec: spec/spec/KUBERNETES_LABS.md
+    implementation:
+      - pkg/plugins/standalone_kubernetes_labs.go
+      - pkg/plugins/standalone_render.go
+      - pkg/plugins/kubernetes_lab_assets/article.mjs
+      - pkg/plugins/standalone_appearance.go
+      - scripts/wasm-assets/main.go
+    tests:
+      - pkg/plugins/standalone_kubernetes_labs_test.go
+      - tools/kubernetes-labs/embedding.test.mjs
+      - tools/kubernetes-labs/embedding-smoke.mjs
+      - scripts/wasm-assets/main_test.go
+      - pkg/workbench/handler_test.go
+      - tests/editors/test_parity.py
+    status: implemented
+    notes: Linked asset IDs and ordered inline engine/global modules preserve notices and exact CSP content bytes. Reusable appearance, WASM static export, and workbench asset serving include all four lab files. Embedding docs cover asset_base, flat scope roots, non-recursive disposal, CSP, and the Job/CronJob component configuration sanitizer allowlist without advertising unsupported adapter fences. Size and latency budgets remain provisional.
+  - id: LAB_EMBED-003
+    level: MUST
+    scope: markata-go
+    summary: Embedded labs isolate shared state and draining cluster caps per explicit scope root and provide idempotent confirmed disposal for content replacement.
+    spec: spec/spec/KUBERNETES_LABS.md
+    implementation:
+      - pkg/plugins/kubernetes_lab_assets/article.mjs
+      - pkg/plugins/kubernetes_labs.go
+      - pkg/plugins/kubernetes_labs_cronjob.go
+      - pkg/themes/default/templates/post.html
+      - templates/post.html
+    tests:
+      - tools/kubernetes-labs/embedding.test.mjs
+      - tools/kubernetes-labs/embedding-smoke.mjs
+      - pkg/plugins/kubernetes_labs_cronjob_test.go
+      - tools/kubernetes-labs/cronjobs-smoke.mjs
+    status: implemented
+    notes: E2 implements global-first lazy engine resolution, guarded registration and versioned registry reuse, explicit per-root sharing and starting/running/draining caps, and synchronous retirement with confirmed retryable disposal for attached or detached roots. CronJob questions emit no child scope roots; three declared views share the same two-live-engine cap as Job/native labs. Reset releases a slot only after cleanup. Disposal never recurses, including for malformed host nesting; hosts must dispose each explicit root before replacing its content.
