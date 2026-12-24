@@ -339,7 +339,7 @@ func (p *MermaidPlugin) diagramRenderHash(diagramCode string) string {
 	}
 
 	var builder strings.Builder
-	builder.WriteString("mermaid-svg-v2\n")
+	builder.WriteString(mermaidSVGCacheRevision + "\n")
 	builder.WriteString("renderer:")
 	builder.WriteString(p.renderKey)
 	builder.WriteString("mode:")

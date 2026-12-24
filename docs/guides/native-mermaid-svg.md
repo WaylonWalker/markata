@@ -150,8 +150,22 @@ than silently turning into a wrong diagram or falling back to browser work.
 - The concurrency-1 latency bar chart includes both real full-request medians
   and separate, clearly labeled source-to-SVG microbenchmarks.
 
-The full cross-browser/font-pack visual comparison is not complete, and a
-native SVG is not a security sanitizer for authored diagrams.
+The full cross-browser/font-pack visual comparison is not complete.
+
+### Security
+
+Markata never puts go-mermaid's SVG on the page as written. It removes unsafe
+values from `style`, `classDef` and `linkStyle` lines, then rebuilds the SVG
+from a short list of allowed SVG elements and attributes, and escapes every
+value and label. Scripts, event attributes, `style` attributes and elements,
+`foreignObject`, comments and remote `url(...)` references are removed.
+Mermaid `click` links keep only `http`, `https`, `mailto` and relative URLs.
+
+Versions v0.16.0 to v0.17.0 had an XSS issue here: a `style` or `classDef`
+value could add HTML or script to the page. Upgrade to v0.17.1 or later. If you
+cannot upgrade, set `mode = "client"` under `[markata-go.mermaid]`, or pass
+`mermaid_mode="client"` in Python. The first build after the upgrade rebuilds
+every page, because the build cache format changed.
 
 Refer to [Native Mermaid research comparison](https://github.com/WaylonWalker/markata/pull/1891)
 and [Native renderer integration](https://github.com/WaylonWalker/markata/pull/1893).
