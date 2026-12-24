@@ -158,7 +158,7 @@ jobs:
           cache: true
 
       - name: Install markata-go
-        run: go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+        run: go install github.com/WaylonWalker/markata/cmd/markata-go@latest
 
       - name: Build site
         run: markata-go build --clean
@@ -245,7 +245,7 @@ Create `netlify.toml` in your repository root:
 
 ```toml
 [build]
-  command = "go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest && markata-go build --clean"
+  command = "go install github.com/WaylonWalker/markata/cmd/markata-go@latest && markata-go build --clean"
   publish = "output"
 
 [build.environment]
@@ -258,14 +258,14 @@ Create `netlify.toml` in your repository root:
 
 # Deploy previews
 [context.deploy-preview]
-  command = "go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest && markata-go build"
+  command = "go install github.com/WaylonWalker/markata/cmd/markata-go@latest && markata-go build"
 
 [context.deploy-preview.environment]
   # URL is set automatically by Netlify
 
 # Branch deploys
 [context.branch-deploy]
-  command = "go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest && markata-go build"
+  command = "go install github.com/WaylonWalker/markata/cmd/markata-go@latest && markata-go build"
 
 # Headers
 [[headers]]
@@ -309,7 +309,7 @@ Create `netlify.toml` in your repository root:
 Alternatively, configure through the Netlify dashboard:
 
 1. **Base directory**: (leave empty or set if site is in subdirectory)
-2. **Build command**: `go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest && markata-go build --clean`
+2. **Build command**: `go install github.com/WaylonWalker/markata/cmd/markata-go@latest && markata-go build --clean`
 3. **Publish directory**: `output`
 4. **Environment variables**:
    - `GO_VERSION`: `1.22`
@@ -349,7 +349,7 @@ Create `vercel.json` in your repository root:
 
 ```json
 {
-  "buildCommand": "go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest && markata-go build --clean",
+  "buildCommand": "go install github.com/WaylonWalker/markata/cmd/markata-go@latest && markata-go build --clean",
   "outputDirectory": "output",
   "installCommand": "echo 'No npm dependencies'",
   "framework": null,
@@ -430,7 +430,7 @@ Since Vercel needs Go installed, use their Go runtime:
       "GO_VERSION": "1.22"
     }
   },
-  "buildCommand": "curl -sSL https://go.dev/dl/go1.22.0.linux-amd64.tar.gz | tar -C /usr/local -xzf - && export PATH=$PATH:/usr/local/go/bin && go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest && ~/go/bin/markata-go build --clean",
+  "buildCommand": "curl -sSL https://go.dev/dl/go1.22.0.linux-amd64.tar.gz | tar -C /usr/local -xzf - && export PATH=$PATH:/usr/local/go/bin && go install github.com/WaylonWalker/markata/cmd/markata-go@latest && ~/go/bin/markata-go build --clean",
   "outputDirectory": "output"
 }
 ```
@@ -448,7 +448,7 @@ Configure via the Cloudflare dashboard:
 1. **Framework preset**: None
 2. **Build command**:
    ```
-   curl -sSL https://go.dev/dl/go1.22.0.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest && ~/go/bin/markata-go build --clean
+   curl -sSL https://go.dev/dl/go1.22.0.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata/cmd/markata-go@latest && ~/go/bin/markata-go build --clean
    ```
 3. **Build output directory**: `output`
 4. **Root directory**: (leave empty)
@@ -688,7 +688,7 @@ FROM golang:1.22-alpine AS builder
 WORKDIR /build
 
 # Install markata-go
-RUN go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+RUN go install github.com/WaylonWalker/markata/cmd/markata-go@latest
 
 # Copy source
 COPY . .
@@ -837,7 +837,7 @@ docker-compose up -d
 - name: Install markata-go
   run: |
     if [ ! -f ~/go/bin/markata-go ]; then
-      go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+      go install github.com/WaylonWalker/markata/cmd/markata-go@latest
     fi
 ```
 
@@ -856,7 +856,7 @@ cache:
 build:
   image: golang:1.22
   script:
-    - go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+    - go install github.com/WaylonWalker/markata/cmd/markata-go@latest
     - markata-go build --clean
   artifacts:
     paths:
@@ -889,7 +889,7 @@ jobs:
           cache: true
 
       - name: Install markata-go
-        run: go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+        run: go install github.com/WaylonWalker/markata/cmd/markata-go@latest
 
       - name: Build (Production)
         if: github.ref == 'refs/heads/main'
@@ -948,7 +948,7 @@ jobs:
 
       - name: Build
         run: |
-          go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+          go install github.com/WaylonWalker/markata/cmd/markata-go@latest
           markata-go build --clean
         env:
           MARKATA_GO_URL: https://username.github.io/repo/pr-${{ github.event.number }}
@@ -1036,7 +1036,7 @@ jobs:
           cache: true
 
       - name: Install markata-go
-        run: go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+        run: go install github.com/WaylonWalker/markata/cmd/markata-go@latest
 
       - name: Validate config
         run: markata-go config validate
@@ -1076,7 +1076,7 @@ Ensure Go is in your PATH and markata-go is installed:
 
 ```bash
 export PATH=$PATH:$(go env GOPATH)/bin
-go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+go install github.com/WaylonWalker/markata/cmd/markata-go@latest
 ```
 
 **Assets not loading**

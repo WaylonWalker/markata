@@ -178,6 +178,15 @@ So `--fast` is good for content, template, and most styling iteration, but it is
   file untouched so CSS purge can keep its verified identity. This only helps pages that
   were rerendered; ordinary warm cache hits already skip publication. The compare cost is
   outside `write_duration_ns`, so use publish-stage and CSS-purge wall times when measuring it.
+- Page-weight diagnostics run after the lifecycle and reuse per-page results from
+  `.markata/page-weight-cache.gob` for HTML whose bytes did not change. A verbose
+  build logs `analyzed`, `reused_identity` and `reused_hash` counts; most pages
+  should be reused on a warm build. Do not disable `--page-weight` to speed up
+  builds, and keep `.markata/` when measuring warm builds.
+- Tailwind (`include = "css"`) replaces its output CSS only when the built
+  bytes change. If a content-only edit still logs `JS/CSS assets changed, full
+  rebuild required`, the CSS or another hashed asset really changed; compare
+  the asset bytes instead of timestamps.
 - If warm builds still spend time in `configure/build_cache`, check whether template or config files actually changed before assuming the cache is stale; the build cache now fingerprints the template tree before it does a full rehash.
 - The image-library cache reuses local media content fingerprints when each file's path, size, and modification time are unchanged. On filesystems that expose change time, it also detects same-size replacements that preserve mtime; output directories are excluded from source-media hashing, and the canonical image-library hash uses verified content fingerprints rather than mtime. Avoid clearing `.markata/` when measuring this warm-build path.
 - If `/tags` or `/garden` writes are hot, prefer cached per-post semantic hashes so the listing hashes don't need to re-derive the same per-post summaries every build.

@@ -675,6 +675,14 @@ $ my-ssg config init --full
 Created my-ssg.toml with all options documented
 ```
 
+The generated file MUST place every setting under the tool namespace
+(`[markata-go]` and `[markata-go.<plugin>]` in TOML, a top-level `markata-go`
+key in YAML and JSON), so loading it yields the generated values rather than
+the built-in defaults. A test loads each generated format and checks the
+title and glob patterns. The default `glob.patterns` are
+`["*.md", "pages/**/*.md", "posts/**/*.md", "docs/**/*.md"]`: the built-in default root pattern plus the directories
+of the built-in `new` starters.
+
 ### `config validate`
 
 Validate configuration:
@@ -947,6 +955,20 @@ Behavior:
   rendered page HTML plus local JS/template sources. The generated config also
   sets `corePlugins.preflight` from `tailwind.preflight`. The manifest is hashed
   and cached so Tailwind is skipped when the effective utility set is unchanged.
+- The Tailwind CLI writes to a staged file in `<cache_dir>/tailwind-staging/`
+  (default `.markata/tailwind-staging/`), never in `assets_dir`, so an
+  interrupted build cannot leave a stray file that is published or tracked.
+  markata-go replaces `output` only when the built bytes differ, and copies it
+  to the output directory (plain and hashed names) only when those copies
+  differ. A rebuild that produces the same CSS leaves every file and its
+  timestamps unchanged, so it does not change the static-asset fingerprint
+  (`static_assets` hashes asset bytes, never timestamps) or start a full
+  rebuild on the next build. Each build removes staged files older than one
+  hour.
+- `extra_args` MUST NOT set the output (`-o`, `--output`); the build fails and
+  `output` is left unchanged. With `--map`, the CLI writes `output` (and its
+  map) directly, so the `sourceMappingURL` names the real file and stays the
+  same between builds.
 - `include = "css"` ensures the output CSS is included in templates. If
   `theme.custom_css` is unset, it is set to the output path. The plugin does not
   override explicit `theme.custom_css` values.

@@ -76,7 +76,7 @@ Filter this table to jump to any Markdown feature:
 |---|---|---|
 | Core & GFM | Headings, lists, links, images, tables, searchable tables, task lists, autolinks | [Basic Markdown](#basic-markdown) · [Extended Markdown (GFM)](#extended-markdown-gfm) |
 | Typography & Blocks | Smart quotes, definition lists, CJK line breaks, figures, blockquote attribution | [Smart Quotes](#smart-quotes-typographer) · [Definition Lists](#definition-lists) · [Figures](#figures) · [Blockquote Attribution](#blockquote-attribution) |
-| Code & Attributes | Syntax highlighting, copy controls, terminal transcripts, display math, `{.class #id}` syntax | [Code Blocks](#code-blocks) · [Display Math](#native-display-mathematics) · [Attribute Syntax](#attribute-syntax) |
+| Code & Attributes | Syntax highlighting, copy controls, unified diffs, terminal transcripts, display math, `{.class #id}` syntax | [Code Blocks](#code-blocks) · [Unified Diffs](#published-unified-diffs) · [Display Math](#native-display-mathematics) · [Attribute Syntax](#attribute-syntax) |
 | Callouts & Links | `!!!`/`???` admonitions, marginal asides, `[[wikilinks]]`, hover cards | [Admonitions](#admonitions) · [Wikilinks](#wikilinks) · [Hover Cards](#hover-cards) |
 | Navigation & Notes | Automatic TOC, heading anchor IDs, footnotes & inline footnotes | [Table of Contents](#table-of-contents-1) · [Heading Anchors](#heading-anchors) · [Footnotes](#footnotes) |
 | Media | GLightbox zoom, per-image/post/site toggles, galleries, keyboard & touch | [Image Zoom / Lightbox](#image-zoom-lightbox) |
@@ -374,10 +374,32 @@ Add `edges=0` to the model URL to hide feature edges, or `grid=1` to show a
 `--md-model-aspect` CSS custom properties; the viewer re-reads them when the
 theme or palette changes.
 
-STL (`.stl`) is the only enabled model format. Images of other model formats,
-such as `.3mf`, `.obj`, or `.step`, stay ordinary images until a bundled viewer
-adapter supports them. The viewer downloads its Three.js files from your own
-site only when a reader opens a model, so pages without models load no 3D code.
+STL (`.stl`) and 3MF (`.3mf`) are the enabled model formats. Images of other
+model formats, such as `.obj`, `.step`, or `.glb`, stay ordinary images until a
+bundled viewer adapter supports them. The viewer downloads its Three.js files
+from your own site only when a reader opens a model, so pages without models
+load no 3D code, and only pages with a 3MF model load the 3MF reader.
+
+#### 3MF models and slicer projects
+
+3MF files use the same syntax and the same viewer:
+
+```markdown
+![Bracket](/assets/models/bracket.3mf)
+![Project](https://dropper.waylonwalker.com/file/project.3mf)
+```
+
+- **Colours:** parts with 3MF base materials, colour groups, or per-triangle
+  colours show those colours. Uncoloured parts use `--md-model-color`.
+- **Assemblies:** every object and build item appears with its own transform.
+  Bambu Studio and OrcaSlicer projects (which keep objects in
+  `3D/Objects/*.model`) work as saved.
+- **Poster:** for a 3MF in your `assets_dir`, the build uses the file's
+  embedded thumbnail (`Metadata/thumbnail.png`, or Bambu's
+  `Metadata/plate_1.png`) as the poster and publishes it under
+  `/assets/model-posters/`. Without a thumbnail the alt text shows instead.
+- **Sliced files:** a sliced print job (`.gcode.3mf`, or a 3MF that contains
+  plate G-code) is not a model. It stays an ordinary image or link.
 
 ### Unordered Lists
 
@@ -1141,6 +1163,36 @@ No syntax highlighting applied
 </code></pre>
 ```
 
+### Published unified diffs
+
+Use a normal `diff` code fence for a patch. Wrap a single-file unified patch
+in `md-diff` to show a static addition/deletion summary, calculated from
+validated hunk lengths. File headers are not counted. The original patch
+remains available through the usual code copy controls. Malformed or
+unsupported patches remain visible without a misleading summary. This
+component never applies patches or reads a Git repository.
+
+Blank lines inside a hunk count as unchanged context, as with `git apply`, so
+a patch survives an editor that strips trailing spaces. CRLF line endings are
+accepted. A patch gets no summary when it is longer than 10,000 lines, covers
+more than one file, or carries rename, copy or mode headers such as
+`rename from`, `similarity index` or `old mode`; it still renders as a normal
+diff.
+
+~~~~markdown
+::: md-diff
+
+```diff title="deployment.yaml"
+@@ -1,2 +1,3 @@
+ spec:
+-  replicas: 1
++  replicas: 3
++  minReadySeconds: 10
+```
+
+:::
+~~~~
+
 ### Recorded terminal transcripts
 
 Wrap separate command and output fences in `md-terminal` for an authored
@@ -1490,6 +1542,12 @@ A short paragraph
 | `{#id .class}` | ID and class | `id="id" class="class"` |
 | `{data-attr=value}` | Custom attribute | `data-attr="value"` |
 
+When raw HTML is off (standalone rendering, `markata-go render` and Python
+`markata.render()`), attribute blocks cannot set `href`, `src`, `srcset`,
+`ping` or `formaction`. Markata drops those names and keeps the rest of the
+block. Give a link or image its URL in the Markdown itself. Site builds allow
+raw HTML, so they keep these attributes.
+
 ### Common Use Cases
 
 **Image galleries:**
@@ -1607,6 +1665,11 @@ Use `!!!` followed by the type and optional title:
   <p>Warning without custom title uses type as title.</p>
 </div>
 ```
+
+A title is plain text when raw HTML is off (standalone rendering,
+`markata-go render` and Python `markata.render()`). Characters such as `<`
+and `&` show as written. Site builds allow raw HTML, so inline HTML in a title
+still renders there.
 
 ### Admonition Types
 

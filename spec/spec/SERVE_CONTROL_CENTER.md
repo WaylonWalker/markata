@@ -35,6 +35,29 @@ projection, so resolved page findings and their old fix plans leave the current
 inbox while remaining attached to the historical job. A failed build with no
 page inventory retains the last successful page state.
 
+The session-level `diagnostics` list keeps one entry per issue. The issue key
+is the code, severity, file, page, line, column, and whitespace-normalized
+message; it excludes the job. When a rebuild reports an issue that is already
+in the list, the newer diagnostic replaces the older one, so six current
+issues stay six entries after any number of rebuilds. Each job's own
+`diagnostics` list keeps its full history.
+
+### Job state
+
+A completed build job's state MUST agree with the CLI build headline (see
+[Content Diagnostics](CONTENT_DIAGNOSTICS.md#console-reporting)):
+
+| Condition | Job and site state |
+| --- | --- |
+| The build returned an error | `failed` |
+| One or more content errors in the ledger | `failed` |
+| Content warnings, plugin warnings, or any other warning- or error-level diagnostic on the job | `warning` |
+| None of the above | `success` |
+
+A log line that only mentions `error:` (a `serve.log_error` diagnostic) does
+not fail a build that completed without content errors; it makes the job a
+`warning`.
+
 ## Actions
 
 The runtime accepts explicit build and rerun requests. An action is validated
