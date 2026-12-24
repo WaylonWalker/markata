@@ -136,11 +136,17 @@ func DefaultMarkdownExtensionConfig() MarkdownExtensionConfig {
 
 // createMarkdownRenderer creates a goldmark instance with the specified highlighting options.
 func createMarkdownRenderer(chromaTheme string, lineNumbers bool, extConfig MarkdownExtensionConfig, unsafeOptions ...bool) goldmark.Markdown {
-	registerFeatureFenceLexers()
 	unsafeHTML := true
 	if len(unsafeOptions) > 0 {
 		unsafeHTML = unsafeOptions[0]
 	}
+	return newMarkdownRenderer(chromaTheme, lineNumbers, extConfig, unsafeHTML, nil)
+}
+
+// newMarkdownRenderer creates a goldmark instance. Without raw HTML, authored
+// attributes follow policy (nil selects the default author attribute policy).
+func newMarkdownRenderer(chromaTheme string, lineNumbers bool, extConfig MarkdownExtensionConfig, unsafeHTML bool, policy *authorAttributePolicy) goldmark.Markdown {
+	registerFeatureFenceLexers()
 	// Use CSS classes instead of inline styles for syntax highlighting.
 	// This enables theme customization via external CSS files.
 	formatOptions := []chromahtml.Option{
@@ -236,7 +242,14 @@ func createMarkdownRenderer(chromaTheme string, lineNumbers bool, extConfig Mark
 	if unsafeHTML {
 		options = append(options, goldmark.WithRendererOptions(html.WithUnsafe()))
 	}
-	return goldmark.New(options...)
+	md := goldmark.New(options...)
+	if !unsafeHTML {
+		if policy == nil {
+			policy = &authorAttributePolicy{}
+		}
+		enableAuthorAttributePolicy(md, policy)
+	}
+	return md
 }
 
 // Name returns the unique name of the plugin.

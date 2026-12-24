@@ -95,6 +95,8 @@ func newRenderCommand() *cobra.Command {
 	cmd.Flags().StringVar(&options.MermaidMode, "mermaid-mode", "", "Mermaid rendering: go (default, native SVG) or client (browser)")
 	cmd.Flags().StringVar(&options.KubernetesLabs, "kubernetes-labs", "off", "Kubernetes labs: off (default), static, or experimental interactive")
 	cmd.Flags().BoolVar(&options.SafeAttrs, "safe-attrs", false, "Limit authored attributes to id, class, role, title, aria-* and data-*, and link/image URLs to safe schemes (untrusted authors)")
+	cmd.Flags().StringSliceVar(&options.SafeDataAttrs, "safe-data-attrs", nil, "Comma-separated extra data-* attribute names authors may write when raw HTML is off (component data attributes are always allowed)")
+	cmd.Flags().StringVar(&options.SafeIDPrefix, "safe-id-prefix", "", "With --safe-attrs, prefix authored and heading IDs (for example user-content-) so they cannot clobber page IDs")
 	cmd.Flags().StringSliceVar(&options.VideoHosts, "video-hosts", nil, "Comma-separated hosts whose video URLs may play (host, host:port, .example.com for subdomains, 'self' for relative URLs); other videos become links. Empty allows none")
 	return cmd
 }
@@ -107,6 +109,8 @@ func stdioHasConflictingFlags(cmd *cobra.Command, appearance, capabilities, json
 		cmd.Flags().Changed("mermaid-mode") ||
 		cmd.Flags().Changed("kubernetes-labs") ||
 		cmd.Flags().Changed("safe-attrs") ||
+		cmd.Flags().Changed("safe-data-attrs") ||
+		cmd.Flags().Changed("safe-id-prefix") ||
 		cmd.Flags().Changed("video-hosts")
 }
 

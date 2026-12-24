@@ -265,6 +265,7 @@ When one person's Markdown is shown to other people (team notes, reports,
 feedback), turn on two options:
 
 - `safe_attrs=True` keeps only safe attributes from `{...}` attribute blocks.
+  Add `safe_id_prefix="user-content-"` so author IDs cannot replace yours.
 - `video_hosts=[...]` plays videos only from the hosts you trust.
 
 ```python
@@ -294,13 +295,15 @@ async def show_note(note_id: int, request: Request):
         note.markdown,
         inline_assets=True,
         safe_attrs=True,
+        safe_id_prefix="user-content-",
         video_hosts=VIDEO_HOSTS,
     )
     return HTMLResponse(result.document(title=note.title))
 ```
 
 The same options work with `render()` and `render_async()`, and on the command
-line as `--safe-attrs` and `--video-hosts videos.example.com,.cdn.example.org`.
+line as `--safe-attrs`, `--safe-id-prefix user-content-` and
+`--video-hosts videos.example.com,.cdn.example.org`.
 
 ### What `safe_attrs=True` keeps
 
@@ -313,7 +316,7 @@ and table cells keep only these attributes. Everything else is removed.
 | `class` | each class is a plain token; other classes are removed |
 | `role`, `title` | always (the value is escaped) |
 | `aria-*` | the name is lowercase words joined by `-` |
-| `data-*` | the name is lowercase words joined by `-`, and does not start with `data-markata-` |
+| `data-*` | the name is a [component data attribute](#data-attributes-in-standalone-renders), or you listed it in `safe_data_attrs` |
 
 For example, this note:
 
@@ -344,11 +347,60 @@ attributes such as `label` or `variant` on `wa-*` containers.
 
 `safe_attrs=True` together with `unsafe=True` raises `ValueError`.
 
-!!! warning "Your own scripts still see `data-*` and `id`"
-    Authors can still write any `data-*` attribute (except `data-markata-*`)
-    and any plain `id`. If your page's JavaScript acts on `data-*` attributes
-    or element IDs, attach those handlers to your own markup only, not to the
-    rendered note. Otherwise an author can trigger your handlers.
+### Data attributes in standalone renders
+
+Many front-end libraries run code from HTML attributes: htmx reads
+`data-hx-*` (`data-hx-on-click` runs script, and `data-hx-post` with
+`data-hx-trigger="load"` sends a signed-in request as soon as the note
+shows), Knockout reads `data-bind`, Angular reads `data-ng-*`, and Rails reads
+`data-method`. So standalone renders keep only the `data-*` attributes that
+Markata components read, with or without `safe_attrs`:
+
+`data-align`, `data-caption`, `data-columns`, `data-direction`,
+`data-duration-ms`, `data-exit-code`, `data-gap`, `data-highlight`,
+`data-hover-description`, `data-hover-title`, `data-id`, `data-label`,
+`data-mark`, `data-max`, `data-road`, `data-road-current`,
+`data-road-progress`, `data-road-progress-mode`, `data-road-spacing`,
+`data-show`, `data-size`, `data-style`, `data-title`, `data-tone`,
+`data-value`, `data-values`.
+
+If your theme reads other step data from `md-scrolly`, or your CSS styles
+another `data-*` name, list it:
+
+```python
+result = render(note, safe_attrs=True, safe_data_attrs=["data-step-color"])
+```
+
+Never list a library's own attributes, such as `data-hx-get` or `data-bind`.
+Names must be lowercase `data-*` names and cannot start with `data-markata-`.
+
+### Keep author IDs apart from page IDs
+
+A note can set an ID, and a heading gets an ID from its text. Without a
+prefix, `## Chart 1 {#chartjs-1}` takes the ID of Markata's first chart, and
+an ID such as `config` can hide a global variable that your page's script
+reads. Add a prefix to every ID the author controls:
+
+```python
+result = render(note, safe_attrs=True, safe_id_prefix="user-content-")
+```
+
+`# Intro` then renders as `<h1 id="user-content-intro">`, and links in the
+note such as `[back](#intro)` follow it. Links to IDs that the note does not
+define, such as `#comments` on your page, do not change.
+
+!!! warning "Rendered notes still share your page"
+    These options stop authors from running script or sending requests through
+    attributes, but a note still lives inside your page:
+
+    - Your page's JavaScript must not act on attributes or IDs inside a
+      rendered note. Attach handlers to your own markup only, and do not add a
+      library's attributes to `safe_data_attrs`.
+    - Authors can use any class. If your page loads utility CSS, such as
+      Tailwind's `fixed inset-0 z-50`, an author can cover the page with
+      their note. Scope that CSS to your own markup, or remove classes you do
+      not want before you insert the note.
+    - Use `safe_id_prefix` so author IDs cannot replace yours.
 
 ### Choose the video hosts
 

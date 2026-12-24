@@ -30,6 +30,9 @@ type Options struct {
 	MermaidMode    string `json:"mermaid_mode,omitempty"`
 	KubernetesLabs string `json:"kubernetes_labs,omitempty"`
 	SafeAttrs      bool   `json:"safe_attrs,omitempty"`
+	SafeIDPrefix   string `json:"safe_id_prefix,omitempty"`
+	// SafeDataAttrs extends the data-* names authors may write.
+	SafeDataAttrs []string `json:"safe_data_attrs,omitempty"`
 	// VideoHosts restricts video hosts when present; [] allows none.
 	VideoHosts []string `json:"video_hosts,omitempty"`
 }
@@ -40,6 +43,7 @@ func (o Options) standaloneOptions(base plugins.StandaloneOptions) plugins.Stand
 		Config: base.Config, Unsafe: o.Unsafe, InlineAssets: o.InlineAssets,
 		AssetBase: o.AssetBase, MermaidMode: o.MermaidMode,
 		KubernetesLabs: o.KubernetesLabs, SafeAttrs: o.SafeAttrs, VideoHosts: o.VideoHosts,
+		SafeDataAttrs: o.SafeDataAttrs, SafeIDPrefix: o.SafeIDPrefix,
 	}
 }
 
@@ -50,7 +54,8 @@ func (o Options) key() string {
 	if o.VideoHosts != nil {
 		hosts = strings.Join(o.VideoHosts, "\x00") + "\x00"
 	}
-	return fmt.Sprintf("%t\x00%t\x00%q\x00%q\x00%q\x00%t\x00%q", o.Unsafe, o.InlineAssets, o.AssetBase, o.MermaidMode, o.KubernetesLabs, o.SafeAttrs, hosts)
+	return fmt.Sprintf("%t\x00%t\x00%q\x00%q\x00%q\x00%t\x00%q\x00%q\x00%q", o.Unsafe, o.InlineAssets, o.AssetBase,
+		o.MermaidMode, o.KubernetesLabs, o.SafeAttrs, hosts, strings.Join(o.SafeDataAttrs, ","), o.SafeIDPrefix)
 }
 
 // Request is the v1 request envelope shared by future protocol adapters.

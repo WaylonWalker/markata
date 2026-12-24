@@ -1,6 +1,9 @@
 package plugins
 
 import (
+	"errors"
+	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 	"unicode"
@@ -12,37 +15,65 @@ import (
 	"github.com/yuin/goldmark/util"
 )
 
-// Safe attribute mode limits every attribute an author can write with Markdown
-// attribute syntax ({#id .class key=value} on headings, paragraphs, links,
-// images, list items, table cells and ::: containers) to a fixed allowlist, and
-// limits link and image destinations to a fixed set of URL schemes. It is an
-// opt-in for hosts that render Markdown written by other people; see
+// Author attribute policy. Without raw HTML, an attribute block must not add
+// what raw HTML would have provided, including attributes that a host page's
+// own framework acts on (htmx data-hx-*, Alpine x-*, Knockout data-bind,
+// Angular data-ng-*). So every authored data-* name must be one that Markata
+// components read, or one the host lists. Safe attribute mode, an opt-in for
+// hosts that render Markdown written by other people, also limits every other
+// authored attribute and link and image URLs; see
 // spec/spec/PYTHON_RENDERER.md#safe-attribute-mode.
 
-// safeAttributesPriority runs the transformer after every other AST
+// authorAttributesPriority runs the transformer after every other AST
 // transformer (goldmark runs lower priority values first), so it sees the
 // attributes that attribute syntax, heading IDs and component transformers set.
-const safeAttributesPriority = 1_000_000
+const authorAttributesPriority = 1_000_000
 
 // safeAttributeReservedDataPrefix names data attributes that Markata's own
 // runtime scripts treat as renderer output (model viewers, labs, UI chrome).
-// Authors cannot forge them in safe attribute mode.
+// Authors cannot forge them, and hosts cannot allow them.
 const safeAttributeReservedDataPrefix = "data-markata-"
 
 // Attribute names allowed with any value in safe attribute mode.
 const (
 	htmlAttrRole  = "role"
 	htmlAttrTitle = "title"
+	htmlAttrID    = "id"
 )
 
 // maxSafeAttributeToken bounds one id or class token. It is generous because
 // automatic heading IDs repeat the whole heading text.
 const maxSafeAttributeToken = 1024
 
+// componentDataAttributes are the data-* names that Markata components,
+// bundled styles and bundled scripts read from authored Markdown: grids and
+// stats (columns, gap, size, align, tone, direction), gauges, sparklines and
+// terminals (label, value, max, values, exit-code, duration-ms), md-tabs
+// (style), md-scrolly steps (highlight, show, mark, caption), roads and their
+// hover cards, and persistent checklists (id). Keep this list in sync with
+// spec/spec/PYTHON_RENDERER.md#safe-attribute-mode.
+var componentDataAttributes = attributeNameSet("data-align data-caption data-columns data-direction " +
+	"data-duration-ms data-exit-code data-gap data-highlight data-hover-description data-hover-title " +
+	"data-id data-label data-mark data-max data-road data-road-current data-road-progress " +
+	"data-road-progress-mode data-road-spacing data-show data-size data-style data-title data-tone " +
+	"data-value data-values")
+
+// containerComponentAttributes are documented component settings that
+// containers keep without safe attribute mode (Web Awesome components read
+// them). None is an event handler, URL, style or framework directive.
+var containerComponentAttributes = attributeNameSet("caption content label navigation pagination " +
+	"position summary text value variant")
+
+// ariaIDRefAttributes hold element IDs, rewritten with the author ID prefix.
+var ariaIDRefAttributes = attributeNameSet("aria-activedescendant aria-controls aria-describedby " +
+	"aria-details aria-errormessage aria-flowto aria-labelledby aria-owns")
+
 var (
 	// safeDataAttributeName matches data-* and aria-* names that are valid,
 	// lowercase, and not namespaced.
 	safeDataAttributeName = regexp.MustCompile(`^(?:data|aria)-[a-z0-9]+(?:[-_][a-z0-9]+)*$`)
+	// safeIDPrefixPattern matches an author ID prefix.
+	safeIDPrefixPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
 	// safeURLScheme matches the scheme of a browser-normalized URL.
 	safeURLScheme = regexp.MustCompile(`^([a-z][a-z0-9+.-]*):`)
 	// safeDataImageURL matches the inline raster images an <img> may show.
@@ -56,29 +87,98 @@ var safeLinkSchemes = map[string]bool{schemeHTTP: true, schemeHTTPS: true, "mail
 // safeImageSchemes are the URL schemes an image may use in safe attribute mode.
 var safeImageSchemes = map[string]bool{schemeHTTP: true, schemeHTTPS: true}
 
-// enableSafeAttributes adds the safe attribute transformer to md. Call it
-// before the first Parse: goldmark builds its transformer list lazily.
-func enableSafeAttributes(md goldmark.Markdown) {
+// authorAttributePolicy decides which authored attributes a render without
+// raw HTML writes. The zero value is the default policy.
+type authorAttributePolicy struct {
+	// safe selects safe attribute mode.
+	safe bool
+	// data lists host-allowed data-* names in addition to the components'.
+	data map[string]bool
+	// idPrefix is added to every authored or heading ID in safe mode.
+	idPrefix string
+}
+
+// newAuthorAttributePolicy validates host options for a render without raw
+// HTML. extraData names must be valid lowercase data-* names outside the
+// reserved data-markata-* prefix. idPrefix needs safe mode.
+func newAuthorAttributePolicy(safe bool, extraData []string, idPrefix string) (*authorAttributePolicy, error) {
+	policy := &authorAttributePolicy{safe: safe, data: map[string]bool{}}
+	for _, name := range extraData {
+		if !strings.HasPrefix(name, "data-") || !safeDataAttributeName.MatchString(name) || strings.HasPrefix(name, safeAttributeReservedDataPrefix) {
+			return nil, fmt.Errorf("invalid safe data attribute %q: want a lowercase data-* name outside data-markata-*", name)
+		}
+		policy.data[name] = true
+	}
+	if idPrefix != "" {
+		if !safe {
+			return nil, errors.New("safe_id_prefix needs safe_attrs")
+		}
+		if !safeIDPrefixPattern.MatchString(idPrefix) {
+			return nil, fmt.Errorf("invalid safe_id_prefix %q: want a letter, then up to 63 letters, digits, _ or -", idPrefix)
+		}
+		policy.idPrefix = idPrefix
+	}
+	return policy, nil
+}
+
+// enableAuthorAttributePolicy adds the author attribute transformer to md.
+// Call it before the first Parse: goldmark builds its transformer list lazily.
+func enableAuthorAttributePolicy(md goldmark.Markdown, policy *authorAttributePolicy) {
 	md.Parser().AddOptions(parser.WithASTTransformers(
-		util.Prioritized(&safeAttributeTransformer{}, safeAttributesPriority),
+		util.Prioritized(&authorAttributeTransformer{policy: policy}, authorAttributesPriority),
 	))
 }
 
-// safeAttributeAllowed reports whether an authored attribute may be written in
-// safe attribute mode. Names are compared in lowercase. Only id, class, role,
-// title, aria-* and data-* are allowed; data-markata-* is reserved. id and
-// class values must be lists of plain tokens (see safeAttributeToken).
-func safeAttributeAllowed(name, value string) bool {
-	switch strings.ToLower(name) {
-	case "id":
+// enableSafeAttributes adds safe attribute mode with no host extensions.
+func enableSafeAttributes(md goldmark.Markdown) {
+	enableAuthorAttributePolicy(md, &authorAttributePolicy{safe: true})
+}
+
+// dataAllowed reports whether an authored data-* name may be written.
+func (p *authorAttributePolicy) dataAllowed(lower string) bool {
+	if strings.HasPrefix(lower, safeAttributeReservedDataPrefix) {
+		return false
+	}
+	return componentDataAttributes[lower] || (p != nil && p.data[lower])
+}
+
+// allowed reports whether an authored attribute may be written in safe
+// attribute mode. Names are compared in lowercase. Only id, class, role,
+// title, aria-* and allowlisted data-* are allowed. id and class values must
+// be lists of plain tokens (see safeAttributeToken).
+func (p *authorAttributePolicy) allowed(name, value string) bool {
+	lower := strings.ToLower(name)
+	switch lower {
+	case htmlAttrID:
 		return safeAttributeToken(value)
 	case htmlAttrClass:
 		return safeClassValue(value) != ""
 	case htmlAttrRole, htmlAttrTitle:
 		return true
 	}
+	if !safeDataAttributeName.MatchString(lower) {
+		return false
+	}
+	return strings.HasPrefix(lower, "aria-") || p.dataAllowed(lower)
+}
+
+// containerAllowed reports whether an extra container attribute is written.
+// IDs and classes come from the container's own fields. Without safe mode,
+// documented component settings are also kept.
+func (p *authorAttributePolicy) containerAllowed(name, value string) bool {
 	lower := strings.ToLower(name)
-	return safeDataAttributeName.MatchString(lower) && !strings.HasPrefix(lower, safeAttributeReservedDataPrefix)
+	if lower == htmlAttrID || lower == htmlAttrClass {
+		return false
+	}
+	if p.allowed(name, value) {
+		return true
+	}
+	return !p.safe && containerComponentAttributes[lower]
+}
+
+// safeAttributeAllowed applies safe attribute mode with no host extensions.
+func safeAttributeAllowed(name, value string) bool {
+	return (&authorAttributePolicy{safe: true}).allowed(name, value)
 }
 
 // safeAttributeToken reports whether value is one id or class token: 1 to 1024
@@ -131,13 +231,21 @@ func safeAttributeURL(raw string, image bool) bool {
 	return safeLinkSchemes[match[1]]
 }
 
-// safeAttributeTransformer applies safe attribute mode to a parsed document.
-type safeAttributeTransformer struct{}
+// authorAttributeTransformer applies an authorAttributePolicy to a parsed
+// document. The default policy removes data-* names outside the allowlist from
+// goldmark nodes (goldmark's own filters already drop other unknown names) and
+// marks containers so the renderer writes only allowed attributes. Safe mode
+// also filters every other attribute, checks URLs and can prefix IDs.
+type authorAttributeTransformer struct {
+	policy *authorAttributePolicy
+}
 
 // Transform implements parser.ASTTransformer.
-func (t *safeAttributeTransformer) Transform(doc *ast.Document, reader text.Reader, _ parser.Context) {
+func (t *authorAttributeTransformer) Transform(doc *ast.Document, reader text.Reader, _ parser.Context) {
 	source := reader.Source()
+	policy := t.policy
 	var unsafeAutoLinks []*ast.AutoLink
+	ids := map[string]string{}
 	//nolint:errcheck // the walker never returns an error
 	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
@@ -149,21 +257,21 @@ func (t *safeAttributeTransformer) Transform(doc *ast.Document, reader text.Read
 			// linenos); they are never written as HTML attributes.
 			return ast.WalkContinue, nil
 		case *Container:
-			sanitizeSafeContainer(node)
+			policy.markContainer(node, ids)
 		case *ast.Link:
-			if !safeAttributeURL(string(node.Destination), false) {
+			if policy.safe && !safeAttributeURL(string(node.Destination), false) {
 				node.Destination = nil
 			}
 		case *ast.Image:
-			if !safeAttributeURL(string(node.Destination), true) {
+			if policy.safe && !safeAttributeURL(string(node.Destination), true) {
 				node.Destination = nil
 			}
 		case *ast.AutoLink:
-			if node.AutoLinkType != ast.AutoLinkEmail && !safeAttributeURL(string(node.URL(source)), false) {
+			if policy.safe && node.AutoLinkType != ast.AutoLinkEmail && !safeAttributeURL(string(node.URL(source)), false) {
 				unsafeAutoLinks = append(unsafeAutoLinks, node)
 			}
 		}
-		sanitizeSafeNodeAttributes(n)
+		policy.filterNodeAttributes(n, ids)
 		return ast.WalkContinue, nil
 	})
 	// An autolink with a disallowed scheme becomes its escaped label text.
@@ -174,10 +282,14 @@ func (t *safeAttributeTransformer) Transform(doc *ast.Document, reader text.Read
 			parent.ReplaceChild(parent, link, label)
 		}
 	}
+	if policy.idPrefix != "" && len(ids) > 0 {
+		rewriteAuthorIDReferences(doc, ids)
+	}
 }
 
-// sanitizeSafeNodeAttributes keeps only allowed AST attributes on n.
-func sanitizeSafeNodeAttributes(n ast.Node) {
+// filterNodeAttributes keeps only allowed AST attributes on n. IDs it keeps
+// are prefixed in safe mode and recorded in ids (original to written).
+func (p *authorAttributePolicy) filterNodeAttributes(n ast.Node, ids map[string]string) {
 	attrs := n.Attributes()
 	if len(attrs) == 0 {
 		return
@@ -185,20 +297,31 @@ func sanitizeSafeNodeAttributes(n ast.Node) {
 	kept := make([]ast.Attribute, 0, len(attrs))
 	for _, attr := range attrs {
 		name := string(attr.Name)
+		lower := strings.ToLower(name)
+		if !p.safe {
+			// Goldmark's renderers already drop unknown names except data-*.
+			if !strings.HasPrefix(lower, "data-") || p.dataAllowed(lower) {
+				kept = append(kept, attr)
+			}
+			continue
+		}
 		switch value := attr.Value.(type) {
 		case []byte, string:
 			textValue := normalizeAttributeValue(value)
-			if strings.EqualFold(name, htmlAttrClass) {
+			if lower == htmlAttrClass {
 				textValue = safeClassValue(textValue)
 			}
-			if safeAttributeAllowed(name, textValue) {
-				kept = append(kept, ast.Attribute{Name: []byte(strings.ToLower(name)), Value: []byte(textValue)})
+			if !p.allowed(name, textValue) {
+				continue
 			}
+			if lower == htmlAttrID {
+				textValue = p.prefixID(textValue, ids)
+			}
+			kept = append(kept, ast.Attribute{Name: []byte(lower), Value: []byte(textValue)})
 		default:
 			// Numbers, booleans and lists render as empty values; only
 			// allowed names keep them, and id and class must be text.
-			lower := strings.ToLower(name)
-			if lower != "id" && lower != htmlAttrClass && safeAttributeAllowed(name, "") {
+			if lower != htmlAttrID && lower != htmlAttrClass && p.allowed(name, "") {
 				kept = append(kept, ast.Attribute{Name: []byte(lower), Value: value})
 			}
 		}
@@ -209,12 +332,28 @@ func sanitizeSafeNodeAttributes(n ast.Node) {
 	}
 }
 
-// sanitizeSafeContainer validates a container's ID and classes and marks it
-// so the renderer writes only allowed extra attributes. Components read their
-// own settings (tab labels, gauge values) from ExtraAttrs before that filter.
-func sanitizeSafeContainer(container *Container) {
-	container.safeAttrs = true
-	if !safeAttributeToken(container.ContainerID) {
+// prefixID returns id with the author ID prefix and records it.
+func (p *authorAttributePolicy) prefixID(id string, ids map[string]string) string {
+	if p.idPrefix == "" {
+		return id
+	}
+	prefixed := p.idPrefix + id
+	ids[id] = prefixed
+	return prefixed
+}
+
+// markContainer attaches the policy to a container. In safe mode it also
+// validates and prefixes the ID and drops invalid classes. Components read
+// their own settings (tab labels, gauge values) from ExtraAttrs before the
+// renderer's attribute filter.
+func (p *authorAttributePolicy) markContainer(container *Container, ids map[string]string) {
+	container.attrPolicy = p
+	if !p.safe {
+		return
+	}
+	if safeAttributeToken(container.ContainerID) {
+		container.ContainerID = p.prefixID(container.ContainerID, ids)
+	} else {
 		container.ContainerID = ""
 	}
 	kept := container.Classes[:0]
@@ -224,4 +363,49 @@ func sanitizeSafeContainer(container *Container) {
 		}
 	}
 	container.Classes = kept
+}
+
+// rewriteAuthorIDReferences points in-document links ("#id") and ARIA ID
+// references at prefixed IDs. References to IDs the document does not define
+// (for example the host page's #comments) stay as written.
+func rewriteAuthorIDReferences(doc *ast.Document, ids map[string]string) {
+	refs := func(value string) string {
+		fields := strings.Fields(value)
+		for i, field := range fields {
+			if prefixed, ok := ids[field]; ok {
+				fields[i] = prefixed
+			}
+		}
+		return strings.Join(fields, " ")
+	}
+	//nolint:errcheck // the walker never returns an error
+	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		switch node := n.(type) {
+		case *ast.Link:
+			if fragment, ok := strings.CutPrefix(string(node.Destination), "#"); ok {
+				if prefixed, found := ids[fragment]; found {
+					node.Destination = []byte("#" + prefixed)
+				} else if unescaped, err := url.PathUnescape(fragment); err == nil {
+					if prefixed, found := ids[unescaped]; found {
+						node.Destination = []byte("#" + prefixed)
+					}
+				}
+			}
+		case *Container:
+			for key, value := range node.ExtraAttrs {
+				if ariaIDRefAttributes[strings.ToLower(key)] {
+					node.ExtraAttrs[key] = refs(value)
+				}
+			}
+		}
+		for _, attr := range n.Attributes() {
+			if value, ok := attr.Value.([]byte); ok && ariaIDRefAttributes[string(attr.Name)] {
+				n.SetAttribute(attr.Name, []byte(refs(string(value))))
+			}
+		}
+		return ast.WalkContinue, nil
+	})
 }

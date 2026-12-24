@@ -263,8 +263,10 @@ func TestSafeAttrsAndVideoHosts_OptionsAndCache(t *testing.T) {
 	responses := serveRequests(t, `{"id":"both","op":"render","source":"x","options":{"safe_attrs":true,"unsafe":true}}
 {"id":"host","op":"render","source":"x","options":{"video_hosts":["https://videos.example.com/"]}}
 {"id":"type","op":"render","source":"x","options":{"video_hosts":"videos.example.com"}}
+{"id":"data","op":"render","source":"x","options":{"safe_data_attrs":["data-markata-x"]}}
+{"id":"prefix","op":"render","source":"x","options":{"safe_id_prefix":"u-"}}
 `)
-	for i, code := range []string{"render_failed", "render_failed", "invalid_json"} {
+	for i, code := range []string{"render_failed", "render_failed", "invalid_json", "render_failed", "render_failed"} {
 		if responses[i].Error == nil || responses[i].Error.Code != code {
 			t.Fatalf("response %d: expected %s, got %+v", i, code, responses[i])
 		}
@@ -278,4 +280,26 @@ func mustJSON(t *testing.T, value any) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+func TestSafeDataAttrsAndIDPrefix_Options(t *testing.T) {
+	source := "# Intro\n\n::: md-box {data-step-color=\"red\" data-hx-get=\"/x\"}\nx\n:::\n"
+	state := &session{}
+	line := `{"id":"1","op":"render","source":` + mustJSON(t, source) + `,"options":{"safe_attrs":true,"safe_data_attrs":["data-step-color"],"safe_id_prefix":"user-content-"}}`
+	req, err := DecodeRequest([]byte(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := state.handle(req)
+	if !got.OK || !reflect.DeepEqual(got, Handle(req)) {
+		t.Fatalf("unexpected response %+v", got)
+	}
+	html := got.Result.HTML
+	if !strings.Contains(html, `<h1 id="user-content-intro">`) || !strings.Contains(html, `data-step-color="red"`) || strings.Contains(html, "data-hx-get") {
+		t.Fatalf("options not applied:\n%s", html)
+	}
+	plain := state.handle(Request{ID: "2", Op: "render", Source: source, Options: Options{SafeAttrs: true}})
+	if strings.Contains(plain.Result.HTML, "data-step-color") || len(state.renderers) != 2 {
+		t.Fatalf("options leaked between cached renderers (%d):\n%s", len(state.renderers), plain.Result.HTML)
+	}
 }

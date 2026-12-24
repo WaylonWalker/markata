@@ -39,13 +39,17 @@ class RenderingTest(unittest.TestCase):
              ["--video-hosts=videos.example.com,.cdn.example.org,'self'"]),
             ({'safe_attrs': True, 'video_hosts': iter(['a.example'])},
              ['--safe-attrs', '--video-hosts=a.example']),
+            ({'safe_data_attrs': ['data-step-color', 'data-note']},
+             ['--safe-data-attrs=data-step-color,data-note']),
+            ({'safe_attrs': True, 'safe_id_prefix': 'user-content-'},
+             ['--safe-attrs', '--safe-id-prefix=user-content-']),
         ]
         for kwargs, expected in cases:
             with patch.object(rendering, '_command', return_value=['renderer']):
                 with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, json.dumps(PAYLOAD).encode(), b'')) as run:
                     rendering.render('x', **kwargs)
             args = run.call_args.args[0]
-            self.assertEqual([a for a in args if a.startswith(('--safe-attrs', '--video-hosts'))], expected, kwargs)
+            self.assertEqual([a for a in args if a.startswith(('--safe-', '--video-hosts'))], expected, kwargs)
 
     def test_safety_options_validated(self):
         invalid = [
@@ -55,10 +59,10 @@ class RenderingTest(unittest.TestCase):
             ({'video_hosts': 'videos.example.com'}, TypeError, 'not a string'),
             ({'video_hosts': b'videos.example.com'}, TypeError, 'not a string'),
             ({'video_hosts': [1]}, TypeError, 'entries must be strings'),
-            ({'video_hosts': ['']}, ValueError, 'invalid video host'),
-            ({'video_hosts': ['a.example,b.example']}, ValueError, 'invalid video host'),
-            ({'video_hosts': ['"a.example"']}, ValueError, 'invalid video host'),
-            ({'video_hosts': ['a.example\n--unsafe']}, ValueError, 'invalid video host'),
+            ({'video_hosts': ['']}, ValueError, 'invalid video_hosts entry'),
+            ({'video_hosts': ['a.example,b.example']}, ValueError, 'invalid video_hosts entry'),
+            ({'video_hosts': ['"a.example"']}, ValueError, 'invalid video_hosts entry'),
+            ({'video_hosts': ['a.example\n--unsafe']}, ValueError, 'invalid video_hosts entry'),
         ]
         with patch.object(rendering, '_command', return_value=['renderer']):
             with patch.object(subprocess, 'run') as run:

@@ -28,7 +28,11 @@ ATTACKS = [
     '!!! note "<img src=x onerror=pwn()>"\n    body',
     ':::: md-tabs\n::: md-tab {label="<img src=x onerror=pwn()>"}\nx\n:::\n::::',
     '::: md-card {data-markata-model="" data-model-format="stl" data-model-url="https://example.com/pwn.stl"}\nx\n:::',
+    '::: md-card {data-hx-on-click="pwn()" data-hx-post="/pwn" data-hx-trigger="load" hx-get="/pwn" x-init="pwn()" :class="pwn"}\nx\n:::',
+    '::: md-card {data-bind="click: pwn" data-ng-init="pwn()" data-method="delete" popover="auto" is="pwn-el"}\nx\n:::',
 ]
+
+FRAMEWORK = ("hx-", "x-", "ng-", "bind", "method", ":", "@")
 
 ALLOWED_TEXT = ("id", "class", "role", "title", "alt", "aria-label")
 URL_ATTRS = {"href", "src", "action", "formaction", "srcset", "poster", "xlink:href", "data", "ping"}
@@ -59,6 +63,8 @@ class SafeAttrsTest(unittest.TestCase):
                 value = (value or "").lower()
                 self.assertFalse(name.startswith("on"), (source, html))
                 self.assertNotIn("pwn", name, (source, html))
+                self.assertFalse(name.removeprefix("data-").startswith(FRAMEWORK), (source, html))
+                self.assertNotIn(name, {"is", "popover"}, (source, html))
                 if name in URL_ATTRS:
                     compact = "".join(value.split())
                     self.assertFalse(compact.startswith(("javascript:", "vbscript:", "data:text")), (source, html))
@@ -82,6 +88,21 @@ class SafeAttrsTest(unittest.TestCase):
         self.assertIn(">One</button>", html)
         self.assertNotIn("color:red", html)
         self.assertEqual(html, render(source.replace(' style="color:red"', '')).html)
+
+    def test_default_mode_drops_framework_data_and_hosts_can_extend(self):
+        source = '::: md-card {data-hx-post="/x" hx-on-click="x" data-tone="info" data-step-color="red"}\nx\n:::'
+        self.assertIn('<div class="md-card" data-tone="info">', render(source).html)
+        extended = render(source, safe_attrs=True, safe_data_attrs=["data-step-color"]).html
+        self.assertIn('<div class="md-card" data-step-color="red" data-tone="info">', extended)
+
+    def test_safe_id_prefix(self):
+        source = "# Intro {#chartjs-1}\n\n[back](#chartjs-1) [host](#comments)\n\n```chartjs\n" \
+                 '{"type":"bar","data":{"labels":["a"],"datasets":[{"data":[1]}]}}\n```'
+        html = render(source, safe_attrs=True, safe_id_prefix="user-content-").html
+        self.assertIn('<h1 id="user-content-chartjs-1">', html)
+        self.assertIn('href="#user-content-chartjs-1"', html)
+        self.assertIn('href="#comments"', html)
+        self.assertEqual(html.count('id="chartjs-1"'), 1)
 
     def test_safe_attrs_rejects_unsafe(self):
         with self.assertRaisesRegex(ValueError, "safe_attrs cannot be combined"):

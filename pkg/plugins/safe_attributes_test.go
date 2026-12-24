@@ -43,6 +43,18 @@ var safeAttrURLNames = map[string]bool{
 	"background": true, "ping": true, "data": true, "cite": true, "codebase": true, "xlink:href": true,
 }
 
+// frameworkAttribute reports names that htmx, Alpine, Vue, Angular,
+// Knockout, Rails UJS, Turbo or Stimulus act on.
+func frameworkAttribute(name string) bool {
+	name = strings.TrimPrefix(name, "data-")
+	for _, prefix := range []string{"hx-", "x-", "v-", "ng-", "bind", "method", "remote", "turbo", "controller", "action", ":", "@"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return name == "is" || name == "popover"
+}
+
 // safeAttrTextNames may carry an authored marker as plain text.
 func safeAttrTextName(name string) bool {
 	switch name {
@@ -90,6 +102,9 @@ func assertNoActiveContent(t *testing.T, source, rendered string) {
 				}
 				continue
 			}
+			if frameworkAttribute(name) {
+				t.Errorf("source %q rendered framework directive %s=%q:\n%s", source, name, attr.Val, rendered)
+			}
 			if strings.Contains(value, "pwn") && !safeAttrTextName(name) {
 				t.Errorf("source %q let authored text reach %s=%q:\n%s", source, name, attr.Val, rendered)
 			}
@@ -128,6 +143,32 @@ func TestSafeAttributeAllowed(t *testing.T) {
 		{"data-columns", "3", true},
 		{"data-road-progress-mode", "scroll", true},
 		{"DATA-TONE", "info", true},
+		{"data-highlight", "a", true},
+		{"data-show", "a", true},
+		{"data-mark", "a", true},
+		{"data-caption", "a", true},
+		{"data-custom", "1", false},
+		{"data-hx-post", "/delete", false},
+		{"data-hx-on-click", "alert(1)", false},
+		{"data-hx-on:click", "alert(1)", false},
+		{"data-hx-trigger", "load", false},
+		{"data-bind", "click: x", false},
+		{"data-ng-click", "x", false},
+		{"data-ng-init", "x", false},
+		{"data-method", "delete", false},
+		{"data-remote", "true", false},
+		{"data-turbo-method", "delete", false},
+		{"data-x-init", "x", false},
+		{"data-action", "click->x#y", false},
+		{"data-controller", "x", false},
+		{"hx-post", "/x", false},
+		{"x-init", "x", false},
+		{"x-data", "{}", false},
+		{"@click", "x", false},
+		{":class", "x", false},
+		{"v-on:click", "x", false},
+		{"ng-click", "x", false},
+		{"is", "x-evil", false},
 		{"data_x", "1", false},
 		{"data-", "1", false},
 		{"data--x", "1", false},
@@ -312,6 +353,14 @@ var safeAttrsAdversarialSources = []string{
 	"::: md-terminal {data-label=\"<script>pwn</script>\" data-exit-code=\"1 onclick=pwn\"}\nx\n:::\n",
 	"```chartjs\n{\"title\":\"<img src=x onerror=pwn()>\",\"type\":\"bar\",\"data\":{\"labels\":[\"<script>pwn</script>\"],\"datasets\":[{\"label\":\"<b onclick=pwn>\",\"data\":[1]}]}}\n```\n",
 	"```python {title=\"<img src=x onerror=pwn()>\" onclick=pwn hl_style=pwn}\nprint(1)\n```\n",
+	// Host-page framework directives (htmx, Alpine, Knockout, Angular, Rails UJS, Stimulus).
+	"::: md-box {data-hx-on-click=\"pwn()\" data-hx-post=\"/pwn\" data-hx-trigger=\"load\"}\nx\n:::\n",
+	"::: md-box {hx-on-click=\"pwn()\" hx-get=\"/pwn\" x-init=\"pwn()\" x-on:click=\"pwn()\" :class=\"pwn\" v-on:click=\"pwn\" ng-click=\"pwn()\"}\nx\n:::\n",
+	"::: md-box {data-bind=\"click: pwn\" data-ng-init=\"pwn()\" data-method=\"delete\" data-remote=\"pwn\" data-controller=\"pwn\" data-action=\"click->pwn#x\"}\nx\n:::\n",
+	"::: md-box {popover=\"auto\" is=\"pwn-element\" slot=\"pwn\"}\nx\n:::\n",
+	"# Heading {data-hx-get=\"/pwn\" data-hx-trigger=\"load\" data-bind=\"pwn\" data-ng-init=\"pwn\"}\n",
+	"[x](/y){data-method=delete data-turbo-method=pwn}\n",
+	":::: md-scrolly\n::: md-step {data-hx-get=\"/pwn\" data-highlight=\"a\"}\nstep\n:::\n::::\n",
 	// Renderer-reserved hooks cannot be forged.
 	"::: md-box {data-markata-model=\"\" data-model-format=\"stl\" data-model-url=\"https://example.com/pwn.stl\"}\nx\n:::\n",
 }
@@ -347,12 +396,12 @@ func TestRenderStandalone_SafeAttrsKeepsAllowlist(t *testing.T) {
 		t.Fatalf("safe container tag\n got: %s\nwant: %s", tag, want)
 	}
 
-	html := renderSafeAttrsNoTypographerForTest(t, "# Title {#intro .lead data-step=\"2\" aria-hidden=\"true\" role=\"doc-subtitle\" title=\"T\" style=\"x\" tabindex=\"1\"}\n")
-	if !strings.Contains(html, `<h1 id="intro" class="lead" data-step="2" role="doc-subtitle" title="T">Title</h1>`) {
+	html := renderSafeAttrsNoTypographerForTest(t, "# Title {#intro .lead data-highlight=\"2\" data-step=\"9\" aria-hidden=\"true\" role=\"doc-subtitle\" title=\"T\" style=\"x\" tabindex=\"1\"}\n")
+	if !strings.Contains(html, `<h1 id="intro" class="lead" data-highlight="2" role="doc-subtitle" title="T">Title</h1>`) {
 		t.Fatalf("safe heading attributes wrong: %s", html)
 	}
-	html = renderSafeAttrsNoTypographerForTest(t, "![Alt](a.png){.wide data-zoom=\"1\" width=\"20\" loading=\"lazy\"} [x](/y){.ext data-k=\"v\" target=\"_blank\" rel=\"opener\"}\n")
-	for _, want := range []string{`<img src="a.png" alt="Alt" class="wide" data-zoom="1">`, `<a href="/y" class="ext" data-k="v">x</a>`} {
+	html = renderSafeAttrsNoTypographerForTest(t, "![Alt](a.png){.wide data-caption=\"1\" data-zoom=\"1\" width=\"20\" loading=\"lazy\"} [x](/y){.ext data-label=\"v\" data-k=\"v\" target=\"_blank\" rel=\"opener\"}\n")
+	for _, want := range []string{`<img src="a.png" alt="Alt" class="wide" data-caption="1">`, `<a href="/y" class="ext" data-label="v">x</a>`} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("safe inline attributes missing %s in %s", want, html)
 		}
@@ -463,6 +512,71 @@ func TestRenderStandalone_DefaultModeAdversarialElements(t *testing.T) {
 					t.Errorf("default mode rendered %s for %q:\n%s", attr.Key, source, result.HTML)
 				}
 			}
+		}
+	}
+}
+
+func TestRenderStandalone_DefaultModeDropsFrameworkData(t *testing.T) {
+	source := "# Heading {data-hx-get=\"/x\" data-hx-trigger=\"load\" data-bind=\"x\" data-ng-init=\"x\" data-method=\"delete\" data-highlight=\"a\"}\n\n" +
+		"::: md-box {data-hx-post=\"/x\" hx-on-click=\"x\" x-init=\"x\" popover=\"auto\" is=\"x-y\" data-tone=\"info\"}\nbody\n:::\n"
+	result, err := RenderStandalone(source, StandaloneOptions{MermaidMode: "client"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`<h1 data-highlight="a" id="heading">Heading</h1>`, `<div class="md-box" data-tone="info">`} {
+		if !strings.Contains(result.HTML, want) {
+			t.Fatalf("default mode output missing %s:\n%s", want, result.HTML)
+		}
+	}
+	// Site builds allow raw HTML and keep attributes as authored.
+	if html := renderMarkdownModeForTest(t, source, true); !strings.Contains(html, `data-hx-get="/x"`) || !strings.Contains(html, `hx-on-click="x"`) {
+		t.Fatalf("site build dropped authored attributes:\n%s", html)
+	}
+}
+
+func TestRenderStandalone_SafeDataAttrsExtendsAllowlist(t *testing.T) {
+	source := ":::: md-scrolly\n::: md-step {data-step-color=\"red\" data-theme-note=\"n\" data-highlight=\"a\" data-hx-get=\"/x\"}\nstep\n:::\n::::\n"
+	for _, safe := range []bool{false, true} {
+		result, err := RenderStandalone(source, StandaloneOptions{MermaidMode: "client", SafeAttrs: safe, SafeDataAttrs: []string{"data-step-color"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(result.HTML, `data-highlight="a" data-step-color="red"`) || strings.Contains(result.HTML, "data-theme-note") || strings.Contains(result.HTML, "data-hx-get") {
+			t.Fatalf("safe=%v: scrolly step data not limited to the allowlist:\n%s", safe, result.HTML)
+		}
+	}
+	for _, bad := range []string{"data-markata-model", "DATA-X", "hx-get", "data-", "data-x:y", "style", ""} {
+		if _, err := RenderStandalone("x", StandaloneOptions{SafeAttrs: true, SafeDataAttrs: []string{bad}}); err == nil || !strings.Contains(err.Error(), "invalid safe data attribute") {
+			t.Errorf("SafeDataAttrs %q error = %v", bad, err)
+		}
+	}
+}
+
+func TestRenderStandalone_SafeIDPrefix(t *testing.T) {
+	source := "# Intro\n\n## Chart {#chartjs-1}\n\n[to intro](#intro) [to chart](#chartjs-1) [host](#comments) [ext](https://example.com/#intro)\n\n" +
+		"::: md-box {#box aria-labelledby=\"intro other\"}\nbody\n:::\n\n" +
+		"```chartjs\n{\"type\":\"bar\",\"data\":{\"labels\":[\"a\"],\"datasets\":[{\"data\":[1]}]}}\n```\n"
+	result, err := RenderStandalone(source, StandaloneOptions{MermaidMode: "client", SafeAttrs: true, SafeIDPrefix: "user-content-"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`<h1 id="user-content-intro">Intro</h1>`, `<h2 id="user-content-chartjs-1">Chart</h2>`,
+		`<a href="#user-content-intro">to intro</a>`, `<a href="#user-content-chartjs-1">to chart</a>`,
+		`<a href="#comments">host</a>`, `<a href="https://example.com/#intro">ext</a>`,
+		`<div id="user-content-box" class="md-box" aria-labelledby="user-content-intro other">`,
+		`id="chartjs-1"`,
+	} {
+		if !strings.Contains(result.HTML, want) {
+			t.Errorf("prefixed output missing %s:\n%s", want, result.HTML)
+		}
+	}
+	if strings.Count(result.HTML, `id="chartjs-1"`) != 1 {
+		t.Fatalf("an authored ID collides with the chart canvas:\n%s", result.HTML)
+	}
+	for _, options := range []StandaloneOptions{{SafeIDPrefix: "user-content-"}, {SafeAttrs: true, SafeIDPrefix: "1bad"}, {SafeAttrs: true, SafeIDPrefix: "a\" onclick"}} {
+		if _, err := RenderStandalone("x", options); err == nil {
+			t.Errorf("SafeIDPrefix %q accepted with SafeAttrs=%v", options.SafeIDPrefix, options.SafeAttrs)
 		}
 	}
 }

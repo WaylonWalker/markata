@@ -2759,21 +2759,23 @@ sets the linked asset URL prefix (default `/markata-assets`). `--unsafe` permits
 raw authored HTML for trusted content. No site build or configuration is needed.
 See [Python and FastAPI rendering](/docs/guides/python-renderer/).
 
-For Markdown written by other people, add the two safety options:
+For Markdown written by other people, add the safety options:
 
 ```bash
-markata render --json --safe-attrs \
+markata render --json --safe-attrs --safe-id-prefix user-content- \
   --video-hosts "videos.example.com,.cdn.example.org,'self'" < note.md
 ```
 
 | Flag | Effect |
 |---|---|
-| `--safe-attrs` | Keeps only `id`, `class`, `role`, `title`, `aria-*` and `data-*` (not `data-markata-*`) from attribute blocks, and only `http`, `https`, `mailto`, `tel`, relative and safe `data:image` URLs in links and images. Cannot be combined with `--unsafe`. |
+| `--safe-attrs` | Keeps only `id`, `class`, `role`, `title`, `aria-*` and component `data-*` attributes from attribute blocks, and only `http`, `https`, `mailto`, `tel`, relative and safe `data:image` URLs in links and images. Cannot be combined with `--unsafe`. |
+| `--safe-data-attrs LIST` | Adds `data-*` names that authored attributes may use when raw HTML is off. Markata's component data attributes are always allowed; other `data-*` names are removed so authors cannot drive htmx, Knockout or Angular on your page. |
+| `--safe-id-prefix PREFIX` | With `--safe-attrs`, adds `PREFIX` to every authored and heading ID and to in-note links to them, for example `user-content-`. |
 | `--video-hosts LIST` | Plays video files only from these `https` hosts (`host`, `host:port`, `.example.com` for subdomains, `'self'` for relative URLs). Other videos become links. `--video-hosts=` plays none. |
 
 See [Render Markdown from many authors](/docs/guides/python-renderer/#render-markdown-from-many-authors)
-for the exact rules. With `--stdio`, pass `safe_attrs` and `video_hosts` as
-per-request options instead.
+for the exact rules. With `--stdio`, pass `safe_attrs`, `safe_data_attrs`,
+`safe_id_prefix` and `video_hosts` as per-request options instead.
 
 Use `markata-go render --kubernetes-labs off|static|interactive` (also available
 through `markata render`) to opt into experimental fixed Kubernetes labs.

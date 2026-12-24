@@ -1490,6 +1490,11 @@ A short paragraph
 | `{#id .class}` | ID and class | `id="id" class="class"` |
 | `{data-attr=value}` | Custom attribute | `data-attr="value"` |
 
+Site builds keep every custom attribute. Standalone renders (`markata render`,
+the Python renderer and the browser editor) keep only the `data-*` names that
+Markata components read; see
+[data attributes in standalone renders](python-renderer.md#data-attributes-in-standalone-renders).
+
 ### Common Use Cases
 
 **Image galleries:**

@@ -21,25 +21,37 @@ contract before building an integration. This command returns JSON without readi
 stdin. Its feature list does not describe the full site build or a workspace.
 For repeated independent renders in an integration, use `markata-go render --stdio`
 and send one JSON request per line. Provide a unique `id`, `op: "render"`, and
-`source`; set `unsafe`, `inline_assets`, `asset_base`, `safe_attrs`, and
-`video_hosts` inside per-request `options`. Read one JSON response per nonempty request line and stop with
+`source`; set `unsafe`, `inline_assets`, `asset_base`, `safe_attrs`,
+`safe_data_attrs`, `safe_id_prefix`, and `video_hosts` inside per-request
+`options`. Read one JSON response per nonempty request line and stop with
 `op: "shutdown"`. This transport does not load a site workspace.
 
 ## Markdown from many authors
 
+Standalone renders without raw HTML keep only the `data-*` names Markata
+components read (`data-columns`, `data-gap`, `data-tone`, `data-label`,
+`data-value`, `data-highlight`, `data-show`, `data-mark`, `data-caption`,
+road and gauge attributes) and only documented component settings on
+containers. Other attributes, such as `data-state`, `hx-*` or `data-bind`, are
+removed; site builds keep them. Applications add names with
+`safe_data_attrs=[...]` (`--safe-data-attrs`); never add a front-end library's
+attributes.
+
 When an app shows one person's Markdown to other people (team notes, reports,
-feedback), render with `safe_attrs=True` and `video_hosts=[...]`
-(`--safe-attrs` and `--video-hosts` on the CLI; `safe_attrs` and `video_hosts`
-stdio options; also on `RendererPool.render`). `safe_attrs` keeps only `id`,
-`class`, `role`, `title`, `aria-*` and `data-*` (not `data-markata-*`) from
-attribute blocks, and only `http`, `https`, `mailto`, `tel` and relative link
-URLs. Markata components render the same; `style`, image `width`/`height`,
-link `target` and `wa-*` attributes are removed, so do not use them in shared
-notes. `video_hosts` plays video files only from listed `https` hosts
-(`host`, `host:port`, `.example.com` for subdomains, `'self'` for relative
-URLs); other videos become `md-video-link` links, and `[]` plays none. Do not
-combine `safe_attrs` with `unsafe`. Neither option is a full sanitizer: the
-host page's own scripts must not act on `data-*` or IDs inside rendered notes.
+feedback), render with `safe_attrs=True`, `safe_id_prefix="user-content-"`
+and `video_hosts=[...]` (`--safe-attrs`, `--safe-id-prefix`, `--video-hosts`
+on the CLI; same names as stdio options and on `RendererPool.render`).
+`safe_attrs` keeps only `id`, `class`, `role`, `title`, `aria-*` and those
+`data-*` names from attribute blocks, and only `http`, `https`, `mailto`,
+`tel` and relative link URLs. Markata components render the same; `style`,
+image `width`/`height`, link `target` and `wa-*` attributes are removed, so do
+not use them in shared notes. `safe_id_prefix` prefixes author and heading IDs
+and in-note links to them. `video_hosts` plays video files only from listed
+`https` hosts (`host`, `host:port`, `.example.com` for subdomains, `'self'` for
+relative URLs); other videos become `md-video-link` links, and `[]` plays
+none. Do not combine `safe_attrs` with `unsafe`. Neither option is a full
+sanitizer: host scripts must not act on attributes inside rendered notes, and
+host utility CSS (for example Tailwind classes) still applies to author classes.
 See <https://markata.dev/docs/guides/python-renderer/#render-markdown-from-many-authors>.
 
 For application integrations, `markata.appearance()` provides the site's picker and

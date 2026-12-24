@@ -130,10 +130,13 @@ class RendererPool:
                      asset_base: str = "/markata-assets", unsafe: bool = False,
                      mermaid_mode: str = "go", kubernetes_labs: str = "off",
                      timeout: float = 30, safe_attrs: bool = False,
-                     video_hosts: Iterable[str] | None = None) -> RenderResult:
+                     video_hosts: Iterable[str] | None = None,
+                     safe_data_attrs: Iterable[str] | None = None,
+                     safe_id_prefix: str | None = None) -> RenderResult:
         """Render on a warm worker; cancellation/timeout replaces that worker.
 
-        safe_attrs and video_hosts match markata.render().
+        safe_attrs, video_hosts, safe_data_attrs and safe_id_prefix match
+        markata.render().
         """
         if not self._started or self._closed:
             raise RenderError("RendererPool must be started inside an async lifespan")
@@ -144,14 +147,10 @@ class RendererPool:
         if mermaid_mode not in ("client", "go"):
             raise ValueError("mermaid_mode must be client or go")
         _validate_kubernetes_labs(kubernetes_labs)
-        hosts = _validate_safety(unsafe, safe_attrs, video_hosts)
+        safety = _validate_safety(unsafe, safe_attrs, video_hosts, safe_data_attrs, safe_id_prefix)
         options = {"inline_assets": inline_assets, "asset_base": asset_base,
                    "unsafe": unsafe, "mermaid_mode": mermaid_mode,
-                   "kubernetes_labs": kubernetes_labs}
-        if safe_attrs:
-            options["safe_attrs"] = True
-        if hosts is not None:
-            options["video_hosts"] = hosts
+                   "kubernetes_labs": kubernetes_labs, **safety}
         if not isinstance(markdown, str):
             raise TypeError("markdown must be a string")
         if len(markdown.encode("utf-8")) > _MAX_SOURCE_BYTES:

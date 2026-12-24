@@ -37,6 +37,14 @@ type StandaloneOptions struct {
 	// title, aria-* and data-* (except data-markata-*), and link and image
 	// URLs to a scheme allowlist. It cannot be combined with Unsafe.
 	SafeAttrs bool
+	// SafeDataAttrs extends the data-* names that authored attributes may
+	// use without raw HTML (both default and SafeAttrs modes). Names must be
+	// lowercase data-* outside data-markata-*.
+	SafeDataAttrs []string
+	// SafeIDPrefix, with SafeAttrs, is added to every authored and heading
+	// ID, and to in-document links and ARIA references to them, so authored
+	// IDs cannot clobber the host page's or Markata's generated IDs.
+	SafeIDPrefix string
 	// VideoHosts, when non-nil, lists the hosts whose video URLs may render
 	// as <video>; other videos render as links. An empty, non-nil slice
 	// allows none. Entries are "host", "host:port", ".example.com" for
@@ -121,24 +129,28 @@ func (renderer *StandaloneRenderer) SourceLines(source string) []int {
 
 // NewStandaloneRenderer creates a renderer for a persistent host or worker.
 func NewStandaloneRenderer(options StandaloneOptions) *StandaloneRenderer {
-	p := &RenderMarkdownPlugin{md: createMarkdownRenderer(palettes.DefaultChromaThemeDark, false, DefaultMarkdownExtensionConfig(), options.Unsafe)}
+	renderer := &StandaloneRenderer{options: options}
+	policy, err := newAuthorAttributePolicy(options.SafeAttrs, options.SafeDataAttrs, options.SafeIDPrefix)
+	switch {
+	case err != nil:
+		renderer.optionsErr, policy = err, nil
+	case options.Unsafe && options.SafeAttrs:
+		renderer.optionsErr = errSafeAttrsWithUnsafe
+	case options.Unsafe:
+		policy = nil // raw HTML writes attributes as authored
+	}
+	p := &RenderMarkdownPlugin{md: newMarkdownRenderer(palettes.DefaultChromaThemeDark, false, DefaultMarkdownExtensionConfig(), options.Unsafe, policy)}
 	if options.Config != nil {
 		extra := map[string]interface{}{"theme": options.Config.Theme, "models_config": options.Config, "markdown": options.Config.MarkdownConfig}
 		chroma, numbers := p.resolveHighlightConfig(extra)
-		p.md = createMarkdownRenderer(chroma, numbers, p.resolveExtensionConfig(extra), options.Unsafe)
+		p.md = newMarkdownRenderer(chroma, numbers, p.resolveExtensionConfig(extra), options.Unsafe, policy)
 	}
-	renderer := &StandaloneRenderer{parser: p, options: options}
-	if options.SafeAttrs {
-		enableSafeAttributes(p.md)
-		if options.Unsafe {
-			renderer.optionsErr = errSafeAttrsWithUnsafe
-		}
-	}
-	policy, err := newVideoHostPolicy(options.VideoHosts)
+	renderer.parser = p
+	hosts, err := newVideoHostPolicy(options.VideoHosts)
 	if err != nil && renderer.optionsErr == nil {
 		renderer.optionsErr = err
 	}
-	renderer.videoHosts = policy
+	renderer.videoHosts = hosts
 	return renderer
 }
 

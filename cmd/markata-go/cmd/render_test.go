@@ -195,7 +195,17 @@ func TestRenderCommand_SafeAttrsAndVideoHosts(t *testing.T) {
 	if _, err = render("--video-hosts", "https://videos.example.com/"); err == nil || !strings.Contains(err.Error(), "invalid video host") {
 		t.Fatalf("expected host error, got %v", err)
 	}
-	for _, flag := range []string{"--safe-attrs", "--video-hosts=videos.example.com"} {
+	html, err = render("--safe-attrs", "--safe-id-prefix", "user-content-", "--safe-data-attrs", "data-step-color")
+	if err != nil || !strings.Contains(html, `<h1 class="lead" id="user-content-title">`) {
+		t.Fatalf("--safe-id-prefix not applied: %v\n%s", err, html)
+	}
+	if _, err = render("--safe-id-prefix", "user-content-"); err == nil || !strings.Contains(err.Error(), "needs safe_attrs") {
+		t.Fatalf("expected prefix error, got %v", err)
+	}
+	if _, err = render("--safe-data-attrs", "data-markata-x"); err == nil || !strings.Contains(err.Error(), "invalid safe data attribute") {
+		t.Fatalf("expected data attribute error, got %v", err)
+	}
+	for _, flag := range []string{"--safe-attrs", "--video-hosts=videos.example.com", "--safe-data-attrs=data-x", "--safe-id-prefix=u-"} {
 		cmd := newRenderCommand()
 		cmd.SetIn(strings.NewReader(""))
 		cmd.SetOut(&bytes.Buffer{})

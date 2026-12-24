@@ -49,10 +49,12 @@ Supported operations:
 Supported per-request `options`: `unsafe` (default false),
 `inline_assets` (default false), `asset_base` (default
 `/markata-assets`), `mermaid_mode`, `kubernetes_labs`, `safe_attrs` (default
-false) and `video_hosts` (array of host entries; omitted or `null` keeps the
-default, `[]` allows no host). See
+false), `safe_data_attrs` (array of extra `data-*` names), `safe_id_prefix`
+(string; needs `safe_attrs`) and `video_hosts` (array of host entries; omitted
+or `null` keeps the default, `[]` allows no host). See
 [PYTHON_RENDERER.md](PYTHON_RENDERER.md#multi-user-safety-options) for the last
-two. Invalid `video_hosts` entries and `safe_attrs` with `unsafe` return
+four. Invalid `video_hosts` entries or `safe_data_attrs` names, an invalid or
+unpaired `safe_id_prefix`, and `safe_attrs` with `unsafe` return
 `render_failed`; a wrong JSON type returns `invalid_json`. All options are
 isolated to their request.
 

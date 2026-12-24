@@ -162,9 +162,9 @@ type Container struct {
 	Depth    int
 	TabsID   int
 	TabIndex int
-	// safeAttrs limits written extra attributes to the safe attribute
-	// allowlist (safeAttributeAllowed). The safe attribute transformer sets it.
-	safeAttrs bool
+	// attrPolicy limits written extra attributes when raw HTML is disabled.
+	// The author attribute transformer sets it; nil writes them as authored.
+	attrPolicy *authorAttributePolicy
 }
 
 // Kind returns the kind of this node.
@@ -479,7 +479,7 @@ func (r *containerHTMLRenderer) renderContainer(w util.BufWriter, _ []byte, n as
 			if containerAttributeWritable(container, key, r.Unsafe) {
 				keys = append(keys, key)
 				names[key] = key
-				if container.safeAttrs {
+				if container.attrPolicy != nil {
 					names[key] = strings.ToLower(key)
 				}
 			}
@@ -712,14 +712,13 @@ func attributeNameSet(names string) map[string]bool {
 }
 
 // containerAttributeWritable reports whether an extra container attribute is
-// written. Safe attribute mode allows only safeAttributeAllowed names and
-// leaves id and class to the container's validated ID and classes; it applies
-// even when raw HTML is enabled.
+// written. Without raw HTML the author attribute policy decides (an
+// allowlist; safe attribute mode is stricter). Site builds allow raw HTML and
+// write attributes as authored.
 func containerAttributeWritable(container *Container, key string, unsafeHTML bool) bool {
 	value := container.ExtraAttrs[key]
-	if container.safeAttrs {
-		lower := strings.ToLower(key)
-		return lower != "id" && lower != htmlAttrClass && safeAttributeAllowed(key, value)
+	if container.attrPolicy != nil {
+		return container.attrPolicy.containerAllowed(key, value)
 	}
 	return unsafeHTML || safeContainerAttribute(key, value)
 }
