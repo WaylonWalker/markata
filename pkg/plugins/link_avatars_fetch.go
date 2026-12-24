@@ -676,15 +676,6 @@ func writeIconMiss(cacheDir, safeHost string, transient bool) {
 	_ = writeFileAtomic(filepath.Join(cacheDir, safeHost+linkAvatarMissExt), marker)
 }
 
-// writeFileIfChanged writes data to path unless path already holds the
-// same bytes, so unchanged icons are never rewritten.
-func writeFileIfChanged(path string, data []byte) error {
-	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, data) {
-		return nil
-	}
-	return os.WriteFile(path, data, 0o644) //nolint:gosec // static assets need world-readable permissions
-}
-
 // writeFileAtomic writes a world-readable file atomically (see
 // writeFileAtomicMode).
 func writeFileAtomic(path string, data []byte) error {
