@@ -243,6 +243,7 @@ If the repository is a very small or first-time site and does not yet have clear
 - Visual, visualize, visual post, diagram, dashboard, scorecard, status board or infographic: `topics/visual-authoring.md`
 - Bar, line, area, stacked, pie, doughnut, scatter, time series, charts or plotted data: `topics/chart-authoring.md`
 - Timelines, roadmaps, step paths, or branch histories in a post: `topics/roads.md`
+- Scrollytelling, a sticky chart or number beside scrolling steps, or sticky section titles: `topics/scrollytelling.md`
 - Analytics pages or metrics storytelling: `topics/analytics-storytelling.md`
 - Config debugging: `topics/configuration.md`
 - Build and CI work: `topics/build-deployment.md`

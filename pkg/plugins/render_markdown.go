@@ -1177,11 +1177,19 @@ func (p *RenderMarkdownPlugin) detectCSSRequirements(post *models.Post) {
 		post.Extra["has_anchor_links"] = true
 	}
 
+	// Scrollytelling: only pages with an md-scrolly load its CSS and runtime.
+	if strings.Contains(post.ArticleHTML, "md-scrolly") && scrollyMarkupPattern.MatchString(post.ArticleHTML) {
+		post.Extra["needs_md_scrolly"] = true
+	}
+
 	// Detect roads - `::: road STYLE` containers or elements with data-road.
 	if strings.Contains(post.ArticleHTML, "road") && roadMarkupPattern.MatchString(post.ArticleHTML) {
 		post.Extra["needs_roads"] = true
 	}
 }
+
+// scrollyMarkupPattern matches an "md-scrolly" class token.
+var scrollyMarkupPattern = regexp.MustCompile(`class="(?:[^"]*\s)?md-scrolly(?:\s[^"]*)?"`)
 
 // roadMarkupPattern matches a "road" class token or a data-road attribute.
 var roadMarkupPattern = regexp.MustCompile(`class="(?:[^"]*\s)?road(?:\s[^"]*)?"|\sdata-road[\s=>]`)

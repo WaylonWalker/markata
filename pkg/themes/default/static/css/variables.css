@@ -136,6 +136,19 @@
   --duration-press: 160ms;
   --press-scale: 0.97;
 
+  /* Scrollytelling tokens (spec/spec/SCROLLYTELLING.md). The names are a
+     public theming contract; each defaults to the palette. */
+  --md-accent: var(--color-primary);
+  --md-accent-ink: var(--color-background);
+  --md-step-bg: var(--color-background);
+  --md-step-active-bg: var(--color-surface);
+  --md-step-active-ink: var(--color-text);
+  --md-step-active-border: var(--md-accent);
+  --md-stage-bg: var(--color-background);
+  --md-sticky-bg: var(--color-background);
+  --md-sticky-top: 0px;
+  --md-stage-top: calc(var(--md-sticky-top) + 1rem);
+  --md-stage-height-phone: 45vh;
 }
 
 /* Dark mode */

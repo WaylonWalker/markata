@@ -5221,6 +5221,31 @@ body.reader-mode::after {
     .post-content .md-section-head > h2 { font-size: clamp(1.35rem, 1rem + .8vw, 1.6rem); }
     .post-content .md-section-head > p { font-size: .8em; }
   }
+  /* md-section {.sticky}: the H2 band (kicker + title) sticks under
+     --md-sticky-top while its own section is on screen. CSS only; see
+     spec/spec/SCROLLYTELLING.md. */
+  /* A sticky site header pushes sticky bands and stages below it. Host
+     themes still win: their unlayered :root overrides beat this layer. */
+  :root:has(.site-header--sticky) { --md-sticky-top: var(--layout-header-height, 64px); }
+  .post-content .md-section.sticky:has(> .md-section-head) { display: block; }
+  .post-content .md-section.sticky > .md-section-head { display: contents; }
+  .post-content .md-section.sticky > .md-section-head > h2 {
+    position: sticky;
+    top: var(--md-sticky-top);
+    z-index: 3;
+    margin-inline: calc(-1 * var(--space-2, .5rem));
+    padding: .55rem var(--space-2, .5rem);
+    background: var(--md-sticky-bg);
+    border-bottom: 1px solid var(--color-border);
+  }
+  .post-content .md-section.sticky > .md-section-head .md-section-kicker {
+    display: inline;
+    margin: 0 .45em 0 0;
+    font-size: inherit;
+    line-height: inherit;
+    letter-spacing: inherit;
+  }
+  .post-content .md-section.sticky > .md-section-head + .md-section-body { margin-top: 2.25rem; }
   @media (max-width: 640px) {
     article.post.post--wide { max-width: 100%; }
   }
@@ -5358,6 +5383,7 @@ body.reader-mode::after {
   @media print {
     .post-content .md-section-head { position: static; }
     .post-content .md-section { display: block; }
+    .post-content .md-section.sticky > .md-section-head > h2 { position: static; }
     .post-content .md-grid.rail::before,
     .post-content .md-grid.rail > .md-card::before { display: none; }
   }

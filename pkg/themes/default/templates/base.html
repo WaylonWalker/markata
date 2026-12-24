@@ -95,6 +95,11 @@
   <link rel="stylesheet" href="{{ 'css/roads.css' | theme_asset_hashed }}">
   <script src="{{ 'js/roads.js' | theme_asset_hashed }}" defer></script>
   {% endif %}
+  {# Scrollytelling stays a readable stacked column without its runtime. #}
+  {% if needs_md_scrolly %}
+  <link rel="stylesheet" href="{{ 'css/md-scrolly.css' | theme_asset_hashed }}">
+  <script src="{{ 'js/md-scrolly.js' | theme_asset_hashed }}" defer></script>
+  {% endif %}
 
   <!-- Palette Switcher CSS (when enabled) -->
   {% include "partials/palette-switcher-styles.html" %}

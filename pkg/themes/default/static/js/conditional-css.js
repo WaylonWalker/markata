@@ -23,14 +23,16 @@
     'encryption':  '.encrypted-content, [data-encrypted]',
     'home':        '.home-hero, .home-feeds',
     'feeds':       '.feeds-page, .feed.h-feed, .feed.feed-simple',
-    'roads':       '.road, [data-road]'
+    'roads':       '.road, [data-road]',
+    'md-scrolly':  '.md-scrolly'
   };
 
   var conditionalJS = {
     'feed-sparklines-v2': '.feed-sparkline-wrap, .feed-header-sparkline',
     'code-chrome': '.post-content pre > code, .post-content .chroma pre, .post-content .highlight pre',
     'markdown-checklists': '.post-content .md-checklist li.task-list-item > input[type="checkbox"]',
-    'roads': '.road, [data-road]'
+    'roads': '.road, [data-road]',
+    'md-scrolly': '.md-scrolly'
   };
 
   var navHoverSuppressed = false;
