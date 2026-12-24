@@ -74,11 +74,11 @@ glob_patterns = ["**/*.md"]
 use_gitignore = true
 exclude_patterns = ["node_modules/**", ".git/**", "output/**"]
 
-[markata-go.feeds]
-default_items_per_page = 10
-default_orphan_threshold = 3
+[markata-go.feed_defaults]
+items_per_page = 10
+orphan_threshold = 3
 
-[markata-go.feeds.default_formats]
+[markata-go.feed_defaults.formats]
 html = true
 rss = true
 atom = false
@@ -557,13 +557,17 @@ for post in manager.posts():
 [markata-go.prevnext]
 enabled = true
 strategy = "first_feed"
+```
 
+```toml
 # Strategy 2: Always use specific feed
 [markata-go.prevnext]
 enabled = true
 strategy = "explicit_feed"
 default_feed = "all-posts"
+```
 
+```toml
 # Strategy 3: Series-based navigation (uses series frontmatter to find feed)
 [markata-go.prevnext]
 enabled = true
@@ -601,13 +605,7 @@ prevnext_feed: announcements
 [markata-go.markdown]
 backend = "auto"               # "markdown-it", "commonmark", etc.
 
-[markata-go.markdown.extensions]
-tables = true
-admonitions = true
-footnotes = true
-strikethrough = true
-task_lists = true
-heading_ids = true
+extensions = ["tables", "strikethrough", "tasklist"]
 
 [markata-go.markdown.highlight]
 enabled = true
@@ -1393,13 +1391,17 @@ if config.well_known.enabled:
 
 **Purpose:** Copy static assets to output directory.
 
-**Configuration:**
+**Configuration (design sketch, not implemented):** the implemented
+`[markata-go.assets]` table configures vendored CDN assets (`mode`,
+`cache_dir`, `output_dir`, `verify_integrity`); static files are copied from
+`assets_dir`.
+
+<!-- config-check: skip (design sketch; keys differ from the implemented assets table) -->
 ```toml
 [markata-go.assets]
 dir = "static"
 output_subdir = ""             # "" = root, "assets" = /assets/
 exclude = ["*.psd", "*.ai"]
-fingerprint = false
 
 [markata-go.assets.fingerprint]
 enabled = false
@@ -1541,14 +1543,17 @@ for redirect in parse_redirects(content):
 **Example configuration:**
 
 ```toml
-# Basic usage (default settings)
+# Basic usage (default settings): uses static/_redirects
 [markata-go.redirects]
-# Uses static/_redirects by default
+```
 
+```toml
 # Custom redirects file location
 [markata-go.redirects]
 redirects_file = "_redirects"
+```
 
+```toml
 # With custom template
 [markata-go.redirects]
 redirects_file = "config/_redirects"

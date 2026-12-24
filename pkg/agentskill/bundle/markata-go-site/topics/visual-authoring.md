@@ -13,9 +13,12 @@ Excalidraw fences render to static SVG in native Go builds. Local Chrome or
 Chromium is needed only when a scene is present. The current adapter supports
 shapes, lines, arrows, freehand strokes, and text; images, links, and web
 embeds are not supported. SVG colors follow the site's configured light or
-dark fallback mode; dark is the default without site configuration. D2 and
-Vega-Lite fences are still unavailable.
-Use Mermaid for graph topology and Chart.js for data charts.
+dark fallback mode; dark is the default without site configuration. Do not
+invent `d2` or `vega-lite` fences or an `offline-static` guarantee; they are
+unavailable. Use Mermaid for graph topology and Chart.js for data charts.
+Authoring and renderer limits:
+<https://markata.dev/docs/guides/excalidraw-editor/> and
+<https://markata.dev/docs/guides/static-visualizations/>.
 
 ## Decide whether to compose a page or draw one diagram
 
@@ -39,13 +42,19 @@ overview or options gallery merely because a road already exists.
 Add Mermaid only when precise graph topology genuinely matters. If the user asks for a
 single standalone Markdown file in a repo that is **not** a Markata site,
 still author the rich Markata Markdown in **that one file**, without creating
-an unnecessary site, config, CSS, or JS. Explain that Markata is required to
-render the special containers, and don't claim a browser preview was tested.
+an unnecessary site, config, CSS, or JS. Explain that Markata renders the
+special containers (`markata-go serve FILE.md` from a scratch copy, see
+`topics/visualize-session.md`), and don't claim a browser preview was tested.
+For source-backed, multi-period project histories, use
+`examples/evidence-led-history.md` to separate verified outcomes from ongoing
+work.
 
 Before writing, choose the primary visual grammar (for example a journey with
 choice cards, a compact scorecard, or a comparison gallery). Lead with it.
 Keep the number of components proportional to the information; don't fabricate
-metrics or add cards merely to hit a quota.
+metrics or add cards merely to hit a quota. These are *design judgments*, not
+quotas: keep a requested single diagram as a single diagram, and preserve any
+structure the user specified.
 
 ## Chart-first visualizations
 
@@ -69,7 +78,10 @@ not automatically adapt to every site's light/dark/custom palette just
 because the surrounding Markdown containers use theme tokens. Check
 rendered contrast before claiming a polished chart. A native chart
 widget from a chat application is not an authorable Markata Markdown
-primitive.
+primitive. If the user wants theme-responsive canvases, filters, or richer
+interactions that are not already supported, report that as renderer work
+instead of inventing Markdown syntax. Source-code tests alone do not
+demonstrate visual quality.
 
 ## Choose the visualization that matches the information
 
@@ -98,9 +110,11 @@ Use Mermaid when the diagram needs a precise graph or flowchart layout.
 Read `topics/chart-authoring.md` for numerical plots,
 `topics/rich-markdown.md` for card layouts,
 `topics/roads.md` for flows, and
-`topics/analytics-storytelling.md` for site-derived data as needed. For exact syntax check
-`docs/guides/markdown-containers.md`, `markdown-metrics.md`, and
-`markdown-chart-fallback.md`. Inspect site overrides before adding new CSS.
+`topics/analytics-storytelling.md` for site-derived data as needed. For exact syntax see
+<https://markata.dev/docs/guides/markdown-containers/>,
+<https://markata.dev/docs/guides/markdown-metrics/>, and
+<https://markata.dev/docs/guides/markdown-chart-fallback/>. Inspect site
+overrides before adding new CSS.
 
 **Historical storytelling:** For a sourced, multi-period project retrospective, see `examples/evidence-led-history.md`. Begin with a thesis and source scope, use editorial roads for milestones, and keep unresolved work distinct.
 
@@ -199,6 +213,9 @@ share the same size or boldness.
 
 - Vary long and short forms: single-line lead, medium paragraph,
   compact choice, quieter explanatory paragraph.
+- Write a short lead and one point per paragraph. Avoid a repeated wall
+  of H3 heading / icon / code / paragraph; keep detailed commands near the
+  action they belong to rather than in every card.
 - Use short card titles and one concise paragraph before details.
   If a card needs multiple dense paragraphs and several commands,
   move implementation detail into its own prose section.
@@ -209,7 +226,9 @@ share the same size or boldness.
   `md-divider` after every paragraph. Source blank lines ensure valid
   Markdown but do not guarantee rendered breathing room: preview.
 - Prefer visible language and hierarchy to decorative status badges,
-  repetitive Lucide icons, or color filling every container.
+  repetitive Lucide icons, or color filling every container. Emphasize by
+  meaning: one dominant idea per section and sparing status color. If
+  everything is emphasized, nothing is.
 - View at narrow mobile widths and on desktop. Inspect the first screen
   and a middle section for wrapping, vertical rhythm, and excessive
   uniformity; revise after screenshots where possible.
@@ -312,7 +331,10 @@ previous render: its **strongest visual orientation**, its **clearest
 decision/comparison**, and the **content that is genuinely repetitive**.
 Do not delete the first two while fixing the third. Side-by-side preview
 helps identify a regression that source-based checks will miss: a more
-spacious document can still be a less helpful visual document.
+spacious document can still be a less helpful visual document. Treat the loss
+of distinct summary cards, option groups, or side-route navigation as a
+regression when they made the page easier to understand. "Less dense" does
+not mean "fewer visuals" by default.
 
 Check the page at its actual reading width, not only at a full browser
 window. Narrow columns can make otherwise concise card copy wrap densely.
@@ -345,10 +367,11 @@ is the desired outcome.
 For a one-file authoring task outside a Markata site, explain how it could
 be previewed with Markata and avoid claiming an actual visual inspection
 that was not performed. If a Markata binary is available and a preview is
-feasible, use a **disposable scratch site outside the user's repository**
-to build and inspect the authored Markdown, then discard scratch output;
-do not leave `output/`, `.markata/`, or new site configuration in a
-repository where the user requested exactly one file. If a real browser
+feasible, copy the file into a **scratch directory outside the user's
+repository** and run `markata-go build FILE.md` (or `serve FILE.md`) there;
+single-file mode needs no config. Then discard the scratch output; do not
+leave `output/`, `.markata/`, or new site configuration in a repository
+where the user requested exactly one file. If a real browser
 preview is unavailable, distinguish source validation from visual acceptance.
 Do not replace rich container syntax with generic Markdown merely because
 the repository has no Markata config.
@@ -368,5 +391,3 @@ the repository has no Markata config.
 Markata renders rich, static-first articles; it does **not** automatically verify project progress, read CI, or produce proprietary native widgets from Markdown. Gather evidence before presenting values. Distinguish a rendered diagram from a working interactive interface, and a screenshot from executable test coverage.
 
 Run a fast local build while editing, then the normal production-equivalent build before release. Test both HTML/DOM semantics and the final browser appearance. For source-sensitive visuals, keep an example fixture and a regression check. Confirm the deployed revision, purge/cache behavior, and live page before marking release complete.
-
-To install updates from a newly built Markata binary, run `markata agent update` and `markata agent doctor`; editing the bundled skill source alone does not update local agent installations.
