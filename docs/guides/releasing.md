@@ -6,6 +6,22 @@ published: true
 tags: [release, operations, deployment]
 ---
 
+End-to-end **maintainer release and site rollout runbook** covering source freezing, release artifact verification, automatic PyPI publication, immutable Argo CD deploys, and rollback closeout.
+
+!!! abstract "What you'll do & what you get"
+    Use this runbook to ship a verified Markata release from tested `main` SHA through GitHub Release, PyPI wheels, GitOps pins, live site verification, and rollback procedures.
+
+## Jump to a Section
+
+::: md-table
+
+| Phase | Topics covered | Jump to |
+|---|---|---|
+| 1–3: Build & Publish | Runbook criteria, freezing a tested revision, verifying artifacts, PyPI publication | [Release and deployment runbook](#release-and-deployment-runbook) · [1. Freeze a tested source revision](#1-freeze-a-tested-source-revision) · [2. Verify artifacts and document the release](#2-verify-artifacts-and-document-the-release) · [3. Verify automatic PyPI publication](#3-verify-automatic-pypi-publication) |
+| 4–5: Deploy & Closeout | Deploying an immutable release via Argo CD, rollback and closeout | [4. Deploy one immutable release through Argo CD](#4-deploy-one-immutable-release-through-argo-cd) · [5. Rollback and closeout](#5-rollback-and-closeout) |
+
+:::
+
 > **Version note:** Some command and deployment examples below intentionally use v0.14.0 as a historical reference. Use the current tested tag and immutable digests for new releases. Current PyPI Markata wheels install the Go CLI; older pinned versions are the Python implementation. See [installation](/docs/installation/).
 
 ## Release and deployment runbook
