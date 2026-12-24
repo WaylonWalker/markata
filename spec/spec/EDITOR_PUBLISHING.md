@@ -76,15 +76,21 @@ one the writer already has:
 
 - the draft file has exactly the bytes of origin's blob, or
 - origin's blob equals the blob in the post's publish receipt
-  (`refs/markata/published/<sha256(path)>`), and that receipt is an ancestor
-  of the fetched origin head. The draft was published from, or continues,
-  that copy.
+  (`refs/markata/published/<sha256(path)>`), that receipt is an ancestor
+  of the fetched origin head, and no origin commit after the receipt changed
+  the path (`git rev-list -1 <receipt>..<origin> -- <path>` is empty). The
+  draft was published from, or continues, that copy. Equal content is not
+  enough: a revert on origin to the published copy is a change the writer
+  has not seen, so it blocks.
 
 A settled path MUST be a regular file in the worktree, a regular blob on
 origin, and unstaged. Before the fast-forward, sync writes origin's blob for
 each settled path into the index so Git keeps the worktree file untouched.
 If the fast-forward fails, sync MUST restore those index entries to HEAD and
-leave the worktree unchanged. After it succeeds, sync MUST confirm that each
+leave the worktree unchanged. If that restore fails (for example, a busy
+`index.lock`), sync MUST report it as an `error` that names the paths and
+says how to recover, and MUST retry the restore first on the next run,
+before it inspects drafts again. After it succeeds, sync MUST confirm that each
 settled draft still has the same bytes. A later edit to a published post
 therefore stays as a working change against the new HEAD and remains
 publishable without review. An overlap whose origin copy the writer has not
@@ -95,7 +101,8 @@ settles that path and lets the next sync continue.
 
 A confirmed isolated publish, including an `already-at-origin` result, MUST
 wake origin sync without waiting for the next interval. Wake-ups never queue
-more than one extra run.
+more than one extra run. Enabling origin sync again MUST keep the existing
+wake channel and status.
 
 The editor MUST show the last origin sync outcome to writers, not only in the
 operator log. `GET /workspace/changes` includes `origin_sync` only when origin
@@ -105,9 +112,9 @@ sync is enabled:
 |-------|---------|
 | `state` | `pending` before the first check, `current` when the checkout matches origin, `blocked` when drafts or files stop the fast-forward, `error` for any other failure |
 | `checked_at` | Time of the last completed check |
-| `current_at` | Time of the last check that left the checkout at origin's head |
+| `current_at` | Time of the last check that left the checkout at origin's head, including a fast-forward whose draft check then failed |
 | `message` | The reason, for `blocked` and `error`. It MUST NOT contain Git output |
-| `paths` | Up to 20 repository paths that block the fast-forward, sorted |
+| `paths` | Up to 20 repository paths that block the fast-forward, still await an index restore, or failed the draft check, sorted |
 
 The Changes panel MUST show this status as text. A `blocked` or `error`
 state MUST name the reason and the blocking paths, and MUST mark the Changes
@@ -274,8 +281,9 @@ change to the selected path since the common base requires conflict review.
 After a confirmed push or an exact origin match, the publisher MUST remember
 that origin commit in a private per-post Git ref outside the active branch.
 For the next edit, it MAY use that commit as the comparison baseline only when
-the current origin descends from it. A change to the post on origin after that
-receipt still requires review. Each publish request MUST freeze the receipt it
+the current origin descends from it and no origin commit after it changed the
+post. A change to the post on origin after that receipt still requires review,
+even when it restores the receipt's content (a revert). Each publish request MUST freeze the receipt it
 observed before fetching origin; a newer receipt written by a concurrent
 request MUST NOT silently become that request's baseline during a retry.
 The receipt MUST NOT alter the editor's active
@@ -315,7 +323,7 @@ to the comparison:
 `reviewed_origin` is optional. A value that is not a full commit hash MUST be
 rejected with HTTP 400. The publisher MUST use it as the comparison baseline, ahead of the receipt and
 the merge base, only when it is the fetched origin head or one of its
-ancestors. Otherwise the publisher MUST ignore it. The same-path rule still
+ancestors and no later origin commit changed the post. Otherwise the publisher MUST ignore it. The same-path rule still
 applies to that baseline: if origin changed the post after the reviewed
 commit, the request MUST return review-required with the new `remote_head`. A
 stale review can therefore never overwrite an origin edit that the writer has

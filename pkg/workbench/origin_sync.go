@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -24,6 +23,9 @@ const (
 
 // gitBlobType is the ls-tree object type of a file.
 const gitBlobType = "blob"
+
+// gitHeadRef names the checked-out commit.
+const gitHeadRef = "HEAD"
 
 // originSyncMaxPaths bounds the blocking paths reported to the browser.
 const originSyncMaxPaths = 20
@@ -45,6 +47,32 @@ type originSyncTracker struct {
 	enabled bool
 	status  originSyncStatus
 	kick    chan struct{}
+	// unrestored lists paths whose index entries still hold origin's blob
+	// after a refused fast-forward. The next run restores them first.
+	unrestored []string
+}
+
+// originSyncRestoreError reports index entries that could not be returned to
+// HEAD after a refused fast-forward.
+type originSyncRestoreError struct {
+	paths []string
+}
+
+func (e *originSyncRestoreError) Error() string {
+	return originSyncRestoreMessage + ": " + strings.Join(e.paths, ", ")
+}
+
+const originSyncRestoreMessage = "origin sync could not unstage drafts after a refused update and will retry; " +
+	"if this persists, make sure no other Git command is running and remove a stale .git/index.lock"
+
+// originSyncUnconfirmedError reports a completed fast-forward whose drafts
+// could not be confirmed afterwards. The checkout is at origin's head.
+type originSyncUnconfirmedError struct {
+	path string
+}
+
+func (e *originSyncUnconfirmedError) Error() string {
+	return "authoring checkout fast-forwarded, but draft " + e.path + " could not be confirmed"
 }
 
 // originSyncBlockedError reports drafts or files that stop a fast-forward.
@@ -91,9 +119,13 @@ func (h *Handler) StartHostedOriginSync(ctx context.Context, interval time.Durat
 }
 
 // enableOriginSync marks origin sync as active and returns its wake channel.
+// A second call returns the same channel and keeps the recorded status.
 func (h *Handler) enableOriginSync() <-chan struct{} {
 	h.originSync.mu.Lock()
 	defer h.originSync.mu.Unlock()
+	if h.originSync.enabled {
+		return h.originSync.kick
+	}
 	h.originSync.enabled = true
 	h.originSync.status = originSyncStatus{State: originSyncPending}
 	h.originSync.kick = make(chan struct{}, 1)
@@ -151,13 +183,23 @@ func (h *Handler) recordOriginSync(now time.Time, err error) {
 		status.State = originSyncFailed
 		status.Message = err.Error()
 		var blocked *originSyncBlockedError
-		if errors.As(err, &blocked) {
+		var restore *originSyncRestoreError
+		var unconfirmed *originSyncUnconfirmedError
+		switch {
+		case errors.As(err, &blocked):
 			status.State = originSyncBlocked
 			status.Message = blocked.reason
 			status.Paths = blocked.paths
-			if len(status.Paths) > originSyncMaxPaths {
-				status.Paths = status.Paths[:originSyncMaxPaths]
-			}
+		case errors.As(err, &restore):
+			status.Message = originSyncRestoreMessage
+			status.Paths = restore.paths
+		case errors.As(err, &unconfirmed):
+			// HEAD reached origin; only the draft check failed.
+			status.CurrentAt = now
+			status.Paths = []string{unconfirmed.path}
+		}
+		if len(status.Paths) > originSyncMaxPaths {
+			status.Paths = status.Paths[:originSyncMaxPaths]
 		}
 	}
 	h.originSync.status = status
@@ -183,6 +225,9 @@ func (h *Handler) syncOriginOnce(ctx context.Context) (bool, error) {
 	}
 	h.workspaceWriteMu.Lock()
 	defer h.workspaceWriteMu.Unlock()
+	if err := h.retryOriginIndexRestore(ctx); err != nil {
+		return false, err
+	}
 	head, err := gitOutput(ctx, h.root, "rev-parse", "HEAD")
 	head = strings.TrimSpace(head)
 	if err != nil || !gitHashPattern.MatchString(head) {
@@ -217,20 +262,33 @@ func (h *Handler) syncOriginOnce(ctx context.Context) (bool, error) {
 		return false, newOriginSyncBlockedError("origin adds files where the authoring checkout already has untracked or ignored files", blocking)
 	}
 	if err := stageSettledOriginPaths(ctx, h.root, settled); err != nil {
-		restoreSettledOriginIndex(ctx, h.root, head, settled)
+		if restoreErr := h.restoreSettledOriginIndex(ctx, settled); restoreErr != nil {
+			return false, restoreErr
+		}
 		return false, errors.New("cannot prepare published drafts for origin sync; drafts remain saved")
 	}
-	if err := publishGitMutation(ctx, h.root, "merge", "--ff-only", "--no-overwrite-ignore", "--no-autostash", "--no-edit", remote); err != nil {
-		restoreSettledOriginIndex(ctx, h.root, head, settled)
+	if err := originSyncFastForward(ctx, h.root, remote); err != nil {
+		if restoreErr := h.restoreSettledOriginIndex(ctx, settled); restoreErr != nil {
+			return false, restoreErr
+		}
 		return false, errors.New("git refused to fast-forward the authoring checkout; drafts remain saved")
 	}
-	for path, entry := range settled {
-		if current, err := os.ReadFile(filepath.Join(h.root, filepath.FromSlash(path))); err != nil || !bytes.Equal(current, entry.draft) {
-			return true, fmt.Errorf("authoring checkout fast-forwarded, but draft %s could not be confirmed", path)
+	for _, path := range sortedSettledPaths(settled) {
+		if current, err := os.ReadFile(filepath.Join(h.root, filepath.FromSlash(path))); err != nil || !bytes.Equal(current, settled[path].draft) {
+			return true, &originSyncUnconfirmedError{path: path}
 		}
 	}
 	return true, nil
 }
+
+// defaultOriginSyncFastForward moves the authoring branch to origin. Git's
+// no-overwrite flags are the final guard for drafts.
+func defaultOriginSyncFastForward(ctx context.Context, root, remote string) error {
+	return publishGitMutation(ctx, root, "merge", "--ff-only", "--no-overwrite-ignore", "--no-autostash", "--no-edit", remote)
+}
+
+// originSyncFastForward is replaced by tests to simulate a refused update.
+var originSyncFastForward = defaultOriginSyncFastForward
 
 // settledOriginEntry is origin's copy of a path whose draft may stay in place.
 type settledOriginEntry struct {
@@ -288,11 +346,22 @@ func publishedFromThisEditor(ctx context.Context, root, remote, path, blob strin
 	if err != nil || receipt == "" {
 		return false
 	}
-	if _, err := commitGit(ctx, root, "", "merge-base", "--is-ancestor", receipt, remote); err != nil {
+	if !originBaselineFor(ctx, root, receipt, remote, path) {
 		return false
 	}
 	_, published, ok, err := originRegularBlob(ctx, root, receipt, path)
 	return err == nil && ok && published == blob
+}
+
+// originBaselineFor reports whether base is in origin's history and no origin
+// commit after it changed path. Equal content alone is not enough: a revert
+// to an older copy is still a change the writer has not seen.
+func originBaselineFor(ctx context.Context, root, base, remote, path string) bool {
+	if _, err := commitGit(ctx, root, "", "merge-base", "--is-ancestor", base, remote); err != nil {
+		return false
+	}
+	touched, err := commitGit(ctx, root, "", "rev-list", "-1", base+".."+remote, "--", path)
+	return err == nil && touched == ""
 }
 
 // originRegularBlob returns the mode and blob of a regular file at revision.
@@ -334,19 +403,48 @@ func stageSettledOriginPaths(ctx context.Context, root string, settled map[strin
 	return nil
 }
 
-// restoreSettledOriginIndex returns settled index entries to HEAD after a
-// refused fast-forward. It never changes the worktree.
-func restoreSettledOriginIndex(ctx context.Context, root, head string, settled map[string]settledOriginEntry) {
-	if len(settled) == 0 {
-		return
-	}
+func sortedSettledPaths(settled map[string]settledOriginEntry) []string {
 	paths := make([]string, 0, len(settled))
 	for path := range settled {
 		paths = append(paths, path)
 	}
+	sort.Strings(paths)
+	return paths
+}
+
+// restoreSettledOriginIndex returns settled index entries to HEAD after a
+// refused fast-forward. It never changes the worktree. On failure it records
+// the paths so the next run restores them before anything else.
+func (h *Handler) restoreSettledOriginIndex(ctx context.Context, settled map[string]settledOriginEntry) error {
+	if len(settled) == 0 {
+		return nil
+	}
+	return h.restoreOriginIndex(ctx, sortedSettledPaths(settled))
+}
+
+func (h *Handler) restoreOriginIndex(ctx context.Context, paths []string) error {
 	restoreCtx, cancel := detachedSyncContext(ctx, defaultPublishSyncTimeouts.recovery)
 	defer cancel()
-	if err := publishGitMutation(restoreCtx, root, append([]string{"reset", "-q", head, "--"}, paths...)...); err != nil {
+	err := publishGitMutation(restoreCtx, h.root, append([]string{"reset", "-q", gitHeadRef, "--"}, paths...)...)
+	h.originSync.mu.Lock()
+	defer h.originSync.mu.Unlock()
+	if err != nil {
 		log.Printf("hosted editor origin sync: cannot restore index entries for %s: %v", strings.Join(paths, ", "), err)
+		h.originSync.unrestored = append([]string(nil), paths...)
+		return &originSyncRestoreError{paths: append([]string(nil), paths...)}
 	}
+	h.originSync.unrestored = nil
+	return nil
+}
+
+// retryOriginIndexRestore finishes an index restore that failed on an
+// earlier run. The caller holds the workspace write lock.
+func (h *Handler) retryOriginIndexRestore(ctx context.Context) error {
+	h.originSync.mu.Lock()
+	paths := append([]string(nil), h.originSync.unrestored...)
+	h.originSync.mu.Unlock()
+	if len(paths) == 0 {
+		return nil
+	}
+	return h.restoreOriginIndex(ctx, paths)
 }
