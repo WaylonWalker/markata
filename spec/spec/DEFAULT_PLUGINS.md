@@ -1954,8 +1954,12 @@ Both `css_minify` and `js_minify` use shared helper functions in `minify_helpers
   releases. The existing empty-JavaScript exception remains a no-write
   operation. Verified cache hits publish by the same atomic replacement.
   Exception: when the target already holds the exact result bytes as a regular
-  file with mode `0644` and a hard-link count of 1, it is already in published
-  form and is left untouched (no write, stable mtime). When the current digest
+  file with a hard-link count of 1 and an ordinary web mode (readable by all,
+  no execute bits, not world-writable, such as `0644` or `0664`), it is already
+  in published form and is left untouched (no write, no chmod, stable mtime).
+  Accepting `0664` keeps static copies of group-writable sources (umask 002),
+  whose mode `static_assets` aligns to the source, from alternating with a
+  `0644` republish on every build. When the current digest
   equals both the recorded `source_hash` and `output_hash`, that check needs no
   blob read. Platforms that do not report link counts (Windows) always
   republish. Never chmod an inode potentially shared with an existing release.

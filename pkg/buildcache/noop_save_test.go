@@ -109,3 +109,41 @@ func TestCache_SaveSkipsNetZeroSemanticHashChanges(t *testing.T) {
 		t.Fatalf("semantic change not saved: %q", feed)
 	}
 }
+
+func TestCache_SetPostSlugPersistsOnlyChanges(t *testing.T) {
+	dir := t.TempDir()
+	cache := New(dir)
+	cache.SetPostSlug("a.md", "old-slug")
+	if err := cache.Save(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, CacheFileName)
+	old := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded.SetPostSlug("a.md", "old-slug")
+	if err := loaded.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(path); err != nil || !info.ModTime().Equal(old) {
+		t.Fatalf("unchanged slug rewrote the cache (err=%v)", err)
+	}
+
+	loaded.SetPostSlug("a.md", "new-slug")
+	if err := loaded.Save(); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reloaded.Graph.PathToSlug["a.md"]; got != "new-slug" {
+		t.Fatalf("slug-only change not saved: %q", got)
+	}
+}

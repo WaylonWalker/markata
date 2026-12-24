@@ -132,8 +132,9 @@ The per-plugin log separates work into `transformed` (engine calls), `restored`
 receive verified result bytes without invoking the minifier, and publish by
 atomic replacement with mode `0644`, just like fresh transformations, without
 changing hardlinked releases. When the published file already holds the exact
-result bytes with mode `0644` and no other hard links, it is left untouched, so
-its modification time stays stable (Windows always republishes). Empty
+result bytes, has no other hard links, and has an ordinary web mode (such as
+`0644`, or `0664` copied from a group-writable source), it is left untouched,
+so its modification time stays stable (Windows always republishes). Empty
 JavaScript retains its existing no-write exception.
 Contents, not file size or mtime, determine reuse. There is no general
 processed-output shortcut: CSS important comments matching preservation
@@ -214,7 +215,8 @@ later plugin transforms in place after the raw copy.
 
 Builds allocate heavily for a short time, so on Linux markata-go starts with
 `GOGC=200` and a soft `GOMEMLIMIT` of 70% of the memory budget (physical memory
-or the cgroup limit, whichever is smaller). Setting `GOGC` or `GOMEMLIMIT`
+or the tightest cgroup limit on the process's cgroup and its parents, whichever
+is smaller). Setting `GOGC` or `GOMEMLIMIT`
 keeps Go's own behavior. When you compare builds, set the same values for both
 runs, for example `GOGC=100` to measure without the tuning. See
 [Garbage Collector Settings](configuration.md#garbage-collector-settings).

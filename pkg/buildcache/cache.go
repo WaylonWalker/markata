@@ -1891,7 +1891,10 @@ func (c *Cache) SetPostSlug(sourcePath, slug string) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.Graph.PathToSlug[sourcePath] = slug
+	// PathToSlug is persisted with the graph, so a changed slug must be saved.
+	if c.Graph.SetPathSlug(sourcePath, slug) {
+		c.dirty = true
+	}
 }
 
 // MarkChangedPaths records slugs for the provided source paths if known in the cache.

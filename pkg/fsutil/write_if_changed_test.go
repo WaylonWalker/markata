@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 )
@@ -48,9 +47,6 @@ func writers(t *testing.T) map[string]func(dir, name string, data []byte) (bool,
 	return map[string]func(dir, name string, data []byte) (bool, error){
 		"in-place": func(dir, name string, data []byte) (bool, error) {
 			return WriteFileIfChanged(filepath.Join(dir, name), data, 0o644)
-		},
-		"atomic": func(dir, name string, data []byte) (bool, error) {
-			return WriteFileAtomicIfChanged(filepath.Join(dir, name), data, 0o644)
 		},
 		"root": func(dir, name string, data []byte) (bool, error) {
 			root, err := os.OpenRoot(dir)
@@ -139,70 +135,6 @@ func TestWriteFileIfChanged_MissingFileWrites(t *testing.T) {
 				t.Fatalf("content = %q", got)
 			}
 		})
-	}
-}
-
-func TestWriteFileAtomicIfChanged_ReplacesFileAtomically(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "cache.json")
-	if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// Capture identity from an opened handle, then close it before replacing:
-	// Windows defers identity lookup for os.Stat results.
-	f, err := os.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	oldInfo, err := f.Stat()
-	f.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	written, err := WriteFileAtomicIfChanged(path, []byte("new"), 0o644)
-	if err != nil || !written {
-		t.Fatalf("written=%v err=%v, want true nil", written, err)
-	}
-	newInfo, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if os.SameFile(oldInfo, newInfo) {
-		t.Fatal("atomic write reused the original file; want a renamed replacement")
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 1 {
-		t.Fatalf("directory has %d entries, want only the target (temporary file leaked)", len(entries))
-	}
-}
-
-func TestWriteFileAtomicIfChanged_FixesModeWithoutRewrite(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX permission bits")
-	}
-	dir := t.TempDir()
-	path := filepath.Join(dir, "a.txt")
-	if err := os.WriteFile(path, []byte("same"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	before := backdate(t, path)
-	written, err := WriteFileAtomicIfChanged(path, []byte("same"), 0o644)
-	if err != nil || written {
-		t.Fatalf("written=%v err=%v, want false nil", written, err)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0o644 {
-		t.Fatalf("mode = %v, want 0644", info.Mode().Perm())
-	}
-	if !info.ModTime().Equal(before) {
-		t.Fatal("mtime changed when only the mode was corrected")
 	}
 }
 

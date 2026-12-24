@@ -17,11 +17,8 @@ package fsutil
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"io"
 	"os"
-	"path/filepath"
-	"runtime"
 	"sync"
 )
 
@@ -165,73 +162,21 @@ func RootWriteFileIfChanged(root *os.Root, name string, data []byte, perm os.Fil
 	return true, nil
 }
 
-// WriteFileAtomicIfChanged replaces path through a temporary file in the
-// same directory and a rename, unless path already holds exactly data.
-// Readers never observe a partially written file. When the bytes match, the
-// file is left in place; on Unix its permission bits are corrected to perm
-// if they differ, which does not change the modification time.
-func WriteFileAtomicIfChanged(path string, data []byte, perm os.FileMode) (bool, error) {
-	if f, err := os.Open(path); err == nil {
-		same := fileHasContent(f, data)
-		var mode os.FileMode
-		if info, statErr := f.Stat(); statErr == nil {
-			mode = info.Mode().Perm()
-		}
-		// Close before any replacement: Windows cannot rename over an open file.
-		_ = f.Close()
-		if same {
-			if runtime.GOOS != "windows" && mode != perm.Perm() {
-				if err := os.Chmod(path, perm.Perm()); err != nil {
-					return false, err
-				}
-			}
-			return false, nil
-		}
-	}
-	if err := WriteFileAtomic(path, data, perm); err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-// WriteFileAtomic replaces path through a temporary file in the same
-// directory and a rename.
-func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return fmt.Errorf("create temporary file for %s: %w", path, err)
-	}
-	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write temporary file for %s: %w", path, err)
-	}
-	if err := tmp.Chmod(perm.Perm()); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("chmod temporary file for %s: %w", path, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temporary file for %s: %w", path, err)
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return fmt.Errorf("replace %s: %w", path, err)
-	}
-	return nil
-}
-
-// IsUnsharedWithPerm reports whether path is a regular file with exactly the
-// permission bits perm and no other hard links. Callers that normally publish
-// by atomic replacement use it to decide that leaving identical bytes in place
-// keeps the same guarantees: normal permissions, and no inode shared with a
-// release snapshot that a later in-place write could corrupt. Platforms that
-// do not report link counts (such as Windows) always return false, so those
-// callers keep republishing there.
-func IsUnsharedWithPerm(path string, perm os.FileMode) bool {
+// UnsharedRegularPerm returns the permission bits of path when it is a
+// regular file with no other hard links. Callers that normally publish by
+// atomic replacement use it to decide whether leaving identical bytes in place
+// is safe: an inode shared with a release snapshot could be corrupted by a
+// later in-place write, so it must be replaced instead. ok is false for
+// missing, non-regular, or hard-linked files, and on platforms that do not
+// report link counts (such as Windows), so those callers keep republishing.
+func UnsharedRegularPerm(path string) (perm os.FileMode, ok bool) {
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != perm.Perm() {
-		return false
+	if err != nil || !info.Mode().IsRegular() {
+		return 0, false
 	}
-	links, ok := LinkCount(info)
-	return ok && links == 1
+	links, known := LinkCount(info)
+	if !known || links != 1 {
+		return 0, false
+	}
+	return info.Mode().Perm(), true
 }

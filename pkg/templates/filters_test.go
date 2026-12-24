@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"encoding/binary"
 	"os"
 	"strings"
 	"testing"
@@ -1354,5 +1355,32 @@ func TestFilterSummary_MemoizedByContentAndLimit(t *testing.T) {
 	}
 	if other.String() == first.String() {
 		t.Fatal("different content returned a memoized summary")
+	}
+}
+
+func TestSummaryCache_ResetsWhenFullAndSkipsLargeEntries(t *testing.T) {
+	cache := &summaryCache{}
+	key := func(i uint32) summaryCacheKey {
+		var k summaryCacheKey
+		binary.BigEndian.PutUint32(k.digest[:4], i)
+		k.limit = 300
+		return k
+	}
+	for i := uint32(0); i < summaryCacheMaxEntries; i++ {
+		cache.put(key(i), "s")
+	}
+	if len(cache.entries) != summaryCacheMaxEntries {
+		t.Fatalf("entries = %d, want %d", len(cache.entries), summaryCacheMaxEntries)
+	}
+	cache.put(key(summaryCacheMaxEntries), "new")
+	if len(cache.entries) != 1 {
+		t.Fatalf("full cache was not reset: %d entries", len(cache.entries))
+	}
+	if got, ok := cache.get(key(summaryCacheMaxEntries)); !ok || got != "new" {
+		t.Fatalf("entry after reset = %q, %v", got, ok)
+	}
+	cache.put(key(1), strings.Repeat("x", summaryCacheMaxEntryBytes+1))
+	if _, ok := cache.get(key(1)); ok {
+		t.Fatal("oversized summary was cached")
 	}
 }

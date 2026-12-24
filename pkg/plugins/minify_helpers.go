@@ -63,12 +63,22 @@ func samePublishedBytes(path string, current, result []byte) bool {
 	return bytes.Equal(current, result) && publishedInPlace(path)
 }
 
-// publishedInPlace reports whether path already has the published form that
-// writeGeneratedFile produces: a regular 0644 file that shares its inode with
-// no other path (for example a hard-linked release). Shared or differently
-// permissioned files are republished by atomic replacement instead.
+// publishedInPlace reports whether path is already in a published form that
+// can stay in place: a regular file that shares its inode with no other path
+// (for example a hard-linked release) and has ordinary web permissions.
+// writeGeneratedFile publishes 0644, but a static copy keeps its source mode
+// (for example 0664 under umask 002); accepting any readable, non-executable,
+// non-world-writable mode keeps those files stable instead of alternating
+// between the two modes every build. Other files are republished atomically.
 func publishedInPlace(path string) bool {
-	return fsutil.IsUnsharedWithPerm(path, 0o644)
+	perm, ok := fsutil.UnsharedRegularPerm(path)
+	return ok && publishablePerm(perm)
+}
+
+// publishablePerm reports whether perm is readable by everyone, has no execute
+// bits, and is not world-writable (0644 and 0664 qualify; 0600 and 0666 do not).
+func publishablePerm(perm os.FileMode) bool {
+	return perm&0o444 == 0o444 && perm&0o111 == 0 && perm&0o002 == 0
 }
 
 func writeGeneratedFile(path string, data []byte) error {

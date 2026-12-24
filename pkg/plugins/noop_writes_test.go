@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/WaylonWalker/markata/pkg/lifecycle"
+	"github.com/WaylonWalker/markata/pkg/models"
 	"github.com/WaylonWalker/markata/pkg/themes"
 )
 
@@ -181,4 +182,108 @@ func TestRedirectsPlugin_Write_KeepsUnchangedStubs(t *testing.T) {
 	}
 	requireNoopMtime(t, stub, false)
 	requireNoopMtime(t, nginx, false)
+}
+
+// TestStaticCopyAndMinify_GroupWritableSourceIsNoop covers a 0664 static
+// source (umask 002) whose minified form equals its bytes. The static copy
+// keeps the source mode and minify accepts it, so after priming a no-op build
+// neither rewrites the file nor flips its mode back and forth.
+func TestStaticCopyAndMinify_GroupWritableSourceIsNoop(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits and link counts")
+	}
+	config, cache, path := newMinifyFixture(t, cssMinifyPluginName)
+	cache.close()
+	config.Extra["theme"] = "no-such-minify-test-theme"
+	config.Extra[cssMinifyPluginName] = models.CSSMinifyConfig{Enabled: true}
+	source := filepath.Join(config.ContentDir, "static", filepath.Base(path))
+	writeMinifyFixture(t, source, []byte(".CLASS{margin:1em}"))
+	if err := os.Chmod(source, 0o664); err != nil { // independent of the umask
+		t.Fatal(err)
+	}
+	manager := lifecycle.NewManager()
+	manager.SetConfig(config)
+	static, css := NewStaticAssetsPlugin(), NewCSSMinifyPlugin()
+	build := func() {
+		t.Helper()
+		if err := static.Configure(manager); err != nil {
+			t.Fatal(err)
+		}
+		if err := css.Configure(manager); err != nil {
+			t.Fatal(err)
+		}
+		if err := static.Write(manager); err != nil {
+			t.Fatal(err)
+		}
+		if err := css.Write(manager); err != nil {
+			t.Fatal(err)
+		}
+	}
+	build()
+	build()
+	if got := readMinifyFixture(t, path); string(got) != ".CLASS{margin:1em}" {
+		t.Fatalf("fixture is not byte-identical after minify: %q", got)
+	}
+	before := statMinifyFixture(t, path)
+	backdateNoopFile(t, path)
+
+	build()
+	after := statMinifyFixture(t, path)
+	if !os.SameFile(before, after) {
+		t.Error("no-op build republished the minified file")
+	}
+	if after.Mode().Perm() != 0o664 {
+		t.Errorf("mode = %o, want the source mode 0664", after.Mode().Perm())
+	}
+	requireNoopMtime(t, path, true)
+}
+
+func TestPublishablePerm(t *testing.T) {
+	for perm, want := range map[os.FileMode]bool{
+		0o644: true, 0o664: true, 0o444: true,
+		0o600: false, 0o640: false, 0o666: false, 0o755: false, 0o744: false,
+	} {
+		if got := publishablePerm(perm); got != want {
+			t.Errorf("publishablePerm(%o) = %v, want %v", perm, got, want)
+		}
+	}
+}
+
+func TestStaticAssets_CopyDirKeepsSpecialModeBits(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX mode bits")
+	}
+	root := t.TempDir()
+	source := filepath.Join(root, "static")
+	destination := filepath.Join(root, "output")
+	if err := os.MkdirAll(source, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(source, "shared.txt")
+	if err := os.WriteFile(src, []byte("same"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(src, 0o644|os.ModeSetgid); err != nil {
+		t.Skipf("setgid on files unavailable: %v", err)
+	}
+	if info, err := os.Stat(src); err != nil || info.Mode()&os.ModeSetgid == 0 {
+		t.Skip("filesystem drops setgid on regular files")
+	}
+	if err := os.MkdirAll(destination, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(destination, "shared.txt")
+	if err := os.WriteFile(out, []byte("same"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewStaticAssetsPlugin().copyDir(source, destination); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode()&os.ModeSetgid == 0 || info.Mode().Perm() != 0o644 {
+		t.Fatalf("mode = %v, want setgid and 0644 like a fresh copy", info.Mode())
+	}
 }

@@ -430,9 +430,11 @@ func (p *StaticAssetsPlugin) destinationMatchesSource(srcFile *os.File, relative
 	dstInfo, dstStatErr := dstFile.Stat()
 	_ = dstFile.Close()
 	if compareErr == nil && same {
+		// Align the same mode bits a fresh copy would set (permissions plus
+		// setuid, setgid and sticky), without rewriting content.
 		srcInfo, err := srcFile.Stat()
-		if err == nil && dstStatErr == nil && srcInfo.Mode().Perm() != dstInfo.Mode().Perm() {
-			if err := outputFS.Chmod(relative, srcInfo.Mode().Perm()); err != nil {
+		if err == nil && dstStatErr == nil && copiedModeBits(srcInfo.Mode()) != copiedModeBits(dstInfo.Mode()) {
+			if err := outputFS.Chmod(relative, copiedModeBits(srcInfo.Mode())); err != nil {
 				return false, fmt.Errorf("updating destination permissions: %w", err)
 			}
 		}
@@ -442,6 +444,11 @@ func (p *StaticAssetsPlugin) destinationMatchesSource(srcFile *os.File, relative
 		return false, fmt.Errorf("rewinding source file: %w", err)
 	}
 	return false, nil
+}
+
+// copiedModeBits returns the mode bits a copy applies with Chmod.
+func copiedModeBits(mode os.FileMode) os.FileMode {
+	return mode & (os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky)
 }
 
 // shouldHashAsset returns true if the file should be content-hashed for cache busting.

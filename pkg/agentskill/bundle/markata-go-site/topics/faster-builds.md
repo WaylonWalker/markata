@@ -119,9 +119,10 @@ So `--fast` is good for content, template, and most styling iteration, but it is
   engine work from verified exact-input restores. Only exact current-input
   digest plus matching recipe authorizes reuse; the source hash means transform
   input, not original author source. Hits publish atomically with mode `0644`,
-  never chmod on a shared release inode; an identical unshared `0644` target
-  stays untouched (Windows republishes); empty JS retains its no-write exception. Raw static recopies should avoid engine work
-  after priming. Do not demand zero transforms for retained output or no-write
+  never chmod on a shared release inode; an identical unshared target with an
+  ordinary web mode (`0644`, or `0664` from a group-writable static source)
+  stays untouched (Windows republishes); empty JS retains its no-write
+  exception. Raw static recopies should avoid engine work after priming. Do not demand zero transforms for retained output or no-write
   hits: important CSS comments can make transformations non-idempotent.
   Same-size/mtime edits still miss when their contents differ from recorded input.
   CSS comment-option or engine/wrapper changes always transform current
@@ -156,7 +157,7 @@ So `--fast` is good for content, template, and most styling iteration, but it is
   full-site timings separately rather than equating allocation reduction with
   faster builds.
 - On Linux the CLI starts with `GOGC=200` and a `GOMEMLIMIT` of 70% of memory
-  (or the cgroup limit) unless `GOGC` or `GOMEMLIMIT` is set. Set the same
+  (or the tightest cgroup limit on its cgroup and parents) unless `GOGC` or `GOMEMLIMIT` is set. Set the same
   values for both sides of a benchmark; `GOGC=100` measures the stock collector.
 - No-op warm builds leave unchanged outputs (static copies, vendor assets,
   redirect stubs, published minified files) and an unchanged

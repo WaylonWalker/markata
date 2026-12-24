@@ -258,6 +258,18 @@ func (g *DependencyGraph) Clear() {
 	g.Dependents = make(map[string][]string)
 }
 
+// SetPathSlug records the slug for a source path and reports whether the
+// stored value changed.
+func (g *DependencyGraph) SetPathSlug(sourcePath, slug string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if current, ok := g.PathToSlug[sourcePath]; ok && current == slug {
+		return false
+	}
+	g.PathToSlug[sourcePath] = slug
+	return true
+}
+
 // RemoveSource removes all dependencies for a source post.
 // Use this when a post is deleted.
 func (g *DependencyGraph) RemoveSource(sourcePath string) {

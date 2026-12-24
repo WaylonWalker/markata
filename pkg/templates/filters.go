@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/WaylonWalker/markata/pkg/htmltotext"
@@ -665,17 +664,11 @@ func filterSummary(in, param *pongo2.Value) (*pongo2.Value, *pongo2.Error) {
 	// lists it. Memoize by content digest so the regex passes run once per
 	// distinct body and limit.
 	key := summaryCacheKey{digest: sha256.Sum256([]byte(s)), limit: limit}
-	if cached, ok := summaryCache.Load(key); ok {
-		if summary, isString := cached.(string); isString {
-			return pongo2.AsSafeValue(summary), nil
-		}
+	if summary, ok := summaryMemo.get(key); ok {
+		return pongo2.AsSafeValue(summary), nil
 	}
 	summary := computeSummary(s, limit)
-	if summaryCacheCount.Load() < summaryCacheLimit {
-		if _, loaded := summaryCache.LoadOrStore(key, summary); !loaded {
-			summaryCacheCount.Add(1)
-		}
-	}
+	summaryMemo.put(key, summary)
 	return pongo2.AsSafeValue(summary), nil
 }
 
@@ -684,14 +677,42 @@ type summaryCacheKey struct {
 	limit  int
 }
 
-// summaryCache holds escaped summaries keyed by input digest and limit. It is
-// bounded so long-running servers that see many edited bodies stay small.
-var (
-	summaryCache      sync.Map // map[summaryCacheKey]string
-	summaryCacheCount atomic.Int64
+const (
+	// summaryCacheMaxEntries bounds the memo. When it is full the memo is
+	// reset, so a long-running server that sees many edited bodies keeps
+	// a bounded working set.
+	summaryCacheMaxEntries = 1 << 14
+	// summaryCacheMaxEntryBytes skips memoizing unusually long summaries
+	// (large limits), which keeps the worst case near 32 MiB.
+	summaryCacheMaxEntryBytes = 2048
 )
 
-const summaryCacheLimit = 1 << 16
+// summaryCache holds escaped summaries keyed by input digest and limit.
+type summaryCache struct {
+	mu      sync.RWMutex
+	entries map[summaryCacheKey]string
+}
+
+var summaryMemo = &summaryCache{}
+
+func (c *summaryCache) get(key summaryCacheKey) (string, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	summary, ok := c.entries[key]
+	return summary, ok
+}
+
+func (c *summaryCache) put(key summaryCacheKey, summary string) {
+	if len(summary) > summaryCacheMaxEntryBytes {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil || len(c.entries) >= summaryCacheMaxEntries {
+		c.entries = make(map[summaryCacheKey]string)
+	}
+	c.entries[key] = summary
+}
 
 // computeSummary implements filterSummary for a non-empty input.
 func computeSummary(s string, limit int) string {
