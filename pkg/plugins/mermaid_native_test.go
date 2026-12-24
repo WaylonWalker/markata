@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/WaylonWalker/markata/pkg/diagnostics"
+	"github.com/WaylonWalker/markata/pkg/lifecycle"
 	"github.com/WaylonWalker/markata/pkg/models"
 )
 
@@ -194,5 +196,87 @@ func TestNativeMermaidPaletteCSS_LiveThemeWithoutMutatingLabels(t *testing.T) {
 	}
 	if err := validateNativeMermaidSVG(svg); err != nil {
 		t.Fatalf("CSS variable SVG should remain safe: %v", err)
+	}
+}
+
+// Regression for #2425: Mermaid.js accepts square brackets inside a
+// double-quoted node label, so the native renderer must too.
+func TestNativeMermaidBackend_QuotedLabelsAcceptBrackets(t *testing.T) {
+	cfg := models.NewMermaidConfig()
+	cfg.Mode = mermaidModeGo
+	renderer, err := newMermaidRenderer(cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer renderer.close()
+	svg, err := renderer.render("flowchart LR\n    A[\"[[markata-go.feeds]]\"] --> B[\"HTML [x]\"]\n    B --> C(\"f(x) [y]\")")
+	if err != nil {
+		t.Fatalf("quoted label with delimiters rejected: %v", err)
+	}
+	for _, want := range []string{"[[markata-go.feeds]]", "HTML [x]", "f(x) [y]"} {
+		if !strings.Contains(svg, want) {
+			t.Fatalf("SVG missing label %q: %s", want, svg)
+		}
+	}
+	if strings.ContainsAny(svg, "\ue000\ue001\ue002\ue003\ue004\ue005") {
+		t.Fatal("placeholder runes leaked into SVG")
+	}
+}
+
+// Regression for #2425: a native render error must reach the content
+// diagnostics ledger, so the build summary does not report "Errors: 0".
+func TestMermaidPlugin_RenderErrorIsContentDiagnostic(t *testing.T) {
+	m := lifecycle.NewManager()
+	m.SetConfig(&lifecycle.Config{Extra: map[string]interface{}{}})
+	path := "posts/broken.md"
+	m.ContentLedger().Discover([]string{path})
+	post := &models.Post{
+		Path:        path,
+		Content:     "Intro\n\n```mermaid\nnot a diagram\n```\n",
+		ArticleHTML: `<pre><code class="language-mermaid">not a mermaid diagram` + "\n" + `A-&gt;B</code></pre>`,
+	}
+	m.SetPosts([]*models.Post{post})
+	p := NewMermaidPlugin()
+	p.config.Mode = mermaidModeGo
+	// A failed diagram stays a non-critical Render error, as before.
+	if err := p.Render(m); err == nil {
+		t.Fatal("Render() error = nil, want the diagram render error")
+	}
+
+	snapshot := m.ContentDiagnostics()
+	if snapshot.Summary.Errors != 1 {
+		t.Fatalf("summary errors = %d, want 1", snapshot.Summary.Errors)
+	}
+	var found bool
+	for _, entry := range snapshot.Entries {
+		for _, issue := range entry.Diagnostics {
+			if issue.Code == diagnostics.ReasonMermaidRenderError && issue.File == path {
+				found = true
+				if issue.Range.StartLine != 2 {
+					t.Errorf("issue line = %d, want 2 (0-based fence line)", issue.Range.StartLine)
+				}
+				if !strings.Contains(issue.Message, "Mermaid") {
+					t.Errorf("issue message lacks context: %q", issue.Message)
+				}
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no %s diagnostic recorded: %+v", diagnostics.ReasonMermaidRenderError, snapshot.Entries)
+	}
+}
+
+// Fences inside lists, admonitions and blockquotes are indented by more than
+// three spaces or prefixed by ">", and must still be located.
+func TestMermaidFenceLine_IndentedContainers(t *testing.T) {
+	post := &models.Post{
+		RawFrontmatter: "title: x",
+		Content: "Intro\n\n- item\n\n    ```mermaid\n    graph TD\n    ```\n\n" +
+			"!!! note\n\n        ```mermaid\n        graph TD\n        ```\n\n> ```mermaid\n> graph TD\n> ```\n",
+	}
+	for index, want := range map[int]int{1: 3 + 4, 2: 3 + 10, 3: 3 + 14} {
+		if got := mermaidFenceLine(post, index); got != want {
+			t.Errorf("diagram %d: line %d, want %d", index, got, want)
+		}
 	}
 }

@@ -33,6 +33,7 @@ const (
 	ReasonContentLoadError               = "content.load_error"
 	ReasonContentRenderError             = "content.render_error"
 	ReasonContentWriteError              = "content.write_error"
+	ReasonMermaidRenderError             = "mermaid.render_error"
 	ReasonFeedOffset                     = "feed.offset"
 	ReasonFeedLimit                      = "feed.limit"
 )
@@ -583,6 +584,7 @@ func ReasonForDiagnosticCode(code string) string {
 		ReasonContentLoadError,
 		ReasonContentRenderError,
 		ReasonContentWriteError,
+		ReasonMermaidRenderError,
 		ReasonFeedOffset,
 		ReasonFeedLimit:
 		return code

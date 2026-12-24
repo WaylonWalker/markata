@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WaylonWalker/markata/pkg/fsutil"
 	"github.com/WaylonWalker/markata/pkg/lifecycle"
 	"github.com/WaylonWalker/markata/pkg/models"
 )
@@ -942,9 +943,11 @@ func TestMinifyCache_IdenticalFreshTransformPublication(t *testing.T) {
 					if enabled {
 						requireMinifyStatus(t, path, recipe, cache, transform, "restored")
 						warm := statMinifyFixture(t, path)
-						if after.Mode() != warm.Mode() ||
-							(os.SameFile(after, warm) != (kind == "js_minify" && empty)) {
-							t.Fatal("exact-input restore did not follow atomic publication/empty-JS rules")
+						// An identical, unshared 0644 target is left in place where
+						// link counts are known; otherwise it is republished.
+						wantSame := (kind == "js_minify" && empty) || linkCountsKnown(t, path)
+						if after.Mode() != warm.Mode() || os.SameFile(after, warm) != wantSame {
+							t.Fatal("exact-input restore did not follow atomic publication/no-op/empty-JS rules")
 						}
 					}
 				})
@@ -1210,4 +1213,16 @@ func TestMinifyCache_WorkerConcurrency(t *testing.T) {
 			t.Fatal("worker result lost or borrowed pooled memory")
 		}
 	}
+}
+
+// linkCountsKnown reports whether this platform reports hard-link counts, which
+// lets identical published minify targets stay in place.
+func linkCountsKnown(t *testing.T, path string) bool {
+	t.Helper()
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ok := fsutil.LinkCount(info)
+	return ok
 }

@@ -94,3 +94,31 @@ func TestInvalidateFullHTML_ConcurrentGetAndWrite(t *testing.T) {
 		t.Fatal("final invalidation restored stale memory cache")
 	}
 }
+
+// Regression for #2422: listing pages (tags, garden, feeds index) embed the
+// same hashed asset links as posts. A site-wide page invalidation must also
+// drop their output hashes, or they keep linking the previous asset hash.
+func TestSiteWideInvalidation_ClearsListingPageHashes(t *testing.T) {
+	invalidations := map[string]func(*Cache) bool{
+		"assets":    func(c *Cache) bool { return c.SetAssetsHash("new") },
+		"templates": func(c *Cache) bool { return c.SetTemplatesHash("new") },
+		"config":    func(c *Cache) bool { return c.SetConfigHash("new") },
+		"fontpack":  func(c *Cache) bool { return c.SetFontpackHash("new") },
+		"nav":       func(c *Cache) bool { return c.SetNavPreviewHash("new") },
+	}
+	for name, invalidate := range invalidations {
+		t.Run(name, func(t *testing.T) {
+			cache := New(t.TempDir())
+			cache.TagsListingHash = "tags"
+			cache.GardenHash = "garden"
+			cache.FeedsListingHash = "feeds"
+			if !invalidate(cache) {
+				t.Fatal("invalidation did not report a change")
+			}
+			if cache.GetTagsListingHash() != "" || cache.GardenHash != "" || cache.FeedsListingHash != "" {
+				t.Fatalf("listing page hashes survived: tags=%q garden=%q feeds=%q",
+					cache.TagsListingHash, cache.GardenHash, cache.FeedsListingHash)
+			}
+		})
+	}
+}

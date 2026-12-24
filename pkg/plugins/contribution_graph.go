@@ -11,7 +11,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/WaylonWalker/markata/pkg/lifecycle"
@@ -24,7 +23,6 @@ import (
 // It runs at the render stage (after markdown conversion).
 type ContributionGraphPlugin struct {
 	config    models.ContributionGraphConfig
-	idCounter uint64
 	assetURLs map[string]string
 }
 
@@ -134,6 +132,7 @@ func (p *ContributionGraphPlugin) processPost(m *lifecycle.Manager, post *models
 
 	// Track if we found any contribution-graph blocks and collect initialization scripts
 	var initScripts []string
+	graphIndex := 0
 
 	// Replace contribution-graph code blocks with div elements
 	result := contributionGraphCodeBlockRegex.ReplaceAllStringFunc(post.ArticleHTML, func(match string) string {
@@ -157,8 +156,9 @@ func (p *ContributionGraphPlugin) processPost(m *lifecycle.Manager, post *models
 </div>`, p.config.ContainerClass, html.EscapeString(err.Error()))
 		}
 
-		// Generate a unique ID for this graph
-		graphID := fmt.Sprintf("contribution-graph-%d", atomic.AddUint64(&p.idCounter, 1))
+		// Generate a deterministic ID that is unique across posts on one page
+		graphIndex++
+		graphID := postScopedElementID("contribution-graph", post, graphIndex)
 
 		// Extract data and options from the config
 		options := graphConfig["options"]

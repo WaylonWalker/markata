@@ -286,6 +286,10 @@ func (p *BuildCachePlugin) configureIncrementalServe(m *lifecycle.Manager, cache
 	for _, path := range removedPaths {
 		cache.Graph.RemoveSource(path)
 	}
+	if len(removedPaths) > 0 {
+		// The graph is persisted; direct graph edits must reach the next Save.
+		cache.MarkDirty()
+	}
 
 	changedSlugs := cache.GetChangedSlugs()
 	cache.MarkAffectedDependents(changedSlugs)

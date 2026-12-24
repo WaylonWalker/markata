@@ -119,9 +119,10 @@ So `--fast` is good for content, template, and most styling iteration, but it is
   engine work from verified exact-input restores. Only exact current-input
   digest plus matching recipe authorizes reuse; the source hash means transform
   input, not original author source. Hits publish atomically with mode `0644`,
-  even for identical bytes, never chmod on a shared release inode; empty JS
-  retains its no-write exception. Raw static recopies should avoid engine work
-  after priming. Do not demand zero transforms for retained output or no-write
+  never chmod on a shared release inode; an identical unshared target with an
+  ordinary web mode (`0644`, or `0664` from a group-writable static source)
+  stays untouched (Windows republishes); empty JS retains its no-write
+  exception. Raw static recopies should avoid engine work after priming. Do not demand zero transforms for retained output or no-write
   hits: important CSS comments can make transformations non-idempotent.
   Same-size/mtime edits still miss when their contents differ from recorded input.
   CSS comment-option or engine/wrapper changes always transform current
@@ -155,6 +156,13 @@ So `--fast` is good for content, template, and most styling iteration, but it is
   remains individual. There is no cross-build pool or feed registry. Measure
   full-site timings separately rather than equating allocation reduction with
   faster builds.
+- On Linux the CLI starts with `GOGC=200` and a `GOMEMLIMIT` of 70% of memory
+  (or the tightest cgroup limit on its cgroup and parents) unless `GOGC` or `GOMEMLIMIT` is set. Set the same
+  values for both sides of a benchmark; `GOGC=100` measures the stock collector.
+- No-op warm builds leave unchanged outputs (static copies, vendor assets,
+  redirect stubs, published minified files) and an unchanged
+  `.markata/build-cache.json` untouched, so count rewritten files with a
+  marker file and `find -newer` when checking write regressions.
 - The second warm build is the best steady-state comparison point.
 - Avoid deleting caches unless you specifically need a cold-build measurement.
 - If output is network-bound, inspect plugins that fetch remote content.
