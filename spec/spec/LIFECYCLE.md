@@ -938,6 +938,42 @@ The system detects changes using multiple signals:
 | Config modified | Config file mtime or hash | Full rebuild |
 | Plugin changed | Plugin file mtime | Full rebuild |
 
+### Unchanged Output Writes
+
+A warm build MUST NOT rewrite an output or cache file whose bytes would not
+change. Writers compare before writing: size first, then content (or an
+equivalent digest already in hand). An unchanged file keeps its bytes, mode,
+and modification time, so deploy tools that compare mtimes see no change.
+A missing, unreadable, or non-regular destination is never treated as equal.
+
+This applies at least to:
+
+- `static_assets`: embedded theme files, theme and project `static/` copies
+  (including vendored icon trees), and Cleanup's hashed aliases. A copy whose
+  destination already holds the source bytes only aligns permissions.
+- `cdn_assets`: vendored library files and extracted archives copied from the
+  download cache.
+- `redirects`: generated HTML fallback stubs and `redirects.conf`.
+- `css_minify` / `js_minify`: see their publication rules.
+- The build cache (`.markata/build-cache.json`): setters mark the cache dirty
+  only when a stored value changes, and `Save` writes only a dirty cache. It
+  does not hash the serialized cache to decide.
+
+Writers that publish by atomic replacement keep doing so when bytes differ.
+Layered writers (for example a static copy later minified in place) still
+write when an earlier layer's bytes differ from the final published bytes.
+
+### Garbage Collector Defaults
+
+At process start, before any command runs, the CLI applies collector defaults
+only when both `GOGC` and `GOMEMLIMIT` are unset and a memory budget is known.
+The budget is the smaller of `/proc/meminfo` `MemTotal` and the cgroup memory
+limit (`/sys/fs/cgroup/memory.max` for v2, `memory/memory.limit_in_bytes` for
+v1; `max` and sentinel values mean no limit). The defaults are `GOGC=200` and
+a soft memory limit of 70% of the budget. Without a known budget (for example
+on non-Linux platforms) the Go runtime defaults stay in effect. Setting either
+variable keeps the runtime defaults for both.
+
 ### Serve Incremental Rebuilds
 
 The development server (`serve`) prioritizes deterministic rebuilds by default and a faster

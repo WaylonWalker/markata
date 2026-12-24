@@ -2,12 +2,15 @@
 package plugins
 
 import (
+	"bytes"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/WaylonWalker/markata/pkg/fsutil"
 )
 
 const minifyStatusRestored = "restored"
@@ -33,9 +36,15 @@ func (c *minifyCache) reuse(path, digest, recipe string, current []byte, record 
 	// prior output may need another transform: CSS comment handling is not
 	// necessarily idempotent. Historical input/source blobs are never selected.
 	if digest == record.SourceHash {
+		// The stage input already is the recorded output (the transform left
+		// these bytes unchanged) and is published normally: nothing to read
+		// or write.
+		if digest == record.OutputHash && publishedInPlace(path) {
+			return minifyStatusRestored, nil
+		}
 		result, err := c.readBlob(record.OutputHash)
 		if err == nil {
-			if !isEmptyJSAsset(path, current, result) {
+			if !isEmptyJSAsset(path, current, result) && !samePublishedBytes(path, current, result) {
 				if err := writeGeneratedFile(path, result); err != nil {
 					return "", fmt.Errorf("restoring asset: %w", err)
 				}
@@ -45,6 +54,21 @@ func (c *minifyCache) reuse(path, digest, recipe string, current []byte, record 
 		log.Printf("[asset_minify] Warning: cached result for %s unavailable: %v; transforming current stage-input bytes", path, err)
 	}
 	return "", nil
+}
+
+// samePublishedBytes reports whether the target already holds result as a
+// normally published file, so republishing it would change nothing but its
+// inode and modification time.
+func samePublishedBytes(path string, current, result []byte) bool {
+	return bytes.Equal(current, result) && publishedInPlace(path)
+}
+
+// publishedInPlace reports whether path already has the published form that
+// writeGeneratedFile produces: a regular 0644 file that shares its inode with
+// no other path (for example a hard-linked release). Shared or differently
+// permissioned files are republished by atomic replacement instead.
+func publishedInPlace(path string) bool {
+	return fsutil.IsUnsharedWithPerm(path, 0o644)
 }
 
 func writeGeneratedFile(path string, data []byte) error {
@@ -87,8 +111,10 @@ func minifyAsset(path, recipe string, cache *minifyCache, transform minifyFunc) 
 	}
 	digest := minifyHash(current)
 	mayHaveOldRecord := false
+	var previous *minifyRecord
 	if cache != nil {
 		record, readErr := cache.readRecord(asset)
+		previous = record
 		mayHaveOldRecord = record != nil || readErr != nil
 		if readErr != nil {
 			log.Printf("[asset_minify] Warning: reading cache record for %s: %v", path, readErr)
@@ -111,7 +137,7 @@ func minifyAsset(path, recipe string, cache *minifyCache, transform minifyFunc) 
 			Version: 1, Scope: cache.scope, Asset: asset, Recipe: recipe,
 			OutputHash: outputHash, SourceHash: digest,
 		}
-		if err := cache.persist(record, result); err != nil {
+		if err := cache.persist(record, previous, result); err != nil {
 			log.Printf("[asset_minify] Warning: persisting cache for %s: %v", path, err)
 			// Publishing new bytes while an old many-to-one relation survives
 			// would allow a later recipe change to resurrect the wrong source.
@@ -125,7 +151,9 @@ func minifyAsset(path, recipe string, cache *minifyCache, transform minifyFunc) 
 			}
 		}
 	}
-	if !isEmptyJSAsset(path, current, result) {
+	// Leave the file untouched when the transform did not change its bytes,
+	// so warm builds keep its modification time.
+	if !isEmptyJSAsset(path, current, result) && !samePublishedBytes(path, current, result) {
 		if err := writeGeneratedFile(path, result); err != nil {
 			return minifyResult{}, fmt.Errorf("writing minified asset: %w", err)
 		}

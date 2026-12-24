@@ -237,7 +237,7 @@ func TestEncryptionInvalidation_FullPageWriteFailureReloadRecovery(t *testing.T)
 			// Retain a genuinely readable old full page while deterministically
 			// blocking the normal full-page write directory (also works as root).
 			cache.Posts[old.Path].FullHTMLPath = filepath.Join(parkedDir, filepath.Base(oldFull))
-			cache.SetLocalPreviewHash(old.Path, cache.GetLocalPreviewHash(old.Path))
+			cache.MarkDirty()
 			if err := cache.Save(); err != nil {
 				t.Fatal(err)
 			}

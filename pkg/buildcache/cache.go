@@ -35,6 +35,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,6 +44,7 @@ import (
 	"time"
 
 	"github.com/WaylonWalker/markata/pkg/diagnostics"
+	"github.com/WaylonWalker/markata/pkg/fsutil"
 )
 
 // CacheVersion is incremented when the cache format changes.
@@ -135,6 +137,13 @@ type Cache struct {
 
 	// dirty tracks whether cache needs saving
 	dirty bool
+
+	// semanticBaseline records, per post, the feed/tag/garden hashes held
+	// before their first change since the last load or save. Several stages
+	// update these hashes in one build (load, then inline titles), so a post
+	// can change and change back; Save compares against this baseline instead
+	// of treating every intermediate update as a persisted change.
+	semanticBaseline map[string]semanticHashTriple
 
 	// skippedCount tracks how many posts were skipped this build (lock-free)
 	skippedCount atomic.Int64
@@ -375,7 +384,7 @@ func (c *Cache) Save() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if !c.dirty {
+	if !c.dirty && !c.semanticHashesChangedLocked() {
 		return nil
 	}
 
@@ -396,7 +405,17 @@ func (c *Cache) Save() error {
 	}
 
 	c.dirty = false
+	c.semanticBaseline = nil
 	return nil
+}
+
+// MarkDirty forces the next Save to write the cache. Setters already mark the
+// cache dirty when a stored value changes; use this only after changing
+// exported fields (such as Posts entries) directly.
+func (c *Cache) MarkDirty() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.dirty = true
 }
 
 // SetConfigHash updates the config hash and invalidates if changed.
@@ -613,17 +632,20 @@ func (c *Cache) MarkRebuilt(sourcePath, inputHash, outputPath, template string) 
 	delete(c.stalePosts, sourcePath)
 
 	if cached, ok := c.Posts[sourcePath]; ok {
-		cached.InputHash = inputHash
-		cached.OutputPath = outputPath
-		cached.Template = template
+		if cached.InputHash != inputHash || cached.OutputPath != outputPath || cached.Template != template {
+			cached.InputHash = inputHash
+			cached.OutputPath = outputPath
+			cached.Template = template
+			c.dirty = true
+		}
 	} else {
 		c.Posts[sourcePath] = &PostCache{
 			InputHash:  inputHash,
 			OutputPath: outputPath,
 			Template:   template,
 		}
+		c.dirty = true
 	}
-	c.dirty = true
 	c.rebuiltCount.Add(1)
 }
 
@@ -635,10 +657,13 @@ func (c *Cache) MarkRebuiltWithSlug(sourcePath, slug, inputHash, outputPath, tem
 	delete(c.stalePosts, sourcePath)
 
 	if cached, ok := c.Posts[sourcePath]; ok {
-		cached.InputHash = inputHash
-		cached.OutputPath = outputPath
-		cached.Template = template
-		cached.Slug = slug
+		if cached.InputHash != inputHash || cached.OutputPath != outputPath || cached.Template != template || cached.Slug != slug {
+			cached.InputHash = inputHash
+			cached.OutputPath = outputPath
+			cached.Template = template
+			cached.Slug = slug
+			c.dirty = true
+		}
 	} else {
 		c.Posts[sourcePath] = &PostCache{
 			InputHash:  inputHash,
@@ -646,8 +671,8 @@ func (c *Cache) MarkRebuiltWithSlug(sourcePath, slug, inputHash, outputPath, tem
 			Template:   template,
 			Slug:       slug,
 		}
+		c.dirty = true
 	}
-	c.dirty = true
 	c.rebuiltCount.Add(1)
 
 	// Track that this slug changed (for dependency invalidation)
@@ -705,7 +730,9 @@ func (c *Cache) UpdatePostSemanticHashes(sourcePath, feedHash, tagHash, gardenHa
 	if !ok {
 		cacheEntry = &PostCache{}
 		c.Posts[sourcePath] = cacheEntry
+		c.dirty = true
 	}
+	before := semanticHashTriple{feed: cacheEntry.FeedItemHash, tag: cacheEntry.TagIndexHash, garden: cacheEntry.GardenHash}
 
 	if cacheEntry.FeedItemHash != feedHash {
 		feedChanged = true
@@ -727,10 +754,34 @@ func (c *Cache) UpdatePostSemanticHashes(sourcePath, feedHash, tagHash, gardenHa
 	}
 
 	if feedChanged || tagChanged || gardenChanged {
-		c.dirty = true
+		if c.semanticBaseline == nil {
+			c.semanticBaseline = make(map[string]semanticHashTriple)
+		}
+		if _, seen := c.semanticBaseline[sourcePath]; !seen {
+			c.semanticBaseline[sourcePath] = before
+		}
 	}
 
 	return feedChanged, tagChanged, gardenChanged
+}
+
+type semanticHashTriple struct {
+	feed, tag, garden string
+}
+
+// semanticHashesChangedLocked reports whether any post's semantic hashes
+// differ from the values they had at load (or the last save). Callers hold c.mu.
+func (c *Cache) semanticHashesChangedLocked() bool {
+	for path, baseline := range c.semanticBaseline {
+		entry, ok := c.Posts[path]
+		if !ok {
+			return true
+		}
+		if (semanticHashTriple{feed: entry.FeedItemHash, tag: entry.TagIndexHash, garden: entry.GardenHash}) != baseline {
+			return true
+		}
+	}
+	return false
 }
 
 // GetPostSemanticHashes returns the cached feed/tag/garden hashes for a post.
@@ -1058,6 +1109,9 @@ func (c *Cache) UpdateModTime(sourcePath string, modTime int64, slug string) {
 	defer c.mu.Unlock()
 
 	if cached, ok := c.Posts[sourcePath]; ok {
+		if cached.ModTime == modTime && cached.Slug == slug {
+			return // Unchanged: keep the cache clean.
+		}
 		cached.ModTime = modTime
 		cached.Slug = slug
 	} else {
@@ -1104,6 +1158,9 @@ func (c *Cache) CacheLinkHrefs(sourcePath, articleHash string, hrefs []string) {
 	defer c.mu.Unlock()
 
 	if cached, ok := c.Posts[sourcePath]; ok {
+		if cached.LinkHrefsHash == articleHash && slices.Equal(cached.LinkHrefs, copyHrefs) {
+			return // Unchanged: keep the cache clean.
+		}
 		cached.LinkHrefsHash = articleHash
 		cached.LinkHrefs = copyHrefs
 	} else {
@@ -1141,6 +1198,9 @@ func (c *Cache) CacheLinkAvatarsHTML(sourcePath, articleHash, html string) {
 	defer c.mu.Unlock()
 
 	if cached, ok := c.Posts[sourcePath]; ok {
+		if cached.LinkAvatarsHash == articleHash && cached.LinkAvatarsHTML == html {
+			return // Unchanged: keep the cache clean.
+		}
 		cached.LinkAvatarsHash = articleHash
 		cached.LinkAvatarsHTML = html
 	} else {
@@ -1178,6 +1238,9 @@ func (c *Cache) CacheEmbedsContent(sourcePath, contentHash, content string) {
 	defer c.mu.Unlock()
 
 	if cached, ok := c.Posts[sourcePath]; ok {
+		if cached.EmbedsHash == contentHash && cached.EmbedsContent == content {
+			return // Unchanged: keep the cache clean.
+		}
 		cached.EmbedsHash = contentHash
 		cached.EmbedsContent = content
 	} else {
@@ -1215,6 +1278,9 @@ func (c *Cache) CacheGlossaryHTML(sourcePath, combinedHash, html string) {
 	defer c.mu.Unlock()
 
 	if cached, ok := c.Posts[sourcePath]; ok {
+		if cached.GlossaryHash == combinedHash && cached.GlossaryHTML == html {
+			return // Unchanged: keep the cache clean.
+		}
 		cached.GlossaryHash = combinedHash
 		cached.GlossaryHTML = html
 	} else {
@@ -1252,6 +1318,9 @@ func (c *Cache) CacheMentionsContent(sourcePath, contentHash, content string) {
 	defer c.mu.Unlock()
 
 	if cached, ok := c.Posts[sourcePath]; ok {
+		if cached.MentionsHash == contentHash && cached.MentionsContent == content {
+			return // Unchanged: keep the cache clean.
+		}
 		cached.MentionsHash = contentHash
 		cached.MentionsContent = content
 	} else {
@@ -1303,6 +1372,9 @@ func (c *Cache) CacheTailwindTokens(sourcePath, htmlHash, tokens string) {
 	defer c.mu.Unlock()
 
 	if cached, ok := c.Posts[sourcePath]; ok {
+		if cached.TailwindHTMLHash == htmlHash && cached.TailwindTokens == tokens {
+			return // Unchanged: keep the cache clean.
+		}
 		cached.TailwindHTMLHash = htmlHash
 		cached.TailwindTokens = tokens
 	} else {
@@ -1354,10 +1426,10 @@ func (c *Cache) SetPagefindCorpusHash(hash string) {
 func (c *Cache) SetFeedMembershipHash(sourcePath, hash string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if cached, ok := c.Posts[sourcePath]; ok {
+	if cached, ok := c.Posts[sourcePath]; ok && cached.FeedMembershipHash != hash {
 		cached.FeedMembershipHash = hash
+		c.dirty = true
 	}
-	c.dirty = true
 }
 
 // GetFeedMembershipHash returns the cached feed membership hash for a post.
@@ -1395,7 +1467,7 @@ func (c *Cache) SetHeadingHighlightRevision(sourcePath string, revision int) {
 func (c *Cache) SetLocalPreviewHash(sourcePath, hash string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if cached, ok := c.Posts[sourcePath]; ok {
+	if cached, ok := c.Posts[sourcePath]; ok && cached.LocalPreviewHash != hash {
 		cached.LocalPreviewHash = hash
 		c.dirty = true
 	}
@@ -1897,10 +1969,14 @@ func (c *Cache) GetGlobCache() (files []string, patternHash string) {
 	return c.GlobFiles, c.GlobPatternHash
 }
 
-// SetGlobCache stores the glob file list and pattern hash.
+// SetGlobCache stores the glob file list and pattern hash. An identical list
+// does not mark the cache dirty, so no-op builds skip rewriting the cache file.
 func (c *Cache) SetGlobCache(files []string, patternHash string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.GlobPatternHash == patternHash && slices.Equal(c.GlobFiles, files) {
+		return
+	}
 	c.GlobFiles = files
 	c.GlobPatternHash = patternHash
 	c.dirty = true
@@ -1963,6 +2039,9 @@ func (c *Cache) CacheArticleHTML(sourcePath, contentHash, articleHTML string) er
 	defer c.mu.Unlock()
 
 	if cached, ok := c.Posts[sourcePath]; ok {
+		if cached.ContentHash == contentHash && cached.ArticleHTMLPath == htmlPath {
+			return nil // Unchanged: keep the cache clean.
+		}
 		cached.ContentHash = contentHash
 		cached.ArticleHTMLPath = htmlPath
 	} else {
@@ -2084,6 +2163,9 @@ func (c *Cache) SetFeedHash(slug, hash string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	if existing, ok := c.Feeds[slug]; ok && existing != nil && *existing == (FeedCache{Hash: hash}) {
+		return
+	}
 	c.Feeds[slug] = &FeedCache{Hash: hash}
 	c.dirty = true
 }
@@ -2166,8 +2248,8 @@ func (c *Cache) CacheFullHTML(sourcePath, fullHTML string) error {
 
 	htmlPath := filepath.Join(htmlCacheDir, hashPrefix+".html")
 
-	//nolint:gosec // G306: cache files need 0644 for reading by other processes
-	if err := os.WriteFile(htmlPath, []byte(fullHTML), 0o644); err != nil {
+	// Identical content is left in place (no rewrite, stable mtime).
+	if _, err := fsutil.WriteFileIfChanged(htmlPath, []byte(fullHTML), 0o644); err != nil {
 		return fmt.Errorf("writing fullhtml cache: %w", err)
 	}
 
@@ -2178,6 +2260,9 @@ func (c *Cache) CacheFullHTML(sourcePath, fullHTML string) error {
 	defer c.mu.Unlock()
 
 	if cached, ok := c.Posts[sourcePath]; ok {
+		if cached.FullHTMLPath == htmlPath {
+			return nil // Unchanged: keep the cache clean.
+		}
 		cached.FullHTMLPath = htmlPath
 	} else {
 		c.Posts[sourcePath] = &PostCache{
@@ -2224,6 +2309,9 @@ func (c *Cache) CacheEncryptedHTML(sourcePath, encryptedHash, html string) error
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if cached, ok := c.Posts[sourcePath]; ok {
+		if cached.EncryptedHash == encryptedHash && cached.EncryptedHTMLPath == htmlPath {
+			return nil // Unchanged: keep the cache clean.
+		}
 		cached.EncryptedHash = encryptedHash
 		cached.EncryptedHTMLPath = htmlPath
 	} else {
@@ -2249,8 +2337,8 @@ func (c *Cache) cacheHTMLFile(cacheDirName, hash, html string, memory *sync.Map)
 	}
 	htmlPath := filepath.Join(cacheSubDir, hashPrefix+".html")
 
-	//nolint:gosec // G306: cache files need 0644 for reading by other processes
-	if err := os.WriteFile(htmlPath, []byte(html), 0o644); err != nil {
+	// Identical content is left in place (no rewrite, stable mtime).
+	if _, err := fsutil.WriteFileIfChanged(htmlPath, []byte(html), 0o644); err != nil {
 		return "", fmt.Errorf("writing html cache: %w", err)
 	}
 
@@ -2388,8 +2476,8 @@ func (c *Cache) CachePostData(sourcePath string, modTime int64, postData *Cached
 		return fmt.Errorf("marshaling post data: %w", err)
 	}
 
-	//nolint:gosec // G306: cache files need 0644 for reading
-	if err := os.WriteFile(postPath, data, 0o644); err != nil {
+	// Identical content is left in place (no rewrite, stable mtime).
+	if _, err := fsutil.WriteFileIfChanged(postPath, data, 0o644); err != nil {
 		return fmt.Errorf("writing post cache: %w", err)
 	}
 
@@ -2401,6 +2489,9 @@ func (c *Cache) CachePostData(sourcePath string, modTime int64, postData *Cached
 	defer c.mu.Unlock()
 
 	if cached, ok := c.Posts[sourcePath]; ok {
+		if cached.ModTime == modTime && cached.Slug == postData.Slug {
+			return nil // Unchanged: keep the cache clean.
+		}
 		cached.ModTime = modTime
 		cached.Slug = postData.Slug
 	} else {

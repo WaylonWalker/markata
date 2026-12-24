@@ -1327,3 +1327,32 @@ func TestEditorialCardImageRegisteredWithPongo(t *testing.T) {
 		t.Fatalf("rendered poster = %q", rendered)
 	}
 }
+
+func TestFilterSummary_MemoizedByContentAndLimit(t *testing.T) {
+	body := "<p>alpha beta gamma delta epsilon</p>"
+	first, err := filterSummary(pongo2.AsValue(body), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := filterSummary(pongo2.AsValue(body), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.String() != again.String() || first.String() != "alpha beta gamma delta epsilon" {
+		t.Fatalf("summary = %q then %q", first.String(), again.String())
+	}
+	short, err := filterSummary(pongo2.AsValue(body), pongo2.AsValue(5))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if short.String() != "alpha…" {
+		t.Fatalf("limited summary = %q, want a separate memo entry per limit", short.String())
+	}
+	other, err := filterSummary(pongo2.AsValue("<p>alpha beta gamma delta epsilon!</p>"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.String() == first.String() {
+		t.Fatal("different content returned a memoized summary")
+	}
+}

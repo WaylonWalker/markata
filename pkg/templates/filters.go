@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/WaylonWalker/markata/pkg/htmltotext"
@@ -659,6 +661,40 @@ func filterSummary(in, param *pongo2.Value) (*pongo2.Value, *pongo2.Error) {
 		}
 	}
 
+	// The same post body is summarized on every feed page and card that
+	// lists it. Memoize by content digest so the regex passes run once per
+	// distinct body and limit.
+	key := summaryCacheKey{digest: sha256.Sum256([]byte(s)), limit: limit}
+	if cached, ok := summaryCache.Load(key); ok {
+		if summary, isString := cached.(string); isString {
+			return pongo2.AsSafeValue(summary), nil
+		}
+	}
+	summary := computeSummary(s, limit)
+	if summaryCacheCount.Load() < summaryCacheLimit {
+		if _, loaded := summaryCache.LoadOrStore(key, summary); !loaded {
+			summaryCacheCount.Add(1)
+		}
+	}
+	return pongo2.AsSafeValue(summary), nil
+}
+
+type summaryCacheKey struct {
+	digest [sha256.Size]byte
+	limit  int
+}
+
+// summaryCache holds escaped summaries keyed by input digest and limit. It is
+// bounded so long-running servers that see many edited bodies stay small.
+var (
+	summaryCache      sync.Map // map[summaryCacheKey]string
+	summaryCacheCount atomic.Int64
+)
+
+const summaryCacheLimit = 1 << 16
+
+// computeSummary implements filterSummary for a non-empty input.
+func computeSummary(s string, limit int) string {
 	s = summaryDropBlockRe.ReplaceAllString(s, " ")
 	s = summaryDropAnchorRe.ReplaceAllString(s, " ")
 	s = htmlTagRe.ReplaceAllString(s, " ")
@@ -670,7 +706,7 @@ func filterSummary(in, param *pongo2.Value) (*pongo2.Value, *pongo2.Error) {
 		s = strings.TrimRight(string(runes[:limit]), " ") + "…"
 	}
 
-	return pongo2.AsSafeValue(html.EscapeString(s)), nil
+	return html.EscapeString(s)
 }
 
 // filterLinebreaks converts newlines to <p> and <br> tags.
