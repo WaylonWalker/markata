@@ -124,8 +124,9 @@ name returns `unknown_feature`, whose message lists the valid names; other
 option errors return `render_failed`. The process continues in both cases.
 
 Render requests accept `chart_table` (`auto`, `open`, or `closed`; default
-`auto`). It is part of the warm-renderer cache key, inside the same
-eight-variant bound. An invalid value returns `render_failed`.
+`auto`: open until Chart.js draws, then collapsed). It is part of the
+warm-renderer cache key, inside the same eight-variant bound. An invalid value
+returns `render_failed`, for `render` and `assets` requests alike.
 
 ## Verification
 

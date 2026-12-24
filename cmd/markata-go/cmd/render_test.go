@@ -194,6 +194,7 @@ func TestRenderCommand_AssetsOnlyErrors(t *testing.T) {
 		{[]string{"--assets-only", "--features", "chartjs,sparkles"}, "valid features: admonitions, anchors, chartjs"},
 		{[]string{"--features", "chartjs"}, "--features requires --assets-only"},
 		{[]string{"--assets-only", "--capabilities"}, "cannot be combined"},
+		{[]string{"--assets-only", "--features", "chartjs", "--chart-table", "bogus"}, "chart table"},
 		{[]string{"--stdio", "--assets-only"}, "per-request JSON options"},
 		{[]string{"--stdio", "--chart-table", "open"}, "per-request JSON options"},
 	} {
@@ -219,8 +220,8 @@ func TestRenderCommand_ChartTable(t *testing.T) {
 		flags []string
 		open  bool
 	}{
-		{"default", nil, false},
-		{"auto", []string{"--chart-table", "auto"}, false},
+		{"default", nil, true},
+		{"auto", []string{"--chart-table", "auto"}, true},
 		{"open", []string{"--chart-table", "open"}, true},
 		{"closed", []string{"--chart-table", "closed"}, false},
 		{"workspace_auto", []string{"--workspace", configured}, true},

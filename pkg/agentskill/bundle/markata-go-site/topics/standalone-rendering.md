@@ -34,10 +34,11 @@ per-document `generated-*` initializer scripts. Do not render a probe document
 to fish vendor files out of `result.assets`. Unknown names fail and list the
 valid names from `--capabilities`.
 
-Chart data tables start closed in standalone renders without a workspace. Use
-`render(md, chart_table="open"|"closed"|"auto")` (`--chart-table`) to choose;
-do not rewrite `<details class="chartjs-data">` in the output. `auto` follows a
-workspace's `[markata-go.chartjs] data_display`.
+Chart data tables default to `chart_table="auto"`: open in the HTML, so email,
+RSS and no-JS readers keep the data, and collapsed once the chart draws.
+`"open"` keeps them open; `"closed"` starts them closed and hides data when
+scripts don't run. Do not rewrite `<details class="chartjs-data">` in the
+output. `auto` follows a workspace's `[markata-go.chartjs] data_display`.
 
 For application integrations, `markata.appearance()` provides the site's picker and
 asset catalog. Use `result.document(appearance=...)` for site article layout instead

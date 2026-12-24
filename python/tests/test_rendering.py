@@ -307,10 +307,16 @@ class RealRendererContractTest(unittest.TestCase):
 
     def test_chart_table_modes(self):
         open_tag, closed_tag = '<details class="chartjs-data" open>', '<details class="chartjs-data">'
-        self.assertIn(closed_tag, rendering.render(CHART).html)
-        self.assertIn(closed_tag, rendering.render(CHART, chart_table='auto').html)
+        self.assertIn(open_tag, rendering.render(CHART).html)
+        self.assertIn(open_tag, rendering.render(CHART, chart_table='auto').html)
         self.assertIn(closed_tag, rendering.render(CHART, chart_table='closed').html)
         self.assertIn(open_tag, rendering.render(CHART, chart_table='open').html)
+
+        def init(result):
+            return ''.join(a['content'] for a in result.assets if a['id'].startswith('generated-'))
+        # auto: data stays visible without JavaScript; a successful init collapses it.
+        self.assertIn("#chartjs-1-data > details", init(rendering.render(CHART)))
+        self.assertIn("const data = null;", init(rendering.render(CHART, chart_table='open')))
         with tempfile.TemporaryDirectory() as folder:
             Path(folder, 'markata-go.toml').write_text('[markata-go]\ntitle = "Site"\n')
             self.assertIn(open_tag, rendering.render(CHART, workspace=folder).html)

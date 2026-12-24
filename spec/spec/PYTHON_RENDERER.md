@@ -66,14 +66,23 @@ fixed when the pool starts) and sends the stdio `assets` operation.
 `render()`, `render_async()`, and `RendererPool.render()` accept
 `chart_table="auto"|"open"|"closed"`, default `auto`, forwarded as
 `--chart-table` or the stdio `chart_table` option. Invalid values raise
-`ValueError` before a process starts. The option sets the initial state of each
-chart's `<details class="chartjs-data">` fallback; a chart's own
-`data_display` JSON key still wins. `open` and `closed` select the site
-plugin's `"open"` and `"collapsed"` values. `auto` uses the workspace's
-`[markata-go.chartjs] data_display` (default `"open"`) when site configuration
-is supplied, and `closed` otherwise. The standalone default is therefore
-closed, while the site build default stays open. A closed `<details>` keeps
-a visible, keyboard-operable summary without JavaScript.
+`ValueError` before a process starts. The option controls each chart's
+`<details class="chartjs-data">` fallback; a chart's own `data_display` JSON
+key still wins, with the site plugin's semantics.
+
+| Mode | Markup | After Chart.js draws |
+| --- | --- | --- |
+| `auto` | Site configuration's `data_display` when supplied, else open | Collapsed |
+| `open` | Open | Stays open |
+| `closed` | Closed | Closed |
+
+The default MUST keep data visible when scripts don't run (email, RSS, strict
+CSP, or a host that drops `generated-*` initializers): a collapse happens only
+after Chart.js initializes, as the chartjs plugin requires. `closed` is an
+explicit opt-in that hides data when scripts don't run; its summary stays
+visible and keyboard-operable. Standalone `auto` and `open` always target the
+`<details>` element itself, unlike the site build's legacy untitled-chart
+initializer.
 
 ## Specified extension: Kubernetes labs
 

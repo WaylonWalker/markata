@@ -119,9 +119,10 @@ With no new options, existing chart markup and the default-open fallback remain
 unchanged.
 
 The standalone renderer (`markata render`, the Python wheel, and the stdio
-pool) starts tables closed when it has no site configuration. Pass
-`chart_table="open"` (or `--chart-table open`) to keep them open; with a
-workspace, it follows this setting. See the
+pool) starts tables open (or as this setting says, with a workspace) and
+collapses them after the chart draws. Pass `chart_table="open"` to keep them
+open, or `chart_table="closed"` to start them closed, which hides the data when
+scripts don't run. See the
 [Python renderer guide](python-renderer.md#chart-data-tables).
 
 Legacy charts without these options also retain their original initialization

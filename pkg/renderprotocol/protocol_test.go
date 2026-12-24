@@ -229,7 +229,7 @@ func TestServe_AssetsOperation(t *testing.T) {
 	responses := serveRequests(t, `{"id":"a","op":"assets","features":["chartjs","mermaid"],"options":{"mermaid_mode":"client","asset_base":"/md"}}
 {"id":"b","op":"assets","features":["sparkles"]}
 {"id":"c","op":"render","source":"# Hi","features":["chartjs"]}
-{"id":"d","op":"assets","options":{"mermaid_mode":"cli"}}
+{"id":"d","op":"assets","options":{"chart_table":"bogus"}}
 {"id":"e","op":"render","source":"# Still alive"}
 `)
 	if len(responses) != 5 {
@@ -261,8 +261,8 @@ func TestServe_ChartTableOption(t *testing.T) {
 	chart := "```chartjs\n{\"type\":\"bar\",\"data\":{\"labels\":[\"A\"],\"datasets\":[{\"data\":[1]}]}}\n```\n"
 	state := &session{}
 	for _, tt := range []struct{ mode, want string }{
-		{"", `<details class="chartjs-data">`},
-		{"auto", `<details class="chartjs-data">`},
+		{"", `<details class="chartjs-data" open>`},
+		{"auto", `<details class="chartjs-data" open>`},
 		{"open", `<details class="chartjs-data" open>`},
 		{"closed", `<details class="chartjs-data">`},
 	} {

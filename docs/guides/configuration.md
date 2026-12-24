@@ -3314,8 +3314,9 @@ The summary stays usable without JavaScript. See
 and examples.
 
 The standalone renderer (`markata render`, the Python wheel) reads this setting
-when you pass a workspace. Without one, its tables start closed. Its
-`chart_table` option (`--chart-table`) overrides both; see the
+when you pass a workspace; without one, its tables start open. It collapses
+them after the chart draws. Its `chart_table` option (`--chart-table`)
+overrides both; see the
 [Python renderer guide](python-renderer.md#chart-data-tables).
 
 ## Video loading preferences

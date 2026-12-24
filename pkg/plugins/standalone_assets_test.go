@@ -200,8 +200,20 @@ func TestStandaloneAssets_InvalidModes(t *testing.T) {
 	}
 }
 
+func chartInitScripts(result *StandaloneResult) string {
+	var init string
+	for _, asset := range result.Assets {
+		if strings.HasPrefix(asset.ID, "generated-") {
+			init += asset.Content
+		}
+	}
+	return init
+}
+
 func TestRenderStandalone_ChartTable(t *testing.T) {
 	const open, closed = `<details class="chartjs-data" open>`, `<details class="chartjs-data">`
+	const collapse, keep = "document.querySelector('#chartjs-1-data > details')", "const data = null;"
+	titled := strings.Replace(assetTestChart, `{"type"`, `{"title":"Votes","type"`, 1)
 	configured := func(chartjs map[string]interface{}) *models.Config {
 		extra := map[string]interface{}{}
 		if chartjs != nil {
@@ -210,21 +222,27 @@ func TestRenderStandalone_ChartTable(t *testing.T) {
 		return &models.Config{Extra: extra}
 	}
 	tests := []struct {
-		name    string
-		source  string
-		options StandaloneOptions
-		want    string
+		name            string
+		source          string
+		options         StandaloneOptions
+		markup, initial string
 	}{
-		{"default_without_config_is_closed", assetTestChart, StandaloneOptions{}, closed},
-		{"auto_without_config_is_closed", assetTestChart, StandaloneOptions{ChartTable: "auto"}, closed},
-		{"open", assetTestChart, StandaloneOptions{ChartTable: "open"}, open},
-		{"closed", assetTestChart, StandaloneOptions{ChartTable: "closed"}, closed},
-		{"auto_follows_site_default", assetTestChart, StandaloneOptions{Config: configured(nil)}, open},
-		{"auto_follows_site_open", assetTestChart, StandaloneOptions{Config: configured(map[string]interface{}{"data_display": "open"})}, open},
-		{"auto_follows_site_collapsed", assetTestChart, StandaloneOptions{Config: configured(map[string]interface{}{"data_display": "collapsed"})}, closed},
-		{"explicit_overrides_site", assetTestChart, StandaloneOptions{ChartTable: "closed", Config: configured(map[string]interface{}{"data_display": "open"})}, closed},
-		{"chart_key_overrides_option", strings.Replace(assetTestChart, `{"type"`, `{"data_display":"open","type"`, 1), StandaloneOptions{ChartTable: "closed"}, open},
-		{"config_fallback_closed", "```chartjs\n{\"type\":\"scatter\",\"data\":{\"datasets\":[]}}\n```\n", StandaloneOptions{}, `<details class="chartjs-data"><summary>Chart configuration</summary>`},
+		// auto: open without JavaScript, collapsed by a successful init.
+		{"default_opens_then_collapses", assetTestChart, StandaloneOptions{}, open, collapse},
+		{"auto_opens_then_collapses", assetTestChart, StandaloneOptions{ChartTable: "auto"}, open, collapse},
+		{"auto_titled", titled, StandaloneOptions{}, open, collapse},
+		{"auto_follows_site_default", assetTestChart, StandaloneOptions{Config: configured(nil)}, open, collapse},
+		{"auto_follows_site_open", assetTestChart, StandaloneOptions{Config: configured(map[string]interface{}{"data_display": "open"})}, open, collapse},
+		{"auto_follows_site_collapsed", assetTestChart, StandaloneOptions{Config: configured(map[string]interface{}{"data_display": "collapsed"})}, closed, collapse},
+		// open: open and kept open, even for titled charts.
+		{"open_stays_open", assetTestChart, StandaloneOptions{ChartTable: "open"}, open, keep},
+		{"open_titled_stays_open", titled, StandaloneOptions{ChartTable: "open"}, open, keep},
+		// closed: explicit opt-in that hides data when scripts don't run.
+		{"closed", assetTestChart, StandaloneOptions{ChartTable: "closed"}, closed, collapse},
+		{"explicit_overrides_site", assetTestChart, StandaloneOptions{ChartTable: "closed", Config: configured(map[string]interface{}{"data_display": "open"})}, closed, collapse},
+		// A chart's own key keeps the site semantics.
+		{"chart_key_overrides_option", strings.Replace(assetTestChart, `{"type"`, `{"data_display":"open","type"`, 1), StandaloneOptions{ChartTable: "open"}, open, collapse},
+		{"config_fallback", "```chartjs\n{\"type\":\"scatter\",\"data\":{\"datasets\":[]}}\n```\n", StandaloneOptions{}, `<details class="chartjs-data" open><summary>Chart configuration</summary>`, collapse},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -232,8 +250,11 @@ func TestRenderStandalone_ChartTable(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(result.HTML, tt.want) {
-				t.Fatalf("expected %q in %s", tt.want, result.HTML)
+			if !strings.Contains(result.HTML, tt.markup) {
+				t.Fatalf("expected %q in %s", tt.markup, result.HTML)
+			}
+			if init := chartInitScripts(result); !strings.Contains(init, tt.initial) {
+				t.Fatalf("expected initializer to contain %q: %s", tt.initial, init)
 			}
 			// A closed table keeps a focusable summary for no-JS readers.
 			if !strings.Contains(result.HTML, "<summary>") {
@@ -256,18 +277,48 @@ func TestRenderStandalone_ChartTable(t *testing.T) {
 	}
 }
 
-func TestRenderStandalone_ClosedChartTableCollapsesAfterInit(t *testing.T) {
-	result, err := RenderStandalone(assetTestChart, StandaloneOptions{ChartTable: "closed"})
+func TestStandaloneAssets_ValidatesChartTable(t *testing.T) {
+	for _, mode := range []string{"", "auto", "open", "closed"} {
+		if _, err := StandaloneAssets([]string{"chartjs"}, StandaloneOptions{ChartTable: mode}); err != nil {
+			t.Fatalf("chart_table %q: %v", mode, err)
+		}
+	}
+	_, err := StandaloneAssets([]string{"chartjs"}, StandaloneOptions{ChartTable: "bogus"})
+	if err == nil || !strings.Contains(err.Error(), "chart table") {
+		t.Fatalf("expected chart table error, got %v", err)
+	}
+}
+
+func TestStandaloneAssets_ChartTableDoesNotChangeAssets(t *testing.T) {
+	base, err := StandaloneAssets([]string{"chartjs"}, StandaloneOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var init string
-	for _, asset := range result.Assets {
-		if strings.HasPrefix(asset.ID, "generated-") {
-			init += asset.Content
+	for _, mode := range []string{"open", "closed"} {
+		other, err := StandaloneAssets([]string{"chartjs"}, StandaloneOptions{ChartTable: mode})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(base, other) {
+			t.Fatalf("chart_table %q changed the asset query", mode)
 		}
 	}
-	if !strings.Contains(init, "document.querySelector('#chartjs-1-data > details')") {
-		t.Fatalf("closed charts must target the disclosure itself: %s", init)
+}
+
+func TestRenderStandalone_ChartLibraryKeepsInitializerIDs(t *testing.T) {
+	result, err := RenderStandalone(assetTestChart+"\n"+assetTestChart, StandaloneOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The plugin's external tag used to be collected as generated-0 and then
+	// renamed; the bundled library now takes that slot, so the initializer
+	// keeps its historical ID generated-1.
+	ids := assetIDs(result.Assets)
+	n := len(ids)
+	if n < 2 || ids[n-2] != standaloneChartLibrary() || ids[n-1] != "generated-1" {
+		t.Fatalf("chart library must directly precede its initializer: %v", ids)
+	}
+	if strings.Contains(result.Assets[n-1].Content, "<script") || result.Assets[n-2].URL != "" {
+		t.Fatalf("library tag leaked into the initializer: %+v", result.Assets[n-2:])
 	}
 }

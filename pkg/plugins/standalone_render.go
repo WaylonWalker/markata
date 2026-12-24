@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"html"
+	"regexp"
 	"strings"
 
 	"github.com/alecthomas/chroma/v2/styles"
@@ -29,8 +30,9 @@ type StandaloneOptions struct {
 	MermaidMode string
 	// KubernetesLabs selects "off" (default), "static", or experimental "interactive".
 	KubernetesLabs string
-	// ChartTable sets the initial state of chart data fallbacks: "auto"
-	// (default; the site config's chartjs data_display, else closed), "open", or "closed".
+	// ChartTable controls chart data fallbacks: "auto" (default; open, or the
+	// site config's chartjs data_display, then collapsed once Chart.js draws),
+	// "open" (stays open), or "closed" (hides data when scripts don't run).
 	ChartTable string
 	// OmitAssetContent keeps bundled assets linked and omits their bytes.
 	// Browser hosts must export and serve the native presentation bundle.
@@ -125,7 +127,7 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 	if err := validateStandaloneKubernetesLabs(options.KubernetesLabs); err != nil {
 		return nil, err
 	}
-	chartDisplay, err := standaloneChartDataDisplay(options)
+	chartTable, err := standaloneChartDataDisplay(options)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +150,7 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 		post.ArticleHTML = replaceModelImages(post.ArticleHTML, modelOptions)
 	}
 	r := &StandaloneResult{omitAssetContent: options.OmitAssetContent, inlineAssets: options.InlineAssets, SchemaVersion: StandaloneSchemaVersion, Features: map[string]bool{featureFenceMermaid: false, featureFenceChartJS: false, excalidrawName: false, standaloneFeatureSTLModel: false}, Assets: []RenderAsset{}, ExternalURLs: []string{}}
-	if err := r.renderDiagrams(post, options, chartDisplay); err != nil {
+	if err := r.renderDiagrams(post, options, chartTable); err != nil {
 		return nil, err
 	}
 	r.Features["kubernetes_labs"], r.Features["kubernetes_labs_error"] = false, false
@@ -240,7 +242,7 @@ func standaloneMermaidMode(options StandaloneOptions) (string, error) {
 	return mode, nil
 }
 
-func (r *StandaloneResult) renderDiagrams(post *models.Post, options StandaloneOptions, chartDisplay string) error {
+func (r *StandaloneResult) renderDiagrams(post *models.Post, options StandaloneOptions, chartTable standaloneChartTable) error {
 	if err := r.renderExcalidraw(post, options); err != nil {
 		return fmt.Errorf("render excalidraw: %w", err)
 	}
@@ -279,36 +281,36 @@ func (r *StandaloneResult) renderDiagrams(post *models.Post, options StandaloneO
 	}
 	if mermaidScript != "" {
 		r.Features["mermaid"] = true
-		if err := r.addBundled(standaloneMermaidLibrary, standaloneScriptKind, "body_end"); err != nil {
+		if err := r.addDiagramLibrary(featureFenceMermaid, mode); err != nil {
 			return err
 		}
 		r.collectScripts(mermaidScript)
 	}
 	chart := NewChartJSPlugin()
-	chart.config.DataDisplay = chartDisplay
-	chart.scriptCollector = func(fragment string) { r.collectScripts(fragment) }
+	chart.config.DataDisplay, chart.afterInit = chartTable.display, chartTable.afterInit
+	var libraryErr error
+	chart.scriptCollector = func(fragment string) {
+		// The bundled library replaces the plugin's external script tag. It
+		// takes that tag's manifest position, so initializer IDs are unchanged.
+		r.Features[featureFenceChartJS] = true
+		if err := r.addDiagramLibrary(featureFenceChartJS, mode); err != nil {
+			libraryErr = err
+			return
+		}
+		r.collectScripts(chartScriptSrcPattern.ReplaceAllString(fragment, ""))
+	}
 	if err := chart.processPost(post); err != nil {
 		return fmt.Errorf("render chartjs: %w", err)
 	}
-	for i := range r.Assets {
-		asset := &r.Assets[i]
-		if asset.URL == "" {
-			continue
-		}
-		r.Features[featureFenceChartJS] = true
-		name := strings.TrimPrefix(asset.URL, "/")
-		var content []byte
-		var err error
-		if !r.omitAssetContent {
-			content, err = themes.ReadStatic(name)
-		}
-		if err != nil {
-			return fmt.Errorf("read chart library: %w", err)
-		}
-		asset.ID, asset.URL, asset.Content = name, "", string(content)
+	if libraryErr != nil {
+		return fmt.Errorf("read chart library: %w", libraryErr)
 	}
 	return nil
 }
+
+// chartScriptSrcPattern matches the external Chart.js tag that the chartjs
+// plugin emits ahead of its initializer.
+var chartScriptSrcPattern = regexp.MustCompile(`<script src="[^"]*"></script>`)
 
 func (r *StandaloneResult) renderExcalidraw(post *models.Post, options StandaloneOptions) error {
 	if !parseExcalidrawConfig(configExtra(options.Config)).Enabled || !excalidrawCodeBlockPattern.MatchString(post.ArticleHTML) {

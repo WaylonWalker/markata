@@ -312,8 +312,9 @@ def render(markdown: str, *, inline_assets: bool = False,
 
     For a standalone response, use inline_assets=True and result.document().
     Otherwise serve bundled asset contents from result.assets below asset_base.
-    chart_table sets each chart data table's initial state: "auto" (the
-    workspace's chartjs data_display, else closed), "open", or "closed".
+    chart_table controls chart data tables: "auto" (open, or the workspace's
+    chartjs data_display, then collapsed once the chart draws), "open" (stays
+    open), or "closed" (hides the data when scripts don't run).
     Rich Markdown output is not an HTML sanitizer. Sanitize untrusted input/output.
     """
     command = _render_command(inline_assets, asset_base, unsafe, mermaid_mode,

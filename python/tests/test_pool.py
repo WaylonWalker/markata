@@ -184,9 +184,9 @@ class RealPoolContractTest(unittest.IsolatedAsyncioTestCase):
         command = [os.environ["MARKATA_TEST_RENDERER"], "render", "--stdio"]
         async with RendererPool(workers=1, command=command) as renderer:
             page = await renderer.render(source, mermaid_mode="client")
-            self.assertIn('<details class="chartjs-data">', page.html)
-            opened = await renderer.render(source, mermaid_mode="client", chart_table="open")
-            self.assertIn('<details class="chartjs-data" open>', opened.html)
+            self.assertIn('<details class="chartjs-data" open>', page.html)
+            closed = await renderer.render(source, mermaid_mode="client", chart_table="closed")
+            self.assertIn('<details class="chartjs-data">', closed.html)
             features = [name for name, on in page.features.items() if on]
             query = await renderer.assets(features, mermaid_mode="client")
             expected = tuple(a for a in page.assets if not a["id"].startswith("generated-"))

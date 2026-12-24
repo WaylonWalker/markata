@@ -228,14 +228,17 @@ operation.
 
 ## Implemented: chart data disclosure option
 
-`--chart-table auto|open|closed` (stdio and Python `chart_table`) sets the
-initial `open` state of chart data fallbacks. The default is `auto`. A chart's
-own `data_display` key overrides it. `open` and `closed` equal the chartjs
-plugin's `data_display = "open"` and `"collapsed"`. `auto` follows the supplied
-site configuration (`[markata-go.chartjs] data_display`, default `"open"`), and
-is `closed` when no site configuration is supplied. This keeps workbench and
-`--workspace` previews identical to the site build, and gives configuration-
-free hosts a closed table. Invalid values fail the render before any output.
+`--chart-table auto|open|closed` (stdio and Python `chart_table`) controls
+chart data fallbacks. The default is `auto`. A chart's own `data_display` key
+overrides it.
+`auto` (default) starts the table as the supplied site configuration's
+`data_display` says, or open without one, and collapses it once Chart.js has
+drawn the chart. `open` starts it open and keeps it open. `closed` starts it
+closed; it hides the data whenever scripts don't run.
+Invalid values fail the render before any output. Asset queries validate
+`chart_table` the same way, although it never changes their assets, so a host
+can send one option set to both operations. See
+[PYTHON_RENDERER.md](PYTHON_RENDERER.md#implemented-chart-data-disclosure).
 
 Capability discovery advertises `chart_table` in `options`, the supported
 `chart_table_modes`, and the `tabs` and `stl_model` features, which the base

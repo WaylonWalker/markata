@@ -2795,12 +2795,13 @@ combine this flag with `--appearance` or `--workspace`.
 
 ### Chart data tables
 
-`--chart-table auto|open|closed` sets whether each chart's data table starts
-open. The default `auto` uses `[markata-go.chartjs] data_display` from the
-`--workspace` configuration (open unless set), and starts closed when there is
-no workspace. A closed table keeps its "Chart data" summary, which readers can
-open with the keyboard without JavaScript. A chart's own `data_display` JSON
-key always wins.
+`--chart-table auto|open|closed` controls each chart's data table. The default
+`auto` leaves the table open in the HTML (or as the `--workspace`
+configuration's `[markata-go.chartjs] data_display` says) and collapses it
+after the chart draws. `open` keeps it open. `closed` starts it closed, which
+hides the data when scripts don't run; its "Chart data" summary stays
+keyboard-operable. A chart's own `data_display` JSON key always wins.
+`--assets-only` validates `--chart-table` but its result does not depend on it.
 
 ```bash
 markata-go render --chart-table open < report.md

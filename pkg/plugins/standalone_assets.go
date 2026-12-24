@@ -22,33 +22,66 @@ const standaloneMermaidLibrary = "assets/vendor/mermaid/mermaid.min.js"
 // standalone renderer does not advertise in its capabilities.
 var ErrUnknownStandaloneFeature = errors.New("unknown standalone feature")
 
+// standaloneChartTable is the chartjs disclosure policy for one standalone render.
+type standaloneChartTable struct {
+	display   string // initial state: chartDataOpen or chartDataCollapsed
+	afterInit string // what successful Chart.js initialization does
+}
+
 // standaloneChartDataDisplay maps the chart_table option to the chartjs
-// plugin's data_display value. "auto" follows supplied site configuration,
-// so workspace previews match the site build; without configuration it is
-// closed. A chart's own data_display key still overrides the result.
-func standaloneChartDataDisplay(options StandaloneOptions) (string, error) {
+// plugin's settings. A chart's own data_display key overrides all of them.
+//
+//   - "auto" (default): the table starts as the supplied site configuration's
+//     data_display says (open without one), so readers without JavaScript keep
+//     the data; successful Chart.js initialization collapses it.
+//   - "open": the table starts open and stays open.
+//   - "closed": the table starts closed, which hides data when scripts don't run.
+func standaloneChartDataDisplay(options StandaloneOptions) (standaloneChartTable, error) {
 	switch options.ChartTable {
 	case standaloneChartTableOpen:
-		return chartDataOpen, nil
+		return standaloneChartTable{chartDataOpen, chartAfterInitKeep}, nil
 	case standaloneChartTableClosed:
-		return chartDataCollapsed, nil
+		return standaloneChartTable{chartDataCollapsed, chartAfterInitCollapse}, nil
 	case "", standaloneChartTableAuto:
+		table := standaloneChartTable{models.NewChartJSConfig().DataDisplay, chartAfterInitCollapse}
 		if options.Config == nil {
-			return chartDataCollapsed, nil
+			return table, nil
 		}
 		if raw, ok := options.Config.Extra["chartjs"].(map[string]interface{}); ok {
 			display, set, err := chartDataDisplaySetting(raw)
 			if err != nil {
-				return "", err
+				return standaloneChartTable{}, err
 			}
 			if set {
-				return display, nil
+				table.display = display
 			}
 		}
-		return models.NewChartJSConfig().DataDisplay, nil
+		return table, nil
 	default:
-		return "", fmt.Errorf("unsupported standalone chart table mode %q (want auto, open, or closed)", options.ChartTable)
+		return standaloneChartTable{}, fmt.Errorf("unsupported standalone chart table mode %q (want auto, open, or closed)", options.ChartTable)
 	}
+}
+
+// standaloneChartLibrary is the bundled Chart.js asset ID that standalone
+// chart initializers load.
+func standaloneChartLibrary() string {
+	return strings.TrimPrefix(chartLibraryURL(models.NewChartJSConfig().CDNURL), "/")
+}
+
+// addDiagramLibrary appends the reusable browser library a diagram feature
+// needs. Rendering calls it when a document uses the feature; asset queries
+// call it for requested features. Mermaid needs a library only in client mode.
+func (r *StandaloneResult) addDiagramLibrary(feature, mermaidMode string) error {
+	switch feature {
+	case featureFenceMermaid:
+		if mermaidMode != mermaidModeClient {
+			return nil
+		}
+		return r.addBundled(standaloneMermaidLibrary, standaloneScriptKind, "body_end")
+	case featureFenceChartJS:
+		return r.addBundled(standaloneChartLibrary(), standaloneScriptKind, "body_end")
+	}
+	return nil
 }
 
 // StandaloneAssets returns the reusable assets a page needs for the named
@@ -61,6 +94,11 @@ func standaloneChartDataDisplay(options StandaloneOptions) (string, error) {
 // name returns an error wrapping ErrUnknownStandaloneFeature that lists them.
 func StandaloneAssets(features []string, options StandaloneOptions) (*StandaloneResult, error) {
 	if err := validateStandaloneKubernetesLabs(options.KubernetesLabs); err != nil {
+		return nil, err
+	}
+	// chart_table does not change assets, but hosts may share one option set
+	// between renders and asset queries, so it is validated the same way.
+	if _, err := standaloneChartDataDisplay(options); err != nil {
 		return nil, err
 	}
 	mermaidMode, err := standaloneMermaidMode(options)
@@ -82,17 +120,13 @@ func StandaloneAssets(features []string, options StandaloneOptions) (*Standalone
 		SchemaVersion: StandaloneSchemaVersion, Features: selected, Assets: []RenderAsset{}, ExternalURLs: []string{},
 		omitAssetContent: options.OmitAssetContent, inlineAssets: options.InlineAssets,
 	}
-	// Diagram libraries precede presentation assets here exactly as
-	// renderDiagrams collects them before addPresentationAssets runs.
-	if selected[featureFenceMermaid] && mermaidMode == mermaidModeClient {
-		if err := r.addBundled(standaloneMermaidLibrary, standaloneScriptKind, "body_end"); err != nil {
-			return nil, err
-		}
-	}
-	if selected[featureFenceChartJS] {
-		library := strings.TrimPrefix(chartLibraryURL(NewChartJSPlugin().config.CDNURL), "/")
-		if err := r.addBundled(library, standaloneScriptKind, "body_end"); err != nil {
-			return nil, err
+	// Diagram libraries precede presentation assets, in renderDiagrams order
+	// (Mermaid, then Chart.js), as rendering collects them first.
+	for _, feature := range []string{featureFenceMermaid, featureFenceChartJS} {
+		if selected[feature] {
+			if err := r.addDiagramLibrary(feature, mermaidMode); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if err := r.addPresentationAssets(); err != nil {

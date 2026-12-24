@@ -212,8 +212,8 @@ bytes as source builds.
 ## Chart data tables
 
 Every chart has a data table in a `<details class="chartjs-data">` element, so
-readers without JavaScript still get the numbers. `chart_table` sets whether
-that table starts open:
+readers without JavaScript still get the numbers. `chart_table` controls that
+table:
 
 ````python
 from markata import render
@@ -222,26 +222,30 @@ chart = """```chartjs
 {"type": "bar", "data": {"labels": ["Q1", "Q2"], "datasets": [{"label": "Units", "data": [12, 19]}]}}
 ```"""
 
-closed = render(chart)                       # default "auto": closed without a workspace
-opened = render(chart, chart_table="open")   # <details class="chartjs-data" open>
-site = render(chart, workspace=".")          # "auto": the site's data_display
+page = render(chart)                          # "auto": open until the chart draws
+always = render(chart, chart_table="open")    # table stays open
+folded = render(chart, chart_table="closed")  # <details class="chartjs-data">
 ````
 
-| `chart_table` | Table starts |
-| --- | --- |
-| `"auto"` (default) | With `workspace=`, as the site's `[markata-go.chartjs] data_display` says (open unless set). Without a workspace, closed. |
-| `"open"` | Open. This is the markup that standalone renders made before this option. |
-| `"closed"` | Closed. |
+| `chart_table` | Table in the HTML | After the chart draws |
+| --- | --- | --- |
+| `"auto"` (default) | Open. With `workspace=`, as the site's `[markata-go.chartjs] data_display` says (open unless set). | Collapsed |
+| `"open"` | Open | Stays open |
+| `"closed"` | Closed | Closed |
 
-A closed table still has a visible "Chart data" summary. Readers can open it
-with the keyboard or a screen reader, with or without JavaScript. A chart's own
-`"data_display"` key in its JSON wins over `chart_table`. `render_async()` and
-`RendererPool.render()` take the same option. An invalid value raises
-`ValueError`.
+The default keeps the data readable wherever scripts don't run: email, RSS
+readers, a strict Content Security Policy, or a host that drops the
+`generated-*` scripts. When JavaScript works, the chart's script collapses the
+table after the chart draws, so readers see the chart first.
 
-Standalone renders start closed because an embedded chart usually sits in a
-card, slide or stage where an open table pushes the chart out of view. A site
-build keeps its default of open.
+`"closed"` hides the data when scripts don't run. Use it only where the
+scripts always run, such as slides or a dashboard that shows the charts. The
+"Chart data" summary stays visible, and readers can open it with the keyboard
+or a screen reader.
+
+A chart's own `"data_display"` key in its JSON wins over `chart_table`.
+`render_async()` and `RendererPool.render()` take the same option. An invalid
+value raises `ValueError`.
 
 ## Scope and trusted content
 

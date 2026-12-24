@@ -25,7 +25,18 @@ type ChartJSPlugin struct {
 	scriptCollector func(string) // standalone rendering collects generated scripts as assets
 	config          models.ChartJSConfig
 	idCounter       uint64
+	// afterInit overrides what initialization does to a data disclosure
+	// without a per-chart data_display key. Standalone rendering sets it;
+	// site builds leave it empty to keep their legacy output byte-for-byte.
+	afterInit string
 }
+
+// Chart data disclosure policies after Chart.js initializes successfully.
+const (
+	chartAfterInitSite     = ""         // site rules, including the legacy wrapper lookup
+	chartAfterInitCollapse = "collapse" // collapse the disclosure itself
+	chartAfterInitKeep     = "keep"     // leave the disclosure in its initial state
+)
 
 // NewChartJSPlugin creates a new ChartJSPlugin with default settings.
 func NewChartJSPlugin() *ChartJSPlugin {
@@ -200,7 +211,11 @@ func (p *ChartJSPlugin) processPost(post *models.Post) error {
 		// new presentation/disclosure options. Legacy initialization targets
 		// the wrapper div; opted-in charts target the actual disclosure.
 		dataLookup := fmt.Sprintf("document.getElementById('%s-data')", chartID)
-		if options.Title != "" || options.Caption != "" || options.DataDisplay != "" || display == chartDataCollapsed {
+		optedIn := options.Title != "" || options.Caption != "" || options.DataDisplay != "" || display == chartDataCollapsed
+		switch {
+		case options.DataDisplay == "" && p.afterInit == chartAfterInitKeep:
+			dataLookup = "null"
+		case optedIn || p.afterInit == chartAfterInitCollapse:
 			dataLookup = fmt.Sprintf("document.querySelector('#%s-data > details')", chartID)
 		}
 

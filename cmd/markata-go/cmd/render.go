@@ -106,7 +106,7 @@ func newRenderCommand() *cobra.Command {
 	cmd.Flags().StringVar(&options.AssetBase, "asset-base", "/markata-assets", "URL prefix for serving manifest assets")
 	cmd.Flags().StringVar(&options.MermaidMode, "mermaid-mode", "", "Mermaid rendering: go (default, native SVG) or client (browser)")
 	cmd.Flags().StringVar(&options.KubernetesLabs, "kubernetes-labs", "off", "Kubernetes labs: off (default), static, or experimental interactive")
-	cmd.Flags().StringVar(&options.ChartTable, "chart-table", "auto", "Chart data table: auto (site config, else closed), open, or closed")
+	cmd.Flags().StringVar(&options.ChartTable, "chart-table", "auto", "Chart data table: auto (open until the chart draws), open, or closed (hidden without JS)")
 	cmd.Flags().BoolVar(&assetsOnly, "assets-only", false, "Return the reusable assets for --features as JSON without reading stdin")
 	cmd.Flags().StringSliceVar(&features, "features", nil, "Standalone features for --assets-only, comma separated (see --capabilities)")
 	return cmd
