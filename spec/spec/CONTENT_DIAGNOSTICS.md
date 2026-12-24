@@ -298,6 +298,7 @@ changing the code.
 | `mermaid.render_error` | A Mermaid diagram could not be pre-rendered (`go`, `cli` or `chromium` mode). Severity is error and counts in the build summary. The post is still emitted with the diagram source as a code block. The line is the diagram's opening fence when it can be found. |
 | `feed.offset` | The post matched the feed's privacy and filter selection, but was removed by the configured offset. |
 | `feed.limit` | The post matched the feed's privacy and filter selection and offset window, but was removed by the configured limit. |
+| `diagnostic.broken_wikilink` | The `wikilinks` plugin found a `[[slug]]` whose target post does not exist. The page is still emitted with the literal wikilink; the matching `broken-wikilink` diagnostic is a warning. |
 
 The implementation MAY add codes in a namespace, but existing codes MUST retain
 their meaning.

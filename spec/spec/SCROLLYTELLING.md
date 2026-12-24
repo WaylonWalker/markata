@@ -232,9 +232,9 @@ cascade layer (`css/variables.css`). Hosts override them with their own
 
 Bands and stages sit under the site header only while it really sticks.
 The `.site-header--sticky` class (from `header.sticky = true`) is NOT a
-reliable signal: a later stylesheet can override its position (in the default
-theme `search.css` sets `.site-header { position: relative }`, so the docs
-layout header scrolls away). Instead, in site builds the runtime reads the
+reliable signal: a site or later stylesheet can override its position (the
+default theme's `search.css` used to set `.site-header { position: relative }`
+until #2437). Instead, in site builds the runtime reads the
 computed `position` of `.site-header`. Only when it is `sticky` or `fixed`
 does it set the internal custom property `--md-header-offset` on the root
 element to the header's sticky `top` plus its height; otherwise it sets

@@ -413,9 +413,9 @@ Your site will automatically benefit from:
 
 ## Related Documentation
 
-- [[performance|Performance Guide]] - Overall site optimization
-- [[configuration|Configuration Reference]] - All config options
-- [[plugin-development|Plugin Development]] - Extending markata-go
+- [[docs/guides/performance|Performance Guide]] - Overall site optimization
+- [[docs/guides/configuration|Configuration Reference]] - All config options
+- [[docs/guides/plugin-development|Plugin Development]] - Extending markata-go
 
 ## See Also
 

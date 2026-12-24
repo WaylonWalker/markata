@@ -8,33 +8,41 @@ import (
 
 // Pagefind accepts metadata outside data-pagefind-body, including <head>.
 // HTML <meta> elements inside an article are invalid and trigger Squirrel.
+//
+// The tags live in partials/seo-meta.html, which base.html includes in <head>
+// through its seo_meta block for every post and layout template.
 func TestPostPagefindImageMetadataIsInHead(t *testing.T) {
-	root, err := os.ReadFile("../../templates/post.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bundled, err := ReadTemplate("post.html")
-	if err != nil {
-		t.Fatal(err)
+	read := func(path string, embedded bool) string {
+		t.Helper()
+		var source []byte
+		var err error
+		if embedded {
+			source, err = ReadTemplate(path)
+		} else {
+			source, err = os.ReadFile("../../templates/" + path)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(source)
 	}
 
 	const marker = `data-pagefind-meta="image[content]"`
-	for name, source := range map[string]string{
-		"root":    string(root),
-		"bundled": string(bundled),
-	} {
+	for name, embedded := range map[string]bool{"root": false, "bundled": true} {
 		t.Run(name, func(t *testing.T) {
-			metaStart := strings.Index(source, "{% block meta %}")
-			if metaStart < 0 {
-				t.Fatal("could not find head metadata template block")
+			base := read("base.html", embedded)
+			headEnd := strings.Index(base, "</head>")
+			include := strings.Index(base, `{% include "partials/seo-meta.html" %}`)
+			if include < 0 || include > headEnd {
+				t.Fatal("base.html must include partials/seo-meta.html inside <head>")
 			}
-			metaEndOffset := strings.Index(source[metaStart:], "{% endblock %}")
-			bodyStart := strings.Index(source, "{% block content %}")
-			if metaEndOffset < 0 || bodyStart <= metaStart+metaEndOffset {
-				t.Fatal("could not identify head metadata and content template blocks")
+			head := read("partials/seo-meta.html", embedded)
+			post := read("post.html", embedded)
+			contentStart := strings.Index(post, "{% block content %}")
+			if contentStart < 0 {
+				t.Fatal("could not find the post content block")
 			}
-			head := source[metaStart : metaStart+metaEndOffset]
-			body := source[bodyStart:]
+			body := post[contentStart:]
 			if count := strings.Count(head, marker); count != 4 {
 				t.Fatalf("expected four prioritized image sources in head, found %d", count)
 			}

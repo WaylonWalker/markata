@@ -1,12 +1,15 @@
 package plugins
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/WaylonWalker/markata/pkg/lifecycle"
 	"github.com/WaylonWalker/markata/pkg/models"
+	"github.com/WaylonWalker/markata/pkg/themes"
 
+	"github.com/PuerkitoBio/goquery"
 	"github.com/alecthomas/chroma/v2"
 )
 
@@ -1506,5 +1509,52 @@ func TestRenderMarkdownPlugin_PreservesFixedRoadAttributes(t *testing.T) {
 		if !strings.Contains(post.ArticleHTML, attribute) {
 			t.Errorf("rendered road is missing %s: %s", attribute, post.ArticleHTML)
 		}
+	}
+}
+
+// TestRenderMarkdownPlugin_ChecklistDetectionMatchesRenderedMarkup guards the
+// md-checklist loaders against the markup Goldmark actually emits: a plain
+// <li> whose first child is a disabled checkbox, with no task-list-item class.
+// Both the server-side flag and the conditional-css.js selector must match it.
+func TestRenderMarkdownPlugin_ChecklistDetectionMatchesRenderedMarkup(t *testing.T) {
+	source, err := themes.ReadStatic("js/conditional-css.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	match := regexp.MustCompile(`'markdown-checklists':\s*'([^']+)'`).FindSubmatch(source)
+	if match == nil {
+		t.Fatal("conditional-css.js has no markdown-checklists selector")
+	}
+	selector := string(match[1])
+
+	tests := []struct {
+		name    string
+		content string
+		want    bool
+	}{
+		{"checklist container", "::: md-checklist {data-id=\"deploy\"}\n\n- [x] Back up\n- [ ] Build\n\n:::", true},
+		{"checklist with extra class", "::: md-checklist {.compact}\n\n- [ ] Build\n\n:::", true},
+		{"plain task list", "- [x] Back up\n- [ ] Build", false},
+		{"checklist shown as code", "```markdown\n::: md-checklist\n- [ ] Build\n:::\n```", false},
+		{"similar class name", "<div class=\"md-checklists-intro\">x</div>", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := NewRenderMarkdownPlugin()
+			post := &models.Post{Content: tt.content}
+			if err := p.renderPost(post); err != nil {
+				t.Fatalf("renderPost error: %v", err)
+			}
+			if got := post.Extra["needs_md_checklists"] == true; got != tt.want {
+				t.Fatalf("needs_md_checklists = %v, want %v\nhtml: %s", got, tt.want, post.ArticleHTML)
+			}
+			doc, err := goquery.NewDocumentFromReader(strings.NewReader(`<div class="post-content">` + post.ArticleHTML + `</div>`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := doc.Find(selector).Length() > 0; got != tt.want {
+				t.Fatalf("conditional-css.js selector %q matched = %v, want %v\nhtml: %s", selector, got, tt.want, post.ArticleHTML)
+			}
+		})
 	}
 }

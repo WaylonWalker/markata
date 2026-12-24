@@ -770,7 +770,7 @@ rss = true     # Must be explicitly true
 
 Configure feed filters, pagination, `[markata-go.feed_defaults]`, and auto-generated feeds.
 
-[[feeds-guide|Feeds Guide]] · [[configuration-guide|Configuration Guide]]
+[[docs/guides/feeds|Feeds Guide]] · [[docs/guides/configuration|Configuration Guide]]
 
 ::::
 
@@ -780,7 +780,7 @@ Configure feed filters, pagination, `[markata-go.feed_defaults]`, and auto-gener
 
 Customize feed discovery `<link>` tags and feed XML/JSON templates.
 
-[[templates-guide|Templates Guide]]
+[[docs/guides/templates|Templates Guide]]
 
 ::::
 

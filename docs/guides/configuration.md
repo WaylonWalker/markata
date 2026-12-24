@@ -77,10 +77,10 @@ Filter this table to jump straight to any configuration topic:
 |---|---|---|
 | Workflows | `include` files, live serve settings sidebar, `--site-dir`, validation & typo hints | [Compose Config Files](#compose-config-files) · [Edit Settings While Serving](#edit-settings-while-serving) · [CLI Commands](#configuration-cli-commands) |
 | Formats & Merging | File discovery order, TOML/YAML/JSON, `--merge-config`, `MARKATA_GO_*` env vars, precedence | [Supported Formats](#supported-formats) · [Environment Variable Overrides](#environment-variable-overrides) · [Configuration Merging](#configuration-merging) |
-| Core & Discovery | `[markata-go]`, `[markata-go.glob]`, `templates`, error pages, resource hints, diagnostics | [Core Settings](#core-settings-markata-go) · [Glob Settings](#glob-settings-markata-goglob) |
-| Theme, Layout & UI | `[markata-go.theme]`, aesthetics, `layout`, `sidebar`, `header`, `footer_layout`, `nav`, `components`, `tailwind`, CSS purge/bundle | [Theme Settings](#theme-settings-markata-gotheme) · [Layout System](#layout-system-markata-golayout) · [Sidebar Configuration](#sidebar-configuration-markata-gosidebar) |
-| Markdown, Media & Diagrams | `[markata-go.markdown]`, `toc`, `chartjs`, `mermaid`, `excalidraw`, `embeds`, `external_link_hover`, `images`, `image_optimization`, `md_video` | [Markdown Settings](#markdown-settings-markata-gomarkdown) · [Mermaid Settings](#mermaid-settings-markata-gomermaid) · [Image Library](#image-library) |
-| Feeds, Search & Metadata | `feeds`, `feed_defaults`, `series`, `search`, `seo`, `head`, `authors`, `blogroll`, `content_index`, `post_formats`, `llms_txt`, `well_known` | [Feed Defaults](#feed-defaults-markata-gofeed_defaults) · [Search Settings](#search-settings-search) · [Authors Configuration](#authors-configuration) |
+| Core & Discovery | `[markata-go]`, `[markata-go.glob]`, `templates`, error pages, resource hints, diagnostics | [Core Settings](#core-settings-markata-go) · [Glob Settings](#glob-settings-markata-go-glob) |
+| Theme, Layout & UI | `[markata-go.theme]`, aesthetics, `layout`, `sidebar`, `header`, `footer_layout`, `nav`, `components`, `tailwind`, CSS purge/bundle | [Theme Settings](#theme-settings-markata-go-theme) · [Layout System](#layout-system-markata-go-layout) · [Sidebar Configuration](#sidebar-configuration-markata-go-sidebar) |
+| Markdown, Media & Diagrams | `[markata-go.markdown]`, `toc`, `chartjs`, `mermaid`, `excalidraw`, `embeds`, `external_link_hover`, `images`, `image_optimization`, `md_video` | [Markdown Settings](#markdown-settings-markata-go-markdown) · [Mermaid Settings](#mermaid-settings-markata-go-mermaid) · [Image Library](#image-library) |
+| Feeds, Search & Metadata | `feeds`, `feed_defaults`, `series`, `search`, `seo`, `head`, `authors`, `blogroll`, `content_index`, `post_formats`, `llms_txt`, `well_known` | [Feed Defaults](#feed-defaults-markata-go-feed_defaults) · [Search Settings](#search-settings-search) · [Authors Configuration](#authors-configuration) |
 | Security, Assets & Patterns | `[encryption]`, `css_minify`, `js_minify`, IndieWeb, Python docs, starter patterns, complete example | [Encryption Settings](#encryption-settings) · [CSS and JS Minification](#css-and-js-minification) · [Common Configuration Patterns](#common-configuration-patterns) |
 
 :::
@@ -481,7 +481,7 @@ template = "docs"
 include_source = true
 ```
 
-See [Python Source Docs](./python-docs.md) for the full workflow.
+See [Python Source Docs](/docs/guides/python-docs/) for the full workflow.
 
 ### Embeds (`[embeds]`)
 
@@ -548,7 +548,7 @@ dailymotion = { enabled = true }
 ### External Link Hover (`[markata-go.external_link_hover]`)
 
 Adds hover preview cards to links that point to other sites. Disabled by
-default. See the [plugin reference](../reference/plugins.md#external_link_hover)
+default. See the [plugin reference](/docs/reference/plugins/#external_link_hover)
 for data sources and output.
 
 | Field | Type | Default | Description |
@@ -701,7 +701,7 @@ When enabled, markata-go generates JSON-LD structured data for:
 | `name` | string | `"default"` | Theme name |
 | `palette` | string | `"ayu-dark"` | Color palette to use |
 | `palette_dark` | string | `""` | Dark mode palette |
-| `fallback_mode` | string | `"dark"` | Mode for visitors who have not toggled it (`"dark"` or `"light"`); the OS preference is not used |
+| `fallback_mode` | string | `"dark"` | Mode (`"dark"` or `"light"`) for a visitor who has not toggled it and whose system has no light or dark preference. A stored choice wins first, then the system `prefers-color-scheme` (only when the light and dark palettes differ) |
 | `seasonal` | boolean | `false` | Default visitors to the seasonal palette (northern hemisphere seasons plus world holidays). Needs the theme switcher; `palette` stays the fallback. See [Themes: Seasonal](/docs/guides/themes/#seasonal) |
 | `text_size` | string | `"large"` | Default reading-size preset: `"small"`, `"medium"`, `"large"`, or `"x-large"`. Article text additionally scales up on viewports ≥1800px. |
 | `show_text_size_control` | bool | `true` | Show the visitor-facing reading-size selector |
@@ -743,7 +743,7 @@ custom_css = "my-styles.css"
 
 **Available palettes:** `default-light`, `default-dark`, `catppuccin-mocha`, `catppuccin-latte`, `nord-dark`, `gruvbox-dark`, `dracula`, `rose-pine`, `solarized-dark`, `tokyo-night`
 
-See the [[themes-and-styling|Themes Guide]] for detailed customization options.
+See the [[docs/guides/themes|Themes Guide]] for detailed customization options.
 
 ### Page CSS Bundles (`[markata-go.css_bundle]`)
 
@@ -756,7 +756,7 @@ pages = ["index.html"]
 `pages` defaults to an empty list. Each entry names an HTML file relative to
 `output_dir`. Production builds bundle eligible head styles in cascade order
 after CSS optimization. Fast builds skip page bundling. Existing `bundles`
-definitions continue to work independently. See [CSS optimization](themes/#css-optimization)
+definitions continue to work independently. See [CSS optimization](/docs/guides/themes/#css-optimization)
 for stylesheet boundaries and runtime behavior.
 
 ### CSS Purge (`[markata-go.css_purge]`)
@@ -923,7 +923,7 @@ aesthetic = "elevated"
 palette = "catppuccin-mocha"
 ```
 
-See the [[themes-and-styling|Themes Guide]] for detailed aesthetic customization and the full list of built-in presets.
+See the [[docs/guides/themes|Themes Guide]] for detailed aesthetic customization and the full list of built-in presets.
 
 ### Layout Components (`[markata-go.components]`)
 
@@ -1608,7 +1608,7 @@ use_css_variables = false
 theme = "dark"
 ```
 
-See the [plugin reference](../reference/plugins.md#mermaid) for full details on lightbox interaction, CSS classes, and theming.
+See the [plugin reference](/docs/reference/plugins/#mermaid) for full details on lightbox interaction, CSS classes, and theming.
 
 ### Image Optimization Settings (`[markata-go.image_optimization]`)
 
@@ -2094,7 +2094,7 @@ OG card pages automatically include:
 - `<link rel="canonical">` pointing back to the original post
 - `<meta name="robots" content="noindex, nofollow">` to prevent search engine indexing
 
-See the [[post-formats|Post Output Formats Guide]] for detailed usage including social image generation and content negotiation.
+See the [[docs/guides/post-formats|Post Output Formats Guide]] for detailed usage including social image generation and content negotiation.
 
 ### LLM-Friendly Site Index (`[markata-go.llms_txt]`)
 
@@ -2258,7 +2258,7 @@ Markdown starters are shared by `markata-go new`, its interactive TUI, and the
 web workbench. Optional `starter.name`, `starter.description`, and
 `starter.aliases` fields describe the starter without consuming page
 frontmatter keys. Supported variables are `{{title}}`, `{{slug}}`, `{{date}}`, and
-`{{datetime}}`. See [Shared Markdown content starters](content-starters.md)
+`{{datetime}}`. See [Shared Markdown content starters](/docs/guides/content-starters/)
 for the full format and examples.
 
 **Usage:**
@@ -2274,7 +2274,7 @@ Built-in content templates are listed with aliases in `markata-go new --list`, s
 
 Generated files include frontmatter plus the configured body template, but they do not include a starter `# H1` heading. markata-go already renders the page title from frontmatter, so starter content should begin with body text or `##` sections.
 
-See [[cli-reference|CLI Reference]] for complete `new` command documentation.
+See [[docs/reference/cli|CLI Reference]] for complete `new` command documentation.
 
 ### Search Settings (`[search]`)
 
@@ -2320,22 +2320,22 @@ cors_origins = ["*"]        # Allowed CORS origins
 
 **Requirements:** Pagefind CLI must be installed. Install the standalone binary from [GitHub releases](https://github.com/Pagefind/pagefind/releases), or enable `auto_install = true` under `[search.pagefind]` to let markata-go download it automatically. If not installed, search is skipped with a warning.
 
-See the [[search|Search Guide]] for detailed usage and customization.
+See the [[docs/guides/search|Search Guide]] for detailed usage and customization.
 
 ### Feed Defaults (`[markata-go.feed_defaults]`)
 
 Set `views = ["default", "simple", "calendar"]` to choose the available HTML
 presentations. All three are enabled by default. Two opt-in views can be added:
 `shorts` (a full-screen photo/video player) and `daily` (one publishing day at
-a time under `/<feed>/daily/`, see [Daily activity feeds](./feed-daily-activity.md)).
+a time under `/<feed>/daily/`, see [Daily activity feeds](/docs/guides/feed-daily-activity/)).
 Per-feed `views` replaces this
 list; omitted values inherit it. Every explicit list must include `default`,
 and an empty list or unknown name is invalid. Disabling `simple` suppresses its
 HTML output even when `formats.simple_html` is true; disabling `calendar` removes
 its controls and assets. Syndication formats are independent.
-See [Feed Views](./feed-views.md) for examples.
+See [Feed Views](/docs/guides/feed-views/) for examples.
 
-The implicit [Pins feed](./pins.md) uses 100 items per page and manual pagination.
+The implicit [Pins feed](/docs/guides/pins/) uses 100 items per page and manual pagination.
 To change those values, define a feed with `slug = "pins"`; its configuration
 takes precedence over the built-in Pins definition.
 
@@ -2938,7 +2938,7 @@ active = true
 contribution = "Technical review"
 ```
 
-**Related:** See the [Frontmatter Guide](frontmatter.md) for details on the `authors` and `author` fields.
+**Related:** See the [Frontmatter Guide](/docs/guides/frontmatter/) for details on the `authors` and `author` fields.
 
 ## Encryption Settings
 
@@ -2980,7 +2980,7 @@ MARKATA_GO_ENCRYPTION_MIN_ESTIMATED_CRACK_TIME=5d
 MARKATA_GO_ENCRYPTION_MIN_PASSWORD_LENGTH=20
 ```
 
-**Related:** See the [Encryption Guide](encryption.md) for complete documentation on making posts private.
+**Related:** See the [Encryption Guide](/docs/guides/encryption/) for complete documentation on making posts private.
 
 ---
 
@@ -3297,7 +3297,7 @@ output or retry digest. Hits still publish atomically with normal `0644`
 permissions (except empty JavaScript); repeated retained CSS output may need
 fresh transformations because comment handling can be non-idempotent.
 Fast mode, exclusions, disabled plugins, and `_pagefind` remain skipped.
-See [Persistent CSS and JavaScript Minification](performance.md#persistent-css-and-javascript-minification)
+See [Persistent CSS and JavaScript Minification](/docs/guides/performance/#persistent-css-and-javascript-minification)
 for recovery, upgrade, privacy, and measurement guidance.
 
 ---
@@ -3327,7 +3327,7 @@ markata-go config validate
 JavaScript initializes (the default). Set it to `"collapsed"` for a compact
 initial view. Per-chart top-level JSON `data_display` overrides this default.
 The summary stays usable without JavaScript. See
-[chart figures and fallbacks](markdown-chart-fallback.md) for titles, captions,
+[chart figures and fallbacks](/docs/guides/markdown-chart-fallback/) for titles, captions,
 and examples.
 
 ## Video loading preferences
@@ -3345,7 +3345,7 @@ already measured fast Auto at page entry can start unrequested authored videos; 
 constrained Auto suppress expensive automatic playback. Raw HTML follows its
 own autoplay attribute rather than the Markdown setting. See
 [Adaptive loading](../adaptive-loading/) for user modes and no-JS behavior, and
-[md_video](../plugins/#md_video) for the full plugin configuration.
+[md_video](/docs/reference/plugins/#md_video) for the full plugin configuration.
 
 ### 3D model navigation default
 

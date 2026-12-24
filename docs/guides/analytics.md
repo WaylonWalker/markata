@@ -24,8 +24,8 @@ Visualize site data and publishing activity directly inside Markdown using marka
 | Section | What it covers | Jump to |
 |---|---|---|
 | Contribution Graph | Enabling `contribution_graph`, config options, fenced block syntax, themes | [Contribution Graph](#contribution-graph) |
-| Chart.js Charts | Enabling `chartjs`, bar/line/pie/doughnut/radar configs, options | [Chart.js Charts](#chartjs-charts) |
-| Examples | Real-world dashboards: publishing activity, content by category, dev progress | [Use Cases](#use-cases) · [Publishing Activity](#publishing-activity) · [Content by Category](#content-by-category) · [Development Progress](#development-progress) |
+| Chart.js Charts | Enabling `chartjs`, bar/line/pie/doughnut/radar configs, options | [Chart.js Charts](#chart-js-charts) |
+| Examples | Real-world dashboards: post frequency, blog statistics, content by category | [Use Cases](#use-cases) · [Post Frequency](#tracking-blog-post-frequency) · [Statistics Dashboard](#blog-statistics-dashboard) · [Content by Category](#content-by-category) |
 
 :::
 
@@ -238,7 +238,7 @@ data_display = "open" # or "collapsed"; per-chart JSON can override
 For built-in figure cards, add top-level plain-text `title` and/or `caption`
 keys to the chart JSON. Use `data_display` to choose its initial data disclosure
 state. These keys are removed before Chart.js receives the configuration.
-See [chart figures and accessible fallbacks](markdown-chart-fallback.md) for
+See [chart figures and accessible fallbacks](/docs/guides/markdown-chart-fallback/) for
 complete examples and no-JavaScript behavior.
 
 ### Basic Usage

@@ -115,4 +115,4 @@ Reset clears the store, evidence and attachments and awaits engine teardown.
 Without JavaScript, the predicted explanation and YAML remain; no current
 claim, Pod or hash is invented. Light/dark, narrow screens and reduced motion
 use the shared scene system. Optional fence `title` changes only the question;
-all other fields are rejected. See [Teaching models](kubernetes-teaching-models.md).
+all other fields are rejected. See [Teaching models](/docs/guides/kubernetes-teaching-models/).

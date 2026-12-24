@@ -570,7 +570,7 @@ auto_generate = { directory = "v2" }
 
 Configure global layout settings and link feeds to navigation sidebars.
 
-[[configuration|Configuration Guide]] · [[feeds|Feeds Guide]]
+[[docs/guides/configuration|Configuration Guide]] · [[docs/guides/feeds|Feeds Guide]]
 
 ::::
 
@@ -580,7 +580,7 @@ Configure global layout settings and link feeds to navigation sidebars.
 
 Customize sidebar HTML templates and style active items with theme palettes.
 
-[[templates|Templates Guide]] · [[themes|Themes Guide]]
+[[docs/guides/templates|Templates Guide]] · [[docs/guides/themes|Themes Guide]]
 
 ::::
 

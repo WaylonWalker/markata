@@ -201,7 +201,7 @@ Or timeout errors during installation.
 
 If none of those exists, markata-go also checks `~/.config/markata-go/config.toml` before falling back to built-in defaults.
 
-See the [[configuration-guide|Configuration Guide]] for details on config file locations.
+See the [[docs/guides/configuration|Configuration Guide]] for details on config file locations.
 
 ---
 
@@ -301,7 +301,7 @@ Or a setting doesn't seem to take effect.
    markata-go config show
    ```
 
-3. Reference the [[configuration-guide|Configuration Guide]] for the complete list of options.
+3. Reference the [[docs/guides/configuration|Configuration Guide]] for the complete list of options.
 
 **Example of correct configuration:**
 ```toml
@@ -423,7 +423,7 @@ Error: failed to parse frontmatter in posts/my-post.md: yaml: line 5: could not 
 
 3. Validate YAML online at [yamllint.com](http://www.yamllint.com/)
 
-See the [[frontmatter-guide|Frontmatter Guide]] for complete frontmatter documentation.
+See the [[docs/guides/frontmatter|Frontmatter Guide]] for complete frontmatter documentation.
 
 ---
 
@@ -666,7 +666,7 @@ Error: template "custom-layout.html" not found
    templates_dir = "templates"  # Must match your directory
    ```
 
-See the [[templates-guide|Templates Guide]] for template setup.
+See the [[docs/guides/templates|Templates Guide]] for template setup.
 
 ---
 
@@ -818,7 +818,7 @@ Error: template error: variable "post.title" not found
    ls -la output/blog/rss.xml output/blog/atom.xml
    ```
 
-See the [[feeds-guide|Feeds Guide]] for detailed feed configuration.
+See the [[docs/guides/feeds|Feeds Guide]] for detailed feed configuration.
 
 ---
 
@@ -1257,10 +1257,10 @@ Error: listen tcp :8000: bind: address already in use
    disabled_hooks = []  # Make sure it's not listed here
    ```
 
-3. **Verify the plugin name against the [[built-in-plugins|Plugin Reference]].**
+3. **Verify the plugin name against the [[docs/reference/plugins|Plugin Reference]].**
 
 4. **For custom plugins, ensure they're registered properly:**
-   - See the [[plugin-development|Plugin Development Guide]]
+   - See the [[docs/guides/plugin-development|Plugin Development Guide]]
 
 ---
 
@@ -1309,10 +1309,10 @@ If you can't resolve your issue with this guide:
    - [GitHub Issues](https://github.com/WaylonWalker/markata-go/issues)
 
 2. **Search the documentation:**
-   - [[getting-started|Getting Started]]
-   - [[configuration-guide|Configuration Guide]]
-   - [[feeds-guide|Feeds Guide]]
-   - [[templates-guide|Templates Guide]]
+   - [[docs/getting-started|Getting Started]]
+   - [[docs/guides/configuration|Configuration Guide]]
+   - [[docs/guides/feeds|Feeds Guide]]
+   - [[docs/guides/templates|Templates Guide]]
 
 3. **Create a minimal reproduction:**
    - Create the smallest possible project that shows the issue

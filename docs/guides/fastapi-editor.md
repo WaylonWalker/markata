@@ -62,7 +62,7 @@ simulation with explicit Start controls. The `/render` request accepts
 render. Its preview bridge awaits scope disposal before replacing content;
 a cleanup failure is visible and preserves the prior lab. Appearance exports
 also include the engine and notices under `/appearance/assets/kubernetes-lab/`.
-See the [complete embedding and CSP example](python-renderer/#embed-an-experimental-kubernetes-lab)
+See the [complete embedding and CSP example](/docs/guides/python-renderer/#embed-an-experimental-kubernetes-lab)
 for hosting labs outside this local editor.
 
 The example limits input to 200,000 UTF-8 bytes and rendering to 15 seconds.
@@ -96,7 +96,7 @@ Editor colors follow the appearance picker. CodeMirror requires no CDN requests.
 
 Select **Drawing** to create or edit an Excalidraw scene inside the Markdown.
 The scene is stored as JSON in an `excalidraw` code fence. The canvas code and
-fonts are served locally. See the [Excalidraw editor guide](excalidraw-editor.md).
+fonts are served locally. See the [Excalidraw editor guide](/docs/guides/excalidraw-editor/).
 
 
 ## Run the demo integration tests
@@ -141,7 +141,7 @@ See [shared editor features and runtime differences](/docs/guides/renderer-integ
 
 Select **Commands** or press **Ctrl+Shift+P** (**Cmd+Shift+P** on macOS).
 Search for special syntax, then press **Enter** to insert it at your selection.
-See the [command palette guide](editor-command-palette.md) for the catalog and keyboard controls.
+See the [command palette guide](/docs/guides/editor-command-palette/) for the catalog and keyboard controls.
 
 ## Language assistance
 
@@ -170,4 +170,4 @@ python python/test_browser_lsp.py -v
 Set `MARKATA_LSP_WORKSPACE` to a cloned site before starting the server.
 The Files tree uses Markata glob and load plugins through the bundled Go binary.
 Select a file to edit a browser draft; download it to keep a copy. See
-[workspace navigation](./renderer-site-tree/).
+[workspace navigation](/docs/guides/renderer-site-tree/).

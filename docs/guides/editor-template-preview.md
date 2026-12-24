@@ -59,5 +59,5 @@ Preview does not save, publish or build the site. Changes to unsaved metadata
 are reflected on each Go render; site-dependent frontmatter does not use the
 plain-text WASM fast path.
 
-See the [Templates Guide](./templates.md) for published layouts and template
+See the [Templates Guide](/docs/guides/templates/) for published layouts and template
 selection.

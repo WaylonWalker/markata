@@ -34,7 +34,7 @@ Keep this cheat sheet handy for everyday `markata-go` CLI commands, copy-paste T
 ## Prerequisites
 
 Before using this guide, you should have:
-- markata-go installed ([Installation Guide](/docs/getting-started/#installation))
+- markata-go installed ([Installation Guide](/docs/installation/))
 - A basic understanding of TOML configuration format
 
 ---

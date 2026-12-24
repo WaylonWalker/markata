@@ -57,8 +57,12 @@ label = "Authoring"
 url = "/docs/guides/authoring/"
 
 [[markata-go.nav]]
+label = "Examples"
+url = "/docs/examples/"
+
+[[markata-go.nav]]
 label = "All docs"
-url = "/docs/"
+url = "/docs/guides/"
 
 [[markata-go.nav]]
 label = "GitHub"

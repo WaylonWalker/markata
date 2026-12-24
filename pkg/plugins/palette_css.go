@@ -56,6 +56,8 @@ func (p *PaletteCSSPlugin) Configure(m *lifecycle.Manager) error {
 	config := m.Config()
 	delete(config.Extra, "palette_core_css")
 	delete(config.Extra, "palette_core_enabled")
+	delete(config.Extra, "palette_light_background")
+	delete(config.Extra, "palette_dark_background")
 
 	// Get palette configuration from config.Extra["theme"].
 	paletteName, paletteLight, paletteDark, seedColor := p.getPaletteConfig(config.Extra)
@@ -106,7 +108,9 @@ func (p *PaletteCSSPlugin) Configure(m *lifecycle.Manager) error {
 	} else {
 		css = p.generateSinglePaletteCSS(loader, paletteName, paletteLight, paletteDark, userVariables, fallbackMode)
 	}
-	css += p.generateContractPaletteCSS(config)
+	contractCSS := p.generateContractPaletteCSS(config)
+	css += contractCSS
+	publishPaletteBackgrounds(config.Extra, loader, contractCSS != "", normalizePaletteName(effectiveLight), normalizePaletteName(effectiveDark))
 	if core, ok := config.Extra["palette_core_css"].(string); ok && switcherEnabled {
 		core += p.generateContractPaletteCSS(config, normalizePaletteName(effectiveLight), normalizePaletteName(effectiveDark))
 		config.Extra["palette_core_css"] = core
@@ -126,6 +130,50 @@ func (p *PaletteCSSPlugin) Configure(m *lifecycle.Manager) error {
 	paletteCSSLog.Phase("configure").Printf("Registered hash %s for palette.css", hash)
 
 	return nil
+}
+
+// publishPaletteBackgrounds records the page background of the effective
+// light and dark palettes as palette_light_background and
+// palette_dark_background. base.html turns them into static
+// <meta name="theme-color" media="(prefers-color-scheme: ...)"> tags, so
+// browser chrome matches the page without a style read at load
+// (spec/spec/THEMES.md).
+//
+// When the rendering-contract palette CSS is active, its [data-palette] blocks
+// come last and set --color-background, so the contract's projected
+// background wins over the palette file's bg-primary.
+func publishPaletteBackgrounds(extra map[string]interface{}, loader *palettes.Loader, contractActive bool, light, dark string) {
+	var contract renderingcontract.Contract
+	if contractActive {
+		loaded, err := renderingcontract.Load()
+		contractActive = err == nil
+		contract = loaded
+	}
+	for key, name := range map[string]string{
+		"palette_light_background": light,
+		"palette_dark_background":  dark,
+	} {
+		if name == "" {
+			continue
+		}
+		background := ""
+		if contractActive {
+			for index := range contract.Palettes {
+				if contract.Palettes[index].ID == name {
+					background = renderingcontract.FinalRenderPalette(contract.Palettes[index])["background"]
+					break
+				}
+			}
+		}
+		if background == "" {
+			if palette, err := loader.Load(name); err == nil && palette != nil {
+				background = palette.Resolve("bg-primary")
+			}
+		}
+		if background != "" {
+			extra[key] = background
+		}
+	}
 }
 
 // Write generates CSS from the configured palette and writes it to the output directory.
@@ -321,6 +369,9 @@ func (p *PaletteCSSPlugin) generateContractPaletteCSS(config *lifecycle.Config, 
 		// for control boundaries; decorative borders use a low-contrast mix so
 		// cards, dividers, and surfaces read as soft edges instead of hard lines.
 		fmt.Fprintf(builder, "  --color-background: %s;\n  --color-surface: %s;\n  --color-text: %s;\n  --color-primary: %s;\n", background, surface, ink, accent)
+		if onPrimary := palettes.ReadableOn(accent, background, ink); onPrimary != "" {
+			fmt.Fprintf(builder, "  --color-on-primary: %s;\n", onPrimary)
+		}
 		fmt.Fprintf(builder, "  --color-border-strong: %s;\n  --color-border: color-mix(in srgb, %s 16%%, %s);\n", ink, ink, background)
 	}
 	var builder strings.Builder
@@ -1000,10 +1051,19 @@ func (p *PaletteCSSPlugin) writePaletteVariablesIndented(buf *bytes.Buffer, pale
 	// Primary/accent colors
 	if accent := palette.Resolve("accent"); accent != "" {
 		fmt.Fprintf(buf, "%s--color-primary: %s;\n", indent, accent)
+		// Text on primary fills (buttons, badges) must stay readable whatever
+		// the accent's lightness; white on a light accent fell to 1.9:1.
+		if onPrimary := palettes.ReadableOn(accent, palette.Resolve("bg-primary"), palette.Resolve("text-primary")); onPrimary != "" {
+			fmt.Fprintf(buf, "%s--color-on-primary: %s;\n", indent, onPrimary)
+		}
 	}
 	if accentHover := palette.Resolve("accent-hover"); accentHover != "" {
 		fmt.Fprintf(buf, "%s--color-primary-light: %s;\n", indent, accentHover)
 		fmt.Fprintf(buf, "%s--color-primary-dark: %s;\n", indent, accentHover)
+		// Hover fills (.btn--primary:hover) need their own readable label.
+		if onHover := palettes.ReadableOn(accentHover, palette.Resolve("bg-primary"), palette.Resolve("text-primary")); onHover != "" {
+			fmt.Fprintf(buf, "%s--color-on-primary-dark: %s;\n", indent, onHover)
+		}
 	}
 
 	fmt.Fprintf(buf, "\n%s/* Semantic colors */\n", indent)
@@ -1354,11 +1414,49 @@ func normalizeThemeVariables(vars map[string]string) map[string]string {
 	return normalized
 }
 
+// withReadableOnOverrides keeps label colors in step with [theme.variables].
+// When a site overrides --color-primary or --color-primary-dark with a hex
+// color and does not set the matching --color-on-* itself, the palette's
+// generated label color no longer matches the fill, so a readable one is
+// derived from the override (against the overridden background and text when
+// those are hex too). Non-hex values such as var() or color-mix() are left
+// alone because they cannot be resolved at build time. The input map is not
+// modified.
+func withReadableOnOverrides(overrides map[string]string) map[string]string {
+	pairs := [][2]string{{"--color-primary", "--color-on-primary"}, {"--color-primary-dark", "--color-on-primary-dark"}}
+	var result map[string]string
+	for _, pair := range pairs {
+		fill, ok := overrides[pair[0]]
+		if !ok {
+			continue
+		}
+		if _, set := overrides[pair[1]]; set {
+			continue
+		}
+		label := palettes.ReadableOn(strings.TrimSpace(fill), strings.TrimSpace(overrides["--color-background"]), strings.TrimSpace(overrides["--color-text"]))
+		if label == "" {
+			continue
+		}
+		if result == nil {
+			result = make(map[string]string, len(overrides)+len(pairs))
+			for key, value := range overrides {
+				result[key] = value
+			}
+		}
+		result[pair[1]] = label
+	}
+	if result == nil {
+		return overrides
+	}
+	return result
+}
+
 func (p *PaletteCSSPlugin) writeThemeOverrides(buf *bytes.Buffer, overrides map[string]string) {
 	if len(overrides) == 0 {
 		return
 	}
 
+	overrides = withReadableOnOverrides(overrides)
 	keys := make([]string, 0, len(overrides))
 	for key := range overrides {
 		keys = append(keys, key)

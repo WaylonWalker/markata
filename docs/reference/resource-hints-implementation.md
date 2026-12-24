@@ -371,8 +371,8 @@ hint_types = ["dns-prefetch"]
 
 ## Documentation
 
-- [[resource-hints|Resource Hints Guide]] - User documentation
-- [[resource-hints-quick-fix|Quick Fix Guide]] - Migration guide
+- [[docs/guides/resource-hints|Resource Hints Guide]] - User documentation
+- [[docs/guides/resource-hints-quick-fix|Quick Fix Guide]] - Migration guide
 - `examples/resource_hints.toml` - Configuration examples
 - This document - Technical implementation details
 
