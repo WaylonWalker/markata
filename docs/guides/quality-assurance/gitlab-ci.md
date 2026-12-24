@@ -12,6 +12,22 @@ tags:
 ---
 
 
+Run automated **build validation, link checking, and merge-request quality gates** in GitLab CI/CD—complete with caching, status badges, and GitLab Pages deployment.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to configure a GitLab CI quality pipeline, enforce MR quality gates, cache dependencies, generate badges, deploy to GitLab Pages, and troubleshoot jobs.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Core Pipelines | Quick start, basic config, build validation, link checking, content quality gates, complete pipeline | [Quick Start](#quick-start) · [Basic Pipeline Configuration](#basic-pipeline-configuration) · [Build Validation Pipeline](#build-validation-pipeline) · [Link Checking Pipeline](#link-checking-pipeline) · [Content Quality Gates](#content-quality-gates) · [Complete Quality Pipeline](#complete-quality-pipeline) |
+| Ops & Integration | Caching, MR integration, badges, GitLab Pages deployment, troubleshooting | [Caching Strategies](#caching-strategies) · [Merge Request Integration](#merge-request-integration) · [Badge Generation](#badge-generation) · [GitLab Pages Deployment](#gitlab-pages-deployment) · [Troubleshooting](#troubleshooting) · [See Also](#see-also) |
+
+:::
+
 GitLab CI/CD provides powerful pipeline capabilities for validating your markata-go site content. This guide covers pipeline configuration, caching strategies, merge request quality gates, and badge generation.
 
 ## Table of Contents
