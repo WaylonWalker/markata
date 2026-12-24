@@ -221,6 +221,18 @@ spelling. For example, `output_dr` suggests `output_dir`, and
 the command; markata-go never changes the file for you. Custom plugin sections
 remain supported.
 
+A table outside the `markata-go` namespace is ignored. When its name matches a
+markata-go section or plugin, such as `[icons]`, `[seo]`, `[search]` or
+`[view_transitions]`, the build and `config validate` print a warning that
+suggests the prefixed form:
+
+```text
+config warning: icons: top-level [icons] table is ignored; markata-go reads it only as [markata-go.icons] (YAML/JSON: under the markata-go key)
+```
+
+Move the table under the namespace (`[markata-go.icons]`). Tables for other
+tools, such as `[tool.ruff]`, do not warn.
+
 `markata-go config get <key>` also suggests close key names. If the key is
 valid but absent from the file, use `markata-go config show` to see its resolved
 value, including defaults. For a theme choice with a fixed list of values,
@@ -385,8 +397,8 @@ patterns = ["pages/**/*.md", "posts/**/*.md"]
 [markata-go.markdown]
 extensions = ["tables"]
 
-[markata-go.feeds]
-# Feed-specific config
+[[markata-go.feeds]]
+slug = "blog"  # Feed-specific config
 ```
 
 ## Configuration Options Reference
@@ -494,7 +506,7 @@ Controls internal and external embed behavior, including oEmbed resolution and O
 | `providers.<name>.mode` | string | (unset) | Provider mode override (`card`, `rich`, `performance`, `hover`, `image_only`) |
 
 ```toml
-[embeds]
+[markata-go.embeds]
 enabled = true
 internal_card_class = "embed-card"
 external_card_class = "embed-card embed-card-external"
@@ -510,7 +522,7 @@ timeout = 10
 fallback_title = "External Link"
 show_image = true
 
-[embeds.providers]
+[markata-go.embeds.providers]
 youtube = { enabled = true, mode = "rich" }
 vimeo = { enabled = true }
 tiktok = { enabled = true }
@@ -2279,7 +2291,7 @@ Site-wide search is enabled by default using [Pagefind](https://pagefind.app/). 
 | `excerpt_length` | int | `200` | Characters for result excerpts |
 
 ```toml
-[search]
+[markata-go.search]
 enabled = true
 backend = "pagefind"        # or "bleve" for self-hosted API
 endpoint = "/api/search"    # API path (bleve only)
@@ -2289,13 +2301,13 @@ show_images = true
 excerpt_length = 200
 
 # Pagefind CLI options
-[search.pagefind]
+[markata-go.search.pagefind]
 bundle_dir = "_pagefind"    # Output directory for search index
 root_selector = "main"       # CSS selector for searchable content
 exclude_selectors = [".no-search", "nav", "footer"]  # Elements to exclude
 
 # Bleve search API options
-[search.bleve]
+[markata-go.search.bleve]
 fuzzy = false               # Default fuzzy matching
 limit = 20                  # Default result limit
 max_limit = 100             # Maximum allowed limit
@@ -2551,6 +2563,36 @@ MARKATA_GO_URL=https://staging.example.com markata-go build
 MARKATA_GO_CONCURRENCY=8 markata-go build
 ```
 
+### Garbage Collector Settings
+
+On Linux, markata-go tunes the Go garbage collector at startup when neither
+`GOGC` nor `GOMEMLIMIT` is set:
+
+- `GOGC=200`: the collector runs about half as often as Go's default (`100`).
+- `GOMEMLIMIT` = 70% of the memory budget: the smaller of physical memory
+  (`/proc/meminfo`) and the tightest cgroup memory limit on the process's own
+  cgroup or any parent (for example a container, or a systemd unit or slice
+  with `MemoryMax=`). Near this limit the collector runs more often instead of
+  growing the heap.
+
+On a 4,000-post site this cut a semi-cold build from 152 to 118 CPU seconds.
+Peak memory rose from 2.6 GB to 3.8 GB on a 62 GB machine.
+
+Set either variable to keep Go's own behavior for both:
+
+```bash
+# Restore the stock Go collector
+GOGC=100 markata-go build
+
+# Cap the heap explicitly; GOGC then stays at Go's default of 100,
+# not markata-go's 200
+GOMEMLIMIT=2GiB markata-go build
+```
+
+On other platforms, or when no memory budget can be read, markata-go leaves
+the Go defaults unchanged. These variables are read when the process starts,
+so set them in the shell or service environment, not in the site's `.env` file.
+
 ## Multiple Config Files (Config Merging)
 
 You can merge multiple configuration files together using the `--merge-config` (or `-m`) flag. This is useful for:
@@ -2772,6 +2814,7 @@ flowchart LR
 
 **Objects:** Deep merge
 
+<!-- config-check: skip (shows two config files side by side) -->
 ```toml
 # User config:
 [markata-go.feed_defaults.formats]
@@ -2932,12 +2975,12 @@ contribution = "Technical review"
 Encryption protects private post content with AES-256-GCM client-side encryption. It is **enabled by default**.
 
 ```toml
-[encryption]
+[markata-go.encryption]
 enabled = true                             # default: true
 default_key = "default"                    # default: "default"
 decryption_hint = "DM me for access"       # optional hint shown to visitors
 
-[encryption.private_tags]
+[markata-go.encryption.private_tags]
 diary = "personal"                         # tag "diary" auto-encrypts with key "personal"
 draft-ideas = "default"                    # tag "draft-ideas" encrypts with default key
 ```
@@ -3281,7 +3324,10 @@ Comments already removed require regeneration from authoritative source, not
 recovery from a historical cache snapshot.
 Reuse requires the exact transform input and matching recipe, never a prior
 output or retry digest. Hits still publish atomically with normal `0644`
-permissions (except empty JavaScript); repeated retained CSS output may need
+permissions (except empty JavaScript, and except targets that already hold the
+result bytes with an ordinary web mode such as `0644` or `0664` and no other
+hard links, which stay untouched);
+repeated retained CSS output may need
 fresh transformations because comment handling can be non-idempotent.
 Fast mode, exclusions, disabled plugins, and `_pagefind` remain skipped.
 See [Persistent CSS and JavaScript Minification](/docs/guides/performance/#persistent-css-and-javascript-minification)

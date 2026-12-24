@@ -148,6 +148,7 @@ func (p *LinkAvatarsPlugin) Configure(m *lifecycle.Manager) error {
 
 	if p.config.Enabled {
 		p.computeHashes()
+		p.registerAssetHashes(m)
 		p.injectHeadTags(m.Config())
 	}
 
@@ -163,6 +164,20 @@ func (p *LinkAvatarsPlugin) computeHashes() {
 		jsContent := p.generateJavaScript()
 		p.jsHash = fmt.Sprintf("%x", sha256.Sum256([]byte(jsContent)))[:8]
 	}
+}
+
+// registerAssetHashes publishes the generated asset hashes before Validate.
+// The build cache fingerprints the Validate-time asset registry, so a changed
+// script or stylesheet invalidates cached pages whose head links it.
+func (p *LinkAvatarsPlugin) registerAssetHashes(m *lifecycle.Manager) {
+	hashes := map[string]string{"css/link-avatars.css": p.cssHash}
+	if p.config.Mode == linkAvatarModeJS {
+		hashes["js/link-avatars.js"] = p.jsHash
+	}
+	for asset, hash := range hashes {
+		m.SetAssetHash(asset, hash)
+	}
+	templates.SetAssetHashes(hashes)
 }
 
 // Write generates the JavaScript and CSS assets.

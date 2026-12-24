@@ -41,9 +41,14 @@ type finalCSSReplacement struct {
 
 // rewriteCSSLinkReferences edits local stylesheet URLs without modifying
 // authored prose, code, comments, external links, or unrelated link elements.
+//
+// html.Tokenizer reads <noscript> content as raw text, so that text is
+// tokenized again: a no-JavaScript stylesheet fallback must get the same
+// final hash as the deferred link beside it.
 func rewriteCSSLinkReferences(input []byte, relativeHTML string, changes []finalCSSReplacement) ([]byte, error) {
 	tokenizer := html.NewTokenizer(bytes.NewReader(input))
 	var output bytes.Buffer
+	inNoscript := false
 	for {
 		kind := tokenizer.Next()
 		if kind == html.ErrorToken {
@@ -53,11 +58,25 @@ func rewriteCSSLinkReferences(input []byte, relativeHTML string, changes []final
 			return nil, fmt.Errorf("tokenize HTML for CSS references: %w", tokenizer.Err())
 		}
 		raw := tokenizer.Raw()
+		if kind == html.TextToken && inNoscript {
+			inner, err := rewriteCSSLinkReferences(raw, relativeHTML, changes)
+			if err != nil {
+				return nil, err
+			}
+			output.Write(inner)
+			continue
+		}
+		inNoscript = false
 		if kind != html.StartTagToken && kind != html.SelfClosingTagToken {
 			output.Write(raw)
 			continue
 		}
 		token := tokenizer.Token()
+		if kind == html.StartTagToken && token.DataAtom == atom.Noscript {
+			inNoscript = true
+			output.Write(raw)
+			continue
+		}
 		if token.DataAtom != atom.Link || !isStylesheetLink(token.Attr) {
 			output.Write(raw)
 			continue
