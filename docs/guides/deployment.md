@@ -22,7 +22,7 @@ Deploy your Markata-Go static site anywhere—from **GitHub Pages, Netlify, Verc
 | Area | Topics covered | Jump to |
 |---|---|---|
 | Managed Hosting | Production builds, GitHub Pages, Netlify, Vercel, Cloudflare Pages | [Building for Production](#building-for-production) · [Deploying to GitHub Pages](#deploying-to-github-pages) · [Deploying to Netlify](#deploying-to-netlify) · [Deploying to Vercel](#deploying-to-vercel) · [Deploying to Cloudflare Pages](#deploying-to-cloudflare-pages) |
-| Self-Hosting & Ops | Self-hosting (nginx/Docker), CI/CD best practices, troubleshooting, next steps | [Self-Hosting](#self-hosting) · [CI/CD Best Practices](#cicd-best-practices) · [Troubleshooting](#troubleshooting) · [Next Steps](#next-steps) · [See Also](#see-also) |
+| Self-Hosting & Ops | Self-hosting (nginx/Docker), CI/CD best practices, troubleshooting, next steps | [Self-Hosting](#self-hosting) · [CI/CD Best Practices](#ci-cd-best-practices) · [Troubleshooting](#troubleshooting) · [Next Steps](#next-steps) · [See Also](#see-also) |
 
 :::
 
@@ -1127,7 +1127,7 @@ markata-go config validate
 Congratulations on deploying your site! Here are ways to enhance it further:
 
 **Share your content:**
-- [Syndication Guide](/docs/guides/syndication/) - Automatically share posts to Mastodon, Twitter, and other platforms
+- [Syndication Guide](/docs/guides/syndication-feeds/) - Automatically share posts to Mastodon, Twitter, and other platforms
 
 **Add interactivity:**
 - [Search Guide](/docs/guides/search/) - Add client-side search to your site

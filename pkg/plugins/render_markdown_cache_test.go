@@ -42,7 +42,7 @@ func TestRenderMarkdownPlugin_CachedHeadingHighlightsMatchFresh(t *testing.T) {
 			t.Fatalf("cached article changed after adding unrelated content (iteration %d):\ngot: %s\nwant: %s",
 				iteration, post.ArticleHTML, expected)
 		}
-		if cached := cache.GetCachedArticleHTML(post.Path, buildcache.ContentHash(content)); cached != expected {
+		if cached := cache.GetCachedArticleHTML(post.Path, articleHTMLCacheKey(content)); cached != expected {
 			t.Fatalf("cache no longer contains the fresh render-stage result: %s", cached)
 		}
 		if err := cache.Save(); err != nil {

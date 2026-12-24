@@ -23,7 +23,7 @@ Turn any standalone YouTube URL in Markdown into a responsive embedded video aut
 | Area | Topics covered | Jump to |
 |---|---|---|
 | Usage & Formats | Quick start, supported URL formats, timestamps, `[markata-go.youtube]` config | [Quick Start](#quick-start) · [Supported URL Formats](#supported-url-formats) · [Timestamps](#timestamps) · [Configuration](#configuration) |
-| Styling & Troubleshooting | CSS styling, non-embedded links, output HTML, tips, troubleshooting | [Styling](#styling) · [What Doesn't Get Embedded](#what-doesnt-get-embedded) · [Output HTML](#output-html) · [Troubleshooting](#troubleshooting) |
+| Styling & Troubleshooting | CSS styling, non-embedded links, output HTML, tips, troubleshooting | [Styling](#styling) · [What Doesn't Get Embedded](#what-doesn-t-get-embedded) · [Output HTML](#output-html) · [Troubleshooting](#troubleshooting) |
 
 :::
 
@@ -177,6 +177,6 @@ The plugin generates this HTML structure:
 
 ## Related
 
-- [[markdown|Markdown Features]] - Other markdown enhancements
-- [[md-video|Video Embeds]] - Embed local video files
-- [[configuration-guide|Configuration]] - Global settings
+- [[docs/guides/markdown|Markdown Features]] - Other markdown enhancements
+- [Video Embeds](/docs/reference/plugins/#md_video) - Embed local video files
+- [[docs/guides/configuration|Configuration]] - Global settings

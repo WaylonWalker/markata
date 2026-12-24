@@ -851,7 +851,7 @@ repos:
 
 ## See Also
 
-- [Pre-commit Hooks](pre-commit-hooks/) - Local quality checks
-- [GitHub Actions](github-actions/) - CI/CD integration
-- [GitLab CI](gitlab-ci/) - GitLab pipelines
-- [Troubleshooting](troubleshooting/) - Common issues and solutions
+- [Pre-commit Hooks](/docs/guides/quality-assurance/pre-commit-hooks/) - Local quality checks
+- [GitHub Actions](/docs/guides/quality-assurance/github-actions/) - CI/CD integration
+- [GitLab CI](/docs/guides/quality-assurance/gitlab-ci/) - GitLab pipelines
+- [Troubleshooting](/qa-troubleshooting/) - Common issues and solutions

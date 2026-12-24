@@ -30,7 +30,10 @@
   var conditionalJS = {
     'feed-sparklines-v2': '.feed-sparkline-wrap, .feed-header-sparkline',
     'code-chrome': '.post-content pre > code, .post-content .chroma pre, .post-content .highlight pre',
-    'markdown-checklists': '.post-content .md-checklist li.task-list-item > input[type="checkbox"]',
+    'scroll-regions': '.post-content pre, .post-content table, .post-content .mermaid, .card-content pre, .card-content table',
+    // Goldmark renders task items as a plain <li> whose first child is the
+    // checkbox; it emits no task-list-item class.
+    'markdown-checklists': '.post-content .md-checklist li > input[type="checkbox"]',
     'roads': '.road, [data-road]',
     'md-scrolly': '.md-scrolly, .md-section.sticky'
   };
@@ -205,6 +208,10 @@
       // copy of the same code-block controls.
       if (scriptName === 'code-chrome' && typeof window.markataInitCodeChrome === 'function') {
         window.markataInitCodeChrome();
+        continue;
+      }
+      if (scriptName === 'scroll-regions' && typeof window.markataInitScrollRegions === 'function') {
+        window.markataInitScrollRegions();
         continue;
       }
       if (scriptName === 'markdown-checklists' && typeof window.markataInitChecklists === 'function') {

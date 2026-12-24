@@ -58,7 +58,7 @@ storage is unavailable, the picker still works and checks the open document.
 Suggestions use local assets and work offline.
 
 In the Go and FastAPI workbenches, search for `Excalidraw` to insert a new
-drawing or edit the scene at the cursor. See the [Excalidraw editor guide](excalidraw-editor.md).
+drawing or edit the scene at the cursor. See the [Excalidraw editor guide](/docs/guides/excalidraw-editor/).
 
 For example, the **Note box** command inserts:
 
@@ -142,9 +142,9 @@ The example combines icon cards, a steps road, a feature row, metrics, Mermaid, 
 It also shows Web Awesome source with its site requirement clearly identified.
 The chart data is illustrative.
 
-See the [Markdown guide](markdown.md), [container guide](markdown-containers.md),
-[roads guide](roads.md), [icon guide](icons.md), and [Web Awesome guide](webawesome.md)
-for syntax details. The [editor comparison](renderer-integration-benchmarks.md#shared-editor-features-and-runtime-differences)
+See the [Markdown guide](/docs/guides/markdown/), [container guide](/docs/guides/markdown-containers/),
+[roads guide](/docs/guides/roads/), [icon guide](/docs/guides/icons/), and [Web Awesome guide](/docs/guides/webawesome/)
+for syntax details. The [editor comparison](/docs/guides/renderer-integration-benchmarks/#shared-editor-features-and-runtime-differences)
 explains runtime differences.
 
 ## Open workspace files
@@ -164,4 +164,4 @@ preserves the current browser draft. Source files stay unchanged on disk.
 The picker uses locally bundled [fuzzysort](https://github.com/farzher/fuzzysort).
 Search runs in the browser over discovered files without fetching source content.
 
-In the Go workbench, application shortcuts are configurable separately from CodeMirror's text-editing keymap. See the [keyboard shortcuts guide](editor-keybindings.md) for presets, chords, and overrides.
+In the Go workbench, application shortcuts are configurable separately from CodeMirror's text-editing keymap. See the [keyboard shortcuts guide](/docs/guides/editor-keybindings/) for presets, chords, and overrides.

@@ -20,7 +20,7 @@ Render **Mermaid diagrams** natively inside the Go build process as static SVGs�
 | Section | What it covers | Jump to |
 |---|---|---|
 | Defaults & Config | Native SVG default behavior, customizing Mermaid mode and palettes | [Native Mermaid SVG renderer (default)](#native-mermaid-svg-renderer-default) · [Customize in a site](#customize-in-a-site) |
-| Pool & CI | Python/FastAPI warm pool, compatibility, performance, and CI notes | [Python/FastAPI pool](#pythonfastapi-pool) · [Compatibility, performance and CI](#compatibility-performance-and-ci) |
+| Pool & CI | Python/FastAPI warm pool, compatibility, performance, and CI notes | [Python/FastAPI pool](#python-fastapi-pool) · [Compatibility, performance and CI](#compatibility-performance-and-ci) |
 
 :::
 

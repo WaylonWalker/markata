@@ -227,7 +227,7 @@ Only supported agent executables found on PATH are offered. An explicit agent la
 
 The prompt contains the **running CLI** version, not necessarily the version where the bug occurred, plus OS, architecture, runtime, executable/install hints, project path and **config filenames only**. It never reads config values, logs, full environment values or secrets. Review local paths before sharing a prompt. The agent should first clarify the user's issue, confirm the actual affected version/deployment and ask before applying changes.
 
-For examples and privacy details, see [Triage a Markata problem](../guides/triage.md).
+For examples and privacy details, see [Triage a Markata problem](/docs/guides/triage/).
 
 ## Global Flags
 
@@ -266,7 +266,7 @@ built-in defaults plus `MARKATA_GO_*` environment overrides. Commands that edit
 or read a value directly from a config file, such as `config get` and
 `config set`, require a config file.
 
-See [[configuration-guide|Configuration]] for details on configuration options.
+See [[docs/guides/configuration|Configuration]] for details on configuration options.
 
 ### Site Directory
 
@@ -420,7 +420,7 @@ and go-to-definition for Markdown files.
 `setup` supports `generic`, `neovim`, `helix`, `emacs`, `zed`, and `vscode`.
 Use `generic` for another client. Editor recipes are guidance for documented
 client configuration surfaces, not a guarantee that every editor version can be
-configured automatically. See [[editor-integration|Editor Integration]] for
+configured automatically. See [[docs/guides/quality-assurance/editor-integration|Editor Integration]] for
 full instructions.
 
 By default, `doctor` performs headless validation for installed Neovim, Helix,
@@ -772,7 +772,7 @@ jq . output/.markata/diagnostics.json
 Use the configured output directory instead of `output` when it differs. The
 artifact is not written by `build --dry-run`, `build --fast`, fast or incremental
 `serve`, or an incomplete or failed build. A normal `serve` build can write the
-artifact after a successful full lifecycle. See [[content-diagnostics|Content Diagnostics]]
+artifact after a successful full lifecycle. See [[docs/guides/content-diagnostics|Content Diagnostics]]
 for the field and privacy contract.
 
 ### buildlab
@@ -813,7 +813,7 @@ Build Lab copies the fixture, redirects cache and temporary paths, disables
 fixture `.env` loading, and pins children to UTC, `C.UTF-8`, and
 `SOURCE_DATE_EPOCH=0`. It rejects paths and environment entries that escape the
 workspace. Setup failures emit a versioned harness result to stdout and a
-concise diagnostic to stderr. See [[build-lab|Build Lab]] for scenario and
+concise diagnostic to stderr. See [[docs/guides/build-lab|Build Lab]] for scenario and
 output-class details.
 
 ### builder-admin
@@ -855,7 +855,7 @@ markata-go builder-admin [flags]
 
 Header mappings may also be set in `[markata-go.builder_admin.auth.headers]` or with
 `MARKATA_GO_BUILDER_ADMIN_AUTH_HEADERS_*` environment variables. Explicit CLI flags override
-environment and file configuration. See [Builder Admin](../guides/deployment/builder-admin.md)
+environment and file configuration. See [Builder Admin](/docs/guides/deployment/builder-admin/)
 for a complete ForwardAuth and Authentik example.
 
 #### Examples
@@ -921,7 +921,7 @@ The resource profile is approximate. It is intended for local hotspot hunting, n
 `--dag` on `build`, `serve`, and `builder-admin`, and the `MARKATA_GO_DAG`
 environment variable, are deprecated no-ops: the DAG executor was retired in
 v0.17.0. They print one warning to stderr and do not change the build. See
-[[dag-builds|the deprecation notice]].
+[[docs/guides/dag-builds|the deprecation notice]].
 
 ---
 
@@ -1214,7 +1214,7 @@ date > "2024-01-01"       # Posts after a specific date
 title startswith "How"    # Titles starting with "How"
 ```
 
-See [Filter Expressions](/docs/guides/filters) for the complete filter syntax.
+See [Filter Expressions](/docs/guides/feeds/#filtering-posts) for the complete filter syntax.
 
 #### Feeds View
 
@@ -1813,8 +1813,8 @@ workbench. Starter metadata may include `starter.name`,
 `starter.description`, and `starter.aliases`; this mapping is for discovery
 and does not become page frontmatter. Use
 `{{title}}`, `{{slug}}`, `{{date}}`, and `{{datetime}}` for shared substitutions
-in frontmatter values and body text. See the [content starters guide](../guides/content-starters.md)
-for an example and the [starter specification](../../spec/spec/CONTENT_TEMPLATES.md)
+in frontmatter values and body text. See the [content starters guide](/docs/guides/content-starters/)
+for an example and the [starter specification](https://github.com/WaylonWalker/markata/blob/main/spec/spec/CONTENT_TEMPLATES.md)
 for compatibility and precedence rules.
 
 #### Interactive Mode
@@ -2278,7 +2278,7 @@ Values:
 | `minimal` | No rounding, maximum whitespace, no shadows, hairline borders |
 | `precision` | Subtle corners, compact spacing, hairline borders, minimal shadows |
 
-See [[themes-and-styling|Themes Guide]] for detailed aesthetic customization.
+See [[docs/guides/themes|Themes Guide]] for detailed aesthetic customization.
 
 ---
 
@@ -2388,7 +2388,7 @@ Import a palette from [Lospec.com](https://lospec.com/palette-list).
 markata-go palette fetch https://lospec.com/palette-list/sweetie-16.txt
 ```
 
-See [[themes-and-styling|Themes Guide]] for detailed palette customization.
+See [[docs/guides/themes|Themes Guide]] for detailed palette customization.
 
 ---
 
@@ -2522,7 +2522,7 @@ MARKATA_GO_URL="${DEPLOY_URL}" markata-go build --clean
 aws s3 sync output/ s3://my-bucket/ --delete
 ```
 
-See [[deployment-guide|Deployment]] for detailed deployment guides.
+See [[docs/guides/deployment-guide|Deployment]] for detailed deployment guides.
 
 ---
 
@@ -2612,7 +2612,7 @@ markata-go migrate templates
 | `2` | Migration has incompatibilities |
 | `3` | Migration failed (invalid input) |
 
-See [[migration-guide|Migration Guide]] for detailed migration instructions.
+See [[docs/guides/migration|Migration Guide]] for detailed migration instructions.
 
 ---
 
@@ -2786,9 +2786,9 @@ markata-go encryption decrypt-posts --dry-run
 
 ## See Also
 
-- [[getting-started|Getting Started]] - Quick introduction to markata-go
-- [[configuration-guide|Configuration]] - Detailed configuration reference
-- [[deployment-guide|Deployment]] - Deployment guides for various platforms
+- [[docs/getting-started|Getting Started]] - Quick introduction to markata-go
+- [[docs/guides/configuration|Configuration]] - Detailed configuration reference
+- [[docs/guides/deployment-guide|Deployment]] - Deployment guides for various platforms
 ---
 
 ## Editorial authoring
@@ -2843,7 +2843,7 @@ tags, and await `markataKubernetesLabs.dispose(root)` before replacing content.
 `features.kubernetes_labs` and `features.kubernetes_labs_error`; invalid modes
 fail, while invalid fences produce safe diagnostics. Capabilities include
 `kubernetes_labs_modes`. Labs do not resolve authored manifest sources.
-See the [complete embedding host and CSP example](../guides/python-renderer/#embed-an-experimental-kubernetes-lab):
+See the [complete embedding host and CSP example](/docs/guides/python-renderer/#embed-an-experimental-kubernetes-lab):
 linked modules need `script-src 'self'`, the simulation needs no network
 connections (`connect-src 'none'`), and inline modules require exact-content
 hashes or nonces, with engine before article. No eval or blob URLs are required.
@@ -2896,7 +2896,7 @@ and `op: "shutdown"` to stop the process. Set render options
 per request in `options`, including `"kubernetes_labs":"interactive"`;
 the command rejects other render mode flags with `--stdio` (a host may pin
 site configuration using `--workspace`). The three lab modes share the existing
-eight-variant renderer cache bound. See the [stdio protocol](../../spec/spec/RENDERER_STDIO.md)
+eight-variant renderer cache bound. See the [stdio protocol](https://github.com/WaylonWalker/markata/blob/main/spec/spec/RENDERER_STDIO.md)
 for framing, limits, errors, and a working example.
 
 ## Go Markdown workbench demo
@@ -2908,7 +2908,7 @@ go run ./cmd/markata-workbench --listen 127.0.0.1:8767
 ```
 
 The default listen address is `127.0.0.1:8766`. Use `--help` for command help.
-The [Go workbench guide](../guides/go-workbench/) covers editing, the render API,
+The [Go workbench guide](/docs/guides/go-workbench/) covers editing, the render API,
 and embedding its HTTP handler in a Go application.
 
 ### Browser LSP bridge
@@ -2919,10 +2919,10 @@ markata-go lsp --browser-workspace /absolute/path/to/site
 
 This option keeps the stdio transport and confines a browser bridge to a server-selected workspace.
 It accepts the synthetic `.markata/browser-draft.md` URI and ignores browser requests to read watched files.
-The [FastAPI editor](../guides/fastapi-editor/) uses this option behind its WebSocket endpoint.
+The [FastAPI editor](/docs/guides/fastapi-editor/) uses this option behind its WebSocket endpoint.
 Ordinary editor clients continue to use `markata-go lsp` without this option.
 
-The [Go editor example](../guides/go-workbench/) provides its own launch command:
+The [Go editor example](/docs/guides/go-workbench/) provides its own launch command:
 
 ```bash
 go run ./cmd/markata-workbench --workspace /absolute/path/to/site

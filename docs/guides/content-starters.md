@@ -170,6 +170,6 @@ The web workbench discovers starters from the same configured
 interactive TUI use that same directory. Existing TOML-defined templates and
 built-ins remain available.
 
-See the [CLI reference](../reference/cli.md#template-system) and
-[starter specification](../../spec/spec/CONTENT_TEMPLATES.md) for the full
+See the [CLI reference](/docs/reference/cli/#template-system) and
+[starter specification](https://github.com/WaylonWalker/markata/blob/main/spec/spec/CONTENT_TEMPLATES.md) for the full
 format and precedence rules.

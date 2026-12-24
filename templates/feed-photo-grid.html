@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 
-{% block title %}{{ feed.title | default:config.title | default:"Posts" }}{% endblock %}
-{% block description %}{{ feed.description | default:config.description | default:"" }}{% endblock %}
+{% block title %}{{ feed.title | default:config.title | default:"Posts" }}{% if page and page.number > 1 %} – Page {{ page.number }}{% endif %}{% endblock %}
+{% block description %}{{ feed.description | default:config.description | default:"" }}{% if page and page.number > 1 %} (Page {{ page.number }}){% endif %}{% endblock %}
+{% block seo_meta %}{% include "partials/feed-seo-meta.html" %}{% endblock %}
 {% block page_wrapper_class %} page-wrapper--feed-only{% endblock %}
 {% block head %}
 {{ block.Super() }}
@@ -78,7 +79,7 @@
     {% elif config.seo.default_image %}
     <img class="u-photo" src="{% if config.seo.default_image | startswith:'http' %}{{ config.seo.default_image }}{% else %}{{ config.url }}{{ config.seo.default_image }}{% endif %}" alt="{{ config.author | default:config.title }} avatar" width="44" height="44" loading="lazy">
     {% endif %}
-    <a class="u-url u-uid p-name" href="{{ config.url }}" rel="author">{{ config.author }}</a>
+    <a class="u-url u-uid p-name" href="{{ config.url }}" rel="author" tabindex="-1">{{ config.author }}</a>
   </div>
   {% endif %}
 
