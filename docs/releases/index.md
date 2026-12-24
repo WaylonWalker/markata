@@ -12,6 +12,9 @@ readers, and links to the original source and downloadable release.
 
 ## Recent releases
 
+- [v0.17.0 — Stories That Scroll](/docs/releases/v0-17-0/) — scrollytelling
+  and display math from Markdown, a better 3D viewer, smaller binaries, the
+  docs and agent skill rewritten, and the DAG executor retired.
 - [v0.16.1 — Labs in Every Layout](/docs/releases/v0-16-1/) — Kubernetes
   labs in every built-in layout, tables clear of the sidebar, and separate
   hosted editor checkouts.
