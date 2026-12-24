@@ -37,6 +37,8 @@ Use its persistent `worker.js` rather than a rendering server. Wait for `ready`,
 then send `{source, revision}`. Accept only the newest result. Serve the generated
 `appearance/` assets and the matching `wasm_exec.js` beside `markata.wasm`.
 Raw HTML is disabled; site-dependent plugins still require a full site build.
+With raw HTML off, admonition titles render as text and attribute blocks cannot
+set `href`, `src`, `srcset`, `ping` or `formaction`.
 Wait for the demo's **Ready offline** status before testing offline reload.
 See <https://markata.dev/docs/guides/wasm-workbench/> for hosting headers and browser checks.
 
