@@ -12,6 +12,9 @@ readers, and links to the original source and downloadable release.
 
 ## Recent releases
 
+- [v0.17.1 — Security Fixes for Mermaid and Admonitions](/docs/releases/v0-17-1/)
+  — fixes XSS through native Mermaid style values and unescaped admonition
+  titles. Upgrade now.
 - [v0.17.0 — Stories That Scroll](/docs/releases/v0-17-0/) — scrollytelling
   and display math from Markdown, a better 3D viewer, smaller binaries, the
   docs and agent skill rewritten, and the DAG executor retired.
