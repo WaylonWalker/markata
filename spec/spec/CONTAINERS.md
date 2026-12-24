@@ -4,11 +4,15 @@ markata-go provides official container images for minimal runtime execution, bro
 
 ## Image Names
 
-- Minimal image: `ghcr.io/waylonwalker/markata-go:<version>`
-- Builder image: `ghcr.io/waylonwalker/markata-go-builder:<version>`
-- Browser-enabled builder: `ghcr.io/waylonwalker/markata-go-browser-builder:<version>`
+Each image has a canonical `markata-*` name and a `markata-go-*` compatibility alias. Both names MUST carry the same tags.
 
-Both images MUST publish a matching `:latest` tag for the most recent stable release.
+- Minimal image: `ghcr.io/waylonwalker/markata:<version>` (alias `ghcr.io/waylonwalker/markata-go:<version>`)
+- Builder image: `ghcr.io/waylonwalker/markata-builder:<version>` (alias `ghcr.io/waylonwalker/markata-go-builder:<version>`)
+- Browser-enabled builder: `ghcr.io/waylonwalker/markata-browser-builder:<version>` (alias `ghcr.io/waylonwalker/markata-go-browser-builder:<version>`)
+
+All three images MUST publish a matching `:latest` tag for the most recent stable release.
+
+When Chromium mode cannot find a browser, the error MUST name the browser-enabled builder image, because the standard builder image does not include Chromium.
 
 ## Minimal Image
 

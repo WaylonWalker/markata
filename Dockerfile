@@ -4,7 +4,10 @@
 # =============================================================================
 # Build Stage
 # =============================================================================
-FROM golang:1.27.3-alpine AS builder
+# The builder stage runs on the build machine's own platform and
+# cross-compiles for TARGETOS/TARGETARCH, so multi-platform builds use the
+# native Go toolchain instead of an emulated one.
+FROM --platform=$BUILDPLATFORM golang:1.27.3-alpine AS builder
 
 # Install ca-certificates for HTTPS support in final image
 RUN apk add --no-cache ca-certificates gzip
@@ -17,6 +20,10 @@ RUN go mod download && go mod verify
 
 # Copy source code
 COPY . .
+
+# Target platform for the markata-go binary (set by BuildKit).
+ARG TARGETOS=linux
+ARG TARGETARCH
 
 # Build arguments for version injection
 ARG VERSION=dev
@@ -40,7 +47,7 @@ RUN go run ./internal/assetpack/cmd/assetpack
 # CGO_ENABLED=0 ensures fully static binary
 # -s -w strips debug information for smaller binary
 # markata_packedassets embeds the compressed asset archives
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -tags markata_packedassets \
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -tags markata_packedassets \
     -ldflags="-s -w \
         -X github.com/WaylonWalker/markata/cmd/markata-go/cmd.Version=${VERSION} \
         -X github.com/WaylonWalker/markata/cmd/markata-go/cmd.Commit=${COMMIT} \
@@ -48,8 +55,11 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -tags markata_packedassets \
     -o markata-go \
     ./cmd/markata-go
 
-# Verify binary was built
-RUN ./markata-go version
+# Verify the binary was built for the target platform. Run it only when the
+# target matches the build platform; a cross-compiled binary cannot run here.
+ARG BUILDARCH
+RUN go version -m ./markata-go | grep -q "GOARCH=${TARGETARCH:-$(go env GOARCH)}" \
+    && if [ -z "${TARGETARCH}" ] || [ "${TARGETARCH}" = "${BUILDARCH:-$(go env GOARCH)}" ]; then ./markata-go version; fi
 
 # =============================================================================
 # Builder Runtime Stage
@@ -140,6 +150,8 @@ CMD ["sh"]
 # Optional compatibility image for authors who explicitly choose Mermaid or
 # Excalidraw Chromium mode. Ordinary native builds use browser-free builder-runtime.
 FROM builder-runtime AS browser-builder-runtime
+LABEL org.opencontainers.image.title="markata-go-browser-builder"
+LABEL org.opencontainers.image.description="Builder image for markata-go with Chromium for explicit Mermaid or Excalidraw chromium mode"
 RUN apk add --no-cache chromium
 
 # =============================================================================

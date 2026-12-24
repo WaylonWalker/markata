@@ -20,11 +20,27 @@ Docker provides a consistent, reproducible environment for building and serving 
 
 ## Official markata-go Images
 
-Markata publishes three container variants for different workflows:
+Markata publishes three container variants for different workflows. Each has a
+canonical `markata-*` name and a `markata-go-*` compatibility alias with the
+same tags:
 
-- `ghcr.io/waylonwalker/markata-go:<version>`: Minimal runtime image (scratch) that runs the `markata-go` binary directly.
-- `ghcr.io/waylonwalker/markata-go-builder:<version>`: Standard browser-free builder with `/bin/sh`, `aws`, `openssl`, core utilities, `rsync`, image encoders (`avifenc`, `cwebp`), standalone Pagefind and Tailwind CLI, and a bundled offline asset cache. Native Mermaid SVG needs no Node.js or Chromium.
-- `ghcr.io/waylonwalker/markata-go-browser-builder:<version>`: Opt-in compatibility builder containing Chromium for sites explicitly configured with Mermaid or Excalidraw `mode = "chromium"`. The default Mermaid (`go`) and Excalidraw (`auto`) modes need no browser.
+| Image | Canonical name | Compatibility alias |
+| --- | --- | --- |
+| Minimal runtime | `ghcr.io/waylonwalker/markata:<version>` | `ghcr.io/waylonwalker/markata-go:<version>` |
+| Builder | `ghcr.io/waylonwalker/markata-builder:<version>` | `ghcr.io/waylonwalker/markata-go-builder:<version>` |
+| Browser builder | `ghcr.io/waylonwalker/markata-browser-builder:<version>` | `ghcr.io/waylonwalker/markata-go-browser-builder:<version>` |
+
+- **Minimal runtime**: a scratch image that runs the `markata-go` binary directly.
+- **Builder**: the standard browser-free builder with `/bin/sh`, `aws`, `openssl`, core utilities, `rsync`, image encoders (`avifenc`, `cwebp`), standalone Pagefind and Tailwind CLI, a bundled offline asset cache, and bundled Mermaid JS for offline `client` mode. Native Mermaid SVG needs no Node.js or Chromium.
+- **Browser builder**: the builder plus Chromium, for sites explicitly configured with Mermaid or Excalidraw `mode = "chromium"`. The default Mermaid (`go`) and Excalidraw (`auto`) modes need no browser.
+
+!!! warning "Migration: the builder image no longer includes Chromium"
+    Earlier `markata-go-builder` images shipped Chromium. If your site sets
+    `mode = "chromium"` for Mermaid or Excalidraw, a build with the standard
+    builder now fails with "browser not found". Switch the image to
+    `ghcr.io/waylonwalker/markata-browser-builder` (or its
+    `markata-go-browser-builder` alias), or change to the native `go` Mermaid
+    mode, which needs no browser.
 
 ### Builder Image Quick Start
 
@@ -61,7 +77,7 @@ mode = "chromium"
 no_sandbox = true
 ```
 
-Use the optional `ghcr.io/waylonwalker/markata-go-browser-builder:<version>`
+Use the optional `ghcr.io/waylonwalker/markata-browser-builder:<version>` (alias `markata-go-browser-builder`)
 image for this mode; the standard builder intentionally does not include
 Chromium. For custom images, see
 [Chromium in Containers](../configuration.md#chromium-in-containers-docker-distrobox-podman)
