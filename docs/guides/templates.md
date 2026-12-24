@@ -479,8 +479,11 @@ shared content-assets partial in its `meta` block:
 The partial adds each script only when the page body needs it: table sorting
 and the `md-table` search box, the "Load interactive 3D view" button for STL
 models, and Kubernetes lab assets. Every built-in layout (`post.html`, `docs`,
-`blog`, `landing`, and `bare`) uses it. Checklists, tabs, roads, and code
-controls load from `base.html`, so they work in any template that extends it.
+`blog`, `landing`, and `bare`) uses it. Private (encrypted) posts always get
+the table and 3D model scripts, because their content is only visible after
+the browser decrypts it. The reveal.js `slides.html` template does not use the
+partial. Checklists, tabs, roads, and code controls load from `base.html`, so
+they work in any template that extends it.
 
 ---
 

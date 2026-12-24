@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -98,7 +99,8 @@ func markdownCodeSpanClose(content string, from, width int) int {
 }
 
 // markdownCodeRegions returns the fenced code blocks and inline code spans
-// of Markdown source. Inline code spans are only searched between fences.
+// of Markdown source, sorted and merged. Inline code spans are only searched
+// between fences.
 func markdownCodeRegions(content string) []markdownSpan {
 	fenced := markdownFencedCodeSpans(content)
 	spans := append([]markdownSpan(nil), fenced...)
@@ -109,15 +111,50 @@ func markdownCodeRegions(content string) []markdownSpan {
 		}
 		segmentStart = block.end
 	}
-	return spans
+	return mergeMarkdownSpans(spans)
 }
 
-// markdownInSpans reports whether pos falls inside any span.
-func markdownInSpans(spans []markdownSpan, pos int) bool {
+// blankMarkdownSpans returns content with every byte inside spans replaced
+// by a space, keeping newlines and length so byte offsets stay valid.
+func blankMarkdownSpans(content string, spans []markdownSpan) string {
+	if len(spans) == 0 {
+		return content
+	}
+	blanked := []byte(content)
 	for _, span := range spans {
-		if pos >= span.start && pos < span.end {
-			return true
+		for i := span.start; i < span.end; i++ {
+			if blanked[i] != '\n' {
+				blanked[i] = ' '
+			}
 		}
 	}
-	return false
+	return string(blanked)
+}
+
+// mergeMarkdownSpans sorts spans and merges overlapping or touching ones, so
+// markdownInSpans can binary search them.
+func mergeMarkdownSpans(spans []markdownSpan) []markdownSpan {
+	if len(spans) < 2 {
+		return spans
+	}
+	sort.Slice(spans, func(i, j int) bool { return spans[i].start < spans[j].start })
+	merged := spans[:1]
+	for _, span := range spans[1:] {
+		last := &merged[len(merged)-1]
+		if span.start <= last.end {
+			if span.end > last.end {
+				last.end = span.end
+			}
+			continue
+		}
+		merged = append(merged, span)
+	}
+	return merged
+}
+
+// markdownInSpans reports whether pos falls inside any span. spans must be
+// sorted and merged (see mergeMarkdownSpans).
+func markdownInSpans(spans []markdownSpan, pos int) bool {
+	i := sort.Search(len(spans), func(i int) bool { return spans[i].end > pos })
+	return i < len(spans) && spans[i].start <= pos
 }

@@ -37,9 +37,21 @@ so the layouts cannot drift apart. The partial loads:
 
 | Asset | Condition |
 | --- | --- |
-| Kubernetes lab stylesheet and module | `has_kubernetes_lab` is set and the body contains a `<markata-k8s-` element |
+| Kubernetes lab stylesheet and module | `has_kubernetes_lab` is set, and the body contains a `<markata-k8s-` element or the post is private |
 | `js/sortable-tables.js` (sorting, and the `md-table` search box) | the body contains a `<table>` with a `<thead>`, or the post is private (decrypted content can contain tables) |
-| `js/md-3d-model.js` (the "Load interactive 3D view" button) | the body contains `data-markata-model` or `data-markata-stl-model` |
+| `js/md-3d-model.js` (the "Load interactive 3D view" button) | the body contains `data-markata-model` or `data-markata-stl-model`, or the post is private |
+
+A private post's body is ciphertext until the browser decrypts it, so the
+template cannot see its markers. Private posts therefore load the table and 3D
+model enhancers, and the lab assets when `has_kubernetes_lab` is set. These
+scripts bind through delegated or decryption-event handlers (or custom element
+upgrades), so they work on content inserted after decryption.
+
+`slides.html` deliberately does not include the partial. It renders the body
+through `slides_reveal` into a reveal.js deck, disables the page runtime, and
+has no `.post-content` scope root. Table controls and the lazy 3D viewer would
+break reveal.js slide fitting, and labs need a scope root that slides do not
+provide.
 
 Scripts whose need is detected by `render_markdown` (such as `md-tabs.js`,
 `roads.js`, `code-chrome.js`, and `markdown-checklists.js`) load from

@@ -1,6 +1,9 @@
 {% extends "base.html" %}
 
 {% block body_class %}slides-page{% endblock %}
+{# No partials/content-assets.html here: the reveal.js deck has no .post-content #}
+{# scope, disables the page runtime, and table or 3D controls break slide fitting #}
+{# (spec/spec/LAYOUTS.md). #}
 
 {% block title %}{{ post.title }} | {{ config.title | default:'My Site' }}{% endblock %}
 {% block description %}{{ post.description | default:'' }}{% endblock %}

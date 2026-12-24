@@ -99,3 +99,47 @@ func countContaining(values []string, needle string) int {
 	}
 	return count
 }
+
+// TestLayouts_PrivatePostsLoadDecryptedComponentScripts checks private posts.
+// Their body is ciphertext until the browser decrypts it, so markers such as
+// <table> or data-markata-stl-model are not visible to the template. Tables,
+// 3D models and live Kubernetes labs must still get their enhancers.
+func TestLayouts_PrivatePostsLoadDecryptedComponentScripts(t *testing.T) {
+	const ciphertext = `<div class="encrypted-content" data-encrypted="true" data-ciphertext="b64..."></div>`
+	for dir, names := range bodyRenderingTemplates {
+		engine, err := NewEngine(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range names {
+			t.Run(dir+"/"+name, func(t *testing.T) {
+				rendered := renderPrivate(t, engine, name, ciphertext, map[string]interface{}{"has_kubernetes_lab": true})
+				for _, script := range []string{"js/sortable-tables", "js/md-3d-model", "/assets/kubernetes-lab/article.mjs"} {
+					if !strings.Contains(rendered, script) {
+						t.Errorf("private post must load %s", script)
+					}
+				}
+				if !strings.Contains(rendered, `href="/assets/kubernetes-lab/article.css"`) {
+					t.Error("private post with a live lab must load the lab stylesheet")
+				}
+				if withoutLab := renderPrivate(t, engine, name, ciphertext, nil); strings.Contains(withoutLab, "kubernetes-lab") {
+					t.Error("private post without a live lab must not load lab assets")
+				}
+			})
+		}
+	}
+}
+
+func renderPrivate(t *testing.T, engine *Engine, name, body string, extra map[string]interface{}) string {
+	t.Helper()
+	title := "Secret"
+	post := &models.Post{Title: &title, Slug: "secret", Href: "/secret/", Private: true, Extra: map[string]interface{}{}}
+	for key, value := range extra {
+		post.Extra[key] = value
+	}
+	rendered, err := engine.Render(name, NewContext(post, body, &models.Config{Title: "Site"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rendered
+}

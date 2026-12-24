@@ -260,17 +260,18 @@ func (p *HashtagTagsPlugin) hashtagLink(tag string, tagStats map[string]*TagStat
 	), true
 }
 
-// hashtagProtectedSpans returns byte ranges of content where a "#" is
-// never a hashtag: code (see markdownCodeRegions) and the inline regions of
-// hashtagProtectedRegex outside fenced code. Ranges may overlap.
+// hashtagProtectedSpans returns sorted, merged byte ranges of content where
+// a "#" is never a hashtag: code (see markdownCodeRegions) and the inline
+// regions of hashtagProtectedRegex. Code is blanked before the regex runs, so
+// a region cannot start inside code and swallow the text after it (matches
+// never overlap, so such a match would hide later links).
 func hashtagProtectedSpans(content string) []markdownSpan {
-	spans := markdownCodeRegions(content)
-	for _, loc := range hashtagProtectedRegex.FindAllStringIndex(content, -1) {
-		if !markdownInSpans(spans, loc[0]) {
-			spans = append(spans, markdownSpan{loc[0], loc[1]})
-		}
+	code := markdownCodeRegions(content)
+	spans := append([]markdownSpan(nil), code...)
+	for _, loc := range hashtagProtectedRegex.FindAllStringIndex(blankMarkdownSpans(content, code), -1) {
+		spans = append(spans, markdownSpan{loc[0], loc[1]})
 	}
-	return spans
+	return mergeMarkdownSpans(spans)
 }
 
 // Ensure HashtagTagsPlugin implements the required interfaces.
