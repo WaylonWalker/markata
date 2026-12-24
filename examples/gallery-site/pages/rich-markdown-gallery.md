@@ -346,3 +346,15 @@ exit status 1
 ```
 
 :::
+
+## Native display mathematics
+
+The quadratic formula, rendered without a client-side math library:
+
+```math
+\frac{-b\pm\sqrt{b^2-4ac}}{2a}
+```
+
+```math
+\begin{pmatrix}a&b\\c&d\end{pmatrix}
+```

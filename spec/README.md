@@ -89,8 +89,9 @@ The docs explain *why* and *usage* - user-friendly guides, examples, tutorials.
 | [AGENTS.md](./spec/AGENTS.md) | Agent skill packaging, install targets, and CLI |
 | [THEMES.md](./spec/THEMES.md) | **Theming system, customization, built-in styles** |
 | [ROADS.md](./spec/ROADS.md) | Scroll-drawn roads built from `::: road` containers |
+| [SCROLLYTELLING.md](./spec/SCROLLYTELLING.md) | `md-scrolly` sticky stage and steps, `md:step` event, sticky section heads, theme tokens |
 | [LIFECYCLE.md](./spec/LIFECYCLE.md) | 13 build stages, incremental builds |
-| [BUILD_DAG.md](./spec/BUILD_DAG.md) | Immutable graph declarations, canonical diagnostics, deterministic serial ordering |
+| [BUILD_DAG.md](./spec/BUILD_DAG.md) | **Retired in v0.17.0.** Historical record of the experimental DAG executor; `--dag` is a deprecated no-op |
 | [FEEDS.md](./spec/FEEDS.md) | **Feed system - the core differentiator** |
 | [REDIRECTS.md](./spec/REDIRECTS.md) | Native nginx redirects and portable HTML fallbacks |
 | [DEFAULT_PLUGINS.md](./spec/DEFAULT_PLUGINS.md) | All 15 built-in plugins |

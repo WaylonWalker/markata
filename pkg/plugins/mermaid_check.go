@@ -78,6 +78,16 @@ Or specify the path explicitly in your config:
 	return info
 }
 
+// Container images for Chromium rendering. The standard builder image
+// (ghcr.io/waylonwalker/markata-builder, alias markata-go-builder) does not
+// include a browser; Chromium mode needs the browser-enabled builder.
+const (
+	browserBuilderImage      = "ghcr.io/waylonwalker/markata-browser-builder"
+	browserBuilderImageAlias = "ghcr.io/waylonwalker/markata-go-browser-builder"
+	chromiumContainerHint    = "In a markata container, the standard builder image does not include Chromium.\n" +
+		"Use " + browserBuilderImage + " (alias " + browserBuilderImageAlias + ") for Chromium mode."
+)
+
 // checkChromiumDependency checks if Chrome/Chromium browser is installed
 func checkChromiumDependency(browserPath string) *MermaidDependencyInfo {
 	info := &MermaidDependencyInfo{
@@ -98,7 +108,9 @@ func checkChromiumDependency(browserPath string) *MermaidDependencyInfo {
 		// Provided path doesn't work
 		info.InstallInstructions = fmt.Sprintf(`Browser not found or not functional at specified path: %s
 
-Check the path and try again, or omit 'browser_path' to auto-detect.`, browserPath)
+Check the path and try again, or omit 'browser_path' to auto-detect.
+
+%s`, browserPath, chromiumContainerHint)
 		return info
 	}
 
@@ -149,7 +161,9 @@ Or download from: https://www.chromium.org/getting-involved/download-chromium
 
 Specify the path in your config:
   [markata-go.mermaid.chromium]
-  browser_path = "/path/to/chromium"`
+  browser_path = "/path/to/chromium"
+
+` + chromiumContainerHint
 
 	return info
 }

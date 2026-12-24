@@ -90,7 +90,7 @@ func benchmarkStreamFixture(count, feeds int) *BuildResult {
 }
 
 func TestBenchmarkJSONStreamLegacyBytes(t *testing.T) {
-	for _, executor := range []lifecycle.BuildExecutor{"", lifecycle.BuildExecutorLegacy, lifecycle.BuildExecutorDAG} {
+	for _, executor := range []lifecycle.BuildExecutor{"", lifecycle.BuildExecutorLegacy} {
 		for _, count := range []int{-1, 0, 1, 3} {
 			t.Run(fmt.Sprintf("%s/entries=%d", executor, count), func(t *testing.T) {
 				makeResult := func() *BuildResult {
@@ -135,7 +135,7 @@ func TestBenchmarkJSONStreamLegacyBytes(t *testing.T) {
 
 func TestBenchmarkSummaryJSONOmitsContentEntries(t *testing.T) {
 	result := benchmarkStreamFixture(3, 4)
-	result.Executor = lifecycle.BuildExecutorDAG
+	result.Executor = lifecycle.BuildExecutorLegacy
 	result.Content.TemplateCache = &diagnostics.TemplateCacheStats{Classified: 3, Restored: 2, RenderRequired: 1}
 
 	var output bytes.Buffer
@@ -159,8 +159,8 @@ func TestBenchmarkSummaryJSONOmitsContentEntries(t *testing.T) {
 	if _, exists := content["template_cache"]; !exists {
 		t.Fatal("compact benchmark omitted template cache statistics")
 	}
-	if string(decoded["executor"]) != `"dag"` {
-		t.Fatalf("executor = %s, want dag", decoded["executor"])
+	if string(decoded["executor"]) != `"legacy"` {
+		t.Fatalf("executor = %s, want legacy", decoded["executor"])
 	}
 	if bytes.Contains(output.Bytes(), []byte("../posts")) {
 		t.Fatal("compact benchmark serialized entry data")
