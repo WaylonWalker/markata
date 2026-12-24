@@ -81,7 +81,7 @@ they are not proof of a durable save, successful publication or deployment.
 Search timing excludes result DOM rendering. Validate end-to-end latency on a real
 site before making performance claims.
 
-See the [Go workbench guide](go-workbench.md) for publishing, Changes review, and
+See the [Go workbench guide](/docs/guides/go-workbench/) for publishing, Changes review, and
 comparing unsynced copies.
 
 

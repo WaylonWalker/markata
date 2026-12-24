@@ -21,7 +21,7 @@ Run deterministic, non-blocking **editorial phrase checks** and optional local *
 | Area | Topics covered | Jump to |
 |---|---|---|
 | CLI & Spelling | `markata prose` CLI commands, optional local Harper grammar/spelling, project dictionary | [CLI](#cli) · [Optional local Harper grammar and spelling (CLI)](#optional-local-harper-grammar-and-spelling-cli) · [Project spelling dictionary](#project-spelling-dictionary) |
-| Integrations & Schema | Neovim/LSP setup, web editor integration, roadmap, v1 diagnostic contract | [Neovim / LSP](#neovim--lsp) · [Editor](#editor) · [Diagnostic contract (v1)](#diagnostic-contract-v1) |
+| Integrations & Schema | Neovim/LSP setup, web editor integration, roadmap, v1 diagnostic contract | [Neovim / LSP](#neovim-lsp) · [Editor](#editor) · [Diagnostic contract (v1)](#diagnostic-contract-v1) |
 
 :::
 

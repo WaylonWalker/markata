@@ -1,74 +1,6 @@
-.calendar-feed {
-  --calendar-border: color-mix(in srgb, currentColor 18%, transparent);
-  --calendar-muted: color-mix(in srgb, currentColor 62%, transparent);
-  --calendar-soft: color-mix(in srgb, currentColor 7%, transparent);
-  --calendar-active: var(--color-primary, var(--color-accent, currentColor));
-}
-
-.calendar-feed .feed-header {
-  margin-block-end: 1.5rem;
-}
-
-.calendar-view-switch {
-  display: inline-flex;
-  align-self: flex-start;
-  justify-self: start;
-  width: fit-content;
-  max-width: 100%;
-  gap: 0.125rem;
-  padding: 0.2rem;
-  margin-block: 0.75rem 0;
-  border: 1px solid var(--calendar-border);
-  border-radius: 0.75rem;
-  background: var(--color-surface, var(--color-background));
-}
-
-.calendar-view-switch[hidden] {
-  display: none;
-}
-
-.calendar-view-switch button,
-.calendar-view-switch a {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 5.5rem;
-  min-height: 2.25rem;
-  border: 0;
-  border-radius: 0.55rem;
-  padding: 0.45rem 0.85rem;
-  font: inherit;
-  line-height: 1.1;
-  white-space: nowrap;
-  color: inherit;
-  background: transparent;
-  text-decoration: none;
-}
-
-.calendar-view-switch button {
-  cursor: pointer;
-}
-
-.calendar-view-switch button[aria-pressed="true"] {
-  font-weight: 650;
-  color: inherit;
-  background: color-mix(in srgb, var(--calendar-active) 18%, transparent);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--calendar-active) 34%, transparent),
-    0 1px 2px color-mix(in srgb, currentColor 9%, transparent);
-}
-
-.calendar-view-switch button:not([aria-pressed="true"]):hover,
-.calendar-view-switch a:hover {
-  background: var(--calendar-soft);
-}
-
-.calendar-view-switch button:focus-visible,
-.calendar-view-switch a:focus-visible {
-  outline: 2px solid var(--calendar-active);
-  outline-offset: 2px;
-}
+/* The view switch and the calendar feed header spacing live in feeds.css:
+   this file loads after first paint and must not resize the Posts view
+   (spec/spec/FEEDS.md). */
 
 .calendar-year-nav {
   align-items: center;
@@ -417,7 +349,7 @@ html.light .calendar-year-nav select { color-scheme: light; }
   font-size: 0.85rem;
 }
 
-.calendar-feed [hidden] {
+.calendar-feed [hidden]:not([data-calendar-switch]) {
   display: none !important;
 }
 

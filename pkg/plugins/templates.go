@@ -110,6 +110,7 @@ func (p *TemplatesPlugin) Configure(m *lifecycle.Manager) error {
 		return fmt.Errorf("failed to initialize template engine: %w", err)
 	}
 	p.engine = engine
+	warnDuplicateSEOTemplates(templatesDir)
 
 	// Store engine in cache for other plugins to use
 	m.Cache().Set("templates.engine", engine)

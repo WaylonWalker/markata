@@ -135,7 +135,7 @@ Open [localhost:8000](http://localhost:8000). Run `markata build` when you are r
 
 ## Where to go next
 
-::: md-grid {data-columns="3" data-gap="lg"}
+::: md-grid {data-columns="2" data-gap="lg"}
 
 :::: md-card
 
@@ -163,7 +163,18 @@ Use frontmatter, wikilinks, admonitions, cards, tabs, roads, Mermaid, and Chart.
 
 Tune `markata-go.toml`, switch themes and palettes, build custom feeds, and override templates.
 
-[Browse all docs](/docs/)
+[Browse all docs](/docs/guides/)
+
+::::
+
+
+:::: md-card
+
+### Live examples
+
+See every component rendered for real, scrollytelling, data stories, diagrams, 3D models and Kubernetes labs, with the Markdown that made it.
+
+[Browse the examples](/docs/examples/)
 
 ::::
 

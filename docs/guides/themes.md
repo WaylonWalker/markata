@@ -335,9 +335,17 @@ Because the indicator is just another element in the post template, you can also
 
 ## Dark Mode Support
 
-markata-go uses an explicit theme mode model:
-- use dark by default (or `theme.fallback_mode`), and
-- switch to light only when the visitor explicitly chooses light mode.
+markata-go picks the color mode before the page paints, in this order:
+
+1. The visitor's own choice from the mode toggle, saved in localStorage.
+2. The visitor's system preference (`prefers-color-scheme: light` or `dark`).
+3. `theme.fallback_mode` (default `"dark"`), when the system reports neither.
+
+A site whose light and dark palettes are the same skips step 2: it opens in
+`fallback_mode`, so the mode always matches the colors on screen.
+
+There is no flash of the other mode: a small script in `<head>` sets
+`data-theme` and the matching palette before any stylesheet loads.
 
 ### Using Different Palettes for Light/Dark
 
@@ -347,8 +355,8 @@ palette = "catppuccin-latte"        # Light mode
 palette_dark = "catppuccin-mocha"   # Dark mode palette
 ```
 
-By default, the site renders in dark mode.
-When a visitor explicitly switches to light mode, that preference is saved in localStorage and reused on future visits.
+A visitor whose system is set to light mode sees `palette`; a dark system sees `palette_dark`.
+When a visitor switches the mode with the toggle, that choice is saved in localStorage and wins on future visits.
 
 ```toml
 [markata-go.theme]
@@ -406,7 +414,7 @@ The bottom bar has a labeled **Reset** button, which goes back to the site's def
 
 On phones, every control is at least 40px tall, the search field uses 16px text so iOS does not zoom, and the sheet leaves room for the home indicator.
 
-Sites are dark by default (`fallback_mode = "dark"`): a first-time visitor sees the dark palette regardless of their OS preference until they flip the mode toggle.
+A first-time visitor sees the mode their system asks for. `fallback_mode` (default `"dark"`) applies only when the system reports no light or dark preference. Once a visitor flips the mode toggle, their choice wins.
 
 ### Baking a look into your config
 
@@ -746,6 +754,24 @@ markata-go palette check catppuccin-mocha
 ```
 
 Checks WCAG 2.1 AA contrast requirements for text readability.
+
+Every generated palette also defines `--color-on-primary`, a label color that
+reaches at least 4.5:1 on `--color-primary`. Use it for text on primary fills
+in custom CSS:
+
+```css
+.my-badge {
+  background: var(--color-primary);
+  color: var(--color-on-primary, white);
+}
+```
+
+### Browser chrome color
+
+The theme writes one `<meta name="theme-color">` per color scheme from your
+light and dark palettes, so phone status bars and installed-app title bars
+match the page before any script runs. When a visitor picks a different mode
+or palette, the theme updates the tag after the page has loaded.
 
 ### Export Palette
 

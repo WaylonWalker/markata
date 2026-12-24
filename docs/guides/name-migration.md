@@ -87,7 +87,7 @@ is now [WaylonWalker/markata](https://github.com/WaylonWalker/markata)
 canonical Go repository, but use the new URL explicitly in new automation.
 Old Python bookmarks targeting `WaylonWalker/markata` now land on Go.
 
-Read the [repository cutover runbook](repository-cutover.md) for the owner
+Read the [repository cutover runbook](/docs/guides/repository-cutover/) for the owner
 rename checks and post-cutover infrastructure audit. The GitHub rename alone
 **does not** migrate the Go module import path, Python PyPI ownership,
 legacy configuration names, container registry permissions, or live sites.
@@ -101,7 +101,7 @@ releases may still be available under the old
 Avoid mixing both module paths in a single dependency graph.
 For new Go code and `go install`, use
 `github.com/WaylonWalker/markata`. See the
-[Go module cutover guide](go-module-cutover.md) for migration details.
+[Go module cutover guide](/docs/guides/go-module-cutover/) for migration details.
 
 Existing `markata-go.toml`, `[markata-go]`, `MARKATA_GO_*`,
 `markata-go` binaries and legacy GHCR builder references are intentionally

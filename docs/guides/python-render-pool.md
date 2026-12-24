@@ -34,7 +34,7 @@ Pool renders accept the same `kubernetes_labs` option as the one-shot APIs:
 `await pool.render(markdown, kubernetes_labs="interactive", asset_base="/markata-assets")`.
 The default is `off`; `static` is read-only, and invalid modes raise `ValueError`.
 Each request forwards its own mode, including when one warm worker alternates modes.
-See the [complete embedding host](python-renderer/#embed-an-experimental-kubernetes-lab)
+See the [complete embedding host](/docs/guides/python-renderer/#embed-an-experimental-kubernetes-lab)
 for reusable assets, explicit scope roots, disposal, and CSP.
 
 ```python

@@ -15,7 +15,7 @@ import (
 func TestLayouts_KubernetesLabHostContract(t *testing.T) {
 	layouts := map[string][]string{
 		"../../templates":             {"post.html", "layouts/docs.html", "layouts/blog.html", "layouts/landing.html", "layouts/bare.html"},
-		"../themes/default/templates": {"post.html", "layouts/docs.html", "layouts/landing.html"},
+		"../themes/default/templates": {"post.html", "layouts/docs.html", "layouts/landing.html", "layouts/bare.html"},
 	}
 	const lab = `<markata-k8s-job data-cluster="batch"></markata-k8s-job>`
 	for dir, names := range layouts {

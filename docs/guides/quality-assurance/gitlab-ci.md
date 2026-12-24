@@ -855,7 +855,7 @@ deploy:
 
 ## See Also
 
-- [Pre-commit Hooks](pre-commit-hooks/) - Local quality checks
-- [GitHub Actions](github-actions/) - GitHub CI/CD configuration
-- [Custom Rules](custom-rules/) - Configure linting rules
-- [Troubleshooting](troubleshooting/) - Common issues and solutions
+- [Pre-commit Hooks](/docs/guides/quality-assurance/pre-commit-hooks/) - Local quality checks
+- [GitHub Actions](/docs/guides/quality-assurance/github-actions/) - GitHub CI/CD configuration
+- [Custom Rules](/docs/guides/quality-assurance/custom-rules/) - Configure linting rules
+- [Troubleshooting](/qa-troubleshooting/) - Common issues and solutions

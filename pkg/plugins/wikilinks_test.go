@@ -1,10 +1,13 @@
 package plugins
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/WaylonWalker/markata/pkg/diagnostics"
 	"github.com/WaylonWalker/markata/pkg/lifecycle"
 	"github.com/WaylonWalker/markata/pkg/models"
 )
@@ -1197,5 +1200,143 @@ func TestWikilinksPlugin_FragmentWithAlias(t *testing.T) {
 	// Should resolve via alias and include fragment
 	if !strings.Contains(source.Content, `href="/ecmascript/#modules"`) {
 		t.Errorf("expected alias resolution with fragment, got %q", source.Content)
+	}
+}
+
+// TestWikilinksPlugin_BrokenWikilinkBuildWarning checks that each unresolved
+// wikilink becomes a content warning with its source line, instead of
+// staying on the page as literal text with no build output.
+func TestWikilinksPlugin_BrokenWikilinkBuildWarning(t *testing.T) {
+	tests := []struct {
+		name       string
+		warn       bool
+		content    string
+		wantLines  []int // 1-based source lines of expected warnings
+		wantTarget string
+	}{
+		{
+			name:       "unresolved wikilink with display text",
+			warn:       true,
+			content:    "\nIntro.\n\nSee the [[configuration-guide|Configuration Guide]] for details.\n",
+			wantLines:  []int{8},
+			wantTarget: "configuration-guide",
+		},
+		{
+			name:       "each occurrence warns",
+			warn:       true,
+			content:    "\n[[missing]]\n\nAgain [[missing#section]].\n",
+			wantLines:  []int{6, 8},
+			wantTarget: "missing",
+		},
+		{
+			name:    "resolved wikilink does not warn",
+			warn:    true,
+			content: "\nSee [[target-post]].\n",
+		},
+		{
+			name:    "wikilink in fenced code does not warn",
+			warn:    true,
+			content: "\n```\n[[missing]]\n```\n",
+		},
+		{
+			name:    "wikilink in inline code does not warn",
+			warn:    true,
+			content: "\nUse `[[markata-go.feeds]]` arrays.\n",
+		},
+		{
+			name:    "wikilink in indented fence does not warn",
+			warn:    true,
+			content: "\n!!! note\n    ```toml\n    [[missing]]\n    ```\n",
+		},
+		{
+			name:    "warnings disabled",
+			warn:    false,
+			content: "\nSee [[missing]].\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := NewWikilinksPlugin()
+			p.SetWarnOnBroken(tt.warn)
+			m := lifecycle.NewManager()
+			m.ContentLedger().Discover([]string{"docs/source.md", "docs/target-post.md"})
+			title := "Target"
+			m.SetPosts([]*models.Post{
+				{
+					Path:           "docs/source.md",
+					Slug:           "source",
+					Content:        tt.content,
+					RawFrontmatter: "title: Source\npublished: true\n",
+					Extra:          map[string]interface{}{},
+				},
+				{Path: "docs/target-post.md", Slug: "target-post", Title: &title, Content: "Target.", Extra: map[string]interface{}{}},
+			})
+			if err := p.Transform(m); err != nil {
+				t.Fatalf("Transform error: %v", err)
+			}
+
+			snapshot := m.ContentLedger().Snapshot()
+			var lines []int
+			for _, entry := range snapshot.Entries {
+				for _, issue := range entry.Diagnostics {
+					if issue.Code != "broken-wikilink" {
+						continue
+					}
+					if issue.Severity != diagnostics.SeverityWarning || issue.File != "docs/source.md" {
+						t.Fatalf("unexpected diagnostic: %+v", issue)
+					}
+					if !strings.Contains(issue.Message, tt.wantTarget) {
+						t.Fatalf("message %q does not name %q", issue.Message, tt.wantTarget)
+					}
+					lines = append(lines, issue.Range.StartLine+1)
+				}
+			}
+			if len(lines) != len(tt.wantLines) {
+				t.Fatalf("broken-wikilink warnings on lines %v, want %v", lines, tt.wantLines)
+			}
+			for i := range lines {
+				if lines[i] != tt.wantLines[i] {
+					t.Fatalf("broken-wikilink warnings on lines %v, want %v", lines, tt.wantLines)
+				}
+			}
+			if len(tt.wantLines) > 0 && snapshot.Summary.Warnings != len(tt.wantLines) {
+				t.Fatalf("summary warnings = %d, want %d", snapshot.Summary.Warnings, len(tt.wantLines))
+			}
+		})
+	}
+}
+
+// TestWikilinksPlugin_BrokenWikilinkLineFromSource checks that warning lines
+// come from the source file even when an earlier transform (icons, Jinja)
+// changed the number of lines in the body.
+func TestWikilinksPlugin_BrokenWikilinkLineFromSource(t *testing.T) {
+	dir := t.TempDir()
+	source := "---\ntitle: Source\n---\n\n:icon: Intro.\n\nUse `[[missing]]` in code.\n\nSee [[missing|the guide]].\n"
+	if err := os.WriteFile(filepath.Join(dir, "source.md"), []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := NewWikilinksPlugin()
+	m := lifecycle.NewManager()
+	m.Config().ContentDir = dir
+	m.ContentLedger().Discover([]string{"source.md"})
+	m.SetPosts([]*models.Post{{
+		Path:           "source.md",
+		Slug:           "source",
+		RawFrontmatter: "title: Source\n",
+		// The icon expanded to several lines before wikilinks ran.
+		Content: "\n<svg>\n<path/>\n</svg> Intro.\n\nUse `[[missing]]` in code.\n\nSee [[missing|the guide]].\n",
+		Extra:   map[string]interface{}{},
+	}})
+	if err := p.Transform(m); err != nil {
+		t.Fatal(err)
+	}
+	var lines []int
+	for _, entry := range m.ContentLedger().Snapshot().Entries {
+		for _, issue := range entry.Diagnostics {
+			lines = append(lines, issue.Range.StartLine+1)
+		}
+	}
+	if len(lines) != 1 || lines[0] != 9 {
+		t.Fatalf("broken-wikilink warning lines = %v, want [9]", lines)
 	}
 }
