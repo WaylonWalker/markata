@@ -89,7 +89,9 @@ If creation succeeds but opening the new file fails, the workbench MUST keep
 the created file and report the open failure without submitting creation again.
 
 The built-in Link starter MUST include a title variable, the current date,
-`published: false`, `url`, and `image` fields. The web workbench MUST require a
+`published: false`, `url`, and `image` fields. This applies to both the CLI
+(`markata-go new --template link`) and the web workbench. Every CLI built-in
+starter MUST include `title: "{{title}}"`. The web workbench MUST require a
 valid HTTP(S) URL and store it in `url` exactly as entered.
 When a Link post uses a title-derived filename and the selected starter does
 not define `slug`, the CLI and web workbench MUST write `slug: link/<title-slug>`

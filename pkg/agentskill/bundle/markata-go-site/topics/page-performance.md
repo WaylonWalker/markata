@@ -19,8 +19,10 @@ not in the HTML page-weight report. Measure SVG transfer bytes (including
 embedded fonts), the SVG element/paint cost, and browser CLS separately. Do
 not claim that image dimensions alone certify zero CLS on a responsive layout.
 
-Regular builds warn without failing. Use `--page-weight=false` only to skip
-the scan; `--page-weight-html-kb=96` changes the post-size warning threshold.
+Regular builds warn without failing. The console collapses
+`INLINE_JS_OVER_BUDGET` findings into one `info:` line because default-theme
+scripts cause most of them; read the JSON report for per-page inline JS. Use
+`--page-weight=false` only to skip the scan; `--page-weight-html-kb=96` changes the post-size warning threshold.
 Run a clean site rebuild after shared template changes because incremental
 output may retain earlier HTML.
 

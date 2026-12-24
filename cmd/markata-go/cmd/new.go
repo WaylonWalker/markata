@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+	"github.com/bmatcuk/doublestar/v4"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 )
@@ -104,6 +105,23 @@ func BuiltinTemplates() map[string]ContentTemplate {
 	return builtinTemplates()
 }
 
+// starterTitleVariable expands to the title given to `new`. Every built-in
+// starter writes it so new pages have an explicit, YAML-quoted title.
+const starterTitleVariable = "{{title}}"
+
+// Frontmatter field names written by the built-in starters.
+const (
+	frontmatterTitleField     = "title"
+	frontmatterPublishedField = "published"
+	frontmatterURLField       = "url"
+	frontmatterDateField      = "date"
+	frontmatterDraftField     = "draft"
+	frontmatterTagsField      = "tags"
+	frontmatterTemplateField  = "template"
+	frontmatterImageField     = "image"
+	frontmatterNameField      = "name"
+)
+
 // builtinTemplates returns the default built-in content templates.
 func builtinTemplates() map[string]ContentTemplate {
 	return map[string]ContentTemplate{
@@ -111,7 +129,8 @@ func builtinTemplates() map[string]ContentTemplate {
 			Name:      "post",
 			Directory: "pages/post",
 			Frontmatter: map[string]interface{}{
-				"template": "post",
+				frontmatterTitleField:    starterTitleVariable,
+				frontmatterTemplateField: "post",
 			},
 			Body:   "Write your content here...",
 			Source: "builtin",
@@ -120,7 +139,8 @@ func builtinTemplates() map[string]ContentTemplate {
 			Name:      "page",
 			Directory: "pages",
 			Frontmatter: map[string]interface{}{
-				"template": "page",
+				frontmatterTitleField:    starterTitleVariable,
+				frontmatterTemplateField: "page",
 			},
 			Body:   "Write your page content here...",
 			Source: "builtin",
@@ -129,7 +149,8 @@ func builtinTemplates() map[string]ContentTemplate {
 			Name:      "docs",
 			Directory: "docs",
 			Frontmatter: map[string]interface{}{
-				"template": "docs",
+				frontmatterTitleField:    starterTitleVariable,
+				frontmatterTemplateField: "docs",
 			},
 			Body:   "Write your documentation here...",
 			Source: "builtin",
@@ -138,7 +159,8 @@ func builtinTemplates() map[string]ContentTemplate {
 			Name:      "article",
 			Directory: "pages/article",
 			Frontmatter: map[string]interface{}{
-				"template": "article",
+				frontmatterTitleField:    starterTitleVariable,
+				frontmatterTemplateField: "article",
 			},
 			Body:   "Write your article here...",
 			Source: "builtin",
@@ -147,7 +169,8 @@ func builtinTemplates() map[string]ContentTemplate {
 			Name:      contentTemplateNoteName,
 			Directory: "pages/note",
 			Frontmatter: map[string]interface{}{
-				"template": contentTemplateNoteName,
+				frontmatterTitleField:    starterTitleVariable,
+				frontmatterTemplateField: contentTemplateNoteName,
 			},
 			Body:   "A quick note...",
 			Source: "builtin",
@@ -156,8 +179,9 @@ func builtinTemplates() map[string]ContentTemplate {
 			Name:      contentTemplatePingName,
 			Directory: "pages/ping",
 			Frontmatter: map[string]interface{}{
-				"template":    contentTemplatePingName,
-				"templateKey": contentTemplatePingName,
+				frontmatterTitleField:    starterTitleVariable,
+				frontmatterTemplateField: contentTemplatePingName,
+				"templateKey":            contentTemplatePingName,
 			},
 			Body:   "A quick ping...",
 			Source: "builtin",
@@ -166,8 +190,9 @@ func builtinTemplates() map[string]ContentTemplate {
 			Name:      "photo",
 			Directory: "pages/photo",
 			Frontmatter: map[string]interface{}{
-				"template": "photo",
-				"image":    "",
+				frontmatterTitleField:    starterTitleVariable,
+				frontmatterTemplateField: "photo",
+				frontmatterImageField:    "",
 			},
 			Body:   "Photo caption...",
 			Source: "builtin",
@@ -176,10 +201,11 @@ func builtinTemplates() map[string]ContentTemplate {
 			Name:      "video",
 			Directory: "pages/video",
 			Frontmatter: map[string]interface{}{
-				"template": "video",
-				"video":    "",
-				"image":    "",
-				"duration": "",
+				frontmatterTitleField:    starterTitleVariable,
+				frontmatterTemplateField: "video",
+				"video":                  "",
+				frontmatterImageField:    "",
+				"duration":               "",
 			},
 			Body:   "Video description...",
 			Source: "builtin",
@@ -188,9 +214,11 @@ func builtinTemplates() map[string]ContentTemplate {
 			Name:      "link",
 			Directory: "pages/link",
 			Frontmatter: map[string]interface{}{
-				"template": "link",
-				"url":      "",
-				"image":    "",
+				frontmatterTitleField:     starterTitleVariable,
+				frontmatterTemplateField:  "link",
+				frontmatterPublishedField: false,
+				frontmatterURLField:       "",
+				frontmatterImageField:     "",
 			},
 			Body:   "Why I'm sharing this link...",
 			Source: "builtin",
@@ -199,9 +227,10 @@ func builtinTemplates() map[string]ContentTemplate {
 			Name:      "quote",
 			Directory: "pages/quote",
 			Frontmatter: map[string]interface{}{
-				"template": "quote",
-				"quote":    "",
-				"source":   "",
+				frontmatterTitleField:    starterTitleVariable,
+				frontmatterTemplateField: "quote",
+				"quote":                  "",
+				"source":                 "",
 			},
 			Body:   "Additional commentary on this quote...",
 			Source: "builtin",
@@ -210,7 +239,8 @@ func builtinTemplates() map[string]ContentTemplate {
 			Name:      "guide",
 			Directory: "pages/guide",
 			Frontmatter: map[string]interface{}{
-				"template": "guide",
+				frontmatterTitleField:    starterTitleVariable,
+				frontmatterTemplateField: "guide",
 			},
 			Body:   "## Introduction\n\nWrite your guide here...",
 			Source: "builtin",
@@ -219,7 +249,8 @@ func builtinTemplates() map[string]ContentTemplate {
 			Name:      "inline",
 			Directory: "pages/inline",
 			Frontmatter: map[string]interface{}{
-				"template": "inline",
+				frontmatterTitleField:    starterTitleVariable,
+				frontmatterTemplateField: "inline",
 			},
 			Body:   "Inline content...",
 			Source: "builtin",
@@ -228,11 +259,12 @@ func builtinTemplates() map[string]ContentTemplate {
 			Name:      "contact",
 			Directory: "pages/contact",
 			Frontmatter: map[string]interface{}{
-				"template": "contact",
-				"handle":   "",
-				"aliases":  []string{},
-				"avatar":   "",
-				"url":      "",
+				frontmatterTitleField:    starterTitleVariable,
+				frontmatterTemplateField: "contact",
+				"handle":                 "",
+				"aliases":                []string{},
+				"avatar":                 "",
+				frontmatterURLField:      "",
 			},
 			Body:   "Bio or contact details...",
 			Source: "builtin",
@@ -241,16 +273,17 @@ func builtinTemplates() map[string]ContentTemplate {
 			Name:      "author",
 			Directory: "pages/author",
 			Frontmatter: map[string]interface{}{
-				"template": "author",
-				"name":     "",
-				"bio":      "",
-				"role":     "",
-				"avatar":   "",
-				"url":      "",
-				"email":    "",
-				"social":   map[string]string{},
-				"active":   true,
-				"guest":    false,
+				frontmatterTitleField:    starterTitleVariable,
+				frontmatterTemplateField: "author",
+				frontmatterNameField:     "",
+				"bio":                    "",
+				"role":                   "",
+				"avatar":                 "",
+				frontmatterURLField:      "",
+				"email":                  "",
+				"social":                 map[string]string{},
+				"active":                 true,
+				"guest":                  false,
 			},
 			Body:   "Extended author bio...",
 			Source: "builtin",
@@ -763,6 +796,7 @@ func writeContentFile(title, slug, outputDir string, draft, draftSet bool, tags 
 	}
 
 	outlnf("Created: %s", fullPath)
+	warnIfOutsideConfiguredGlob(fullPath)
 	if verbose {
 		errlnf("  Template: %s", newTemplate)
 		errlnf("  Title: %s", title)
@@ -911,7 +945,7 @@ func runNewCommand(cmd *cobra.Command, args []string) error {
 	// Generate slug from title
 	slug := generateSlug(title)
 	if canonical == tmplLink {
-		if rawURL, ok := template.Frontmatter["url"].(string); ok && rawURL != "" {
+		if rawURL, ok := template.Frontmatter[frontmatterURLField].(string); ok && rawURL != "" {
 			slug = newLinkSlug(title, rawURL)
 		}
 	}
@@ -925,10 +959,10 @@ func runNewCommand(cmd *cobra.Command, args []string) error {
 }
 
 func starterDraftDefault(template ContentTemplate) bool {
-	if draft, ok := template.Frontmatter["draft"].(bool); ok {
+	if draft, ok := template.Frontmatter[frontmatterDraftField].(bool); ok {
 		return draft
 	}
-	if published, ok := template.Frontmatter["published"].(bool); ok {
+	if published, ok := template.Frontmatter[frontmatterPublishedField].(bool); ok {
 		return !published
 	}
 	return false
@@ -988,15 +1022,15 @@ func generateTemplatedContent(title, slug string, date time.Time, draft, draftSe
 			fm["date"] = date.Format("2006-01-02")
 		}
 	}
-	if fm["published"] == nil {
-		fm["published"] = !starterDraftDefault(template)
+	if fm[frontmatterPublishedField] == nil {
+		fm[frontmatterPublishedField] = !starterDraftDefault(template)
 	}
-	if _, exists := fm["title"]; exists {
-		fm["title"] = title
+	if _, exists := fm[frontmatterTitleField]; exists {
+		fm[frontmatterTitleField] = title
 	}
 	if draftSet {
-		fm["published"] = !draft
-		fm["draft"] = draft
+		fm[frontmatterPublishedField] = !draft
+		fm[frontmatterDraftField] = draft
 	}
 	if tags != nil {
 		fm["tags"] = tags
@@ -1006,7 +1040,7 @@ func generateTemplatedContent(title, slug string, date time.Time, draft, draftSe
 	if body == "" {
 		body = "Write your content here..."
 	}
-	fmBytes, err := yaml.Marshal(fm)
+	fmBytes, err := marshalStarterFrontmatter(fm)
 	if err != nil {
 		// Preserve the existing fallback on invalid frontmatter values.
 		return generatePostContentWithTags(title, slug, date, draft, tags)
@@ -1018,6 +1052,25 @@ func generateTemplatedContent(title, slug string, date time.Time, draft, draftSe
 	sb.WriteString(body)
 	sb.WriteString("\n")
 	return sb.String()
+}
+
+// marshalStarterFrontmatter serializes frontmatter with sorted keys and
+// writes a string title in double quotes, so titles such as "yes", "2026", or
+// ones containing ": " stay strings and read naturally.
+func marshalStarterFrontmatter(fm map[string]interface{}) ([]byte, error) {
+	var node yaml.Node
+	if err := node.Encode(fm); err != nil {
+		return nil, err
+	}
+	if node.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			key, value := node.Content[i], node.Content[i+1]
+			if key.Value == frontmatterTitleField && value.Kind == yaml.ScalarNode && value.Tag == "!!str" {
+				value.Style = yaml.DoubleQuotedStyle
+			}
+		}
+	}
+	return yaml.Marshal(&node)
 }
 
 func expandStarterValue(value interface{}, title, slug string, date time.Time) interface{} {
@@ -1074,31 +1127,40 @@ func generatePostContent(title, slug string, date time.Time, draft bool) string 
 }
 
 // generatePostContentWithTags creates the markdown content with frontmatter and optional tags.
+// Strings are written as double-quoted, YAML-escaped scalars, so any title
+// stays a valid string.
 func generatePostContentWithTags(title, slug string, date time.Time, draft bool, tags []string) string {
-	published := !draft
-
-	// Format tags as YAML array
-	tagsYAML := "[]"
-	if len(tags) > 0 {
-		var quotedTags []string
-		for _, tag := range tags {
-			quotedTags = append(quotedTags, fmt.Sprintf("%q", tag))
-		}
-		tagsYAML = "[" + strings.Join(quotedTags, ", ") + "]"
+	quoted := func(value string) *yaml.Node {
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value, Style: yaml.DoubleQuotedStyle}
 	}
-
-	return fmt.Sprintf(`---
-title: "%s"
-slug: "%s"
-date: %s
-published: %t
-draft: %t
-tags: %s
-description: ""
----
-
-Write your content here...
-`, title, slug, date.Format("2006-01-02"), published, draft, tagsYAML)
+	plain := func(tag, value string) *yaml.Node {
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: value}
+	}
+	tagList := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Style: yaml.FlowStyle}
+	for _, tag := range tags {
+		tagList.Content = append(tagList.Content, quoted(tag))
+	}
+	fields := []struct {
+		key   string
+		value *yaml.Node
+	}{
+		{frontmatterTitleField, quoted(title)},
+		{"slug", quoted(slug)},
+		{frontmatterDateField, plain("!!timestamp", date.Format("2006-01-02"))},
+		{frontmatterPublishedField, plain("!!bool", strconv.FormatBool(!draft))},
+		{frontmatterDraftField, plain("!!bool", strconv.FormatBool(draft))},
+		{frontmatterTagsField, tagList},
+		{"description", quoted("")},
+	}
+	mapping := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	for _, field := range fields {
+		mapping.Content = append(mapping.Content, plain("!!str", field.key), field.value)
+	}
+	fmBytes, err := yaml.Marshal(mapping)
+	if err != nil {
+		fmBytes = []byte("title: " + strconv.Quote(title) + "\n")
+	}
+	return "---\n" + string(fmBytes) + "---\n\nWrite your content here...\n"
 }
 
 // promptNew displays a question and returns the user's response or a default value.
@@ -1148,4 +1210,50 @@ func parseTags(tagsStr string) []string {
 		}
 	}
 	return tags
+}
+
+// globPatternsMatch reports whether a slash-separated path, relative to the
+// content directory, matches any configured glob pattern.
+func globPatternsMatch(patterns []string, relativePath string) bool {
+	for _, pattern := range patterns {
+		if doublestar.MatchUnvalidated(filepath.ToSlash(pattern), relativePath) {
+			return true
+		}
+	}
+	return false
+}
+
+// warnIfOutsideConfiguredGlob tells the author when a new file is not matched
+// by the site's glob patterns, because the build would silently skip it.
+func warnIfOutsideConfiguredGlob(fullPath string) {
+	cfg, configPathUsed, _, err := loadManagerConfig(cfgFile)
+	if err != nil || cfg == nil || len(cfg.GlobConfig.Patterns) == 0 {
+		return
+	}
+	contentDir := resolveConfigBaseDir(configPathUsed)
+	if contentDir == "" {
+		contentDir = "."
+	}
+	absContentDir, err := filepath.Abs(contentDir)
+	if err != nil {
+		return
+	}
+	absPath, err := filepath.Abs(fullPath)
+	if err != nil {
+		return
+	}
+	relativePath, err := filepath.Rel(absContentDir, absPath)
+	if err != nil || relativePath == ".." || strings.HasPrefix(relativePath, ".."+string(filepath.Separator)) {
+		return
+	}
+	relativePath = filepath.ToSlash(relativePath)
+	if globPatternsMatch(cfg.GlobConfig.Patterns, relativePath) {
+		return
+	}
+	suggestion := "*.md"
+	if dir := filepath.ToSlash(filepath.Dir(relativePath)); dir != "." {
+		suggestion = strings.SplitN(dir, "/", 2)[0] + "/**/*.md"
+	}
+	errlnf("Warning: %s is not matched by the configured glob patterns %q, so builds will skip it.", relativePath, cfg.GlobConfig.Patterns)
+	errlnf("  Add %q to [markata-go.glob] patterns, or create the file with --dir inside a matched directory.", suggestion)
 }

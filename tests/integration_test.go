@@ -3,12 +3,17 @@
 package tests
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -212,6 +217,56 @@ published: true
 		if !strings.Contains(output, want) {
 			t.Errorf("built page is missing %q: %s", want, output)
 		}
+	}
+}
+
+func TestIntegration_BuildPublishesLocal3MFThumbnailPoster(t *testing.T) {
+	site := newTestSite(t)
+	var thumbnail bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	img.Set(0, 0, color.RGBA{R: 51, G: 102, B: 204, A: 255})
+	if err := png.Encode(&thumbnail, img); err != nil {
+		t.Fatal(err)
+	}
+	var archive bytes.Buffer
+	writer := zip.NewWriter(&archive)
+	for name, data := range map[string][]byte{
+		"_rels/.rels":          []byte(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>`),
+		"Metadata/plate_1.png": thumbnail.Bytes(),
+	} {
+		file, err := writer.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := file.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	modelPath := filepath.Join(site.contentDir, "static", "assets", "models", "part.3mf")
+	if err := os.MkdirAll(filepath.Dir(modelPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(modelPath, archive.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	site.addPost("part.md", `---
+title: Part
+slug: part
+published: true
+---
+![Bracket](/assets/models/part.3mf)`)
+	site.build()
+
+	output := site.readFile("part/index.html")
+	match := regexp.MustCompile(`<img src="/(assets/model-posters/part\.[0-9a-f]{16}\.png)"`).FindStringSubmatch(output)
+	if match == nil || !strings.Contains(output, `data-model-format="3mf"`) {
+		t.Fatalf("built page is missing the 3MF poster widget: %s", output)
+	}
+	if got := site.readFile(match[1]); got != thumbnail.String() {
+		t.Fatalf("published poster differs from the package thumbnail")
 	}
 }
 
