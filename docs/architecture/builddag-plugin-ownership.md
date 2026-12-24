@@ -14,8 +14,8 @@ tags:
     This inventory is archived. The experimental DAG executor and `pkg/builddag`
     were retired in v0.17.0, and the work it planned will not continue. The text
     below is kept as a historical record. See the retired
-    [core specification](../../spec/spec/BUILD_DAG.md) for the reasons, and
-    [[dag-builds|the deprecation notice]] for what to do with `--dag`.
+    [core specification](https://github.com/WaylonWalker/markata/blob/main/spec/spec/BUILD_DAG.md) for the reasons, and
+    [[docs/guides/dag-builds|the deprecation notice]] for what to do with `--dag`.
 
 This document is the conservative ownership audit for the feature-flagged DAG executor. It follows the resource vocabulary in `pkg/builddag`: `site`, `files`, `post`, `feed`, `cache`, `output`, `template`, `external`, and `plugin`.
 
@@ -172,7 +172,7 @@ The first fan-out PRs should stay **serial** even after the graph contains item-
 
 ## Compiled graph core contract
 
-The [core specification](../../spec/spec/BUILD_DAG.md) defines the snapshot and
+The [core specification](https://github.com/WaylonWalker/markata/blob/main/spec/spec/BUILD_DAG.md) defines the snapshot and
 diagnostic guarantees supporting this inventory (#1451, #1454):
 
 - `Compile` snapshots artifact/resource slices and external inputs.

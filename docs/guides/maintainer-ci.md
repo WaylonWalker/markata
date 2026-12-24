@@ -10,7 +10,7 @@ tags:
 ---
 
 
-Run focused **product-repository CI checks**, Docker previews, Build Lab observations, and performance comparisons for `markata-go` itself (for site deployments, see the [[ci-cd-guide|CI/CD guide]]).
+Run focused **product-repository CI checks**, Docker previews, Build Lab observations, and performance comparisons for `markata-go` itself (for site deployments, see the [[docs/guides/ci-cd|CI/CD guide]]).
 
 !!! abstract "What you'll do & what you get"
     Use this guide to run agent merge preflight (`just pr-check`), routine validation, spec conformance checks, Docker preview publishing, timing baselines, and golangci-lint v2 / editor parity checks.
@@ -22,13 +22,13 @@ Run focused **product-repository CI checks**, Docker previews, Build Lab observa
 | Area | Topics covered | Jump to |
 |---|---|---|
 | Preflight & Validation | Agent merge preflight, routine validation, spec conformance, Build Lab | [Agent merge preflight](#agent-merge-preflight) · [Routine validation](#routine-validation) · [Spec conformance manifest](#spec-conformance-manifest) · [Build Lab observation](#build-lab-observation) |
-| Publishing & Baselines | Docker previews, timing baselines, performance comparisons, scope, linting & wheel packaging | [Docker preview publishing](#docker-preview-publishing) · [CI timing baselines and optimization results](#ci-timing-baselines-and-optimization-results) · [Performance comparisons](#performance-comparisons) · [Scope](#scope) · [Golangci-lint v2 on Go 1.27](#golangci-lint-v2-on-go-127) · [Editor parity and wheel packaging](#editor-parity-and-wheel-packaging) |
+| Publishing & Baselines | Docker previews, timing baselines, performance comparisons, scope, linting & wheel packaging | [Docker preview publishing](#docker-preview-publishing) · [CI timing baselines and optimization results](#ci-timing-baselines-and-optimization-results) · [Performance comparisons](#performance-comparisons) · [Scope](#scope) · [Golangci-lint v2 on Go 1.27](#golangci-lint-v2-on-go-1-27) · [Editor parity and wheel packaging](#editor-parity-and-wheel-packaging) |
 
 :::
 
 This guide describes CI for the **markata-go product repository** (issue #1487).
-For site-author deployments, use the [[ci-cd-guide|CI/CD guide]] instead.
-The policy is specified in [CI.md](../../spec/spec/CI.md).
+For site-author deployments, use the [[docs/guides/ci-cd|CI/CD guide]] instead.
+The policy is specified in [CI.md](https://github.com/WaylonWalker/markata/blob/main/spec/spec/CI.md).
 
 ## Agent merge preflight
 
@@ -99,7 +99,7 @@ incomplete or intentionally different behavior as `partial` and explain it in
 
 Run `go test ./pkg/specconformance` to check IDs, allowed values, referenced
 files, and the evidence required for `implemented` status. The normal CI test
-suite runs the same check. See [the conformance manifest guide](../../spec/conformance/README.md)
+suite runs the same check. See [the conformance manifest guide](https://github.com/WaylonWalker/markata/blob/main/spec/conformance/README.md)
 for the field definitions and rollout plan.
 
 ## Build Lab observation

@@ -41,7 +41,7 @@ We use Simon Willison's [go-to-wheel](https://github.com/simonw/go-to-wheel)
 
 `go-to-wheel` requires the `go.mod` directory to also be the CLI package.
 Markata's CLI is under `cmd/markata`. Our
-[`scripts/build-pypi-wheels.sh`](../../scripts/build-pypi-wheels.sh)
+[`scripts/build-pypi-wheels.sh`](https://github.com/WaylonWalker/markata/blob/main/scripts/build-pypi-wheels.sh)
 temporarily copies its existing `main.go` into the module root solely for
 compilation, then removes it, preserving the canonical CLI implementation and
 normal Go module. It sets version and commit metadata in the built binary.
@@ -67,7 +67,7 @@ markata --help
 markata version
 ```
 
-The [wheel CI workflow](../../.github/workflows/pypi-go-wheels.yml)
+The [wheel CI workflow](https://github.com/WaylonWalker/markata/blob/main/.github/workflows/pypi-go-wheels.yml)
 automatically repeats the build and verifies tags, embedded OS executables,
 metadata, installation in a clean venv, and `python -m markata`.
 
@@ -80,9 +80,9 @@ The historical Python releases remain immutable and available by version pin.
 For new stable 0.x releases:
 
 1. A maintainer/agent publishes a tested `v0.x.y` tag using the
-   [Release workflow](../../.github/workflows/release.yml).
+   [Release workflow](https://github.com/WaylonWalker/markata/blob/main/.github/workflows/release.yml).
 2. Once that workflow **succeeds**, the
-   [wheel workflow](../../.github/workflows/pypi-go-wheels.yml) starts via
+   [wheel workflow](https://github.com/WaylonWalker/markata/blob/main/.github/workflows/pypi-go-wheels.yml) starts via
    `workflow_run`. This also works for GitHub releases generated using
    `GITHUB_TOKEN`, which do not reliably trigger other release events.
 3. The wheel workflow validates the completed run, published GitHub release,

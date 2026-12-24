@@ -21,7 +21,7 @@ Author static-first **status badges**, **before/after metrics**, **native gauges
 
 | Area | Topics covered | Jump to |
 |---|---|---|
-| Components | Component catalog, verified result badge, before/after metrics & meters | [Components](#components) · [Verified result badge](#verified-result-badge) · [Before/after metrics and native meters](#beforeafter-metrics-and-native-meters) |
+| Components | Component catalog, verified result badge, before/after metrics & meters | [Components](#components) · [Verified result badge](#verified-result-badge) · [Before/after metrics and native meters](#before-after-metrics-and-native-meters) |
 | Visuals & A11y | Trend sparklines, build progress bar, full table report, accessibility | [Trend sparklines](#trend-sparklines) · [A build progress bar](#a-build-progress-bar) · [Compatibility and accessibility](#compatibility-and-accessibility) |
 
 :::
@@ -197,7 +197,8 @@ Use `md-progress` only when a process is underway.
 
 ## Full report with a normal Markdown table
 
-Use the [example page](/layout-metrics/) for the complete composition,
+Use the [layout metrics example page](https://github.com/WaylonWalker/markata/blob/main/examples/gallery-site/pages/layout-metrics.md)
+in the gallery example site for the complete composition,
 including the existing semantic GFM table. Future sortable table behavior
 will work independently of these static metrics and should never be needed
 to see the content.

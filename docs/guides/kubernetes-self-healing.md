@@ -13,7 +13,7 @@ Walk through **Kubernetes Pod self-healing** in a fixed side-by-side lab—delet
 !!! abstract "What you'll do & what you get"
     Use this guide to run the self-healing experiment, inspect full Pod UIDs in the Observed resource inspector, and compare `kubectl get pods` / `kubectl describe pod` output before and after deletion.
 
-The [self-healing article](/self-healing/) shows a fixed Kubernetes engine
+The [self-healing article source](https://github.com/WaylonWalker/markata/blob/main/tools/kubernetes-labs/article/pages/self-healing.md) shows a fixed Kubernetes engine
 replace an observed Pod after deletion. Start the experiment and reference
 clusters independently. In the experiment map, select **Delete** on an
 observed Pod. The map waits for informer evidence that the old UID disappeared

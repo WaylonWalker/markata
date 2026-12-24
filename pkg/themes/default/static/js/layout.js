@@ -159,10 +159,18 @@
    */
   function getTheme() {
     // Check localStorage first
-    const stored = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('color-mode');
-    if (stored) return stored;
+    let stored = null;
+    try {
+      stored = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('color-mode');
+    } catch (_) {
+      // Storage can be blocked; fall through to the resolved mode.
+    }
+    if (stored === 'light' || stored === 'dark') return stored;
 
-    // Default to configured fallback mode unless user explicitly chose a theme.
+    // theme-bootstrap.html already resolved the system preference and the
+    // configured fallback before first paint.
+    const resolved = document.documentElement.dataset.theme;
+    if (resolved === 'light' || resolved === 'dark') return resolved;
     return getFallbackMode();
   }
 
@@ -170,7 +178,7 @@
    * Set theme
    * @param {string} theme - 'dark' or 'light'
    */
-  function setTheme(theme) {
+  function setTheme(theme, persist = true) {
     const root = document.documentElement;
     const palettes = getPaletteNames();
 
@@ -183,9 +191,16 @@
     // Toggle dark class for backward compatibility
     root.classList.toggle(DARK_CLASS, theme === 'dark');
 
-    // Persist preference
-    localStorage.setItem(STORAGE_KEY, theme);
-    localStorage.setItem('color-mode', theme);
+    // Persist only an explicit visitor choice, so the system preference
+    // keeps applying until the visitor toggles the mode.
+    if (persist) {
+      try {
+        localStorage.setItem(STORAGE_KEY, theme);
+        localStorage.setItem('color-mode', theme);
+      } catch (_) {
+        // Keep the change for this page when storage is unavailable.
+      }
+    }
 
     // Update toggle button aria-label
     const label = theme === 'dark'
@@ -212,7 +227,7 @@
   }
 
   // Initialize theme on page load
-  setTheme(getTheme());
+  setTheme(getTheme(), false);
 
   // Toggle button click
   toggle.addEventListener('click', toggleTheme);
