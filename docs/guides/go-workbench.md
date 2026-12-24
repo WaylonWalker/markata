@@ -169,7 +169,7 @@ any edits you made after publishing. The builder's checkout and publication
 continue independently.
 
 If another device or a command-line push changes a post that also has a draft
-here, or the checkout has old local commits, the editor leaves the draft and
+here (even when it only reverts the post to the copy you published), or the checkout has old local commits, the editor leaves the draft and
 branch unchanged. The **Changes** panel then shows **Origin updates paused**
 with the reason and the affected paths, and the Changes tab shows `!`. To
 resume, open the post and publish it (**Publish my version** after review), or
@@ -816,7 +816,10 @@ restarting (a network error, or HTTP 408, 429 or 5xx), you do not need to type
 again. The status shows **Not saved to site yet**, the reason, and when the
 next attempt runs; the draft stays on this device. The browser retries after
 2, 4, 8, 16 and 32 seconds and then every minute, up to eight times, and at
-once when the device comes back online. After the last attempt, the status
+once when the device comes back online. If an expired sign-in returns a login
+page instead of the editor's reply, the status asks you to sign in again and
+keeps retrying. When a save reached the disk but its reply was lost, the next
+save recognizes your own text and does not report a conflict. After the last attempt, the status
 asks you to edit again or reconnect. If you close the tab before a retry
 succeeds, opening the post again sends the saved device draft to the site, as
 long as nobody changed the file in the meantime. If somebody did, you get the

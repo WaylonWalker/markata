@@ -374,6 +374,167 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         self.assertEqual(page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()"), draft)
         self.assertEqual(errors, [])
 
+    def open_autosave_page(self, path, handler=None, clock=False):
+        # The autosave failure cases reuse one post and reset it first. More
+        # fixture posts would push draft.md out of the virtualized file tree.
+        (self.site / path).write_text("# Before autosave case\n", encoding="utf-8")
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        if clock:
+            page.clock.install()
+        if handler:
+            page.route("**/workspace/file?path=" + path.replace("/", "%2F"), handler)
+        page.goto(self.url)
+        self.open_site_file(page, path, errors)
+        return page, errors
+
+    def test_autosave_does_not_trust_a_sign_in_page_reply(self):
+        puts = []
+
+        def sign_in_page(route):
+            # An expired proxy session answers with its HTML login page.
+            if route.request.method == "PUT" and not puts:
+                puts.append(route.request.post_data)
+                route.fulfill(status=200, content_type="text/html", body="<!doctype html><title>Sign in</title>")
+            else:
+                route.continue_()
+
+        page, errors = self.open_autosave_page("posts/autosave-retry.md", sign_in_page)
+        post = self.site / "posts/autosave-retry.md"
+        self.edit_source(page, "# Saved after signing in\n")
+        expect(page.locator("#saved")).to_contain_text("Not saved to site yet", timeout=10000)
+        expect(page.locator("#saved")).to_contain_text("sign in again")
+        self.assertEqual(post.read_text(encoding="utf-8"), "# Before autosave case\n")
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=15000)
+        self.assertEqual(post.read_text(encoding="utf-8"), "# Saved after signing in\n")
+        self.assertEqual(errors, [])
+
+    def test_lost_save_reply_is_not_reported_as_a_conflict(self):
+        lost = []
+
+        def lose_first_reply(route):
+            if route.request.method == "PUT" and not lost:
+                # The write reaches the disk, but the proxy times out.
+                lost.append(route.fetch().status)
+                route.fulfill(status=502, content_type="application/json", body='{"error":"bad gateway"}')
+            else:
+                route.continue_()
+
+        page, errors = self.open_autosave_page("posts/autosave-retry.md", lose_first_reply)
+        post = self.site / "posts/autosave-retry.md"
+        self.edit_source(page, "# First text\n")
+        expect(page.locator("#saved")).to_contain_text("Not saved to site yet", timeout=10000)
+        self.assertEqual(lost, [200])
+        self.assertEqual(post.read_text(encoding="utf-8"), "# First text\n")
+        # A newer edit is sent with the version from before the lost write.
+        self.edit_source(page, "# Second text\n")
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+        self.assertEqual(post.read_text(encoding="utf-8"), "# Second text\n")
+        expect(page.locator("#workspace-conflict-review")).to_be_hidden()
+        self.assertEqual(errors, [])
+
+    def test_autosave_retries_only_the_newest_edit(self):
+        bodies = []
+
+        def fail_first(route):
+            if route.request.method == "PUT":
+                bodies.append(route.request.post_data)
+                if len(bodies) == 1:
+                    route.fulfill(status=503, content_type="application/json", body='{"error":"restarting"}')
+                    return
+            route.continue_()
+
+        page, errors = self.open_autosave_page("posts/autosave-retry.md", fail_first)
+        post = self.site / "posts/autosave-retry.md"
+        self.edit_source(page, "# Older edit\n")
+        expect(page.locator("#saved")).to_contain_text("Not saved to site yet", timeout=10000)
+        self.edit_source(page, "# Newest edit\n")
+        expect(page.locator("#saved")).to_have_text("Saved to site", timeout=10000)
+        page.wait_for_timeout(3000)  # Past the first retry delay.
+        self.assertEqual(post.read_text(encoding="utf-8"), "# Newest edit\n")
+        self.assertEqual(bodies, ["# Older edit\n", "# Newest edit\n"])
+        self.assertEqual(errors, [])
+
+    def test_using_the_disk_copy_cancels_a_pending_retry(self):
+        bodies = []
+
+        def always_fail(route):
+            if route.request.method == "PUT":
+                bodies.append(route.request.post_data)
+                route.fulfill(status=503, content_type="application/json", body='{"error":"restarting"}')
+            else:
+                route.continue_()
+
+        page, errors = self.open_autosave_page("posts/autosave-retry.md", always_fail)
+        post = self.site / "posts/autosave-retry.md"
+        self.edit_source(page, "# Edit to throw away\n")
+        expect(page.locator("#saved")).to_contain_text("retrying in 2s", timeout=10000)
+        disk = page.request.get(self.url + "workspace/file?path=posts%2Fautosave-retry.md").json()
+        self.assertTrue(page.evaluate(
+            "([path, source, version]) => window.MarkataSiteTree.useDiskCopy(path, source, version)",
+            ["posts/autosave-retry.md", disk["source"], disk["version"]]))
+        page.wait_for_timeout(3500)
+        self.assertEqual(bodies, ["# Edit to throw away\n"])
+        self.assertEqual(post.read_text(encoding="utf-8"), "# Before autosave case\n")
+        expect(page.locator("#saved")).to_contain_text("Using disk copy")
+        self.assertEqual(errors, [])
+
+    def test_autosave_retry_budget_runs_out(self):
+        bodies = []
+
+        def always_fail(route):
+            if route.request.method == "PUT":
+                bodies.append(route.request.post_data)
+                route.fulfill(status=503, content_type="application/json", body='{"error":"restarting"}')
+            else:
+                route.continue_()
+
+        page, errors = self.open_autosave_page("posts/autosave-retry.md", always_fail, clock=True)
+        self.edit_source(page, "# Never reaches the site\n")
+        for attempt, delay in enumerate((2, 4, 8, 16, 32, 60, 60, 60), start=1):
+            # Wait for this attempt's request and its failure handling before
+            # moving the clock; repeated 60s statuses look the same.
+            for _ in range(200):
+                if len(bodies) >= attempt:
+                    break
+                page.wait_for_timeout(50)
+            self.assertEqual(len(bodies), attempt)
+            expect(page.locator("#saved")).to_contain_text(f"retrying in {delay}s", timeout=10000)
+            page.wait_for_timeout(300)
+            page.clock.fast_forward(delay * 1000 + 500)
+        expect(page.locator("#saved")).to_contain_text("edit again or reconnect to retry", timeout=10000)
+        page.clock.fast_forward(120000)
+        self.assertEqual(len(bodies), 9)
+        self.assertEqual(errors, [])
+
+    def test_reopening_does_not_resend_a_draft_after_the_disk_moved(self):
+        target = "**/workspace/file?path=posts%2Fautosave-retry.md"
+        puts = []
+
+        def offline_save(route):
+            if route.request.method == "PUT":
+                route.abort("internetdisconnected")
+            else:
+                route.continue_()
+
+        page, errors = self.open_autosave_page("posts/autosave-retry.md", offline_save)
+        post = self.site / "posts/autosave-retry.md"
+        self.edit_source(page, "# Offline draft\n")
+        expect(page.locator("#saved")).to_contain_text("Not saved to site yet", timeout=10000)
+        post.write_text("# Changed by another device\n", encoding="utf-8")
+        page.unroute(target)
+        page.on("request", lambda request: puts.append(request.url) if request.method == "PUT" else None)
+        page.reload()
+        expect(page.locator("#saved")).to_contain_text("File changed on disk", timeout=10000)
+        page.wait_for_timeout(1000)
+        self.assertEqual(puts, [])
+        self.assertEqual(post.read_text(encoding="utf-8"), "# Changed by another device\n")
+        self.assertEqual(page.evaluate("document.querySelector('.CodeMirror').CodeMirror.getValue()"), "# Offline draft\n")
+        self.assertEqual(errors, [])
+
     def test_changes_panel_explains_paused_origin_updates(self):
         context = self.browser.new_context()
         self.addCleanup(context.close)

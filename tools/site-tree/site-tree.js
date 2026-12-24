@@ -19,6 +19,38 @@ const saveTimers = {}, saveQueues = {}, saveRevisions = {}, saveEpochs = {}, sav
 // timeout) is retried with capped exponential backoff, and at once when the
 // browser comes back online. The draft stays on this device meanwhile.
 const saveRetryTimers = {}, saveRetries = {}, saveRetrySources = {};
+// Sources sent in saves whose reply was lost. Such a write may still have
+// reached the disk, so a later 409 is checked against them before it is
+// reported as a conflict.
+const saveUnconfirmed = {};
+const siteVersion = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+function noteUnconfirmed(path, source) {
+  const sent = saveUnconfirmed[path] = (saveUnconfirmed[path] || []).filter(item => item !== source);
+  sent.push(source);
+  if (sent.length > 8) sent.shift();
+}
+async function putSiteSource(path, source, expected) {
+  let response;
+  try {
+    response = await fetch('/workspace/file?path=' + encodeURIComponent(path), {
+      method:'PUT', headers:{'Content-Type':'text/plain;charset=utf-8',
+        'X-Markata-Expected-Version':expected}, body:source
+    });
+  } catch {
+    throw new SiteSaveError(navigator.onLine === false ? 'offline' : 'cannot reach the editor server', true);
+  }
+  let data;
+  try { data = await response.json(); }
+  catch { data = {}; }
+  return {ok:response.ok && !response.redirected, status:response.status, redirected:response.redirected, data};
+}
+async function readSiteSource(path) {
+  try {
+    const response = await fetch('/workspace/file?path=' + encodeURIComponent(path), {cache:'no-store'});
+    const data = await response.json();
+    return response.ok && !response.redirected && typeof data.source === 'string' && siteVersion(data.version) ? data : null;
+  } catch { return null; }
+}
 const saveRetryDelays = [2000, 4000, 8000, 16000, 32000, 60000, 60000, 60000];
 class SiteSaveError extends Error {
   constructor(message, transient) { super(message); this.transient = transient; }
@@ -33,7 +65,8 @@ function retryPendingSaves() {
   for (const path of Object.keys(saveRetrySources)) {
     const source = saveRetrySources[path];
     cancelSaveRetry(path);
-    saveToSite(path, source);
+    // Reconnecting retries now but keeps the current retry budget.
+    saveToSite(path, source, true);
   }
 }
 window.addEventListener('online', retryPendingSaves);
@@ -51,29 +84,39 @@ function saveToSite(path, source, retry = false) {
       const expected = versions[path];
       // No known version means an older recovered draft cannot safely
       // overwrite a disk file. Keep browser recovery until user reconciles.
-      if (typeof expected !== 'string' || !/^[0-9a-f]{64}$/.test(expected))
+      if (!siteVersion(expected))
         throw new Error('Cannot safely sync without a known disk version; browser draft kept');
       const saveStarted = performance.now();
-      let response, data;
-      try {
-        response = await fetch('/workspace/file?path=' + encodeURIComponent(path), {
-          method:'PUT', headers:{'Content-Type':'text/plain;charset=utf-8',
-            'X-Markata-Expected-Version':expected}, body:source
-        });
-      } catch {
-        throw new SiteSaveError(navigator.onLine === false ? 'offline' : 'cannot reach the editor server', true);
-      }
-      try { data = await response.json(); }
-      catch { data = {}; }
+      let reply = await putSiteSource(path, source, expected);
       // A discard or explicit conflict resolution may have superseded this
       // request while it was in flight. Do not restore its stale conflict.
       if (epoch !== (saveEpochs[path] || 0)) return;
-      if (response.status === 409) {
+      if (reply.status === 409 && saveUnconfirmed[path]?.length) {
+        // An earlier save whose reply was lost may have written the disk,
+        // leaving our expected version behind. That is our own text, not a
+        // conflict: adopt its version instead.
+        const disk = await readSiteSource(path);
+        if (epoch !== (saveEpochs[path] || 0)) return;
+        if (disk?.source === source) reply = {ok:true, status:200, redirected:false, data:{version:disk.version}};
+        else if (disk && saveUnconfirmed[path]?.includes(disk.source)) {
+          versions[path] = disk.version;
+          reply = await putSiteSource(path, source, disk.version);
+          if (epoch !== (saveEpochs[path] || 0)) return;
+        }
+      }
+      if (reply.status === 409) {
+        delete saveUnconfirmed[path];
         saveConflicts[path] = true;
         saveRevisions[path] = (saveRevisions[path] || 0) + 1;
         clearTimeout(saveTimers[path]);
       }
-      if (!response.ok) throw new SiteSaveError(data.error || 'Cannot save to the site', retryableStatus(response.status));
+      const data = reply.data;
+      if (!reply.ok && !reply.redirected) throw new SiteSaveError(data.error || 'Cannot save to the site', retryableStatus(reply.status));
+      // Only the editor's JSON reply with a source version confirms a save.
+      // A sign-in page from an expired proxy session is not one.
+      if (reply.redirected || !siteVersion(data.version))
+        throw new SiteSaveError('unexpected reply from the editor server; sign in again if your session expired', true);
+      delete saveUnconfirmed[path];
       saveRetries[path] = 0;
       window.MarkataDiagnostics?.record('save_acknowledgement',performance.now()-saveStarted);
       baselines[path] = source;
@@ -90,6 +133,7 @@ function saveToSite(path, source, retry = false) {
       window.dispatchEvent(new CustomEvent('markata-workspace-file-saved', {detail:{path}}));
     }).catch(error => {
       if (epoch !== (saveEpochs[path] || 0)) return;
+      if (error.transient) noteUnconfirmed(path, source);
       const attempt = saveRetries[path] || 0;
       // Retry only the newest edit; a newer save supersedes this one.
       if (error.transient && revision === saveRevisions[path] && !saveConflicts[path] &&
@@ -108,6 +152,9 @@ function saveToSite(path, source, retry = false) {
           `Not saved to site yet · ${error.message} · retrying in ${Math.round(delay / 1000)}s · draft kept on this device`;
         return;
       }
+      // An exhausted transient save waits for an edit or an `online` event;
+      // reconnecting sends it once more without a new budget.
+      if (error.transient && revision === saveRevisions[path] && !saveConflicts[path]) saveRetrySources[path] = source;
       const hint = error.transient ? ' · edit again or reconnect to retry' : '';
       if (active === path) document.querySelector('#saved').textContent = `Site save failed · ${error.message} · recovery copy kept${hint}`;
     });
@@ -271,6 +318,7 @@ window.MarkataSiteTree = {
     saveEpochs[path] = (saveEpochs[path] || 0) + 1;
     clearTimeout(saveTimers[path]);
     cancelSaveRetry(path);
+    delete saveUnconfirmed[path];
     delete saveConflicts[path];
     drafts[path] = source;
     baselines[path] = source;
@@ -296,6 +344,7 @@ window.MarkataSiteTree = {
     saveEpochs[path] = (saveEpochs[path] || 0) + 1;
     clearTimeout(saveTimers[path]);
     cancelSaveRetry(path);
+    delete saveUnconfirmed[path];
     delete saveConflicts[path];
     drafts[path] = source;
     baselines[path] = source;
@@ -315,6 +364,7 @@ window.MarkataSiteTree = {
     saveEpochs[path] = (saveEpochs[path] || 0) + 1;
     clearTimeout(saveTimers[path]);
     cancelSaveRetry(path);
+    delete saveUnconfirmed[path];
     delete saveConflicts[path];
     try {
       localStorage.removeItem(storageKey(path));

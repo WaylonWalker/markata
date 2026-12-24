@@ -336,12 +336,27 @@ restarting) and HTTP 408, 429 and 5xx. The browser retries only the newest
 edit, with capped exponential backoff (2, 4, 8, 16, 32 seconds, then 60
 seconds), at most eight times per edit. A new edit starts a new retry
 budget. The browser retries all pending saves at once when it receives an
-`online` event. While a retry is pending, the save status MUST say that the
+`online` event; that retry continues the current budget. While a retry is pending, the save status MUST say that the
 text is not saved to the site yet, give the reason and delay, and say that
 the draft is kept on this device. Other 4xx responses are not retried.
 Discard, **Use disk copy**, and restore actions MUST cancel a pending retry,
 so a retry never writes a source that those actions replaced. A 409 is a
 conflict, never a retry.
+
+Only the editor's JSON reply confirms a save: a 2xx response MUST NOT be
+redirected and MUST carry a `version` of 64 lowercase hex digits. Anything
+else, such as a proxy sign-in page returned with status 200, is a transient
+failure: the browser keeps the device draft and the expected version, and
+says that the writer may need to sign in again.
+
+A save whose reply was lost (network error, 408, 429 or 5xx) may still have
+written the file. The browser remembers those sources. If a later save of the
+same file gets 409 while such sources exist, the browser MUST read the file
+before reporting a conflict. When the disk holds the source being saved, the
+save succeeded: adopt the disk version. When the disk holds one of the
+remembered sources, adopt its version and send the newer source once more.
+Otherwise it is a real conflict. Discard and conflict choices forget the
+remembered sources.
 
 When the browser opens a site file whose recovery draft differs from disk
 but was based on the current disk version, it MUST resume saving that draft
