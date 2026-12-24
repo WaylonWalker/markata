@@ -5,6 +5,11 @@ published: true
 tags: [performance, navigation, experiment]
 ---
 
+Opt into **browser-native cross-document view transitions** (`native = true`) to replace JavaScript SPA interception with ordinary links and native browser animations.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to enable `native = true` under `[markata-go.view_transitions]`, run a clean build, and verify graceful fallback in older browsers.
+
 ## Try browser-native navigation
 
 For a staging or local site, add:
