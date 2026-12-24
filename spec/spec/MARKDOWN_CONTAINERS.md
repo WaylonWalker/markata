@@ -300,6 +300,10 @@ input[type="checkbox"]` and load the script, or re-run
 only checkboxes inside `md-checklist` containers. Running it again MUST NOT
 bind a second change handler.
 
+## Published unified diffs
+
+An `md-diff` container with exactly one direct `diff` fence MAY render a static addition/deletion summary only when all unified hunk lengths validate. Metadata headers MUST NOT count as edits. Only `diff --git`, `index`, `---`, `+++`, `new file mode` and `deleted file mode` headers are recognized; rename, copy, similarity and mode headers make the patch unsupported. An empty line inside a hunk that still expects lines on both sides MUST count as context (matching `git apply` and GNU patch); empty lines after a complete hunk are ignored. CR before LF is ignored. The summary text MUST use singular and plural forms ("1 addition", "2 deletions"), MUST separate the two counts with text that survives without CSS, and MUST meet WCAG AA contrast (accent color, if any, on a decorative marker). The original fence MUST remain unchanged, readable and copyable. Malformed/unsupported or oversized (over 10,000 lines) patches MUST NOT get a misleading summary. No repository access, patch application or executable behavior is implied.
+
 ## Recorded terminal transcripts
 
 An `md-terminal` container MUST render a static summary with an escaped `data-label` or the default "Terminal transcript". When explicitly present and valid, `data-exit-code` (unsigned 8-bit decimal) and `data-duration-ms` (unsigned 32-bit decimal) MUST display canonical numeric text. Missing/invalid values MUST be omitted. The original Markdown body and code fences MUST remain unchanged, readable without JavaScript, and independently copyable. This is authored evidence, not verified execution; rendering MUST NOT execute commands or invoke a shell.

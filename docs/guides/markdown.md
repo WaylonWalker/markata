@@ -76,7 +76,7 @@ Filter this table to jump to any Markdown feature:
 |---|---|---|
 | Core & GFM | Headings, lists, links, images, tables, searchable tables, task lists, autolinks | [Basic Markdown](#basic-markdown) · [Extended Markdown (GFM)](#extended-markdown-gfm) |
 | Typography & Blocks | Smart quotes, definition lists, CJK line breaks, figures, blockquote attribution | [Smart Quotes](#smart-quotes-typographer) · [Definition Lists](#definition-lists) · [Figures](#figures) · [Blockquote Attribution](#blockquote-attribution) |
-| Code & Attributes | Syntax highlighting, copy controls, terminal transcripts, display math, `{.class #id}` syntax | [Code Blocks](#code-blocks) · [Display Math](#native-display-mathematics) · [Attribute Syntax](#attribute-syntax) |
+| Code & Attributes | Syntax highlighting, copy controls, unified diffs, terminal transcripts, display math, `{.class #id}` syntax | [Code Blocks](#code-blocks) · [Unified Diffs](#published-unified-diffs) · [Display Math](#native-display-mathematics) · [Attribute Syntax](#attribute-syntax) |
 | Callouts & Links | `!!!`/`???` admonitions, marginal asides, `[[wikilinks]]`, hover cards | [Admonitions](#admonitions) · [Wikilinks](#wikilinks) · [Hover Cards](#hover-cards) |
 | Navigation & Notes | Automatic TOC, heading anchor IDs, footnotes & inline footnotes | [Table of Contents](#table-of-contents-1) · [Heading Anchors](#heading-anchors) · [Footnotes](#footnotes) |
 | Media | GLightbox zoom, per-image/post/site toggles, galleries, keyboard & touch | [Image Zoom / Lightbox](#image-zoom-lightbox) |
@@ -1141,6 +1141,36 @@ No syntax highlighting applied
 </code></pre>
 ```
 
+### Published unified diffs
+
+Use a normal `diff` code fence for a patch. Wrap a single-file unified patch
+in `md-diff` to show a static addition/deletion summary, calculated from
+validated hunk lengths. File headers are not counted. The original patch
+remains available through the usual code copy controls. Malformed or
+unsupported patches remain visible without a misleading summary. This
+component never applies patches or reads a Git repository.
+
+Blank lines inside a hunk count as unchanged context, as with `git apply`, so
+a patch survives an editor that strips trailing spaces. CRLF line endings are
+accepted. A patch gets no summary when it is longer than 10,000 lines, covers
+more than one file, or carries rename, copy or mode headers such as
+`rename from`, `similarity index` or `old mode`; it still renders as a normal
+diff.
+
+~~~~markdown
+::: md-diff
+
+```diff title="deployment.yaml"
+@@ -1,2 +1,3 @@
+ spec:
+-  replicas: 1
++  replicas: 3
++  minReadySeconds: 10
+```
+
+:::
+~~~~
+
 ### Recorded terminal transcripts
 
 Wrap separate command and output fences in `md-terminal` for an authored
@@ -1486,6 +1516,12 @@ A short paragraph
 | `{#id .class}` | ID and class | `id="id" class="class"` |
 | `{data-attr=value}` | Custom attribute | `data-attr="value"` |
 
+When raw HTML is off (standalone rendering, `markata-go render` and Python
+`markata.render()`), attribute blocks cannot set `href`, `src`, `srcset`,
+`ping` or `formaction`. Markata drops those names and keeps the rest of the
+block. Give a link or image its URL in the Markdown itself. Site builds allow
+raw HTML, so they keep these attributes.
+
 ### Common Use Cases
 
 **Image galleries:**
@@ -1603,6 +1639,11 @@ Use `!!!` followed by the type and optional title:
   <p>Warning without custom title uses type as title.</p>
 </div>
 ```
+
+A title is plain text when raw HTML is off (standalone rendering,
+`markata-go render` and Python `markata.render()`). Characters such as `<`
+and `&` show as written. Site builds allow raw HTML, so inline HTML in a title
+still renders there.
 
 ### Admonition Types
 

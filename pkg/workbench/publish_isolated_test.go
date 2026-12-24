@@ -456,3 +456,35 @@ func TestIsolatedPublishIgnoresReviewedOriginOutsideOriginHistory(t *testing.T) 
 		t.Fatalf("malformed reviewed_origin status=%d", rec.Code)
 	}
 }
+
+// TestIsolatedPublishRefusesForeignRevertToReceipt: origin reverts the post to
+// the copy this editor last published. The receipt's content matches origin,
+// but the writer drafted on the newer copy and never saw the revert.
+func TestIsolatedPublishRefusesForeignRevertToReceipt(t *testing.T) {
+	root, handler := initPublishRepository(t)
+	remoteWork, branch := setupPublishSyncRemote(t, root)
+	first := "---\npublished: true\n---\n\n# First published copy\n"
+	if err := os.WriteFile(filepath.Join(root, "posts", "one.md"), []byte(first), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if rec, result := requestIsolatedPublish(t, handler, isolatedGit(t, root, "rev-parse", "HEAD"), first); rec.Code != http.StatusOK {
+		t.Fatalf("first publish status=%d result=%+v", rec.Code, result)
+	}
+	second := "---\npublished: true\n---\n\n# Second copy from another device\n"
+	pushOriginPost(t, remoteWork, branch, second)
+	// The checkout catches up to the second copy, and the writer edits it.
+	gitForReviewTest(t, root, "checkout", "-q", "--", "posts/one.md")
+	gitForReviewTest(t, root, "pull", "-q", "--ff-only", "origin", strings.TrimPrefix(branch, "refs/heads/"))
+	draft := second + "\nMy edit of the second copy.\n"
+	if err := os.WriteFile(filepath.Join(root, "posts", "one.md"), []byte(draft), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pushOriginPost(t, remoteWork, branch, first) // A maintainer reverts.
+	rec, result := requestIsolatedPublish(t, handler, isolatedGit(t, root, "rev-parse", "HEAD"), draft)
+	if rec.Code != http.StatusConflict || result.Status != "review-required" || result.RemoteSource != first {
+		t.Fatalf("publish over a revert status=%d result=%+v", rec.Code, result)
+	}
+	if got := originPost(t, root, branch); got+"\n" != first {
+		t.Fatalf("revert was overwritten: %q", got)
+	}
+}

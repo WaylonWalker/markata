@@ -113,10 +113,11 @@ func (h *Handler) servePublishIsolated(w http.ResponseWriter, r *http.Request) {
 		}
 		if remoteExists && remoteSource == source {
 			rememberIsolatedPublish(ctx, root, relative, remote)
+			h.requestOriginSync()
 			writeIsolatedPublishResult(w, isolatedPublishResult{Status: "already-at-origin", Commit: remote, Branch: branch})
 			return
 		}
-		base, baseErr := isolatedPublishBase(ctx, root, req.Head, remote, req.ReviewedOrigin, receipt)
+		base, baseErr := isolatedPublishBase(ctx, root, relative, req.Head, remote, req.ReviewedOrigin, receipt)
 		if baseErr != nil || !gitHashPattern.MatchString(base) {
 			h.writePublishPostConflict(ctx, w, root, relative, req.Head, remote, "Origin has a different history. Compare it with your saved draft.")
 			return
@@ -143,6 +144,9 @@ func (h *Handler) servePublishIsolated(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case err == nil:
 			rememberIsolatedPublish(ctx, root, relative, commit)
+			// Bring the authoring checkout up to the new origin head soon,
+			// instead of waiting for the next sync interval.
+			h.requestOriginSync()
 			writeIsolatedPublishResult(w, isolatedPublishResult{Status: "pushed-awaiting-deployment", Commit: commit, Branch: branch})
 			return
 		case isolatedPushRejected(err):
@@ -174,14 +178,15 @@ func isolatedPublishReceipt(ctx context.Context, root, relative string) (string,
 
 // isolatedPublishBase picks the post baseline: the origin commit the writer
 // reviewed, then the last confirmed receipt, then the merge base. A reviewed
-// or receipt commit counts only when it is origin history, so the caller's
-// same-path check still catches every origin edit made after it.
-func isolatedPublishBase(ctx context.Context, root, head, remote, reviewed, receipt string) (string, error) {
+// or receipt commit counts only when it is origin history and no later origin
+// commit changed the post. A revert to an older copy is such a change: its
+// content matches the old baseline, so only history can reveal it.
+func isolatedPublishBase(ctx context.Context, root, relative, head, remote, reviewed, receipt string) (string, error) {
 	for _, candidate := range []string{reviewed, receipt} {
 		if candidate == "" {
 			continue
 		}
-		if _, err := commitGit(ctx, root, "", "merge-base", "--is-ancestor", candidate, remote); err == nil {
+		if originBaselineFor(ctx, root, candidate, remote, relative) {
 			return candidate, nil
 		}
 	}
