@@ -54,7 +54,7 @@ var (
 
 // standaloneTextSkipTags hold text that site-only fallbacks must not rewrite.
 var standaloneTextSkipTags = map[string]bool{
-	"a": true, "code": true, "pre": true, standaloneScriptKind: true, nativeSVGStyleElement: true, "textarea": true, "svg": true,
+	"a": true, "code": true, "pre": true, standaloneScriptKind: true, "style": true, "textarea": true, "svg": true,
 }
 
 // standaloneEnabled mirrors a site plugin's default-on enabled setting.
