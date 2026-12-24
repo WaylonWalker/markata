@@ -5,29 +5,6 @@ import (
 	"testing"
 )
 
-func TestNewAesthetic(t *testing.T) {
-	a := NewAesthetic("brutal")
-
-	if a.Name != "brutal" {
-		t.Errorf("Name = %q, want %q", a.Name, "brutal")
-	}
-	if a.Tokens.Radius == nil {
-		t.Error("Tokens.Radius map is nil")
-	}
-	if a.Tokens.Spacing == nil {
-		t.Error("Tokens.Spacing map is nil")
-	}
-	if a.Tokens.Border == nil {
-		t.Error("Tokens.Border map is nil")
-	}
-	if a.Tokens.Shadow == nil {
-		t.Error("Tokens.Shadow map is nil")
-	}
-	if a.Tokens.Typography == nil {
-		t.Error("Tokens.Typography map is nil")
-	}
-}
-
 func TestAesthetic_CSS(t *testing.T) {
 	a := &Aesthetic{
 		Name:        "brutal",

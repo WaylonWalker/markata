@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -39,13 +38,6 @@ type LockedLicense struct {
 }
 
 const bundledPerformanceClass = "bundled"
-
-// Verify checks every family/tier referenced by a bundled pack, including the
-// generated file hash, license file, WOFF2 signature, and lockfile source.
-func Verify(c *Catalog, catalogRoot, lockPath string, selected ...string) error {
-	s := &CatalogSource{Catalog: c, FS: os.DirFS(catalogRoot), Root: ".", LockFS: os.DirFS(filepath.Dir(lockPath)), Lock: filepath.Base(lockPath)}
-	return VerifySource(s, selected...)
-}
 
 // VerifySource verifies provenance and integrity using the source filesystem.
 func VerifySource(s *CatalogSource, selected ...string) error {

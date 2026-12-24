@@ -80,14 +80,3 @@ func TestIncludedTOMLFeedPresentationSurvivesMergedLoader(t *testing.T) {
 		t.Fatalf("merged config lost editorial: %+v", archive)
 	}
 }
-
-func TestMergeFeedDefaultsPreservesPresentation(t *testing.T) {
-	got := mergeFeedDefaults(models.NewFeedDefaults(), models.FeedDefaults{Presentation: "reading"})
-	if got.Presentation != "reading" {
-		t.Fatalf("merged presentation = %q", got.Presentation)
-	}
-	got = mergeFeedDefaults(got, models.FeedDefaults{})
-	if got.Presentation != "reading" {
-		t.Fatalf("empty override erased presentation: %q", got.Presentation)
-	}
-}

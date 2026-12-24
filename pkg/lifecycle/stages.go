@@ -69,15 +69,6 @@ func IsValidStage(s Stage) bool {
 	return ok
 }
 
-// StagesBefore returns all stages that come before the given stage.
-func StagesBefore(s Stage) []Stage {
-	idx := StageIndex(s)
-	if idx <= 0 {
-		return nil
-	}
-	return StageOrder[:idx]
-}
-
 // StagesUpTo returns all stages up to and including the given stage.
 func StagesUpTo(s Stage) []Stage {
 	idx := StageIndex(s)

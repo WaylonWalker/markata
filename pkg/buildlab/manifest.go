@@ -173,11 +173,6 @@ func isBuildMetadataPath(path string) bool {
 	}
 }
 
-// CollectManifest is an alias for BuildManifest.
-func CollectManifest(root string, classes map[string]OutputClass, excluded ...string) (Manifest, error) {
-	return BuildManifest(root, classes, excluded...)
-}
-
 // CanonicalJSON returns stable JSON with records sorted by path.
 func (m Manifest) CanonicalJSON() ([]byte, error) {
 	c := Manifest{Records: append([]FileRecord(nil), m.Records...)}

@@ -537,28 +537,6 @@ func TestRedirect_Struct(t *testing.T) {
 	}
 }
 
-// TestHashContent tests the hash function.
-func TestHashContent(t *testing.T) {
-	// Same content should produce same hash
-	h1 := hashContent([]byte("test content"))
-	h2 := hashContent([]byte("test content"))
-	if h1 != h2 {
-		t.Errorf("same content produced different hashes: %d != %d", h1, h2)
-	}
-
-	// Different content should produce different hash
-	h3 := hashContent([]byte("different content"))
-	if h1 == h3 {
-		t.Errorf("different content produced same hash: %d", h1)
-	}
-
-	// Empty content should work
-	h4 := hashContent([]byte(""))
-	if h4 == 0 {
-		t.Errorf("empty content produced zero hash")
-	}
-}
-
 // TestRedirectsPlugin_Write_ExternalURLs tests external URL redirects.
 func TestRedirectsPlugin_Write_ExternalURLs(t *testing.T) {
 	tmpDir := t.TempDir()

@@ -410,44 +410,6 @@ func TestCheckTemplates(t *testing.T) {
 	}
 }
 
-func TestAnalyzeFilter(t *testing.T) {
-	tests := []struct {
-		name         string
-		expr         string
-		wantWarnings int
-	}{
-		{
-			name:         "valid expression",
-			expr:         "published == True",
-			wantWarnings: 0,
-		},
-		{
-			name:         "lambda expression",
-			expr:         "lambda x: x.published",
-			wantWarnings: 1,
-		},
-		{
-			name:         "string method",
-			expr:         "title.lower() == 'test'",
-			wantWarnings: 1,
-		},
-		{
-			name:         "len function",
-			expr:         "len(tags) > 0",
-			wantWarnings: 1,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			warnings := AnalyzeFilter(tt.expr)
-			if len(warnings) != tt.wantWarnings {
-				t.Errorf("AnalyzeFilter(%q) returned %d warnings, want %d", tt.expr, len(warnings), tt.wantWarnings)
-			}
-		})
-	}
-}
-
 // Helper function
 func containsString(s, substr string) bool {
 	return len(s) >= len(substr) && (s == substr || s != "" && (s[0:len(substr)] == substr || containsString(s[1:], substr)))

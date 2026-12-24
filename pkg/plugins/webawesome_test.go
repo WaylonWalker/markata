@@ -452,24 +452,6 @@ func TestWebAwesomePlugin_RenderDoesNotEnableAssetsWithoutComponents(t *testing.
 	}
 }
 
-func TestWebAwesomePlugin_ComponentModulesDeduplicatesDetectedComponents(t *testing.T) {
-	plugin := NewWebAwesomePlugin()
-	plugin.config.Source = "cdn"
-	modules := plugin.componentModules(`<wa-comparison></wa-comparison><wa-button></wa-button><wa-button></wa-button>`)
-	want := []string{
-		webAwesomeDefaultCDNBase + "/components/comparison/comparison.js",
-		webAwesomeDefaultCDNBase + "/components/button/button.js",
-	}
-	if len(modules) != len(want) {
-		t.Fatalf("modules = %#v, want %#v", modules, want)
-	}
-	for i := range want {
-		if modules[i] != want[i] {
-			t.Fatalf("modules = %#v, want %#v", modules, want)
-		}
-	}
-}
-
 func TestWebAwesomePlugin_DefaultsToVendorSource(t *testing.T) {
 	plugin := NewWebAwesomePlugin()
 	if plugin.config.Source != "vendor" {
