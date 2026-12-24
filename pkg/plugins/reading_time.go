@@ -38,17 +38,14 @@ func (p *ReadingTimePlugin) Configure(m *lifecycle.Manager) error {
 	return nil
 }
 
-// Transform calculates word count and reading time for each eligible post.
-// The legacy lifecycle keeps its existing concurrent slice processing; the
-// post-local operation is separated so the DAG can schedule explicit item
-// tasks without duplicating reading-time semantics.
+// Transform calculates word count and reading time for each eligible post,
+// processing the selected posts concurrently.
 func (p *ReadingTimePlugin) Transform(m *lifecycle.Manager) error {
 	return m.ProcessPostsSliceConcurrently(p.PostsForTransform(m), p.TransformPost)
 }
 
 // PostsForTransform returns the posts reading_time would process for the
-// current manager state. Keeping selection here ensures the legacy hook and
-// scheduler-owned item tasks share skip/empty and Serve-incremental behavior.
+// current manager state, applying the skip/empty and Serve-incremental rules.
 func (p *ReadingTimePlugin) PostsForTransform(m *lifecycle.Manager) []*models.Post {
 	if m == nil {
 		return nil

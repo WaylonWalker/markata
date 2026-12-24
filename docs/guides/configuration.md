@@ -3343,6 +3343,20 @@ own autoplay attribute rather than the Markdown setting. See
 [Adaptive loading](../adaptive-loading/) for user modes and no-JS behavior, and
 [md_video](../plugins/#md_video) for the full plugin configuration.
 
+### 3D model navigation default
+
+```toml
+[markata-go.md_video]
+model_navigation = "auto"
+```
+
+`model_navigation` sets the starting mouse layout for 3D model viewers. Use
+`auto` (default), `slicer`, `trackpad`, `solidworks`, `fusion`, `onshape`,
+`blender`, `tinkercad`, or `three`. Other values stop the build with an error.
+A post's `model_navigation` frontmatter overrides it, and a reader's saved
+choice overrides both. See
+[Markdown features](../markdown/#viewer-navigation-and-scrolling).
+
 ### Local Kubernetes selector experiment
 
 Add `experimental_kubernetes_labs` to `markata-go.hooks` alongside `default`

@@ -48,7 +48,9 @@ helm template workspace-test "$chart" "${common[@]}" \
   --set builderAdmin.dag=true \
   >"$tmp_dir/dag.yaml"
 
-grep -q -- '--dag' "$tmp_dir/dag.yaml" || fail "builderAdmin.dag=true omitted --dag"
+# builderAdmin.dag is deprecated; it must keep rendering so existing values
+# files stay valid, and builder-admin treats --dag as a warning-only no-op.
+grep -q -- '--dag' "$tmp_dir/dag.yaml" || fail "deprecated builderAdmin.dag=true no longer passes --dag"
 
 helm template workspace-test "$chart" "${common[@]}" \
   --set builderAdmin.workspace.enabled=true \
@@ -106,6 +108,6 @@ if helm template workspace-test "$chart" "${common[@]}" \
   fail "hostPath workspace without a path rendered successfully"
 fi
 
-printf 'Builder Admin workspace and DAG Helm tests passed.\n'
+printf 'Builder Admin workspace Helm tests passed.\n'
 bash "$repo_root/helm-chart/tests/portable-defaults.sh"
 bash "$repo_root/helm-chart/tests/builder-admin-editor.sh"

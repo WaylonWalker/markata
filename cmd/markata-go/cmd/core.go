@@ -462,12 +462,9 @@ func runBuild(m *lifecycle.Manager) (result *BuildResult, err error) {
 // runBuildObserved reports lifecycle stage transitions to serve clients. The
 // ordinary build command passes no observer and keeps its existing behavior.
 func runBuildObserved(m *lifecycle.Manager, observe func(lifecycle.Stage, bool, error)) (result *BuildResult, err error) {
-	if dagBuildEnabled() {
-		return runDAGBuildObserved(m, observe)
-	}
-	if err := m.SetBuildExecutor(lifecycle.BuildExecutorLegacy); err != nil {
-		return nil, fmt.Errorf("select legacy build executor: %w", err)
-	}
+	// A retired MARKATA_GO_DAG opt-in reaches builds started by commands
+	// without a --dag flag, so warn here as well. The warning prints once.
+	warnRetiredDAGOptIn(currentCmd)
 
 	profile := buildstats.Start()
 	defer func() {

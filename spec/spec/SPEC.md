@@ -505,17 +505,22 @@ Flags:
   --future              Include future-dated posts
 ```
 
-For markata-go, `build --dag` opts into the experimental serial DAG executor.
-The normal lifecycle executor remains the default. `serve --dag` and
-`builder-admin --dag` select the same experimental executor for their builds.
-`MARKATA_GO_DAG=true` is an equivalent environment opt-in, but an explicitly
-supplied `--dag=false` MUST override it for that command and its child builds.
-Invalid environment boolean values MUST produce a clear command error.
+For markata-go, `build` always uses the normal lifecycle executor. The
+experimental serial DAG executor was retired in v0.17.0 (see
+[BUILD_DAG.md](./BUILD_DAG.md)). Its opt-ins remain accepted as deprecated
+no-ops until a future release removes them:
 
-`build --dry-run` continues to use the legacy partial lifecycle through Collect,
-regardless of the DAG opt-in. It MUST NOT announce that a DAG build executed.
-Executor metadata and human-readable labels MUST describe the engine that
-actually ran, not merely the presence of a flag.
+- `build --dag`, `serve --dag` and `builder-admin --dag` MUST still parse, with
+  any boolean value, and MUST stay listed in `--help` with a deprecation note.
+- A nonempty `MARKATA_GO_DAG`, with any value, valid boolean or not, MUST NOT
+  produce an error.
+- When a command uses either opt-in, markata-go MUST print exactly one
+  deprecation warning per process to stderr. The warning MUST say that the
+  DAG executor was retired in v0.17.0, that the normal executor is used, and
+  that the opt-in will be removed in a future release. Serve rebuilds MUST NOT
+  repeat it, and Builder Admin MUST NOT pass its `--dag` on to child builds.
+- The opt-ins MUST NOT fail a build or change its output. Benchmark JSON and
+  the diagnostics artifact MUST report the executor as `legacy`.
 
 ### `serve`
 

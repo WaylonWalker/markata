@@ -88,7 +88,7 @@ presented as stage wall time; concurrent calls overlap. The derived
 `write_throughput_bytes_per_sec` uses bytes divided by summed write durations.
 Directory creation, source hashing, file comparisons, removed outputs, and
 other plugins' publication work are not covered by these syscall counters.
-Both publishers MUST use the same schema under both executors. Counters MUST
+Both publishers MUST use the same schema. Counters MUST
 remain bounded, concurrent-safe, and build-local, with no paths, filenames,
 payloads, secrets, or per-file traces. Reset and Discover MUST clear aggregate
 state; snapshots and artifacts MUST own copies. Existing cache and output

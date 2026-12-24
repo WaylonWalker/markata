@@ -11,12 +11,12 @@ import (
 // changing the human build result or the benchmark writer call sites.
 func (output benchmarkJSONOutput) MarshalJSON() ([]byte, error) {
 	executor := output.Executor
-	if executor == "" {
-		executor = lifecycle.BuildExecutorLegacy
-	}
-	if !executor.Valid() {
+	if executor != "" && !executor.Valid() {
 		return nil, fmt.Errorf("unsupported benchmark executor %q", executor)
 	}
+	// The normal lifecycle is the only executor; the retired "dag" identity
+	// is accepted and reported as legacy.
+	executor = lifecycle.BuildExecutorLegacy
 	type benchmarkJSONAlias benchmarkJSONOutput
 	return json.Marshal(struct {
 		Executor lifecycle.BuildExecutor `json:"executor"`
