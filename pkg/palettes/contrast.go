@@ -225,33 +225,6 @@ func FormatContrastResult(r ContrastCheck) string {
 	)
 }
 
-// FormatContrastSummary formats a contrast summary as a human-readable string.
-func FormatContrastSummary(summary ContrastSummary) string {
-	result := fmt.Sprintf("Contrast Check: %s\n\n", summary.Palette)
-
-	if summary.AllPassed {
-		result += fmt.Sprintf("All %d checks passed!\n", summary.Passed)
-	} else {
-		result += fmt.Sprintf("Results: %d passed, %d failed", summary.Passed, summary.Failed)
-		if summary.Skipped > 0 {
-			result += fmt.Sprintf(", %d skipped (colors not found)", summary.Skipped)
-		}
-		result += "\n\nFailed checks:\n"
-		for i := range summary.FailedChecks {
-			fc := &summary.FailedChecks[i]
-			result += fmt.Sprintf("  %s on %s: %.1f:1 (required %.1f:1 for %s)\n",
-				fc.Foreground,
-				fc.Background,
-				fc.Ratio,
-				fc.Required,
-				fc.Level,
-			)
-		}
-	}
-
-	return result
-}
-
 // joinLevels joins WCAG level strings.
 func joinLevels(levels []string) string {
 	if len(levels) == 0 {

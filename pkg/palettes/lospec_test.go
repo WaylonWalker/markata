@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestValidateLospecURL(t *testing.T) {
@@ -352,9 +351,8 @@ func TestLospecClient_Cache(t *testing.T) {
 	tmpDir := t.TempDir()
 	cacheDir := filepath.Join(tmpDir, "cache")
 
-	client := NewLospecClient(
-		WithLospecCacheDir(cacheDir),
-	)
+	client := NewLospecClient()
+	client.cacheDir = cacheDir
 
 	// Test URL
 	testURL := "https://lospec.com/palette-list/test-palette.txt"
@@ -383,32 +381,6 @@ func TestLospecClient_Cache(t *testing.T) {
 
 	if len(cached.Colors) != 3 {
 		t.Errorf("Cached palette has %d colors, want 3", len(cached.Colors))
-	}
-}
-
-func TestLospecClient_Options(t *testing.T) {
-	// Test WithLospecTimeout
-	client := NewLospecClient(
-		WithLospecTimeout(60 * time.Second),
-	)
-	if client.httpClient.Timeout != 60*time.Second {
-		t.Errorf("Timeout = %v, want %v", client.httpClient.Timeout, 60*time.Second)
-	}
-
-	// Test WithLospecUserAgent
-	client = NewLospecClient(
-		WithLospecUserAgent("custom-agent/1.0"),
-	)
-	if client.userAgent != "custom-agent/1.0" {
-		t.Errorf("UserAgent = %q, want %q", client.userAgent, "custom-agent/1.0")
-	}
-
-	// Test WithLospecCacheDir
-	client = NewLospecClient(
-		WithLospecCacheDir("/custom/cache"),
-	)
-	if client.cacheDir != "/custom/cache" {
-		t.Errorf("CacheDir = %q, want %q", client.cacheDir, "/custom/cache")
 	}
 }
 

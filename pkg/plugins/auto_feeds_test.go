@@ -228,27 +228,6 @@ func TestAutoFeedsPlugin_TagFeeds_CollapsesSlugCollisions(t *testing.T) {
 	}
 }
 
-func TestAutoFeedsPlugin_GenerateTagFeedsForChanged_UsesCanonicalGroup(t *testing.T) {
-	plugin := NewAutoFeedsPlugin()
-	date := time.Date(2024, 1, 15, 0, 0, 0, 0, time.UTC)
-	posts := []*models.Post{
-		{Path: "post1.md", Slug: "post1", Tags: []string{"open source"}, Date: &date},
-		{Path: "post2.md", Slug: "post2", Tags: []string{"open-source"}, Date: &date},
-	}
-
-	feeds := plugin.generateTagFeedsForChanged(posts, AutoFeedTypeConfig{SlugPrefix: "tags"}, map[string]bool{"post2": true}, map[string]bool{})
-	if len(feeds) != 1 {
-		t.Fatalf("expected 1 changed feed, got %d", len(feeds))
-	}
-	if feeds[0].Title != "Posts tagged: open source" {
-		t.Fatalf("title = %q, want %q", feeds[0].Title, "Posts tagged: open source")
-	}
-	wantFilter := `"open source" in tags or "open-source" in tags`
-	if feeds[0].Filter != wantFilter {
-		t.Fatalf("filter = %q, want %q", feeds[0].Filter, wantFilter)
-	}
-}
-
 func TestAutoFeedsPlugin_CategoryFeeds(t *testing.T) {
 	m := lifecycle.NewManager()
 

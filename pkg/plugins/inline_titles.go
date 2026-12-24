@@ -2,7 +2,6 @@ package plugins
 
 import (
 	"fmt"
-	"html"
 	"regexp"
 	"strings"
 
@@ -150,17 +149,6 @@ func wrapHeadingMarkHighlights(value string) string {
 		}
 		return "<h" + parts[1] + parts[2] + ">" + wrapHeadingHighlights(parts[3]) + "</h" + parts[1] + ">"
 	})
-}
-
-// PopulateTitleFallback provides a safe representation for manually-created
-// posts when the normal lifecycle renderer is not installed.
-func PopulateTitleFallback(post *models.Post) {
-	if post == nil || post.Title == nil || post.TitleTextDerived {
-		return
-	}
-	post.TitleText = html.UnescapeString(*post.Title)
-	post.TitleHTML = html.EscapeString(post.TitleText)
-	post.TitleTextDerived = true
 }
 
 var (
