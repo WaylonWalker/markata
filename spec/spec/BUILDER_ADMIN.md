@@ -680,7 +680,7 @@ Publication MAY retain a private SHA-256 manifest beside the workspace. The
 manifest MUST bind its checksum, workspace path, and baseline release. On Linux,
 a cached source digest requires unchanged device, inode, size, mode, modification
 time, and change time. Both timestamps MUST precede the manifest commit by more
-than one second. A backwards clock MUST disable this shortcut. Other platforms
+than two seconds (the 2-second FAT/exFAT timestamp resolution). A backwards clock MUST disable this shortcut. Other platforms
 MUST read source content. Immutable baseline digests require matching device,
 inode, size, mode, and modification time; hard-link change times are excluded.
 Missing, corrupt, or mismatched records MUST fall back to content hashing.

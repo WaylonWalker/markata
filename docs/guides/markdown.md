@@ -374,10 +374,32 @@ Add `edges=0` to the model URL to hide feature edges, or `grid=1` to show a
 `--md-model-aspect` CSS custom properties; the viewer re-reads them when the
 theme or palette changes.
 
-STL (`.stl`) is the only enabled model format. Images of other model formats,
-such as `.3mf`, `.obj`, or `.step`, stay ordinary images until a bundled viewer
-adapter supports them. The viewer downloads its Three.js files from your own
-site only when a reader opens a model, so pages without models load no 3D code.
+STL (`.stl`) and 3MF (`.3mf`) are the enabled model formats. Images of other
+model formats, such as `.obj`, `.step`, or `.glb`, stay ordinary images until a
+bundled viewer adapter supports them. The viewer downloads its Three.js files
+from your own site only when a reader opens a model, so pages without models
+load no 3D code, and only pages with a 3MF model load the 3MF reader.
+
+#### 3MF models and slicer projects
+
+3MF files use the same syntax and the same viewer:
+
+```markdown
+![Bracket](/assets/models/bracket.3mf)
+![Project](https://dropper.waylonwalker.com/file/project.3mf)
+```
+
+- **Colours:** parts with 3MF base materials, colour groups, or per-triangle
+  colours show those colours. Uncoloured parts use `--md-model-color`.
+- **Assemblies:** every object and build item appears with its own transform.
+  Bambu Studio and OrcaSlicer projects (which keep objects in
+  `3D/Objects/*.model`) work as saved.
+- **Poster:** for a 3MF in your `assets_dir`, the build uses the file's
+  embedded thumbnail (`Metadata/thumbnail.png`, or Bambu's
+  `Metadata/plate_1.png`) as the poster and publishes it under
+  `/assets/model-posters/`. Without a thumbnail the alt text shows instead.
+- **Sliced files:** a sliced print job (`.gcode.3mf`, or a 3MF that contains
+  plate G-code) is not a model. It stays an ordinary image or link.
 
 ### Unordered Lists
 

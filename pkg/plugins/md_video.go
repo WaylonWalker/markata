@@ -15,8 +15,8 @@ import (
 	"github.com/WaylonWalker/markata/pkg/templates"
 )
 
-// MDVideoPlugin converts video images to HTML video elements and trusted Dropper
-// STL images to click-to-load browser viewers.
+// MDVideoPlugin converts video images to HTML video elements and images of
+// enabled 3D model formats (STL, 3MF) to click-to-load browser viewers.
 // It runs at the render stage (late priority, after markdown conversion).
 //
 // Example input (markdown):
@@ -33,6 +33,11 @@ const mdVideoPreloadNone = "none"
 
 type MDVideoPlugin struct {
 	config models.MDVideoConfig
+
+	// modelAssetsDir is the published asset root used to read local 3MF
+	// thumbnails. Empty disables build-time model posters.
+	modelAssetsDir string
+	modelPosters   threeMFPosterSet
 }
 
 // NewMDVideoPlugin creates a new MDVideoPlugin with default settings.
@@ -50,16 +55,23 @@ func (p *MDVideoPlugin) Name() string {
 // Priority returns the plugin's priority for a given stage.
 // This plugin runs after render_markdown (which has default priority 0).
 func (p *MDVideoPlugin) Priority(stage lifecycle.Stage) int {
-	if stage == lifecycle.StageRender {
+	switch stage {
+	case lifecycle.StageRender:
 		return lifecycle.PriorityLate // Run after render_markdown
+	case lifecycle.StageWrite:
+		// Publish model posters before image optimization reads output images.
+		return lifecycle.PriorityEarly
+	default:
+		return lifecycle.PriorityDefault
 	}
-	return lifecycle.PriorityDefault
 }
 
 // Configure reads configuration options for the plugin from config.Extra.
 // Configuration is expected under the "md_video" key.
 func (p *MDVideoPlugin) Configure(m *lifecycle.Manager) error {
 	config := m.Config()
+	p.modelAssetsDir = (&StaticAssetsPlugin{}).projectStaticDir(config)
+	p.modelPosters.reset()
 	if config.Extra == nil {
 		return nil
 	}
@@ -173,15 +185,39 @@ const (
 	dropperSTLPosterHeight = 576
 )
 
+// Registered model adapter names. They match the browser registry in
+// md-3d-model.js.
+const (
+	modelFormatSTL     = "stl"
+	modelFormat3MF     = "3mf"
+	modelSourceDirect  = "direct"
+	modelSourceDropper = "dropper"
+)
+
 // modelPreviewFormat identifies enabled browser preview adapters. Keep this list
-// limited to formats that have a bundled, tested viewer implementation.
+// limited to formats that have a bundled, tested viewer implementation. A
+// sliced .gcode.3mf print job is not a mesh and stays an ordinary image.
 func modelPreviewFormat(filename string) string {
 	switch strings.ToLower(filepath.Ext(filename)) {
 	case ".stl":
-		return "stl"
+		return modelFormatSTL
+	case ".3mf":
+		if isSliced3MFName(filename) {
+			return ""
+		}
+		return modelFormat3MF
 	default:
 		return ""
 	}
+}
+
+// modelURLFormat returns the enabled adapter for a model URL's path.
+func modelURLFormat(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return modelPreviewFormat(u.Path)
 }
 
 var dropperSTLTransformQueryKeys = strings.Fields("w h width height format fit crop crop_x crop_y crop_w crop_h x y cw ch quality q at so eo du start end duration time t")
@@ -198,8 +234,11 @@ func (p *MDVideoPlugin) processPost(post *models.Post) error {
 		return nil
 	}
 
-	// Replace Dropper-hosted STL images before checking for video extensions.
-	post.ArticleHTML = replaceModelImages(post.ArticleHTML, modelWidgetOptions{navigation: p.modelNavigation(post)})
+	// Replace model images before checking for video extensions.
+	post.ArticleHTML = replaceModelImages(post.ArticleHTML, modelWidgetOptions{
+		navigation: p.modelNavigation(post),
+		localModel: p.localModelResolver(post),
+	})
 	p.replaceVideoImages(post)
 	return nil
 }
@@ -302,6 +341,17 @@ type modelWidgetOptions struct {
 	navigation     string
 	trustedDomains []string
 	customTrust    bool
+	// localModel inspects a direct model URL at build time. It returns a
+	// poster URL (or "") and whether the model must stay an ordinary image.
+	localModel func(modelURL, format string) (posterURL string, skip bool)
+}
+
+// modelPreview describes one model widget.
+type modelPreview struct {
+	format    string
+	modelURL  string
+	posterURL string
+	source    string
 }
 
 // replaceDropperSTLImages turns trusted Dropper STL images into lightweight
@@ -323,25 +373,33 @@ func replaceModelImages(articleHTML string, options modelWidgetOptions) string {
 	if options.navigation == "" {
 		options.navigation = models.ModelNavigationAuto
 	}
-	previewURLs := dropperSTLPreviewURLs
+	dropperPreview := dropperSTLPreviewURLs
 	if options.customTrust {
 		domains := options.trustedDomains
-		previewURLs = func(raw string) (string, string, bool) {
+		dropperPreview = func(raw string) (string, string, bool) {
 			return dropperSTLPreviewURLsWithTrust(raw, func(candidate string) bool {
 				return templates.IsTrustedMediaURLForDomains(candidate, domains)
 			})
 		}
 	}
 	// Keep Dropper-specific poster derivation separate from generic model URLs.
-	dropperPreview := previewURLs
-	previewURLs = func(raw string) (string, string, bool) {
+	previewURLs := func(raw string) (modelPreview, bool) {
 		if poster, model, ok := dropperPreview(raw); ok {
-			return poster, model, true
+			return modelPreview{format: modelURLFormat(model), modelURL: model, posterURL: poster, source: modelSourceDropper}, true
 		}
-		if model, ok := directModelURL(raw); ok {
-			return "", model, true
+		model, ok := directModelURL(raw)
+		if !ok {
+			return modelPreview{}, false
 		}
-		return "", "", false
+		preview := modelPreview{format: modelURLFormat(model), modelURL: model, source: modelSourceDirect}
+		if options.localModel != nil {
+			poster, skip := options.localModel(model, preview.format)
+			if skip {
+				return modelPreview{}, false
+			}
+			preview.posterURL = poster
+		}
+		return preview, true
 	}
 	articleHTML = linkedSTLImageRegex.ReplaceAllStringFunc(articleHTML, func(match string) string {
 		parts := linkedSTLImageRegex.FindStringSubmatch(match)
@@ -353,7 +411,7 @@ func replaceModelImages(articleHTML string, options modelWidgetOptions) string {
 		if len(srcMatch) < 2 {
 			return match
 		}
-		posterURL, modelURL, ok := previewURLs(html.UnescapeString(srcMatch[1]))
+		preview, ok := previewURLs(html.UnescapeString(srcMatch[1]))
 		if !ok {
 			return match
 		}
@@ -362,15 +420,18 @@ func replaceModelImages(articleHTML string, options modelWidgetOptions) string {
 			alt = html.UnescapeString(altMatch[1])
 		}
 		poster := html.EscapeString(alt)
-		if posterURL != "" {
-			poster = dropperSTLPosterImage(posterURL, alt)
+		if preview.posterURL != "" {
+			poster = dropperSTLPosterImage(preview.posterURL, alt)
 		} else if poster == "" {
 			poster = "3D model"
 		}
 		if strings.Contains(parts[1], `glightbox-link`) {
-			return dropperSTLModelHTML(modelURL, posterURL, alt, options.navigation)
+			return modelWidgetHTML(preview, alt, options.navigation, false)
 		}
-		return `<span class="md-3d-model-linked"><a` + parts[1] + `>` + poster + `</a>` + dropperSTLModelHTML(modelURL, "", alt, options.navigation, posterURL != "") + `</span>`
+		// The authored link keeps the poster; the widget below it has none.
+		linked := preview
+		linked.posterURL = ""
+		return `<span class="md-3d-model-linked"><a` + parts[1] + `>` + poster + `</a>` + modelWidgetHTML(linked, alt, options.navigation, true) + `</span>`
 	})
 
 	return imgTagRegex.ReplaceAllStringFunc(articleHTML, func(match string) string {
@@ -379,7 +440,7 @@ func replaceModelImages(articleHTML string, options modelWidgetOptions) string {
 			return match
 		}
 		source := html.UnescapeString(srcMatch[1])
-		posterURL, modelURL, ok := previewURLs(source)
+		preview, ok := previewURLs(source)
 		if !ok {
 			return match
 		}
@@ -388,7 +449,7 @@ func replaceModelImages(articleHTML string, options modelWidgetOptions) string {
 		if altMatch := altAttrRegex.FindStringSubmatch(match); len(altMatch) >= 2 {
 			alt = html.UnescapeString(altMatch[1])
 		}
-		return dropperSTLModelHTML(modelURL, posterURL, alt, options.navigation)
+		return modelWidgetHTML(preview, alt, options.navigation, false)
 	})
 }
 
@@ -442,39 +503,52 @@ const modelNavigationOptions = `<option value="auto">Auto (detect)</option>` +
 
 const modelBadgeIcon = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg>`
 
-func dropperSTLModelHTML(modelURL, posterURL, alt, navigation string, linkedDropper ...bool) string {
+// modelWidgetHTML renders the click-to-load viewer for one model. A linked
+// widget omits its own fallback and download links because the authored link
+// remains the only link.
+func modelWidgetHTML(preview modelPreview, alt, navigation string, linked bool) string {
 	accessibleLabel := "Load interactive 3D view"
 	if alt != "" {
 		accessibleLabel += " of " + alt
 	}
 	poster := ""
-	if posterURL != "" {
-		poster = dropperSTLPosterImage(posterURL, alt)
+	if preview.posterURL != "" {
+		poster = dropperSTLPosterImage(preview.posterURL, alt)
 	}
-	modelSource := "direct"
-	if posterURL != "" || (len(linkedDropper) > 0 && linkedDropper[0]) {
-		modelSource = "dropper"
+	format := preview.format
+	if format == "" {
+		format = modelFormatSTL
+	}
+	modelSource := modelSourceDirect
+	if preview.source == modelSourceDropper {
+		modelSource = modelSourceDropper
+	}
+	label := strings.ToUpper(format)
+	// The legacy STL marker stays for older templates and standalone consumers.
+	legacyMarker := ""
+	if format == modelFormatSTL {
+		legacyMarker = ` data-markata-stl-model`
 	}
 	if layout, ok := models.NormalizeModelNavigation(navigation); ok {
 		navigation = layout
 	} else {
 		navigation = models.ModelNavigationAuto
 	}
-	escapedURL := html.EscapeString(modelURL)
+	escapedURL := html.EscapeString(preview.modelURL)
 	// Readers without JavaScript get the file. A linked image keeps its
 	// authored destination as the only link instead.
 	fallback, download := "", ""
-	if len(linkedDropper) == 0 {
+	if !linked {
 		fallback = `<noscript><a href="` + escapedURL + `">Open original 3D model</a></noscript>`
-		download = `<a class="md-3d-model-download" href="` + escapedURL + `" download>Download STL</a>`
+		download = `<a class="md-3d-model-download" href="` + escapedURL + `" download>Download ` + label + `</a>`
 	}
 	modelLabel := "Interactive 3D model"
 	if alt != "" {
 		modelLabel += " of " + alt
 	}
-	return `<div class="md-3d-model" data-markata-stl-model data-markata-model data-model-format="stl" data-model-source="` + modelSource + `" data-model-url="` + escapedURL + `" data-model-navigation="` + navigation + `">` +
+	return `<div class="md-3d-model"` + legacyMarker + ` data-markata-model data-model-format="` + format + `" data-model-source="` + modelSource + `" data-model-url="` + escapedURL + `" data-model-navigation="` + navigation + `">` +
 		`<button class="md-3d-model-trigger" type="button" aria-expanded="false" aria-label="` + html.EscapeString(accessibleLabel) + `">` + poster +
-		`<span class="md-3d-model-badge" aria-hidden="true">` + modelBadgeIcon + `<span>3D &middot; STL</span><span data-markata-model-size></span></span>` +
+		`<span class="md-3d-model-badge" aria-hidden="true">` + modelBadgeIcon + `<span>3D &middot; ` + label + `</span><span data-markata-model-size></span></span>` +
 		`<span class="md-3d-model-trigger-label">Load interactive 3D view</span></button>` +
 		fallback +
 		`<div class="md-3d-model-viewer" hidden><div class="md-3d-model-stage"><div class="md-3d-model-canvas" role="group" tabindex="0" aria-label="` + html.EscapeString(modelLabel+". Use the selected mouse layout to orbit, pan, and zoom. Click a view cube face or corner to snap. Use arrow keys to rotate, Shift plus arrow keys to pan, F to fit, plus and minus to zoom, 0 through 6 to snap views, Escape to release the viewer, and question mark for help.") + `"></div>` + dropperSTLViewCubeHTML() + `<div class="md-3d-model-actions" role="group" aria-label="Viewport actions"><button class="md-3d-model-home" type="button" data-markata-camera-view="iso" aria-label="Home view" title="Home view"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10h-6v-7H9v7H3z"/></svg><span>Home</span></button><button class="md-3d-model-fit" type="button" aria-label="Fit view" title="Fit view" disabled><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6M9 9h6v6H9z"/></svg><span>Fit</span></button><button class="md-3d-model-fullscreen" type="button" aria-label="Full screen" title="Full screen" aria-pressed="false"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5"/></svg><span>Full screen</span></button><button class="md-3d-model-close" type="button" aria-label="Close 3D view" title="Close 3D view"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg><span>Close</span></button></div></div>` +
@@ -504,7 +578,7 @@ func directModelURL(raw string) (string, bool) {
 }
 
 // dropperSTLPreviewURLs returns the Dropper poster and source URLs for an
-// absolute, trusted Dropper /file/*.stl URL.
+// absolute, trusted Dropper /file/ URL of an enabled model format.
 func dropperSTLPreviewURLs(raw string) (posterURL, modelURL string, ok bool) {
 	return dropperSTLPreviewURLsWithTrust(raw, templates.IsTrustedMediaURL)
 }
@@ -520,7 +594,7 @@ func dropperSTLPreviewURLsWithTrust(raw string, isTrustedMediaURL func(string) b
 		return "", "", false
 	}
 	filename := strings.TrimPrefix(path[fileRoute+len("/file/"):], "/")
-	if filename == "" || modelPreviewFormat(filename) != "stl" {
+	if filename == "" || modelPreviewFormat(filename) == "" {
 		return "", "", false
 	}
 
@@ -703,5 +777,6 @@ var (
 	_ lifecycle.Plugin          = (*MDVideoPlugin)(nil)
 	_ lifecycle.ConfigurePlugin = (*MDVideoPlugin)(nil)
 	_ lifecycle.RenderPlugin    = (*MDVideoPlugin)(nil)
+	_ lifecycle.WritePlugin     = (*MDVideoPlugin)(nil)
 	_ lifecycle.PriorityPlugin  = (*MDVideoPlugin)(nil)
 )
