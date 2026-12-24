@@ -68,8 +68,13 @@ func (p *CSSPurgePlugin) Cleanup(m *lifecycle.Manager) error {
 	}
 
 	// Step 1: Find and scan HTML files
+	// One walk of the output tree finds both the HTML and the CSS files.
 	cacheDir := filepath.Join(config.ContentDir, ".markata-cache", "css-purge")
-	used, _, err := scanHTMLFilesForSelectors(outputDir, cacheDir, m.Concurrency(), verbose)
+	htmlFiles, cssFiles, err := findHTMLAndCSSFiles(outputDir)
+	if err != nil {
+		return fmt.Errorf("failed to find HTML and CSS files: %w", err)
+	}
+	used, _, err := scanHTMLFileListForSelectorsWithStats(htmlFiles, outputDir, cacheDir, m.Concurrency(), verbose)
 	if err != nil {
 		return err
 	}
@@ -77,11 +82,7 @@ func (p *CSSPurgePlugin) Cleanup(m *lifecycle.Manager) error {
 		return nil // No HTML files found
 	}
 
-	// Step 2: Find CSS files
-	cssFiles, err := findCSSFiles(outputDir)
-	if err != nil {
-		return fmt.Errorf("failed to find CSS files: %w", err)
-	}
+	// Step 2: CSS files were found by the same walk.
 
 	if len(cssFiles) == 0 {
 		if verbose {
@@ -124,6 +125,8 @@ type htmlSelectorScanStats struct {
 	BytesHashed int64
 	CacheHit    bool
 	CacheMode   string
+	// FileCacheWritten reports that the per-file selector cache was rewritten.
+	FileCacheWritten bool
 }
 
 const (
@@ -140,7 +143,12 @@ func scanHTMLFilesForSelectorsWithStats(outputDir, cacheDir string, concurrency 
 	if err != nil {
 		return nil, htmlSelectorScanStats{}, fmt.Errorf("failed to find HTML files: %w", err)
 	}
+	return scanHTMLFileListForSelectorsWithStats(htmlFiles, outputDir, cacheDir, concurrency, verbose)
+}
 
+// scanHTMLFileListForSelectorsWithStats scans htmlFiles, the HTML files found
+// under outputDir, for used selectors.
+func scanHTMLFileListForSelectorsWithStats(htmlFiles []string, outputDir, cacheDir string, concurrency int, verbose bool) (*csspurge.UsedSelectors, htmlSelectorScanStats, error) {
 	if len(htmlFiles) == 0 {
 		if verbose {
 			cssPurgeLog.Printf("No HTML files found, skipping")
@@ -180,6 +188,21 @@ func scanHTMLFilesForSelectorsWithStats(outputDir, cacheDir string, concurrency 
 		}
 	}
 
+	return scanHTMLFilesByContent(htmlFiles, outputDir, cachePath, fileCachePath, concurrency, verbose, cached, cacheValid, fileCache, fileCacheValid)
+}
+
+// scanHTMLFilesByContent hashes every HTML file and reuses cached selectors for
+// files whose content hash is unchanged.
+func scanHTMLFilesByContent(
+	htmlFiles []string,
+	outputDir, cachePath, fileCachePath string,
+	concurrency int,
+	verbose bool,
+	cached cssPurgeHTMLCache,
+	cacheValid bool,
+	fileCache cssPurgeHTMLFileCache,
+	fileCacheValid bool,
+) (*csspurge.UsedSelectors, htmlSelectorScanStats, error) {
 	fingerprint := fingerprintHTMLFiles(htmlFiles, outputDir, concurrency)
 	stats := htmlSelectorScanStats{Files: len(htmlFiles), BytesHashed: fingerprint.scannedBytes}
 	if !fingerprint.ok {
@@ -210,7 +233,7 @@ func scanHTMLFilesForSelectorsWithStats(outputDir, cacheDir string, concurrency 
 		if fileCacheValid {
 			if previous, ok := fileCache.Files[relative]; ok && previous.ContentHash == contentHash {
 				fileSelectors[relative] = previous
-				used.Merge(previous.Selectors.toUsedSelectors())
+				previous.Selectors.mergeInto(used)
 				stats.FilesReused++
 				continue
 			}
@@ -319,12 +342,18 @@ func scanHTMLFilesByIdentity(
 	if contentFingerprint == "" {
 		return nil, stats, false, nil
 	}
-	fileCache = cssPurgeHTMLFileCache{
-		Schema:      cssPurgeHTMLFileCacheSchema,
-		Fingerprint: contentFingerprint,
-		Files:       fileSelectors,
+	// Every entry was reused from the per-file cache when nothing was parsed
+	// and the content fingerprint (paths and content hashes) is unchanged, so
+	// the file on disk already holds these exact entries.
+	if len(toParse) > 0 || contentFingerprint != fileCache.Fingerprint || len(fileSelectors) != len(fileCache.Files) {
+		fileCache = cssPurgeHTMLFileCache{
+			Schema:      cssPurgeHTMLFileCacheSchema,
+			Fingerprint: contentFingerprint,
+			Files:       fileSelectors,
+		}
+		saveCSSPurgeHTMLFileCache(fileCachePath, fileCache)
+		stats.FileCacheWritten = true
 	}
-	saveCSSPurgeHTMLFileCache(fileCachePath, fileCache)
 
 	var htmlBytes int64
 	for _, identity := range currentIdentities {
@@ -342,7 +371,7 @@ func scanHTMLFilesByIdentity(
 
 	stats.CacheHit = contentFingerprint == cached.Fingerprint
 	stats.CacheMode = htmlSelectorCacheModeIdentityPartial
-	cssPurgeLog.Printf("HTML selector scan: files=%d bytes_hashed=%d parsed=%d reused=%d cache_hit=%t mode=%s", stats.Files, stats.BytesHashed, stats.FilesParsed, stats.FilesReused, stats.CacheHit, stats.CacheMode)
+	cssPurgeLog.Printf("HTML selector scan: files=%d bytes_hashed=%d parsed=%d reused=%d cache_hit=%t mode=%s file_cache_written=%t", stats.Files, stats.BytesHashed, stats.FilesParsed, stats.FilesReused, stats.CacheHit, stats.CacheMode, stats.FileCacheWritten)
 	return used, stats, true, nil
 }
 
@@ -367,7 +396,7 @@ func reuseCSSPurgeSelectorsByIdentity(
 		previousSelectors, hasPreviousSelectors := fileCache.Files[relative]
 		if hasPreviousIdentity && hasPreviousSelectors && identity == previousIdentity && identity.StableBefore(cached.Observed) {
 			fileSelectors[relative] = previousSelectors
-			used.Merge(previousSelectors.Selectors.toUsedSelectors())
+			previousSelectors.Selectors.mergeInto(used)
 			reused++
 			continue
 		}
@@ -403,7 +432,7 @@ func fingerprintChangedCSSPurgeFiles(
 		contentHash := fingerprint.fileHashes[relative]
 		if previous, ok := fileCache.Files[relative]; ok && previous.ContentHash == contentHash {
 			fileSelectors[relative] = previous
-			used.Merge(previous.Selectors.toUsedSelectors())
+			previous.Selectors.mergeInto(used)
 			reused++
 			continue
 		}
@@ -509,8 +538,8 @@ func sortedCSSPurgeSelectorNames(values map[string]bool) []string {
 	return names
 }
 
-func (cached cssPurgeCachedSelectors) toUsedSelectors() *csspurge.UsedSelectors {
-	used := csspurge.NewUsedSelectors()
+// mergeInto adds the cached selectors to used without building a temporary set.
+func (cached cssPurgeCachedSelectors) mergeInto(used *csspurge.UsedSelectors) {
 	for _, name := range cached.Classes {
 		used.Classes[name] = true
 	}
@@ -523,7 +552,6 @@ func (cached cssPurgeCachedSelectors) toUsedSelectors() *csspurge.UsedSelectors 
 	for _, name := range cached.Attributes {
 		used.Attributes[name] = true
 	}
-	return used
 }
 
 type cssPurgeHTMLCache struct {
@@ -1157,19 +1185,26 @@ func findHTMLFiles(dir string) ([]string, error) {
 	return files, err
 }
 
-// findCSSFiles recursively finds all CSS files in a directory.
-func findCSSFiles(dir string) ([]string, error) {
-	var files []string
-	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+// findHTMLAndCSSFiles finds the HTML and CSS files under dir in one walk. It
+// returns the same lists as findHTMLFiles and findCSSFiles.
+func findHTMLAndCSSFiles(dir string) (htmlFiles, cssFiles []string, err error) {
+	err = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if !d.IsDir() && strings.HasSuffix(strings.ToLower(path), ".css") {
-			files = append(files, path)
+		if d.IsDir() {
+			return nil
+		}
+		lower := strings.ToLower(path)
+		switch {
+		case strings.HasSuffix(lower, ".html"):
+			htmlFiles = append(htmlFiles, path)
+		case strings.HasSuffix(lower, ".css"):
+			cssFiles = append(cssFiles, path)
 		}
 		return nil
 	})
-	return files, err
+	return htmlFiles, cssFiles, err
 }
 
 // scanHTMLFilesConcurrently scans HTML files using a worker pool.
