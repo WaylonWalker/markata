@@ -30,6 +30,9 @@ const (
 
 // standaloneSiteOnlyFeatures lists Markdown features that need a site build.
 // Standalone output renders their syntax as plain text or links instead.
+// standaloneStyleElement is the <style> tag name, skipped by text transforms.
+const standaloneStyleElement = "style"
+
 var standaloneSiteOnlyFeatures = strings.Fields(
 	"glossary hashtags hover_cards image_zoom internal_embeds jinja_md link_avatars mentions toc wikilinks")
 
@@ -54,7 +57,7 @@ var (
 
 // standaloneTextSkipTags hold text that site-only fallbacks must not rewrite.
 var standaloneTextSkipTags = map[string]bool{
-	"a": true, "code": true, "pre": true, standaloneScriptKind: true, "style": true, "textarea": true, "svg": true,
+	"a": true, "code": true, "pre": true, standaloneScriptKind: true, standaloneStyleElement: true, "textarea": true, "svg": true,
 }
 
 // standaloneEnabled mirrors a site plugin's default-on enabled setting.

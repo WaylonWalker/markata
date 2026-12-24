@@ -23,7 +23,7 @@ parity = render(
     'https://youtu.be/dQw4w9WgXcQ',
     inline_assets=True,
 )
-assert '<div class="admonition warning">' in parity.html
+assert 'class="admonition warning"' in parity.html and parity.features['github_alerts']
 assert parity.features['csv'] and parity.features['video'] and parity.features['qr']
 assert parity.features['youtube'] and parity.features['site_only_fallbacks']
 assert '[[' not in parity.html and '[!WARNING]' not in parity.html and '<iframe' not in parity.html
