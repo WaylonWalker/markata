@@ -270,7 +270,7 @@ func TestSanitizeNativeMermaidSVG_KeepsDiagramMarkup(t *testing.T) {
 		`<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#333"/></marker>`,
 		`<g stroke-width="4" stroke-dasharray="5 5"><rect x="1" y="2" width="30" height="20" rx="6" fill="var(--color-surface, #313244)" stroke="#f66"/></g>`,
 		`marker-end="url(#arrow)"`,
-		`<a href="https://example.com/docs" target="_blank">`,
+		`<a href="https://example.com/docs" target="_blank" rel="noopener noreferrer">`,
 		`transform="rotate(-45 5 15)">a &lt; b <tspan x="5" y="30">&amp; c</tspan></text></a>`,
 	} {
 		if !strings.Contains(got, want) {

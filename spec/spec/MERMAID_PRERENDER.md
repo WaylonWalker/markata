@@ -198,6 +198,9 @@ SVG through a `style` or `classDef` value, for example
 output check did not see the `<img>` because XML reads `<!-->...-->` as one
 comment, but HTML ends the comment at `<!-->`.
 
+- Links that keep `target="_blank"` MUST also carry `rel="noopener noreferrer"`.
+- The `cli` and `chromium` modes are opt-in and do not pass through this sanitizer. They render with Mermaid.js at `securityLevel: "strict"`, which applies Mermaid's own sanitizing. Treat them as trusted-author modes: a multi-user renderer SHOULD keep the default `go` mode or use `client` mode.
+
 ### Chromium Mode (chromedp)
 
 **Rendering:** Build-time via Chrome DevTools Protocol  

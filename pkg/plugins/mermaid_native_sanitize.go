@@ -171,6 +171,7 @@ func (w *nativeSVGWriter) end() error {
 // It keeps only the first of duplicate attributes, as browsers do.
 func writeNativeSVGAttributes(out *strings.Builder, element string, root bool, attrs []xml.Attr) {
 	seen := make(map[string]bool, len(attrs))
+	keptTarget := false
 	for _, a := range attrs {
 		if a.Name.Space != "" {
 			continue // xmlns:*, xlink:* and any other namespaced attribute
@@ -183,11 +184,16 @@ func writeNativeSVGAttributes(out *strings.Builder, element string, root bool, a
 		if !safeNativeSVGAttribute(element, root, key, a.Value) {
 			continue
 		}
+		keptTarget = keptTarget || key == "target"
 		out.WriteByte(' ')
 		out.WriteString(key)
 		out.WriteString(`="`)
 		out.WriteString(html.EscapeString(a.Value))
 		out.WriteByte('"')
+	}
+	// A new-window link must not hand the opener to the linked page.
+	if element == "a" && keptTarget {
+		out.WriteString(` rel="noopener noreferrer"`)
 	}
 }
 
