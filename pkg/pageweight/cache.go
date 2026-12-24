@@ -13,7 +13,10 @@ import (
 )
 
 // cacheSchema versions the cache file and the analysis that produced it.
-// Change it whenever Analyze changes what it measures.
+// Change it whenever Analyze changes what it measures, or when a cached type
+// (Page, Finding, pageCacheEntry, pageCacheFile, fileidentity.Identity)
+// changes; TestCacheSchemaPinsCachedLayout fails until the new layout is
+// recorded for the new schema.
 const cacheSchema = 1
 
 // CacheFileName is the name of the per-page cache in ScanOptions.CacheDir.

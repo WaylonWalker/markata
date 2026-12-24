@@ -320,17 +320,27 @@ func (p *TailwindPlugin) runTailwindBuild(config *lifecycle.Config, contentPaths
 	if cliPath == "" {
 		return nil
 	}
-	// The CLI writes to a temporary file beside the output. The output is
-	// replaced only when its bytes change, so an identical rebuild keeps the
-	// file, its timestamps, and every content fingerprint of it.
-	stagedOutput, err := os.CreateTemp(filepath.Dir(outputPath), ".markata-tailwind-*.css")
-	if err != nil {
-		return fmt.Errorf("tailwind: creating staged output: %w", err)
+	if err := validateTailwindExtraArgs(p.config.ExtraArgs); err != nil {
+		return err
 	}
-	stagedPath := stagedOutput.Name()
-	_ = stagedOutput.Close()
-	defer os.Remove(stagedPath)
-	args := []string{"-i", inputPath, "-o", stagedPath}
+	// The CLI writes to a staged file in the build cache directory, never in
+	// the source assets directory, so an interrupted build cannot leave a
+	// stray file that is published or shows in version control. The output is
+	// replaced only when its bytes change, so an identical rebuild keeps the
+	// file, its timestamps, and every content fingerprint of it. A source map
+	// names the CSS file it belongs to, so with --map the CLI writes the
+	// output directly and the map points at the real file name.
+	cliOutput := outputPath
+	stagedPath := ""
+	if !tailwindArgsWriteSourceMap(p.config.ExtraArgs) {
+		stagedPath, err = createTailwindStagedOutput(tailwindStagingDir(config), filepath.Dir(outputPath))
+		if err != nil {
+			return err
+		}
+		defer os.Remove(stagedPath)
+		cliOutput = stagedPath
+	}
+	args := []string{"-i", inputPath, "-o", cliOutput}
 	if configPath != "" {
 		args = append(args, "--config", configPath)
 	}
@@ -372,6 +382,9 @@ func (p *TailwindPlugin) runTailwindBuild(config *lifecycle.Config, contentPaths
 	}
 	tailwindLog.Printf("Subprocess completed in %v", time.Since(start))
 
+	if stagedPath == "" {
+		return nil
+	}
 	replaced, err := replaceFileIfChanged(stagedPath, outputPath)
 	if err != nil {
 		return fmt.Errorf("tailwind: publishing built css: %w", err)
@@ -380,6 +393,87 @@ func (p *TailwindPlugin) runTailwindBuild(config *lifecycle.Config, contentPaths
 		tailwindLog.Printf("Built CSS unchanged; kept %s", outputPath)
 	}
 	return nil
+}
+
+const (
+	tailwindStagingDirName = "tailwind-staging"
+	tailwindStagedPattern  = "tailwind-*.css"
+	// tailwindLegacyStagedPattern matched files staged beside the output by
+	// an earlier version. They are never valid and are always removed.
+	tailwindLegacyStagedPattern = ".markata-tailwind-*.css"
+	// tailwindStaleStagedAge protects a concurrent build's staged file.
+	tailwindStaleStagedAge = time.Hour
+)
+
+// tailwindStagingDir returns the directory for staged CLI output: the
+// configured cache_dir, or .markata/ in the content directory.
+func tailwindStagingDir(config *lifecycle.Config) string {
+	cacheDir := filepath.Join(config.ContentDir, buildcache.DefaultCacheDir)
+	if config.Extra != nil {
+		if dir, ok := config.Extra["cache_dir"].(string); ok && dir != "" {
+			cacheDir = dir
+		}
+	}
+	return filepath.Join(cacheDir, tailwindStagingDirName)
+}
+
+// createTailwindStagedOutput removes stale staged files and creates a new
+// empty staged output file in stagingDir.
+func createTailwindStagedOutput(stagingDir, outputDir string) (string, error) {
+	if err := os.MkdirAll(stagingDir, 0o755); err != nil {
+		return "", fmt.Errorf("tailwind: creating staging directory: %w", err)
+	}
+	sweepTailwindStagedFiles(stagingDir, outputDir, time.Now())
+	staged, err := os.CreateTemp(stagingDir, tailwindStagedPattern)
+	if err != nil {
+		return "", fmt.Errorf("tailwind: creating staged output: %w", err)
+	}
+	path := staged.Name()
+	if err := staged.Close(); err != nil {
+		_ = os.Remove(path)
+		return "", fmt.Errorf("tailwind: creating staged output: %w", err)
+	}
+	return path, nil
+}
+
+// sweepTailwindStagedFiles removes staged files left by interrupted builds:
+// files in stagingDir older than tailwindStaleStagedAge, and every legacy
+// staged file beside the output.
+func sweepTailwindStagedFiles(stagingDir, outputDir string, now time.Time) {
+	if stale, err := filepath.Glob(filepath.Join(stagingDir, tailwindStagedPattern)); err == nil {
+		for _, path := range stale {
+			if info, err := os.Stat(path); err == nil && now.Sub(info.ModTime()) > tailwindStaleStagedAge {
+				_ = os.Remove(path)
+			}
+		}
+	}
+	if legacy, err := filepath.Glob(filepath.Join(outputDir, tailwindLegacyStagedPattern)); err == nil {
+		for _, path := range legacy {
+			_ = os.Remove(path)
+		}
+	}
+}
+
+// validateTailwindExtraArgs rejects extra arguments that set the CLI output,
+// which markata-go controls through tailwind.output.
+func validateTailwindExtraArgs(args []string) error {
+	for _, arg := range args {
+		if arg == "-o" || arg == "--output" || strings.HasPrefix(arg, "-o=") || strings.HasPrefix(arg, "--output=") {
+			return fmt.Errorf("tailwind: extra_args must not set the output (%q); use tailwind.output", arg)
+		}
+	}
+	return nil
+}
+
+// tailwindArgsWriteSourceMap reports whether the extra arguments ask the CLI
+// for a source map.
+func tailwindArgsWriteSourceMap(args []string) bool {
+	for _, arg := range args {
+		if arg == "--map" || strings.HasPrefix(arg, "--map=") {
+			return true
+		}
+	}
+	return false
 }
 
 // replaceFileIfChanged moves staged onto target unless target already holds
@@ -396,7 +490,12 @@ func replaceFileIfChanged(staged, target string) (bool, error) {
 		return false, err
 	}
 	if err := os.Rename(staged, target); err != nil {
-		return false, err
+		// The staging directory can be on another filesystem (a configured
+		// cache_dir). Fall back to writing the bytes in place.
+		//nolint:gosec // Generated CSS must be readable by the web server.
+		if writeErr := os.WriteFile(target, built, 0o644); writeErr != nil {
+			return false, fmt.Errorf("rename %s: %w; write: %w", staged, err, writeErr)
+		}
 	}
 	return true, nil
 }

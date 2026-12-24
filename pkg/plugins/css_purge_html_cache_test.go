@@ -85,7 +85,7 @@ func TestCSSPurgeHTMLCache_ParsesOnlyChangedFiles(t *testing.T) {
 	writeHTML(t, stablePage, stable)
 	if fileidentity.Available {
 		// Keep fixture identities outside the coarse-filesystem timestamp guard.
-		time.Sleep(1100 * time.Millisecond)
+		time.Sleep(fileidentity.StabilityMargin + 100*time.Millisecond)
 	}
 
 	first, firstStats, err := scanHTMLFilesForSelectorsWithStats(output, cache, 2, false)
@@ -107,7 +107,7 @@ func TestCSSPurgeHTMLCache_ParsesOnlyChangedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	if fileidentity.Available {
-		time.Sleep(1100 * time.Millisecond)
+		time.Sleep(fileidentity.StabilityMargin + 100*time.Millisecond)
 	}
 	second, secondStats, err := scanHTMLFilesForSelectorsWithStats(output, cache, 2, false)
 	wantPartialMode := htmlSelectorCacheModePartial
@@ -251,9 +251,9 @@ func TestCSSPurgeHTMLCache_StableIdentityHitAvoidsHTMLReads(t *testing.T) {
 	initial := `<div class="alpha" id="first"></div>`
 	writeHTML(t, page, initial)
 
-	// The identity cache rejects files written within its one-second timestamp
-	// safety window. Age the output before priming the cache to test the warm hit.
-	time.Sleep(1100 * time.Millisecond)
+	// The identity cache rejects files written within its timestamp safety
+	// window. Age the output before priming the cache to test the warm hit.
+	time.Sleep(fileidentity.StabilityMargin + 100*time.Millisecond)
 	first, firstStats, err := scanHTMLFilesForSelectorsWithStats(output, cache, 2, false)
 	if err != nil || firstStats.BytesHashed != int64(len(initial)) || firstStats.CacheMode != htmlSelectorCacheModeScan {
 		t.Fatalf("initial scan: stats=%+v err=%v", firstStats, err)
@@ -385,7 +385,7 @@ func TestCSSPurgeHTMLCache_IdentityPartialKeepsUnchangedFileCache(t *testing.T) 
 	stable := filepath.Join(output, "stable.html")
 	writeHTML(t, rewritten, `<div class="alpha"></div>`)
 	writeHTML(t, stable, `<div class="beta"></div>`)
-	time.Sleep(1100 * time.Millisecond)
+	time.Sleep(fileidentity.StabilityMargin + 100*time.Millisecond)
 	first, _, err := scanHTMLFilesForSelectorsWithStats(output, cache, 2, false)
 	if err != nil {
 		t.Fatal(err)
