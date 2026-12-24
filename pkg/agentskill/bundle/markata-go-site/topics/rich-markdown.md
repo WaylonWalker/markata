@@ -2,8 +2,9 @@
 
 Use this topic for the syntax of Markata's article primitives: icons, cards,
 feature rows, tabs, metrics, searchable tables, checklists, terminal
-transcripts, and source disclosures. Read `topics/visual-authoring.md` first
-for *which* primitives to compose and how to pace them, and
+transcripts, display math, and source disclosures. Read
+`topics/visual-authoring.md` first for *which* primitives to compose and how to
+pace them, and
 `topics/chart-authoring.md` for `chartjs` data charts. The skill is
 vendor-neutral: do not copy proprietary chat-chart syntax into a Markata
 Markdown page. These containers can be authored in any repository; only their
@@ -202,6 +203,10 @@ Wrap one GFM table in `::: md-table` to opt in to reader-side search and a colum
 ## Terminal and engineering reports
 
 Use `md-terminal` around separate command and output fences, with optional `data-label`, `data-exit-code` and `data-duration-ms`. Include metadata only from actual observed evidence; if unknown, omit it. Never fabricate successful exits or present a recorded transcript as live. Strip control sequences and secrets before publishing. Compose multiple steps with existing Markdown headings, roads or collapsible admonitions.
+
+## Display mathematics
+
+Use an explicit `math` fence containing supported LaTeX math syntax, including `cases`, `align`, `aligned`, `split`, `\boxed`, `\overline` and `\color{red}`. Native MathML is generated at render time. Do not use dollar delimiters yet. Unsupported or oversized input remains escaped source, and the build prints a `[math] warning` naming the post and reason; fix those warnings before publishing. No remote service or executable commands are needed.
 
 ## Reference docs
 

@@ -38,7 +38,7 @@ var (
 )
 
 // pluginFenceLanguages are fence languages consumed by other plugins
-// (csv_fence, chartjs, mermaid, contribution_graph) that match on goldmark's plain
+// (csv_fence, chartjs, mermaid, contribution_graph, math) that match on goldmark's plain
 // <pre><code class="language-x"> markup. Chroma has lexers for some of them
 // (csv), so they are routed around the highlighter entirely.
 var pluginFenceLanguages = map[string]bool{
@@ -51,6 +51,7 @@ var pluginFenceLanguages = map[string]bool{
 	"chartjs":            true,
 	"mermaid":            true,
 	"contribution-graph": true,
+	mathFenceLanguage:    true,
 }
 
 // KindPluginFence is the AST node kind for fences handed to other plugins.
@@ -88,6 +89,12 @@ func (r *pluginFenceRenderer) render(w util.BufWriter, source []byte, node ast.N
 	n, ok := node.(*pluginFence)
 	if !ok {
 		return ast.WalkStop, fmt.Errorf("unexpected node type %T for plugin fence", node)
+	}
+	if string(n.lang) == mathFenceLanguage {
+		if entering {
+			renderMathFence(w, source, n)
+		}
+		return ast.WalkContinue, nil
 	}
 	if !entering {
 		_, _ = w.WriteString("</code></pre>\n")

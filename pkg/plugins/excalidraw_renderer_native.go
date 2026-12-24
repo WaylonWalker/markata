@@ -51,7 +51,7 @@ func newExcalidrawRenderer(config models.ExcalidrawConfig, darkMode bool) (excal
 func newChromiumExcalidrawRenderer(config models.ExcalidrawConfig, darkMode bool) (excalidrawSVGRenderer, error) {
 	info := checkChromiumDependency(config.Chromium.BrowserPath)
 	if !info.IsInstalled {
-		message := "static Excalidraw rendering requires Chrome or Chromium; install a browser or set [markata-go.excalidraw.chromium].browser_path"
+		message := "static Excalidraw rendering requires Chrome or Chromium; install a browser, set [markata-go.excalidraw.chromium].browser_path, or in a container use " + browserBuilderImage
 		if config.Chromium.BrowserPath != "" {
 			return nil, fmt.Errorf("%s (configured path %q is not usable)", message, config.Chromium.BrowserPath)
 		}
