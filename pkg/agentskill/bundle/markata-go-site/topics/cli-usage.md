@@ -365,7 +365,9 @@ on all network interfaces during local preview, run
 
 Unknown commands, flags, and close config key typos report possible matches.
 Treat each suggestion as a hint and use the fully spelled command or key.
-Run the specific command's `--help` when no suggestion fits. A bare Markdown
+Run the specific command's `--help` when no suggestion fits, or
+`markata-go cli inventory` for every registered command, alias, and flag
+(hidden ones included) as JSON. It needs no site or config. A bare Markdown
 path such as `markata-go post.md` still runs a one-file build.
 
 

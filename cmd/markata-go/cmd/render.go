@@ -12,6 +12,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// renderCommandName is the standalone render command, which never depends on
+// the selected site directory.
+const renderCommandName = "render"
+
 func newRenderCommand() *cobra.Command {
 	var options plugins.StandaloneOptions
 	var jsonOutput bool
@@ -20,7 +24,7 @@ func newRenderCommand() *cobra.Command {
 	var capabilities bool
 	var stdio bool
 	cmd := &cobra.Command{
-		Use: "render", Short: "Render Markdown from stdin without a site build",
+		Use: renderCommandName, Short: "Render Markdown from stdin without a site build",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if stdio {
