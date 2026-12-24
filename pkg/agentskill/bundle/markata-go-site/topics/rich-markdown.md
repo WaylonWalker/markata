@@ -134,6 +134,13 @@ arrow keys to rotate. Scroll or press **+**/**−** to zoom; press **0** to
 reset to isometric. Use **Home** to restore the isometric view; the stage
 overlay provides **Fit**, **Full screen**, and **Close**. Choose a mouse layout
 below the viewer and expand **Help** to see its chords and the active chord.
+Readers default to Auto, which detects mouse, trackpad, or touch; set an
+author default with `model_navigation` frontmatter (`slicer`, `trackpad`,
+`solidworks`, `fusion`, `onshape`, `blender`, `tinkercad`, `three`, or `auto`)
+or `[markata-go.md_video] model_navigation`. The wheel scrolls the page until
+the reader engages the viewer. When the alt text is a file name (Dropper UUID),
+put a human name on the caption line directly below the image; the viewer uses
+it as the label.
 The site build and editor preview use the same rendering. Dropper must allow
 the page origin through CORS. For published local models use
 `![Part](/assets/models/part.stl)` with the file under the configured static

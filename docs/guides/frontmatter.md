@@ -914,6 +914,21 @@ You can use the `is_video` and `media_url` filters in your own templates:
 {% endwith %}
 ```
 
+### model_navigation (string)
+
+Sets the starting mouse layout for 3D model viewers in this post: `auto`,
+`slicer`, `trackpad`, `solidworks`, `fusion`, `onshape`, `blender`,
+`tinkercad`, or `three`. It overrides `[markata-go.md_video]
+model_navigation`. A reader's saved choice still wins. Unknown values are
+ignored.
+
+```yaml
+---
+title: Flip panel hanger
+model_navigation: slicer
+---
+```
+
 ---
 
 ## Common Patterns

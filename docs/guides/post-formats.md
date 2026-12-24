@@ -212,12 +212,15 @@ The browser downloads the STL only after the reader selects **Load interactive
 3D view**. Drag to tumble freely without pole locking, or use the arrow keys to
 rotate. The view cube snaps to six faces and eight isometric corners. Dragging
 the cursor down tilts the camera upward; dragging up tilts it downward,
-following CAD conventions. Choose SolidWorks, Fusion, Blender, Tinkercad, or
-Web / Three.js navigation below the viewer, then expand **Help** to see its
-mouse chords and the active chord. Use **Home** to restore the isometric view.
+following CAD conventions. Choose a navigation layout below the viewer (Auto,
+Slicer, Trackpad / Touch, SolidWorks, Fusion, Onshape, Blender, Tinkercad, or
+Web / Three.js), then expand **Help** to see its mouse chords and the active
+chord. Set an author default with `model_navigation` frontmatter. Use **Home** to restore the isometric view.
 The stage overlay provides **Fit**, **Full screen**, and **Close**; press **F**
-to frame the model. Scroll or press **+**/**−** to zoom; press **0** for
-isometric, **1** for front, **2** for top, or **3** for right. The viewer uses
+to frame the model. Scroll or press **+**/**−** to zoom; press **0**–**6** for
+standard views. The wheel scrolls the page until the reader clicks or focuses
+the viewer. See [Markdown features](/docs/guides/markdown/) for layouts,
+trackpads, and touch. The viewer uses
 orthographic projection by default. The `projection=perspective` and `rx`,
 `ry`, and `rz` query parameters set the initial camera view. Keep access query
 parameters on the file URL when the model requires them.

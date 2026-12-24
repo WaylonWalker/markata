@@ -1682,6 +1682,12 @@ type MDVideoConfig struct {
 
 	// Preload hints how much to preload: "none", "metadata", "auto" (default: "none")
 	Preload string `json:"preload" yaml:"preload" toml:"preload"`
+
+	// ModelNavigation is the default 3D viewer mouse layout: "auto" (default),
+	// "slicer", "trackpad", "solidworks", "fusion", "onshape", "blender",
+	// "tinkercad", or "three". A reader's saved choice and the post's
+	// model_navigation frontmatter take precedence.
+	ModelNavigation string `json:"model_navigation" yaml:"model_navigation" toml:"model_navigation"`
 }
 
 // NewMDVideoConfig creates a new MDVideoConfig with sensible defaults.
@@ -1698,7 +1704,27 @@ func NewMDVideoConfig() MDVideoConfig {
 		Muted:           true,
 		Playsinline:     true,
 		Preload:         "none",
+		ModelNavigation: ModelNavigationAuto,
 	}
+}
+
+// ModelNavigationAuto lets the 3D viewer choose bindings from the reader's input device.
+const ModelNavigationAuto = "auto"
+
+// ModelNavigationLayouts lists the accepted 3D viewer navigation layouts.
+var ModelNavigationLayouts = []string{
+	ModelNavigationAuto, "slicer", "trackpad", "solidworks", "fusion", "onshape", "blender", "tinkercad", "three",
+}
+
+// NormalizeModelNavigation returns the canonical layout name and whether it is valid.
+func NormalizeModelNavigation(value string) (string, bool) {
+	value = strings.ToLower(strings.TrimSpace(value))
+	for _, layout := range ModelNavigationLayouts {
+		if value == layout {
+			return layout, true
+		}
+	}
+	return "", false
 }
 
 // ChartJSConfig configures the chartjs plugin.

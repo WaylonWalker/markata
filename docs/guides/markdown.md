@@ -260,12 +260,13 @@ to load an interactive browser viewer in the page. Drag to tumble freely
 without pole locking, or use the arrow keys to rotate. The view cube snaps to
 six faces and eight isometric corners. Dragging the cursor down tilts the
 camera upward; dragging up tilts it downward, following CAD conventions. Choose
-SolidWorks, Fusion, Blender, Tinkercad, or Web / Three.js navigation below the
-viewer, then expand **Help** to see its mouse chords and the active chord. Use
+a navigation layout below the viewer, then expand **Help** (or press **?**) to
+see its mouse chords and the active chord. Use
 **Home** to restore the isometric view. The stage overlay provides **Fit**,
 **Full screen**, and **Close**; press **F** to frame the model.
 Scroll or press **+**/**−** to zoom; press **0** for isometric, **1** for front,
-**2** for top, or **3** for right. Dropper must allow the page origin through CORS so
+**2** for top, **3** for right, **4** for back, **5** for left, or **6** for
+bottom. Dropper must allow the page origin through CORS so
 the browser can fetch the model. The
 site build and editor preview use the same rendering for Dropper models.
 
@@ -281,6 +282,46 @@ authenticated, sandbox-preserving bridge (64 MiB maximum per model).
 Page-relative model URLs use the active post's known published slug; use a
 root-relative URL for an unsaved draft with no known slug. Readers without
 JavaScript see a link to the original model file.
+
+##### Viewer navigation and scrolling
+
+The viewer starts in **Auto (detect)**: drag or middle-drag orbits, right-drag
+or Shift+middle-drag pans, and the wheel zooms. When it sees a trackpad, it
+switches Auto to trackpad gestures: drag orbits, two-finger scroll pans, and
+pinch zooms. On a phone, one finger orbits and two fingers pinch and pan. The
+menu also offers **Slicer** (Prusa, Bambu, Orca), **Trackpad / Touch**,
+**SolidWorks**, **Fusion**, **Onshape**, **Blender**, **Tinkercad**, and
+**Web / Three.js**. The browser remembers the reader's choice. Set an author
+default for one post with `model_navigation` frontmatter, or for the site with
+`[markata-go.md_video] model_navigation`:
+
+```yaml
+---
+title: Flip panel hanger
+model_navigation: slicer
+---
+```
+
+The wheel scrolls the page until the reader clicks, taps, or focuses the
+viewer; Ctrl+scroll zooms at any time. **Esc**, moving the pointer away for a
+second, or scrolling past releases the viewer again. Shift+arrow keys pan.
+A short tip may appear once per visit when the chosen layout does not match
+the reader's mouse or trackpad.
+
+Use the figure caption to name a model. When the image alt text is a file
+name, such as a Dropper UUID, the viewer labels the model from the caption on
+the next line:
+
+```markdown
+![b21e74c9-c4ed-45f2-878d-61d752d28863.stl](https://dropper.waylonwalker.com/file/b21e74c9-c4ed-45f2-878d-61d752d28863.stl)
+wall hanger
+```
+
+Add `edges=0` to the model URL to hide feature edges, or `grid=1` to show a
+10 mm grid. Restyle the viewer with the `--md-model-bg`, `--md-model-color`,
+`--md-model-edge`, `--md-model-grid`, `--md-model-shadow`, and
+`--md-model-aspect` CSS custom properties; the viewer re-reads them when the
+theme or palette changes.
 
 STL (`.stl`) is the only enabled model format. Images of other model formats,
 such as `.3mf`, `.obj`, or `.step`, stay ordinary images until a bundled viewer
