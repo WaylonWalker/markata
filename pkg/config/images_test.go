@@ -48,25 +48,6 @@ func TestImagesConfig_IncludeUnreferencedDefaultsFalse(t *testing.T) {
 	}
 }
 
-func TestMergeConfigs_ImagesPreservesExplicitFalse(t *testing.T) {
-	base := models.NewConfig()
-	base.Images.Path = "images"
-	falseValue := false
-	override := &models.Config{Images: models.ImagesConfig{
-		Enabled:             &falseValue,
-		ExportJSON:          &falseValue,
-		IncludeUnreferenced: &falseValue,
-	}}
-
-	merged := MergeConfigs(base, override)
-	if merged.Images.IsEnabled() || merged.Images.ShouldExportJSON() || merged.Images.ShouldIncludeUnreferenced() {
-		t.Fatalf("merged image config = %#v", merged.Images)
-	}
-	if merged.Images.Path != "images" || merged.Images.Template != "images.html" {
-		t.Fatalf("merged defaults were lost = %#v", merged.Images)
-	}
-}
-
 func TestApplyEnvOverrides_Images(t *testing.T) {
 	t.Setenv("MARKATA_GO_IMAGES_ENABLED", "false")
 	t.Setenv("MARKATA_GO_IMAGES_PATH", "media")

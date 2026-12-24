@@ -167,6 +167,13 @@ func BuildStandaloneAppearanceForSite(cfg *models.Config, root string) (*Standal
 	if schedule, ok := extra["palette_seasonal_json"].(string); ok {
 		r.Assets["js/standalone-appearance.js"] = append([]byte("window.__markataSeasonal = "+schedule+";\n"), r.Assets["js/standalone-appearance.js"]...)
 	}
+	for _, name := range []string{labArticleCSS, labArticleModule, labEngineModule, labLicenses} {
+		data, err := labAssets.ReadFile("kubernetes_lab_assets/" + name)
+		if err != nil {
+			return nil, fmt.Errorf("read lab asset %s: %w", name, err)
+		}
+		r.Assets[standaloneLabAssetPrefix+name] = data
+	}
 	return r, nil
 }
 

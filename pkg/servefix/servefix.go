@@ -243,32 +243,6 @@ func PreviewBatch(root string, requested []FileSelection) ([]FilePreview, error)
 	return previews, nil
 }
 
-// PreviewCurrentBatch returns only files that still match the frozen digests.
-// It is intended for pre-apply integrations such as a filesystem watcher that
-// needs to know the exact replacement content before the atomic write.
-func PreviewCurrentBatch(root string, requested []FileSelection) []FilePreview {
-	previews := make([]FilePreview, 0, len(requested))
-	for _, item := range requested {
-		plan, err := PlanFile(root, item.Path)
-		if err != nil || plan.Digest != item.Digest {
-			continue
-		}
-		content, err := os.ReadFile(plan.File)
-		if err != nil {
-			continue
-		}
-		updated, edits, err := Preview(plan, content, item.Selection)
-		if err != nil || len(edits) == 0 {
-			continue
-		}
-		for i := range edits {
-			edits[i].File = filepath.ToSlash(filepath.Clean(item.Path))
-		}
-		previews = append(previews, FilePreview{Path: filepath.ToSlash(filepath.Clean(item.Path)), Digest: plan.Digest, Before: string(content), After: string(updated), Edits: edits, Selection: item.Selection})
-	}
-	return previews
-}
-
 // ApplyBatch validates all file digests before mutating any file, then applies
 // each still-valid file independently. A stale or conflicted file is skipped;
 // other valid files can proceed. Each replacement retains Apply's last-moment

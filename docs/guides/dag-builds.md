@@ -10,6 +10,11 @@ tags:
 ---
 
 
+Benchmark Markata's experimental **task-graph (`--dag`) executor** side by side with the default lifecycle executor using `--benchmark-json`—without changing your site config.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to toggle `--dag` / `--dag=false`, inspect benchmark JSON output, and compare DAG vs legacy builds fairly.
+
 ```bash
 markata-go build --dag --benchmark-json=dag.json
 markata-go build --dag=false --benchmark-json=legacy.json

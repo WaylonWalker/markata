@@ -44,6 +44,50 @@ func TestMarkSourceContainers(t *testing.T) {
 	}
 }
 
+// TestSourceContainerSpans_CloseMatchesNearestSameDepth keeps source anchors in
+// step with the renderer's closing rule (issue #2409).
+func TestSourceContainerSpans_CloseMatchesNearestSameDepth(t *testing.T) {
+	tests := []struct {
+		name  string
+		lines []string
+		want  []sourceContainerSpan
+	}{
+		{
+			name:  "outer longer",
+			lines: []string{":::: scrolly", "::: step", "Q1", ":::", "::: step", "Q3", ":::", "::::"},
+			want:  []sourceContainerSpan{{0, 4, 7}, {1, 3, 3}, {4, 3, 6}},
+		},
+		{
+			name:  "outer shorter",
+			lines: []string{"::: md-columns", ":::: md-stat", "A", "::::", ":::: md-stat", "B", "::::", ":::"},
+			want:  []sourceContainerSpan{{0, 3, 7}, {1, 4, 3}, {4, 4, 6}},
+		},
+		{
+			name:  "longer outer fence closes inner",
+			lines: []string{":::: outer", "::: inner", "Q1", "::::"},
+			want:  []sourceContainerSpan{{0, 4, 3}, {1, 3, 3}},
+		},
+		{
+			name:  "unmatched fence closes innermost",
+			lines: []string{":::: outer", "::: inner", "Q1", ":::::", "::::"},
+			want:  []sourceContainerSpan{{0, 4, 4}, {1, 3, 3}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := sourceContainerSpans(tt.lines)
+			if len(got) != len(tt.want) {
+				t.Fatalf("spans = %v, want %v", got, tt.want)
+			}
+			for i := range got {
+				if got[i] != tt.want[i] {
+					t.Fatalf("spans = %v, want %v", got, tt.want)
+				}
+			}
+		})
+	}
+}
+
 func TestMarkSourceContainers_UnclosedContainerHasNoEndAnchor(t *testing.T) {
 	marked, anchors := markSourceContainers("::: note\nbody")
 	if !strings.Contains(marked, `data-markata-source-line="0"`) {

@@ -9,7 +9,21 @@ tags:
   - frontmatter
 ---
 
-Markata-go supports multiple authors with rich metadata including roles, bios, avatars, and social links. This guide covers how to configure authors and reference them in your posts.
+Configure multiple site authors with rich metadata—roles, bios, avatars, and social links—and attach single or co-author credits to posts via frontmatter.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to define `[markata-go.authors.authors.<id>]` entries, reference authors in post frontmatter, access author data in templates, use the role system, and record editorial credits and revision history.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Setup & Frontmatter | Quick start, `[markata-go.authors]` config, `author` / `authors` frontmatter fields | [Quick Start](#quick-start) · [Author Configuration](#author-configuration) · [Frontmatter](#frontmatter) |
+| Templates & Roles | Accessing author fields in templates, role system, full examples, editorial credits | [Template Access](#template-access) · [Role System](#role-system) · [Examples](#examples) · [Editorial credits and revision history](#editorial-credits-and-revision-history) |
+
+:::
 
 ## Quick Start
 

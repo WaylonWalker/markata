@@ -426,32 +426,6 @@ func TestLoadWithMerge_UnknownIntegerTypeFollowsOverrideFormat(t *testing.T) {
 	}
 }
 
-//nolint:gosec // Test file permissions are fine at 0644
-func TestLoadAndValidate(t *testing.T) {
-	dir := t.TempDir()
-	configPath := filepath.Join(dir, "markata-go.toml")
-	// Create config with invalid concurrency
-	content := `
-[markata-go]
-output_dir = "public"
-concurrency = -5
-`
-	if err := os.WriteFile(configPath, []byte(content), 0o644); err != nil {
-		t.Fatalf("failed to write config file: %v", err)
-	}
-
-	config, validationErrs, err := LoadAndValidate(configPath)
-	if err != nil {
-		t.Fatalf("LoadAndValidate() error = %v", err)
-	}
-	if config == nil {
-		t.Fatal("config should not be nil")
-	}
-	if !HasErrors(validationErrs) {
-		t.Error("expected validation errors for negative concurrency")
-	}
-}
-
 func TestFormatFromPath(t *testing.T) {
 	tests := []struct {
 		path string
@@ -473,58 +447,6 @@ func TestFormatFromPath(t *testing.T) {
 				t.Errorf("formatFromPath(%q) = %v, want %v", tt.path, got, tt.want)
 			}
 		})
-	}
-}
-
-func TestDiscoverAll(t *testing.T) {
-	dir := t.TempDir()
-	cleanup := chdir(t, dir)
-	defer cleanup()
-
-	// Create multiple config files
-	//nolint:gosec // Test file permissions are fine at 0644
-	if err := os.WriteFile(filepath.Join(dir, "markata-go.toml"), []byte("[markata-go]\n"), 0o644); err != nil {
-		t.Fatalf("failed to write TOML file: %v", err)
-	}
-	//nolint:gosec // Test file permissions are fine at 0644
-	if err := os.WriteFile(filepath.Join(dir, "markata-go.yaml"), []byte("markata-go:\n"), 0o644); err != nil {
-		t.Fatalf("failed to write YAML file: %v", err)
-	}
-
-	found := DiscoverAll()
-	if len(found) != 2 {
-		t.Errorf("DiscoverAll() found %d files, want 2", len(found))
-	}
-
-	// Check that we got both TOML and YAML
-	formats := make(map[Format]bool)
-	for _, f := range found {
-		formats[f.Format] = true
-	}
-	if !formats[FormatTOML] {
-		t.Error("DiscoverAll() missing TOML file")
-	}
-	if !formats[FormatYAML] {
-		t.Error("DiscoverAll() missing YAML file")
-	}
-}
-
-func TestConfigPath_Source(t *testing.T) {
-	dir := t.TempDir()
-	cleanup := chdir(t, dir)
-	defer cleanup()
-
-	//nolint:gosec // Test file permissions are fine at 0644
-	if err := os.WriteFile(filepath.Join(dir, "markata-go.toml"), []byte("[markata-go]\n"), 0o644); err != nil {
-		t.Fatalf("failed to write TOML file: %v", err)
-	}
-
-	found := DiscoverAll()
-	if len(found) == 0 {
-		t.Fatal("DiscoverAll() found no files")
-	}
-	if found[0].Source != "cwd" {
-		t.Errorf("Source = %q, want %q", found[0].Source, "cwd")
 	}
 }
 
@@ -703,16 +625,6 @@ func TestLoad_InvalidTOML(t *testing.T) {
 	if err == nil {
 		t.Error("Load() should return error for invalid TOML")
 	}
-}
-
-func TestMustLoad_Panics(t *testing.T) {
-	defer func() {
-		if r := recover(); r == nil {
-			t.Error("MustLoad() should panic on error")
-		}
-	}()
-
-	MustLoad("/nonexistent/path/config.toml")
 }
 
 func TestGlobConfig_Parsing(t *testing.T) {
@@ -973,13 +885,14 @@ atom = true
 		t.Fatalf("failed to write config file: %v", err)
 	}
 
-	config, validationErrs, err := LoadAndValidate(configPath)
+	config, err := Load(configPath)
 	if err != nil {
-		t.Fatalf("LoadAndValidate() error = %v", err)
+		t.Fatalf("Load() error = %v", err)
 	}
+	validationErrs := ValidateConfig(config)
 
 	// Should have no hard errors (maybe warnings)
-	if HasErrors(validationErrs) {
+	if hasErrors(validationErrs) {
 		t.Errorf("unexpected validation errors: %v", validationErrs)
 	}
 

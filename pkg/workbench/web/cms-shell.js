@@ -172,7 +172,8 @@
       shortStatus = savedText;
     } else if (/this device|scratch/i.test(savedText)) {
       dotState = 'local';
-      shortStatus = 'Local draft';
+      shortStatus = /^Unsaved draft(?: \d+)?\.md$|^draft\.md$/i.test(rawPath)
+        ? 'Local draft' : 'Saved on device';
     } else {
       dotState = 'saved';
       shortStatus = 'Saved';
@@ -559,8 +560,8 @@
       </button>
       <hr class="cms-publish-menu-sep">
       <button type="button" role="menuitem" data-publish-action="changes">
-        <span class="cms-pm-title">All workspace changes <span class="cms-pm-badge" id="publish-menu-changes-count" hidden>0</span></span>
-        <span class="cms-pm-desc">Inspect every uncommitted file across your site</span>
+        <span class="cms-pm-title">Review workspace files <span class="cms-pm-badge" id="publish-menu-changes-count" hidden>0</span></span>
+        <span class="cms-pm-desc">Inspect local differences, including posts already sent</span>
       </button>
       <button type="button" role="menuitem" data-publish-action="discard" class="cms-pm-danger">
         <span class="cms-pm-title">Discard unpublished changes…</span>
@@ -738,7 +739,8 @@
   );
 
   window.addEventListener('markata:publish-status', (event) => {
-    const { message, type = 'info', pending = false } = event.detail || {};
+    const { message, type = 'info', pending = false, dismiss = false } = event.detail || {};
+    if (dismiss) { hideToast(); return; }
     if (!message) return;
     clearTimeout(toastTimer);
     toast.dataset.state = type;

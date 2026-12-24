@@ -132,6 +132,60 @@ func TestBuilderAdminPullSource_ReportsChangedCommit(t *testing.T) {
 	}
 }
 
+func TestManualBuildFailsWhenSourceCannotFastForward(t *testing.T) {
+	remote := filepath.Join(t.TempDir(), "remote.git")
+	runGit(t, "init", "--bare", remote)
+	source := filepath.Join(t.TempDir(), "source")
+	runGit(t, "clone", remote, source)
+	runGitAt(t, source, "config", "user.email", "builder@example.com")
+	runGitAt(t, source, "config", "user.name", "Builder")
+	runGitAt(t, source, "checkout", "-b", "main")
+	if err := os.WriteFile(filepath.Join(source, "post.md"), []byte("initial"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGitAt(t, source, "add", "post.md")
+	runGitAt(t, source, "commit", "-m", "initial")
+	runGitAt(t, source, "push", "-u", "origin", "main")
+
+	updater := filepath.Join(t.TempDir(), "updater")
+	runGit(t, "clone", "--branch", "main", remote, updater)
+	runGitAt(t, updater, "config", "user.email", "updater@example.com")
+	runGitAt(t, updater, "config", "user.name", "Updater")
+	if err := os.WriteFile(filepath.Join(updater, "post.md"), []byte("remote"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGitAt(t, updater, "commit", "-am", "remote update")
+	runGitAt(t, updater, "push")
+	if err := os.WriteFile(filepath.Join(source, "local.md"), []byte("local"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGitAt(t, source, "add", "local.md")
+	runGitAt(t, source, "commit", "-m", "local update")
+
+	svc, err := New(Config{SourceDir: source, SiteDir: t.TempDir(), SyncSourceBeforeBuild: true,
+		Webhook: WebhookConfig{Branch: "main"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.leaderLock.Close() })
+	before, err := gitHead(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.process(context.Background(), queueRequest{QueuedOperation: QueuedOperation{
+		ID: "manual-stale", Kind: "build", TriggerType: "manual-ui", EnqueuedAt: time.Now().UTC(),
+	}})
+	state := svc.snapshotState()
+	if len(state.Builds) != 1 || state.Builds[0].Status != "failed" ||
+		!strings.Contains(state.Builds[0].Error, "git pull failed") {
+		t.Fatalf("stale manual build result = %+v", state.Builds)
+	}
+	after, err := gitHead(source)
+	if err != nil || after != before {
+		t.Fatalf("source HEAD changed from %q to %q: %v", before, after, err)
+	}
+}
+
 func runGit(t *testing.T, args ...string) {
 	t.Helper()
 	if output, err := exec.Command("git", args...).CombinedOutput(); err != nil {
@@ -379,6 +433,25 @@ func TestIndexHTMLPrioritizesOperationalBuildData(t *testing.T) {
 	for _, unwanted := range []string{`.Operator.Email`, `.Operator.Groups`, `.Operator.Roles`, `.Operator.Scopes`, `.Operator.UserID`} {
 		if strings.Contains(indexHTML, unwanted) {
 			t.Fatalf("index exposes %q in the default identity view", unwanted)
+		}
+	}
+}
+
+func TestIndexHTMLKeepsNarrowScreenRecordsReadable(t *testing.T) {
+	t.Parallel()
+	checks := []string{
+		`.responsive-table tr.detail-row { display: none; }`,
+		`.responsive-table .work-row > td:first-child { padding-left: 0; }`,
+		`.responsive-table td code { white-space: normal; overflow-wrap: anywhere; }`,
+		`.responsive-table td { border: 0; padding: 5px 0; display: grid; grid-template-columns: minmax(7rem, 35%) minmax(0, 1fr);`,
+		`.active-work-grid { grid-template-columns: 1fr; }`,
+		`<div class="active-work-grid">`,
+		`<td data-label="Release"><div><span class="release-name">`,
+		`<td data-label="Source"><div>`,
+	}
+	for _, check := range checks {
+		if !strings.Contains(indexHTML, check) {
+			t.Fatalf("indexHTML missing %q", check)
 		}
 	}
 }

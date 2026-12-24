@@ -383,13 +383,3 @@ func (l *Loader) ClearCache() {
 
 // DefaultLoader is the default palette loader instance.
 var DefaultLoader = NewLoader()
-
-// Load loads a palette using the default loader.
-func Load(name string) (*Palette, error) {
-	return DefaultLoader.Load(name)
-}
-
-// Discover discovers all palettes using the default loader.
-func Discover() ([]PaletteInfo, error) {
-	return DefaultLoader.Discover()
-}

@@ -73,25 +73,6 @@ type TailwindInstallerConfig struct {
 	Verbose     *bool  `json:"verbose,omitempty" yaml:"verbose,omitempty" toml:"verbose,omitempty"`
 }
 
-// IsAutoInstallEnabled returns whether auto-install is enabled.
-// Defaults to true if not explicitly set.
-func (c *TailwindInstallerConfig) IsAutoInstallEnabled() bool {
-	if c.AutoInstall == nil {
-		return true
-	}
-	return *c.AutoInstall
-}
-
-// NewTailwindInstallerConfig creates a new TailwindInstallerConfig with default values.
-func NewTailwindInstallerConfig() TailwindInstallerConfig {
-	autoInstall := true
-	return TailwindInstallerConfig{
-		AutoInstall: &autoInstall,
-		Version:     Latest,
-		CacheDir:    "",
-	}
-}
-
 // tailwindPlatformMapping maps Go's GOOS/GOARCH to Tailwind CLI asset naming.
 var tailwindPlatformMapping = map[string]map[string]string{
 	"darwin": {

@@ -149,10 +149,11 @@ func TestFeedCollectorsSuccessiveDifferential(t *testing.T) {
 				matched = filterFeedPagePosts(fc.Posts, fc.IncludesPrivate())
 			} else {
 				var err error
-				matched, err = filterPosts(posts, fc.Filter, fc.IncludesPrivate())
+				matched, err = newFeedFilterCache(posts).FilterPosts(fc.Filter, fc.IncludesPrivate())
 				if err != nil {
 					t.Fatal(err)
 				}
+				matched = append([]*models.Post(nil), matched...)
 				sortPosts(matched, "date", true)
 			}
 			selected := applyFeedLimitOffset(matched, &fc)
@@ -201,23 +202,6 @@ func TestFeedSelectionSkippedCollectFreshness(t *testing.T) {
 			t.Fatalf("skipped iteration %d used stale source flags", iteration)
 		}
 	}
-}
-
-func TestFeedSelectionOneShotFreshness(t *testing.T) {
-	m := lifecycle.NewManager()
-	post := &models.Post{Path: "post.md", Published: true}
-	m.SetPosts([]*models.Post{post, post})
-	want := diagnostics.NewContentLedger()
-	for _, private := range []bool{true, false} {
-		post.Private = private
-		recordFeedSelection(m, "", []*models.Post{post}, "", false)
-		legacyFeedSelection(want, "", m.Posts(), []*models.Post{post}, []*models.Post{post}, "", false, 0, 0)
-		if !reflect.DeepEqual(m.ContentLedger().Snapshot(), want.Snapshot()) {
-			t.Fatal("one-shot helper retained prepared flags")
-		}
-	}
-	recordFeedSelection(nil, "", nil, "", false)
-	recordFeedSelectionForPosts(nil, "", nil, nil, nil, "", false, 0, 0)
 }
 
 func TestFeedSelectionReasonOrderAndWindowPrecedence(t *testing.T) {

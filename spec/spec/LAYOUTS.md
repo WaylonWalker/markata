@@ -23,6 +23,19 @@ global layout name, so a landing page can coexist with documentation pages.
 Template context conversion MUST preserve explicit `false` values for
 collapsible sidebar and TOC defaults.
 
+Every layout template that renders a post body MUST host Kubernetes labs as
+`post.html` does (see the host contract in `KUBERNETES_LABS.md`). When the
+post sets `has_kubernetes_lab`, the content container is the one scope root,
+and the head loads the lab stylesheet and module. A layout that overrides the
+`meta` block MUST keep the base title and description.
+
+Markdown tables that are direct children of `.post-content` break out to the
+viewport width (at most 1200px) when nothing shares the row. Above 1024px,
+when a layout sidebar or TOC shares the row, tables MUST stay inside the
+content column. They MUST NOT overlap the sidebar or TOC or make the page
+scroll sideways. Header text wraps at spaces. A table that still cannot fit
+scrolls horizontally inside the column.
+
 ### Layout Preset Overview
 
 | Layout | Sidebar | TOC | Header | Footer | Best For |

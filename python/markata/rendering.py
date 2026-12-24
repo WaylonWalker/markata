@@ -132,6 +132,9 @@ const scriptSource=s=>originalScripts.get(s) ?? s.textContent;
 const renderMarkdown=async data=>{const article=document.querySelector('.post-content');
 if(!article)return;
 if(window.Chart)article.querySelectorAll('canvas').forEach(canvas=>window.Chart.getChart?.(canvas)?.destroy());
+for(const root of article.querySelectorAll('[data-markata-k8s-scope]')){
+  if(window.markataKubernetesLabs)await window.markataKubernetesLabs.dispose(root);
+}
 article.innerHTML=data.html;
 const head=document.createElement('template');
 head.innerHTML=data.feature_head_html;
@@ -178,7 +181,9 @@ dispatchEvent(new Event('theme-change'));
 };
 
 addEventListener('message',e=>{if(e.source!==parent)return;
-if(e.data?.type==='markdown-render'){updates=updates.then(()=>renderMarkdown(e.data)).catch(console.error);
+if(e.data?.type==='markdown-render'){updates=updates.then(()=>renderMarkdown(e.data)).catch(error=>{
+  console.error(error);parent.postMessage({type:'preview-error',error:String(error)},'*');
+});
 return;
 }if(e.data?.type==='appearance'){updates=updates.then(()=>{setAppearance(e.data.attributes);
 dispatchEvent(new Event('theme-change'));
@@ -260,9 +265,15 @@ def _result(stdout: bytes, stderr: bytes, returncode: int) -> RenderResult:
         raise RenderError(f"Invalid renderer response: {error}") from error
 
 
+def _validate_kubernetes_labs(mode: str) -> None:
+    if mode not in ("off", "static", "interactive"):
+        raise ValueError("kubernetes_labs must be off, static, or interactive")
+
+
 def render(markdown: str, *, inline_assets: bool = False,
            asset_base: str = "/markata-assets", unsafe: bool = False,
-           mermaid_mode: str = "go", timeout: float = 30, workspace: str | None = None) -> RenderResult:
+           mermaid_mode: str = "go", kubernetes_labs: str = "off",
+           timeout: float = 30, workspace: str | None = None) -> RenderResult:
     """Render using one bundled Go process; input is passed over stdin, never a shell.
 
     For a standalone response, use inline_assets=True and result.document().
@@ -271,8 +282,10 @@ def render(markdown: str, *, inline_assets: bool = False,
     """
     if mermaid_mode not in ("client", "go"):
         raise ValueError("mermaid_mode must be client or go")
+    _validate_kubernetes_labs(kubernetes_labs)
     command = _command(inline_assets, asset_base, unsafe)
     command += ["--mermaid-mode", mermaid_mode]
+    command += ["--kubernetes-labs", kubernetes_labs]
     if workspace is not None:
         command += ['--workspace', str(workspace)]
     try:
@@ -285,12 +298,15 @@ def render(markdown: str, *, inline_assets: bool = False,
 
 async def render_async(markdown: str, *, inline_assets: bool = False,
                        asset_base: str = "/markata-assets", unsafe: bool = False,
-                       mermaid_mode: str = "go", timeout: float = 30, workspace: str | None = None) -> RenderResult:
+                       mermaid_mode: str = "go", kubernetes_labs: str = "off",
+                       timeout: float = 30, workspace: str | None = None) -> RenderResult:
     """Render without blocking an ASGI event loop; reap the process on cancellation."""
     if mermaid_mode not in ("client", "go"):
         raise ValueError("mermaid_mode must be client or go")
+    _validate_kubernetes_labs(kubernetes_labs)
     command = _command(inline_assets, asset_base, unsafe)
     command += ["--mermaid-mode", mermaid_mode]
+    command += ["--kubernetes-labs", kubernetes_labs]
     if workspace is not None:
         command += ['--workspace', str(workspace)]
     try:

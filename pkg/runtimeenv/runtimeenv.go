@@ -10,7 +10,10 @@ const (
 	EnvDisableDotEnv         = "MARKATA_GO_DISABLE_DOTENV"
 	EnvEncryptionEnabled     = "MARKATA_GO_ENCRYPTION_ENABLED"
 	EnvBundledAssetsCacheDir = "MARKATA_GO_BUNDLED_ASSETS_CACHE_DIR"
-	EnvBundledMermaidDir     = "MARKATA_GO_BUNDLED_MERMAID_DIR"
+	// EnvBuilderCleanCacheDir carries the cache target from Builder Admin to
+	// its forced build subprocess without changing the config file hash.
+	EnvBuilderCleanCacheDir = "MARKATA_GO_BUILDER_CLEAN_CACHE_DIR"
+	EnvBundledMermaidDir    = "MARKATA_GO_BUNDLED_MERMAID_DIR"
 )
 
 // OfflineEnabled reports whether runtime network access should be treated as disabled.

@@ -215,29 +215,6 @@ func Registry() []Asset {
 	return result
 }
 
-// GetAsset returns an asset by name, or nil if not found.
-func GetAsset(name string) *Asset {
-	for i := range assetRegistry {
-		if assetRegistry[i].Name == name {
-			asset := assetRegistry[i]
-			return &asset
-		}
-	}
-	return nil
-}
-
-// GetAssetsByType returns all assets of a given type.
-func GetAssetsByType(assetType string) []Asset {
-	var result []Asset
-	for i := range assetRegistry {
-		asset := assetRegistry[i]
-		if asset.Type == assetType {
-			result = append(result, asset)
-		}
-	}
-	return result
-}
-
 // NewWebAwesomeAsset returns the archive asset for the browser-ready Web
 // Awesome dist-cdn subtree from the npm tarball.
 func NewWebAwesomeAsset(version, outputDir string) Asset {
@@ -266,32 +243,4 @@ func NewWebAwesomeAsset(version, outputDir string) Asset {
 func trimVendorOutputPath(outputDir string) string {
 	outputDir = strings.Trim(outputDir, "/")
 	return strings.TrimPrefix(outputDir, "assets/vendor/")
-}
-
-// AssetGroups returns assets grouped by their library name.
-// For example: {"glightbox": [...], "htmx": [...], ...}
-func AssetGroups() map[string][]Asset {
-	groups := make(map[string][]Asset)
-	for i := range assetRegistry {
-		asset := assetRegistry[i]
-		// Extract library name from LocalPath (first directory)
-		libName := asset.LocalPath
-		for i, c := range asset.LocalPath {
-			if c == '/' {
-				libName = asset.LocalPath[:i]
-				break
-			}
-		}
-		groups[libName] = append(groups[libName], asset)
-	}
-	return groups
-}
-
-// AssetNames returns the names of all registered assets.
-func AssetNames() []string {
-	names := make([]string, len(assetRegistry))
-	for i := range assetRegistry {
-		names[i] = assetRegistry[i].Name
-	}
-	return names
 }

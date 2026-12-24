@@ -6,6 +6,11 @@ tags: [performance, navigation, feeds]
 ---
 
 
+Keep post HTML lightweight by deferring alternate feed sidebar lists to on-demand JSON sidecars (`/<feed>/_sidebar/NNNN.json`) while keeping the active feed server-rendered for no-JS browsing.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to understand when alternate feed sidebars are deferred, how error recovery works, and how to measure embedded JSON savings in `output/.markata/page-weight.json`.
+
 A post's current feed remains in the HTML for immediate browsing and
 no-JavaScript navigation. If the post belongs to several feeds, other feed
 post lists are deferred **when a verified public sidebar sidecar exists**.

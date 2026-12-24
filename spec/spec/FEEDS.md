@@ -728,15 +728,15 @@ Each post renders as a single line with title (anchor link), date, and reading t
 **Configuration:**
 
 ```toml
-# Enable/disable simple HTML format (default: true)
-[markata-go.feeds.formats]
+# Enable/disable simple HTML format for every feed (default: true)
+[markata-go.feed_defaults.formats]
 simple_html = true                 # /blog/simple/index.html
 ```
 
 **Custom template:**
 
 ```toml
-[markata-go.feeds.templates]
+[markata-go.feed_defaults.templates]
 simple_html = "simple-feed.html"   # Override the simple feed page template
 ```
 
@@ -940,7 +940,12 @@ XML sitemap for search engines (follows sitemaps.org protocol).
 | `changefreq` | `post.changefreq` frontmatter | `weekly` |
 | `priority` | `post.priority` frontmatter | `0.5` |
 
-**Configuration options:**
+**Configuration options (planned, not implemented):** sitemap defaults
+currently come only from the per-post frontmatter shown below. The table
+below is a design sketch; `[markata-go.feeds]` is an array, so this exact
+table does not load today.
+
+<!-- config-check: skip (planned sitemap settings, not implemented) -->
 ```toml
 [markata-go.feeds.sitemap]
 include_feeds = true              # Include feed index pages in sitemap
@@ -1013,42 +1018,32 @@ items_per_page = 0                 # No pagination - all on one page
 formats = { html = true }
 ```
 
-### Tag Pages
+### Tag, Category, and Archive Pages
 
-Generate a feed per tag dynamically:
+The `auto_feeds` plugin generates one feed per tag, category, or date
+period. Its settings live under `[markata-go.auto_feeds.*]`, not under
+`[markata-go.feeds]` (which is an array of feed tables):
 
 ```toml
-[markata-go.feeds.auto_tags]
-enabled = true
+[markata-go.auto_feeds.tags]
+enabled = true                     # Default: true
 slug_prefix = "tags"               # /tags/python/, /tags/rust/
-title_template = "Posts tagged '{{ tag }}'"
-filter_template = "published == True and '{{ tag }}' in tags"
 formats = { html = true, rss = true }
+
+[markata-go.auto_feeds.categories]
+enabled = true                     # Default: false
+slug_prefix = "categories"         # Uses the `category` frontmatter field
+
+[markata-go.auto_feeds.archives]
+enabled = true                     # Default: false
+slug_prefix = "archive"            # /archive/2024/, /archive/2024/03/
+yearly_feeds = true
+monthly_feeds = false
 ```
 
-This auto-generates feeds for each unique tag found in posts.
-
-### Category Pages
-
-```toml
-[markata-go.feeds.auto_categories]
-enabled = true
-slug_prefix = "category"
-source_field = "category"          # Frontmatter field to use
-title_template = "{{ category | title }}"
-filter_template = "published == True and category == '{{ category }}'"
-```
-
-### Year/Month Archives
-
-```toml
-[markata-go.feeds.auto_date]
-enabled = true
-slug_template = "{{ date.year }}/{{ date.month }}"
-title_template = "Posts from {{ date | date('%B %Y') }}"
-filter_template = "published == True and date.year == {{ year }} and date.month == {{ month }}"
-formats = { html = true }
-```
+Each section accepts `enabled`, `slug_prefix`, `formats`, and `robots`;
+archives also accept `yearly_feeds` and `monthly_feeds`. Titles and filters
+are derived from the tag, category, or date and are not configurable.
 
 ### API Endpoint
 
@@ -1335,7 +1330,7 @@ Feed configuration follows a **defaults → override** pattern. Global defaults 
 │                    CONFIGURATION RESOLUTION                          │
 ├─────────────────────────────────────────────────────────────────────┤
 │  1. Start with built-in defaults                                     │
-│  2. Apply [markata-go.feeds.defaults.*] settings                          │
+│  2. Apply [markata-go.feed_defaults.*] settings                          │
 │  3. Apply [[markata-go.feeds]] individual feed settings                   │
 │  4. Individual feed values WIN over defaults                         │
 └─────────────────────────────────────────────────────────────────────┘
@@ -1345,19 +1340,19 @@ Feed configuration follows a **defaults → override** pattern. Global defaults 
 
 | Setting | Global Key | Feed Override |
 |---------|------------|---------------|
-| Items per page | `defaults.items_per_page` | `items_per_page` |
-| Orphan threshold | `defaults.orphan_threshold` | `orphan_threshold` |
-| HTML format | `defaults.formats.html` | `formats.html` |
-| Simple HTML format | `defaults.formats.simple_html` | `formats.simple_html` |
-| RSS format | `defaults.formats.rss` | `formats.rss` |
-| Atom format | `defaults.formats.atom` | `formats.atom` |
-| JSON format | `defaults.formats.json` | `formats.json` |
-| Markdown format | `defaults.formats.markdown` | `formats.markdown` |
-| Text format | `defaults.formats.text` | `formats.text` |
-| Sitemap format | `defaults.formats.sitemap` | `formats.sitemap` |
-| HTML template | `defaults.templates.html` | `templates.html` |
-| RSS template | `defaults.templates.rss` | `templates.rss` |
-| Card template | `defaults.templates.card` | `templates.card` |
+| Items per page | `feed_defaults.items_per_page` | `items_per_page` |
+| Orphan threshold | `feed_defaults.orphan_threshold` | `orphan_threshold` |
+| HTML format | `feed_defaults.formats.html` | `formats.html` |
+| Simple HTML format | `feed_defaults.formats.simple_html` | `formats.simple_html` |
+| RSS format | `feed_defaults.formats.rss` | `formats.rss` |
+| Atom format | `feed_defaults.formats.atom` | `formats.atom` |
+| JSON format | `feed_defaults.formats.json` | `formats.json` |
+| Markdown format | `feed_defaults.formats.markdown` | `formats.markdown` |
+| Text format | `feed_defaults.formats.text` | `formats.text` |
+| Sitemap format | `feed_defaults.formats.sitemap` | `formats.sitemap` |
+| HTML template | `feed_defaults.templates.html` | `templates.html` |
+| RSS template | `feed_defaults.templates.rss` | `templates.rss` |
+| Card template | `feed_defaults.templates.card` | `templates.card` |
 | RSS max items | `syndication.max_items` | `max_items` |
 | Include content | `syndication.include_content` | `include_content` |
 
@@ -1367,11 +1362,11 @@ Feed configuration follows a **defaults → override** pattern. Global defaults 
 # =============================================================================
 # GLOBAL FEED DEFAULTS
 # =============================================================================
-[markata-go.feeds.defaults]
+[markata-go.feed_defaults]
 items_per_page = 10
 orphan_threshold = 3
 
-[markata-go.feeds.defaults.formats]
+[markata-go.feed_defaults.formats]
 html = true
 rss = true
 atom = false                       # Atom OFF by default
@@ -1380,12 +1375,12 @@ markdown = false
 text = false
 sitemap = false                    # Sitemap OFF by default
 
-[markata-go.feeds.defaults.templates]
+[markata-go.feed_defaults.templates]
 html = "feed.html"
 card = "partials/card.html"
 rss = "rss.xml"
 
-[markata-go.feeds.syndication]
+[markata-go.feed_defaults.syndication]
 max_items = 20
 include_content = false
 
@@ -1473,7 +1468,7 @@ Templates follow the same pattern:
 
 ```toml
 # Global default
-[markata-go.feeds.defaults.templates]
+[markata-go.feed_defaults.templates]
 html = "feed.html"
 card = "partials/card.html"
 
@@ -1491,13 +1486,13 @@ templates = { html = "featured-feed.html" }
 ### Global Feed Defaults
 
 ```toml
-[markata-go.feeds.defaults]
+[markata-go.feed_defaults]
 # Pagination
 items_per_page = 10
 orphan_threshold = 3
 
 # Formats enabled by default
-[markata-go.feeds.defaults.formats]
+[markata-go.feed_defaults.formats]
 html = true
 simple_html = true
 rss = true
@@ -1508,7 +1503,7 @@ text = false
 sitemap = true
 
 # Templates used by default
-[markata-go.feeds.defaults.templates]
+[markata-go.feed_defaults.templates]
 html = "feed.html"
 simple_html = "simple-feed.html"
 card = "partials/card.html"
@@ -1520,14 +1515,14 @@ text = "feed.txt"
 sitemap = "sitemap.xml"
 
 # Syndication settings (RSS/Atom/JSON)
-[markata-go.feeds.syndication]
+[markata-go.feed_defaults.syndication]
 max_items = 20                     # Max items in RSS/Atom feeds
 include_content = true             # Include full content or just summary
 ```
 
 ### Built-in Defaults
 
-If no `[markata-go.feeds.defaults]` is specified, these built-in values apply:
+If no `[markata-go.feed_defaults]` is specified, these built-in values apply:
 
 | Setting | Built-in Default |
 |---------|------------------|
@@ -1571,11 +1566,11 @@ author = "Jane Doe"
 # =============================================================================
 # GLOBAL FEED DEFAULTS
 # =============================================================================
-[markata-go.feeds.defaults]
+[markata-go.feed_defaults]
 items_per_page = 10
 orphan_threshold = 3
 
-[markata-go.feeds.defaults.formats]
+[markata-go.feed_defaults.formats]
 html = true
 simple_html = true
 rss = true
@@ -1583,11 +1578,11 @@ atom = true
 json = true
 sitemap = true
 
-[markata-go.feeds.defaults.templates]
+[markata-go.feed_defaults.templates]
 html = "feed.html"
 card = "partials/card.html"
 
-[markata-go.feeds.syndication]
+[markata-go.feed_defaults.syndication]
 max_items = 20
 include_content = true
 
@@ -1646,15 +1641,11 @@ formats = { html = false, rss = false, atom = false, json = true }
 # AUTO-GENERATED FEEDS
 # =============================================================================
 
-# Tag pages - inherit some defaults, override formats
-[markata-go.feeds.auto_tags]
+# Tag pages - override formats
+[markata-go.auto_feeds.tags]
 enabled = true
 slug_prefix = "tags"
 formats = { atom = false, json = false }  # Override: HTML + RSS only
-filter = "published == True"
-sort = "date"
-reverse = true
-formats = { html = false, rss = false, atom = false, json = true }
 ```
 
 **Generated outputs:**

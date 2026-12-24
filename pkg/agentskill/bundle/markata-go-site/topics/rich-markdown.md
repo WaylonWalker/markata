@@ -1,39 +1,20 @@
 # Rich Markdown Authoring
 
-Use this topic when the user asks for modern article UI such as icon cards,
-roadmap feature rows, responsive comparisons, diagrams, status metrics,
-sortable tables, code copy, checklists, chart fallbacks, or source disclosures.
+Use this topic for the syntax of Markata's article primitives: icons, cards,
+feature rows, tabs, metrics, searchable tables, checklists, terminal
+transcripts, and source disclosures. Read `topics/visual-authoring.md` first
+for *which* primitives to compose and how to pace them, and
+`topics/chart-authoring.md` for `chartjs` data charts. The skill is
+vendor-neutral: do not copy proprietary chat-chart syntax into a Markata
+Markdown page. These containers can be authored in any repository; only their
+styled rendering depends on Markata.
 
-For broad requests to **visualize**, create a **visual post**, draw a
-**diagram**, or build a **dashboard**, read
-`topics/visual-authoring.md` to compose a responsive article layout.
-When the content involves **bar charts, lines, trends, data comparisons,
-distributions or scatter plots**, also read `topics/chart-authoring.md`
-and author actual `chartjs` fenced JSON. Numerical charts complement
-`md-stat`, cards, and prose rather than being replaced by them.
-The skill is vendor-neutral: do not copy proprietary chat-chart syntax
-into a Markata Markdown page.
-
-**A visually designed article is neither Mermaid-plus-table nor
-a wall of cards, but a balanced sequence of useful visual roles.** A workflow
-may need a compact overview, a `road steps` sequence, a distinct
-`md-columns` / `md-card` decision group, and occasional
-`md-feature` rows. Keep these when they answer *different questions*;
-remove repeated descriptions, not useful orientation. Place longer
-instructions in quiet prose beneath meaningful H2 headings instead of
-squeezing them into narrow cards. Keep prominent H2 headings outside
-boxes so section hierarchy remains strongest; nested container headings
-also retain their separate size and weight hierarchy. Use
-`examples/editorial-visual-composition.md` as a generic reference for
-purposeful visual variety, not a component quota. When authoring a single
-Markdown file outside an existing Markata site, you can still write these
-containers; only their styled rendering depends on Markata.
-
-**During visual revisions**, compare the actual before/after pages:
-reducing density by removing overview and side-route cards can make a page
-less useful even if it has more whitespace. Prefer shorter card copy and
-more separation between groups. If the site template already renders
-frontmatter.title, avoid duplicating it as the first body H1.
+For writing checks, use `markata-go prose check path/to/post.md`. To include local
+Harper spelling and grammar suggestions, add `--harper` when Harper is
+installed. For intentional technical vocabulary, `markata-go prose dictionary
+add Word path/to/post.md` records a case-insensitive accepted word in the
+project's `.markata-prose.json`; it does not suppress grammar findings or edit
+the post.
 
 ## Prefer existing primitives before adding dependencies
 
@@ -51,8 +32,11 @@ frontmatter.title, avoid duplicating it as the first body H1.
    desktop columns by default, or `data-columns="2|3|4"`, stacked below 1000px)
    and `md-grid pending` for dashed unresolved-item cards. Rail ticks remain
    visible above cards; an immediately following `md-section` gets responsive
-   spacing automatically. No local CSS or JS
-   is necessary; see the Markdown Containers guide for complete examples.
+   spacing automatically.
+   Rail card grids stay connected when responsive: horizontal above 1000px,
+   vertical with ring ticks below 1000px. Use the rail modifier instead of
+   custom connector CSS. No local CSS or JS is necessary; see
+   <https://markata.dev/docs/guides/markdown-containers/> for complete examples.
 4. For a centered icon in a card, use `md-icon`. For a left-hand icon tile
    with body text (as in visual reports and feature lists), use `md-feature` with
    `md-feature-icon` and `md-feature-body`.
@@ -81,7 +65,7 @@ native `md-tabs` (no Web Awesome runtime required):
 
 :::: md-tab {label="Shell"}
 ```bash
-markata version
+markata-go version
 ```
 ::::
 
@@ -174,7 +158,9 @@ NAS + ZFS
 Other sizes are `data-size="sm"` and the default icon size. These CSS-only
 containers retain readable content without JS, stack on narrow widths and
 inherit the active theme. Markdown container closers must be bare colon lines
-that match their corresponding opening length; use blank lines before closers.
+that match their corresponding opening length. A closer closes the nearest
+open container with the same colon count; blank lines around fences are
+optional, and a `:::` line inside a code fence never closes a container.
 
 ## Distinguish icon shortcodes from component libraries
 
@@ -190,95 +176,22 @@ that match their corresponding opening length; use blank lines before closers.
 - When composing metrics, prefer visible values and text labels. Never claim
   a chart, operational value or deployment is verified by the renderer.
 
-## Verify and install this guidance
+## Searchable tables
 
-In a site repo, `markata agent doctor` checks whether its installed skill
-matches the current binary bundle. After installing a build that contains
-this guidance, use `markata agent update` then `markata agent doctor`.
-Updating the source repository alone does not update older installed skill
-copies or deployed sites.
+Wrap one GFM table in `::: md-table` to opt in to reader-side search and a column selector. Ordinary Markdown tables remain sortable without search controls. Keep all data in the Markdown body for static reading and print. Do not use the component for a two-row table when ordinary prose or a comparison is clearer.
 
-Reference docs in the Markata repository:
-- `docs/guides/icons.md`
-- `docs/guides/markdown-containers.md`
-- `docs/guides/markdown-metrics.md`
-- `docs/guides/markdown-checklists.md`
-- `docs/guides/markdown-chart-fallback.md`
-- `docs/guides/markdown-source-disclosure.md`
+## Terminal and engineering reports
 
-Rail card grids stay connected when responsive: horizontal above 1000px, vertical
-with ring ticks below 1000px. Use the rail modifier instead of custom connector CSS.
+Use `md-terminal` around separate command and output fences, with optional `data-label`, `data-exit-code` and `data-duration-ms`. Include metadata only from actual observed evidence; if unknown, omit it. Never fabricate successful exits or present a recorded transcript as live. Strip control sequences and secrets before publishing. Compose multiple steps with existing Markdown headings, roads or collapsible admonitions.
 
-### Standalone rendering and Python applications
+## Reference docs
 
-`markata render --json` reads Markdown from stdin and returns HTML, feature
-signals, and ordered assets without building a site. `--inline-assets` includes
-bundled CSS/JS (including Mermaid and Chart.js). The official Python wheels expose
-`from markata import render, render_async`; use `render_async` in async FastAPI
-handlers and `result.document()` for a complete HTML response. For existing
-layouts, insert the fragment inside `.post-content` and include both asset tag
-fields. See `docs/guides/python-renderer.md` for asset serving and API scope.
-Run `markata render --capabilities` to inspect the versioned standalone renderer
-contract before building an integration. This command returns JSON without reading
-stdin. Its feature list does not describe the full site build or a workspace.
-For repeated independent renders in an integration, use `markata render --stdio`
-and send one JSON request per line. Provide a unique `id`, `op: "render"`, and
-`source`; set `unsafe`, `inline_assets`, and `asset_base` inside per-request
-`options`. Read one JSON response per nonempty request line and stop with
-`op: "shutdown"`. This transport does not load a site workspace.
-
-For application integrations, `markata.appearance()` provides the site's picker and
-asset catalog. Use `result.document(appearance=...)` for site article layout instead
-of copying templates or modifying rendered HTML. Standalone rendering includes
-bundled Lucide icons. CodeMirror and application editing behavior stay application-side.
-
-## Browser-local WASM rendering
-
-For browser-only Markdown apps, build `scripts/wasm-workbench.py --output DIR`.
-Use its persistent `worker.js` rather than a rendering server. Wait for `ready`,
-then send `{source, revision}`. Accept only the newest result. Serve the generated
-`appearance/` assets and the matching `wasm_exec.js` beside `markata.wasm`.
-Raw HTML is disabled; site-dependent plugins still require a full site build.
-Wait for the demo's **Ready offline** status before testing offline reload.
-See `docs/guides/wasm-workbench.md` for hosting headers and browser checks.
-
-For a server backed Go editor, run `go run ./cmd/markata-workbench` from the
-Markata source repository. The default URL is `http://127.0.0.1:8766/`; use
-`--listen 127.0.0.1:8767` when that port is occupied. Applications can embed
-`workbench.New()` from `pkg/workbench` at an origin root. It renders in process,
-serves local appearance assets, and preserves drafts in browser storage.
-This trusted local editor enables authored HTML inside a sandboxed preview.
-It does not load a site's configuration or run its full build lifecycle.
-See `docs/guides/go-workbench.md` for the HTTP contract and embedding example.
-
-The Go workbench follows the Python preview protocol: request the full document
-once, then set `include_document: false` and update the existing sandboxed frame
-with `html`, `feature_head_html`, and `body_end_html`. Keep shared appearance
-styles loaded between edits. Do not replace the iframe document on each render.
-
-For renderer integrations, reuse the benchmark site post and rendering fixtures.
-Run `python python/benchmark_editor.py` with an installed wheel and FastAPI dependencies.
-See `docs/guides/renderer-integration-benchmarks.md` for timing boundaries and host-specific results.
-
-For Go HTTP benchmarks, build `cmd/markata-workbench` and run
-`python python/benchmark_go_editor.py --binary /path/to/markata-workbench`.
-Use the same fixture hashes as the Python report. Keep cache misses separate
-from repeated cached renders, and distinguish linked assets from inline assets.
-See the integration benchmark guide for timing boundaries and stacking order.
-
-For comparable WASM fixture measurements, serve the browser workbench and run
-`uv run --with playwright python scripts/benchmark-wasm.py --output /tmp/wasm-benchmark.json`.
-The report measures worker rendering, excluding startup, transfer, layout, and paint.
-Keep these timings separate from HTTP latency.
-
-The Python, Go, and WASM workbenches share typography, import/export, draft save
-feedback, keymaps, and a 200,000 UTF-8 byte limit. Keep their editor UI consistent.
-Preserve separate runtime transports, offline support, and documented raw HTML
-policies. Browser storage belongs to each origin, including its port; compare
-fonts with matching appearance settings. See the integration benchmark guide's
-shared editor feature table before treating runtime differences as defects.
-
-Official renderer wheels include readable Lucide/Feather notices in dist-info/licenses.
-Executable installed wheels can render from read-only site-packages. Preserve
-the executable bit when packaging; prefer the persistent Go server for frequent
-interactive renders. See the Python renderer guide for packaging and size details.
+- Icons: <https://markata.dev/docs/guides/icons/>
+- Markdown containers: <https://markata.dev/docs/guides/markdown-containers/>
+- Metrics (`md-stat`, `md-meter`, `md-progress`, `md-sparkline`): <https://markata.dev/docs/guides/markdown-metrics/>
+- Checklists: <https://markata.dev/docs/guides/markdown-checklists/>
+- Chart fallback tables: <https://markata.dev/docs/guides/markdown-chart-fallback/>
+- Source disclosure: <https://markata.dev/docs/guides/markdown-source-disclosure/>
+- Kubernetes labs, STL models, and standalone rendering have their own topics:
+  `topics/kubernetes-labs.md`, `topics/stl-models.md`, and
+  `topics/standalone-rendering.md`.

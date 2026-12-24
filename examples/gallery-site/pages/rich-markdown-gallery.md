@@ -298,3 +298,35 @@ go install github.com/WaylonWalker/markata/cmd/markata@main
 ::::
 
 :::
+
+## Searchable service inventory
+
+Try searching for **Passing** in the Status column, then sort by Latency.
+These are illustrative values, not live telemetry.
+
+::: md-table
+
+| Service | Latency | Status |
+| --- | ---: | --- |
+| API | 24 ms | Passing |
+| Database | 12 ms | Passing |
+| Worker | 250 ms | Failing |
+
+:::
+
+## Recorded terminal transcript
+
+Illustrative test failure, not real CI telemetry:
+
+::: md-terminal {data-label="Unit tests" data-exit-code="1" data-duration-ms="1234"}
+
+```bash title="Command"
+go test ./...
+```
+
+```text title="Output"
+FAIL  example/pkg
+exit status 1
+```
+
+:::

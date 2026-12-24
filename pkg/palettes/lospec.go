@@ -74,27 +74,6 @@ type LospecClient struct {
 // LospecClientOption is a functional option for configuring LospecClient.
 type LospecClientOption func(*LospecClient)
 
-// WithLospecTimeout sets the HTTP client timeout.
-func WithLospecTimeout(timeout time.Duration) LospecClientOption {
-	return func(c *LospecClient) {
-		c.httpClient.Timeout = timeout
-	}
-}
-
-// WithLospecCacheDir sets the cache directory for downloaded palettes.
-func WithLospecCacheDir(dir string) LospecClientOption {
-	return func(c *LospecClient) {
-		c.cacheDir = dir
-	}
-}
-
-// WithLospecUserAgent sets the User-Agent header for requests.
-func WithLospecUserAgent(ua string) LospecClientOption {
-	return func(c *LospecClient) {
-		c.userAgent = ua
-	}
-}
-
 // NewLospecClient creates a new LospecClient with default settings.
 func NewLospecClient(opts ...LospecClientOption) *LospecClient {
 	// Default cache directory: ~/.cache/markata-go/lospec/
@@ -594,12 +573,6 @@ func GetUserPalettesDir() (string, error) {
 		return "", fmt.Errorf("failed to get user config directory: %w", err)
 	}
 	return filepath.Join(configDir, "markata-go", "palettes"), nil
-}
-
-// FetchLospecPalette is a convenience function that fetches a palette from Lospec.
-func FetchLospecPalette(ctx context.Context, rawURL string) (*Palette, error) {
-	client := NewLospecClient()
-	return client.FetchPalette(ctx, rawURL)
 }
 
 // ParseLospecURL parses and validates a Lospec URL, returning the normalized URL.

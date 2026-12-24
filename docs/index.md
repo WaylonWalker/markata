@@ -22,7 +22,7 @@ hero:
 
 ## One command to start {#install}
 
-Choose an install method. Markata is a Go CLI; Python is not required to run it.
+Choose an install method. Markata is a single Go binary—Python is not required to run it.
 
 ::: md-tabs {data-label="Installation methods" style="boxed"}
 
@@ -31,7 +31,7 @@ Choose an install method. Markata is a Go CLI; Python is not required to run it.
 For Linux and macOS, read [the installer source](https://github.com/WaylonWalker/markata/blob/main/install.sh) first if you want to inspect it.
 
 ```bash title="Terminal"
-curl -fsSL https://raw.githubusercontent.com/WaylonWalker/markata/main/install.sh | bash
+curl -fsSL https://markata.dev/install.sh | bash
 markata version
 ```
 
@@ -42,7 +42,7 @@ markata version
 Download and inspect the installer before you run it:
 
 ```bash title="Terminal"
-curl -fsSLo install-markata.sh https://raw.githubusercontent.com/WaylonWalker/markata/main/install.sh
+curl -fsSLo install-markata.sh https://markata.dev/install.sh
 less install-markata.sh
 bash install-markata.sh
 markata version
@@ -101,7 +101,7 @@ The installer provides both `markata` and the compatible `markata-go` command. S
 
 :::: md-card
 
-### Give your agent the manual
+### :lucide-bot: Give your agent the manual
 
 Markata ships a site-authoring skill for Codex, Claude Code, OpenCode, Cursor, and other coding agents.
 
@@ -116,9 +116,9 @@ See the [agent setup guide](/docs/guides/agent-skills/) for project and global i
 
 :::: md-card
 
-### Write Markdown. Publish HTML.
+### :lucide-rocket: Write Markdown. Publish HTML.
 
-Start a site and preview your first page:
+Start a site and preview your first page with live reload:
 
 ```bash title="Terminal"
 mkdir my-site && cd my-site
@@ -133,4 +133,38 @@ Open [localhost:8000](http://localhost:8000). Run `markata build` when you are r
 
 :::
 
-Continue with the [quickstart](/docs/quickstart/), learn [how to write posts](/docs/guides/authoring/), or [explore all documentation](/docs/).
+## Where to go next
+
+::: md-grid {data-columns="3" data-gap="lg"}
+
+:::: md-card
+
+### 5-minute quickstart
+
+Walk through site creation, live preview, drafts, and your first production build.
+
+[Read the quickstart](/docs/quickstart/)
+
+::::
+
+:::: md-card
+
+### Author rich Markdown
+
+Use frontmatter, wikilinks, admonitions, cards, tabs, roads, Mermaid, and Chart.js without raw HTML.
+
+[Learn authoring](/docs/guides/authoring/)
+
+::::
+
+:::: md-card
+
+### Configure & customize
+
+Tune `markata-go.toml`, switch themes and palettes, build custom feeds, and override templates.
+
+[Browse all docs](/docs/)
+
+::::
+
+:::

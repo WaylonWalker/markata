@@ -376,78 +376,6 @@ func TestParseStringList(t *testing.T) {
 	}
 }
 
-func TestGetEnvValue(t *testing.T) {
-	cleanup := setEnvVars(t, map[string]string{
-		"MARKATA_GO_TEST_KEY": "test-value",
-	})
-	defer cleanup()
-
-	val, ok := GetEnvValue("TEST_KEY")
-	if !ok {
-		t.Error("GetEnvValue() should find TEST_KEY")
-	}
-	if val != "test-value" {
-		t.Errorf("GetEnvValue() = %q, want %q", val, "test-value")
-	}
-
-	_, ok = GetEnvValue("NONEXISTENT")
-	if ok {
-		t.Error("GetEnvValue() should not find NONEXISTENT")
-	}
-}
-
-func TestSetEnvValue(t *testing.T) {
-	err := SetEnvValue("NEW_KEY", "new-value")
-	if err != nil {
-		t.Fatalf("SetEnvValue() error = %v", err)
-	}
-	defer func() { _ = os.Unsetenv("MARKATA_GO_NEW_KEY") }()
-
-	val, ok := GetEnvValue("NEW_KEY")
-	if !ok {
-		t.Error("SetEnvValue() should have set the key")
-	}
-	if val != "new-value" {
-		t.Errorf("SetEnvValue() value = %q, want %q", val, "new-value")
-	}
-}
-
-func TestUnsetEnvValue(t *testing.T) {
-	_ = os.Setenv("MARKATA_GO_TO_UNSET", "value")
-
-	err := UnsetEnvValue("TO_UNSET")
-	if err != nil {
-		t.Fatalf("UnsetEnvValue() error = %v", err)
-	}
-
-	_, ok := GetEnvValue("TO_UNSET")
-	if ok {
-		t.Error("UnsetEnvValue() should have unset the key")
-	}
-}
-
-func TestConfigFromEnv(t *testing.T) {
-	cleanup := setEnvVars(t, map[string]string{
-		"MARKATA_GO_OUTPUT_DIR": "from-env",
-		"MARKATA_GO_TITLE":      "Env Config",
-	})
-	defer cleanup()
-
-	config := FromEnv()
-
-	if config.OutputDir != "from-env" {
-		t.Errorf("OutputDir = %q, want %q", config.OutputDir, "from-env")
-	}
-	if config.Title != "Env Config" {
-		t.Errorf("Title = %q, want %q", config.Title, "Env Config")
-	}
-	// Should still have defaults for non-overridden fields
-	defaults := DefaultConfig()
-	if config.TemplatesDir != defaults.TemplatesDir {
-		t.Errorf("TemplatesDir = %q, want default %q", config.TemplatesDir, defaults.TemplatesDir)
-	}
-}
-
 func TestApplyEnvOverrides_InvalidInt(t *testing.T) {
 	cleanup := setEnvVars(t, map[string]string{
 		"MARKATA_GO_CONCURRENCY": "not-a-number",
@@ -522,24 +450,6 @@ func TestApplyEnvOverrides_AlternateKeyFormats(t *testing.T) {
 
 	if config.FeedDefaults.ItemsPerPage != 50 {
 		t.Errorf("FeedDefaults.ItemsPerPage = %d, want 50", config.FeedDefaults.ItemsPerPage)
-	}
-}
-
-func TestStructToEnvKeys(t *testing.T) {
-	type TestStruct struct {
-		Name   string   `json:"name"`
-		Count  int      `json:"count"`
-		Active bool     `json:"active"`
-		Tags   []string `json:"tags"`
-	}
-
-	keys := StructToEnvKeys("PREFIX_", TestStruct{})
-
-	expectedKeys := []string{"PREFIX_NAME", "PREFIX_COUNT", "PREFIX_ACTIVE", "PREFIX_TAGS"}
-	for _, key := range expectedKeys {
-		if _, ok := keys[key]; !ok {
-			t.Errorf("StructToEnvKeys() missing key %q", key)
-		}
 	}
 }
 

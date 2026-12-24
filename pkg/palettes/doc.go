@@ -17,7 +17,7 @@
 // # Usage
 //
 //	// Load a palette by name
-//	p, err := palettes.Load("catppuccin-mocha")
+//	p, err := palettes.NewLoader().Load("catppuccin-mocha")
 //	if err != nil {
 //	    log.Fatal(err)
 //	}

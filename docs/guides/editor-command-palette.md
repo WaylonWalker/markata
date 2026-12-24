@@ -1,13 +1,28 @@
 ---
 title: "Editor Command Palette"
 description: "Insert special Markdown syntax in the Python, Go, and WASM workbenches."
-date: 2026-10-29
+date: 2026-11-28
 published: true
 tags:
   - documentation
   - markdown
   - editor
 ---
+
+Insert rich Markata Markdown syntax—callouts, diagrams, highlights, prompts, and workspace files—quickly from the **Command Palette** (`Ctrl/Cmd+Shift+P`) across the Go, Python, and WASM workbenches.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to open the Command Palette in any keymap, trigger writing prompts, review preview/site requirements, try a complete example, and jump to workspace files.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Prompts & Examples | Getting a writing prompt, preview/site requirements, complete example, opening files | [Get a writing prompt](#get-a-writing-prompt) · [Preview and site requirements](#preview-and-site-requirements) · [Try a complete example](#try-a-complete-example) · [Open workspace files](#open-workspace-files) |
+
+:::
 
 Select **Commands** above the Markdown editor, or press **Ctrl+Shift+P**.
 On macOS, press **Cmd+Shift+P**. **Ctrl/Cmd+K** also opens the palette in standalone Python/WASM editors and the Go workbench's **Writer** application preset; the Go **VS Code** app preset reserves Ctrl/Cmd+K for shortcut chords.
@@ -19,6 +34,28 @@ Search for a command, such as `callout`, `diagram`, or `highlight`.
 Use the arrow keys to choose a result, then press **Enter**.
 You can also select a result with a mouse or touch.
 Each result shows the syntax that it inserts.
+
+## Get a writing prompt
+
+Search for `writing prompt`, `writer`, or `writer block` to get three questions
+chosen for the current date and time. The suggestions cover different topics
+and directions, such as remembering something, looking ahead, or telling a
+story. Choose **More writing prompts** to see another set.
+
+Choosing a question inserts a blockquote and leaves the caret below it:
+
+```markdown
+> **Writing prompt**
+>
+> What made you smile today? <!-- #prompt -->
+```
+
+The HTML comment marks the question for repetition checks and stays hidden in
+the rendered post. The picker checks marked prompts in the open document and
+stores up to 90 recently chosen questions and dates in this browser. It does not
+store your draft or answer, and it does not read other site files. If browser
+storage is unavailable, the picker still works and checks the open document.
+Suggestions use local assets and work offline.
 
 In the Go and FastAPI workbenches, search for `Excalidraw` to insert a new
 drawing or edit the scene at the cursor. See the [Excalidraw editor guide](excalidraw-editor.md).

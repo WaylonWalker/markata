@@ -358,34 +358,6 @@ func TestDiscoverAvatar_PriorityOrder(t *testing.T) {
 	}
 }
 
-func TestIsValidAvatarURL(t *testing.T) {
-	tests := []struct {
-		url      string
-		expected bool
-	}{
-		{"https://example.com/avatar.jpg", true},
-		{"https://example.com/avatar.png", true},
-		{"https://example.com/avatar.gif", true},
-		{"https://example.com/avatar.webp", true},
-		{"https://example.com/avatar.svg", true},
-		{"https://example.com/avatar.ico", true},
-		{"https://example.com/avatar", true}, // Dynamic URLs allowed
-		{"https://example.com/style.css", false},
-		{"https://example.com/script.js", false},
-		{"https://example.com/page.html", false},
-		{"", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.url, func(t *testing.T) {
-			result := isValidAvatarURL(tt.url)
-			if result != tt.expected {
-				t.Errorf("isValidAvatarURL(%q) = %v, want %v", tt.url, result, tt.expected)
-			}
-		})
-	}
-}
-
 func TestMetadataWithAvatar(t *testing.T) {
 	// Create a test server that returns both site metadata and avatar
 	var serverURL string

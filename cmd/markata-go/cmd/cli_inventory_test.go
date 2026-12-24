@@ -3,9 +3,12 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"io"
+	"reflect"
 	"testing"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 func TestCLIInventoryRecursiveContract(t *testing.T) {
@@ -63,4 +66,44 @@ func TestRegisteredCLIInventoryIncludesBlogroll(t *testing.T) {
 			t.Errorf("missing registered blogroll command %s", name)
 		}
 	}
+}
+
+// TestCLIInventoryDoesNotMutateCommandFlags guards against cobra helpers
+// (LocalFlags, InheritedFlags, InitDefaultHelpFlag) that merge parent
+// persistent flags into each command's Flags() set as a side effect.
+func TestCLIInventoryDoesNotMutateCommandFlags(t *testing.T) {
+	before := commandTreeFlagNames(rootCmd)
+
+	if err := writeCLIInventory(io.Discard, rootCmd); err != nil {
+		t.Fatal(err)
+	}
+
+	after := commandTreeFlagNames(rootCmd)
+	if !reflect.DeepEqual(before, after) {
+		for path, names := range after {
+			if !reflect.DeepEqual(before[path], names) {
+				t.Errorf("inventory changed flags of %q: before %v, after %v", path, before[path], names)
+			}
+		}
+		t.Fatal("inventory must not mutate the command tree's flag sets")
+	}
+	if builderAdminCmd.Flags().Lookup("site-dir") != nil {
+		t.Fatal("inventory merged the global --site-dir flag into builder-admin")
+	}
+}
+
+func commandTreeFlagNames(root *cobra.Command) map[string][]string {
+	snapshot := make(map[string][]string)
+	var walk func(*cobra.Command)
+	walk = func(cmd *cobra.Command) {
+		names := make([]string, 0)
+		cmd.Flags().VisitAll(func(flag *pflag.Flag) { names = append(names, "flag:"+flag.Name) })
+		cmd.PersistentFlags().VisitAll(func(flag *pflag.Flag) { names = append(names, "persistent:"+flag.Name) })
+		snapshot[cmd.CommandPath()] = names
+		for _, child := range cmd.Commands() {
+			walk(child)
+		}
+	}
+	walk(root)
+	return snapshot
 }

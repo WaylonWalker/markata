@@ -625,11 +625,6 @@ func updateManagedFonts(outputDir string, assets []Asset) error {
 	return writePublicFile(manifestPath, data)
 }
 
-// CleanManagedFonts removes only files named by the previous Markata manifest.
-func CleanManagedFonts(outputDir string) error {
-	return updateManagedFonts(outputDir, nil)
-}
-
 // ManagedFontFiles returns the authoritative list of Markata-generated font
 // files in an output directory.
 func ManagedFontFiles(outputDir string) ([]string, error) {
@@ -646,11 +641,6 @@ func ManagedFontFiles(outputDir string) ([]string, error) {
 	}
 	sort.Strings(manifest.Files)
 	return manifest.Files, nil
-}
-
-// SystemResolved is useful to callers that have no catalog files installed.
-func SystemResolved() *Resolved {
-	return &Resolved{Name: "system", Pack: FontPack{Performance: Performance{Class: "zero-download"}}, CSS: ":root {\n  --font-display: system-ui, sans-serif;\n  --font-heading: system-ui, sans-serif;\n  --font-body: system-ui, sans-serif;\n  --font-code: ui-monospace, monospace;\n}\n"}
 }
 
 // RoleFontFamily returns the CSS font-family value for the first role of pack

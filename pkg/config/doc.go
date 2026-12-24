@@ -70,31 +70,18 @@
 //	// Load with defaults only
 //	config, err := config.LoadWithDefaults()
 //
-//	// Load and validate
-//	config, validationErrs, err := config.LoadAndValidate("/path/to/config.toml")
-//
 // # Merging Configurations
 //
-// The MergeConfigs function performs a deep merge of two configurations:
+// LoadWithMergeOptions deep-merges a base file with override files at the raw
+// map level, so later files win key by key:
 //
-//	base := config.DefaultConfig()
-//	override := &models.Config{OutputDir: "custom"}
-//	merged := config.MergeConfigs(base, override)
-//
-// String fields are overridden if non-empty. Integer fields are overridden if non-zero.
-// Slices are replaced if non-empty. Feed formats are replaced if any format is enabled.
+//	cfg, err := config.LoadWithMergeOptions(config.LoadOptions{}, "markata-go.toml", "fast.toml")
 //
 // # Validation
 //
 // Configurations can be validated to catch common errors and warnings:
 //
-//	errs := config.ValidateConfig(cfg)
-//	if config.HasErrors(errs) {
-//	    // Handle errors
-//	}
-//	if config.HasWarnings(errs) {
-//	    // Handle warnings
-//	}
+//	errs, warnings := config.SplitErrorsAndWarnings(config.ValidateConfig(cfg))
 //
 // Validation checks include:
 //   - URL format validation

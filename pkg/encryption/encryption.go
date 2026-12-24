@@ -149,53 +149,6 @@ func Encrypt(plaintext []byte, password string) (string, error) {
 	return base64.StdEncoding.EncodeToString(combined), nil
 }
 
-// EncryptWithKey encrypts plaintext using a pre-derived key.
-// The output format is: base64(salt || nonce || ciphertext || tag)
-// where the salt is provided for storage with the ciphertext.
-//
-// The key must be a 32-byte AES-256 key.
-func EncryptWithKey(plaintext, key, salt []byte) (string, error) {
-	if len(plaintext) == 0 {
-		return "", ErrEmptyPlaintext
-	}
-	if len(key) != KeySize {
-		return "", ErrInvalidKey
-	}
-	if len(salt) != SaltSize {
-		return "", ErrInvalidSaltSize
-	}
-
-	// Create AES cipher block
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return "", fmt.Errorf("encryption: failed to create AES cipher: %w", err)
-	}
-
-	// Create GCM mode
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", fmt.Errorf("encryption: failed to create GCM: %w", err)
-	}
-
-	// Generate random nonce
-	nonce := make([]byte, NonceSize)
-	if _, err := rand.Read(nonce); err != nil {
-		return "", fmt.Errorf("encryption: failed to generate nonce: %w", err)
-	}
-
-	// Encrypt (GCM appends the authentication tag to the ciphertext)
-	ciphertext := gcm.Seal(nil, nonce, plaintext, nil)
-
-	// Combine: salt || nonce || ciphertext (which includes tag)
-	combined := make([]byte, SaltSize+NonceSize+len(ciphertext))
-	copy(combined[0:SaltSize], salt)
-	copy(combined[SaltSize:SaltSize+NonceSize], nonce)
-	copy(combined[SaltSize+NonceSize:], ciphertext)
-
-	// Encode as base64
-	return base64.StdEncoding.EncodeToString(combined), nil
-}
-
 // Decrypt decrypts base64-encoded ciphertext using AES-256-GCM.
 // The input format must be: base64(salt || nonce || ciphertext || tag)
 //
@@ -230,55 +183,6 @@ func Decrypt(ciphertext64, password string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-
-	// Create AES cipher block
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, fmt.Errorf("encryption: failed to create AES cipher: %w", err)
-	}
-
-	// Create GCM mode
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, fmt.Errorf("encryption: failed to create GCM: %w", err)
-	}
-
-	// Decrypt (GCM verifies the authentication tag)
-	plaintext, err := gcm.Open(nil, nonce, ciphertext, nil)
-	if err != nil {
-		return nil, ErrDecryptionFailed
-	}
-
-	return plaintext, nil
-}
-
-// DecryptWithKey decrypts base64-encoded ciphertext using a pre-derived key.
-// The input format must be: base64(salt || nonce || ciphertext || tag)
-//
-// The key must be a 32-byte AES-256 key.
-func DecryptWithKey(ciphertext64 string, key []byte) ([]byte, error) {
-	if ciphertext64 == "" {
-		return nil, ErrEmptyCiphertext
-	}
-	if len(key) != KeySize {
-		return nil, ErrInvalidKey
-	}
-
-	// Decode base64
-	combined, err := base64.StdEncoding.DecodeString(ciphertext64)
-	if err != nil {
-		return nil, fmt.Errorf("encryption: invalid base64: %w", err)
-	}
-
-	// Minimum size: salt + nonce + tag (16 bytes minimum for GCM tag)
-	minSize := SaltSize + NonceSize + 16
-	if len(combined) < minSize {
-		return nil, ErrMalformedData
-	}
-
-	// Extract nonce and ciphertext (skip salt, key already derived)
-	nonce := combined[SaltSize : SaltSize+NonceSize]
-	ciphertext := combined[SaltSize+NonceSize:]
 
 	// Create AES cipher block
 	block, err := aes.NewCipher(key)

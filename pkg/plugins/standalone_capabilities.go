@@ -13,15 +13,16 @@ const StandaloneSchemaVersion = 1
 // particular render. In particular, local bundled assets do not imply that
 // authored images or links are free of external dependencies.
 type StandaloneCapabilities struct {
-	SchemaVersion    int                 `json:"schema_version"`
-	Renderer         string              `json:"renderer"`
-	Formats          []string            `json:"formats"`
-	Options          []string            `json:"options"`
-	Features         []string            `json:"features"`
-	DiagramModes     map[string][]string `json:"diagram_modes"`
-	AssetModes       []string            `json:"asset_modes"`
-	LoadsSiteConfig  bool                `json:"loads_site_config"`
-	ExternalURLAudit bool                `json:"external_url_audit"`
+	SchemaVersion       int                 `json:"schema_version"`
+	Renderer            string              `json:"renderer"`
+	Formats             []string            `json:"formats"`
+	Options             []string            `json:"options"`
+	Features            []string            `json:"features"`
+	DiagramModes        map[string][]string `json:"diagram_modes"`
+	AssetModes          []string            `json:"asset_modes"`
+	LoadsSiteConfig     bool                `json:"loads_site_config"`
+	ExternalURLAudit    bool                `json:"external_url_audit"`
+	KubernetesLabsModes []string            `json:"kubernetes_labs_modes,omitempty"`
 }
 
 // GetStandaloneCapabilities returns a fresh, deterministic description of the
@@ -30,7 +31,7 @@ type StandaloneCapabilities struct {
 func GetStandaloneCapabilities() StandaloneCapabilities {
 	features := []string{
 		standaloneFeatureAdmonitions, "anchors", featureFenceChartJS, "checklists", standaloneFeatureCode,
-		"figures", featureFenceMermaid, standaloneFeatureRoads, "tables",
+		"figures", "kubernetes_labs", featureFenceMermaid, standaloneFeatureRoads, "tables",
 	}
 	diagramModes := map[string][]string{
 		featureFenceChartJS: {mermaidModeClient},
@@ -42,14 +43,15 @@ func GetStandaloneCapabilities() StandaloneCapabilities {
 	}
 	sort.Strings(features)
 	return StandaloneCapabilities{
-		SchemaVersion:    StandaloneSchemaVersion,
-		Renderer:         "markata-standalone",
-		Formats:          []string{"html_fragment"},
-		Options:          []string{"asset_base", "inline_assets", "unsafe", "mermaid_mode"},
-		Features:         features,
-		DiagramModes:     diagramModes,
-		AssetModes:       []string{"inline", "linked"},
-		LoadsSiteConfig:  false,
-		ExternalURLAudit: false,
+		SchemaVersion:       StandaloneSchemaVersion,
+		Renderer:            "markata-standalone",
+		Formats:             []string{"html_fragment"},
+		Options:             []string{"asset_base", "inline_assets", "unsafe", "mermaid_mode", "kubernetes_labs"},
+		Features:            features,
+		DiagramModes:        diagramModes,
+		AssetModes:          []string{"inline", "linked"},
+		LoadsSiteConfig:     false,
+		ExternalURLAudit:    false,
+		KubernetesLabsModes: []string{labModeOff, labModeStatic, labModeInteractive},
 	}
 }

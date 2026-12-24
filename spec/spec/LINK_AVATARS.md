@@ -94,7 +94,14 @@ position = "before"
 
 2. **Same-Origin Skip**: Links pointing to the same origin as the configured site URL are skipped. If no site URL is configured, only the explicit ignore rules apply.
 
-3. **Ignore Rules Applied**: Links are filtered out based on:
+3. **Local-Host Skip**: Links whose host is only reachable from the reader's own machine are always skipped, in every mode and without configuration. Public favicon services cannot resolve these hosts, so an avatar request would always fail (for example, `https://icons.duckduckgo.com/ip3/localhost.ico` returns 404 and logs a browser console error). Local-only hosts are:
+   - `localhost` and any subdomain of `localhost` (for example, `app.localhost`), case-insensitive, with or without a trailing dot
+   - IPv4 loopback addresses (`127.0.0.0/8`) and the IPv4 unspecified address `0.0.0.0`
+   - IPv6 loopback (`::1`) and unspecified (`::`) addresses
+
+   In js mode the skip runs in the browser before an avatar URL is assigned, so the reader's browser never requests the icon. In local/hosted mode the skip runs before the build downloads an icon.
+
+4. **Ignore Rules Applied**: Links are filtered out based on:
    - Domain matches `ignore_domains`
    - Origin matches `ignore_origins`
    - Link matches any `ignore_selectors`
@@ -102,13 +109,13 @@ position = "before"
    - Link is inside an element with ID in `ignore_ids`
    - Link contains an `img` or `picture` element
 
-4. **Avatar Injection**:
+5. **Avatar Injection**:
    - **js mode**: client-side JavaScript sets `data-favicon`, `--favicon-url`, and `has-avatar` classes at runtime.
    - **local/hosted mode**: build-time HTML injection sets `data-favicon`, `--favicon-url`, and `has-avatar` classes.
 
-5. **CSS Styling**: The generated CSS uses `::before` or `::after` pseudo-elements to display the favicon using `background-image`.
+6. **CSS Styling**: The generated CSS uses `::before` or `::after` pseudo-elements to display the favicon using `background-image`.
 
-6. **Build-Time Caching** (local/hosted): Favicons are downloaded once per host, stored under `assets/markata/link-avatars/`, and reused on subsequent builds.
+7. **Build-Time Caching** (local/hosted): Favicons are downloaded once per host, stored under `assets/markata/link-avatars/`, and reused on subsequent builds.
 
 ## Generated Output
 
@@ -132,7 +139,7 @@ For local/hosted modes, only the CSS link is injected.
 The JavaScript:
 - Runs on `DOMContentLoaded`
 - Finds links matching the selector
-- Filters based on ignore rules
+- Filters based on ignore rules, same-origin links, and local-only hosts
 - Sets `data-favicon` attribute and `--favicon-url` CSS variable
 - Adds `has-avatar` class
 - Handles lazy loading via Intersection Observer for performance
