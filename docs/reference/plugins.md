@@ -1423,8 +1423,10 @@ Dropper poster:
 ```
 
 The trigger shows the alt text, and readers without JavaScript get a link to
-the original file. A remote host must allow the page origin through CORS. STL is
-the only enabled format; images of other model formats stay ordinary images.
+the original file. A remote host must allow the page origin through CORS. STL
+and 3MF are the enabled formats; images of other model formats, and sliced
+`.gcode.3mf` print jobs, stay ordinary images. A local 3MF uses its embedded
+thumbnail as the poster, published under `/assets/model-posters/`.
 
 **Behavior:**
 1. Scans `ArticleHTML` for `<img>` tags after markdown rendering
@@ -4891,7 +4893,7 @@ for privacy, recovery limits, and measurement details.
 To use only specific plugins, configure them explicitly:
 
 ```go
-import "github.com/example/markata-go/pkg/plugins"
+import "github.com/WaylonWalker/markata/pkg/plugins"
 
 // Minimal set for basic builds
 minimalPlugins := plugins.MinimalPlugins()

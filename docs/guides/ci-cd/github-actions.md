@@ -558,7 +558,7 @@ Speed up builds by caching dependencies and build artifacts.
     cache: true
 
 - name: Install markata-go
-  run: go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+  run: go install github.com/WaylonWalker/markata/cmd/markata-go@latest
 ```
 
 ### Full Workflow with Caching

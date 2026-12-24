@@ -791,7 +791,7 @@ Browse complete, production-ready templates for each layer of a site:
     {% block footer %}
     <footer class="site-footer">
         <div class="container">
-            <p>&copy; {{ config.Author }}. Built with <a href="https://github.com/example/markata-go">markata-go</a>.</p>
+            <p>&copy; {{ config.Author }}. Built with <a href="https://github.com/WaylonWalker/markata">markata-go</a>.</p>
         </div>
     </footer>
     {% endblock %}

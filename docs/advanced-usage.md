@@ -644,8 +644,8 @@ import (
     "regexp"
     "strings"
 
-    "github.com/example/markata-go/pkg/lifecycle"
-    "github.com/example/markata-go/pkg/models"
+    "github.com/WaylonWalker/markata/pkg/lifecycle"
+    "github.com/WaylonWalker/markata/pkg/models"
 )
 
 // ShortcodePlugin processes shortcodes in markdown content.
@@ -1003,11 +1003,11 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
+          go-version: '1.27'
           cache: true
 
       - name: Install markata-go
-        run: go install github.com/example/markata-go/cmd/markata-go@latest
+        run: go install github.com/WaylonWalker/markata/cmd/markata-go@latest
 
       - name: Build (Production)
         if: github.ref == 'refs/heads/main'
@@ -1031,7 +1031,7 @@ jobs:
 ```toml
 # netlify.toml
 [build]
-  command = "go install github.com/example/markata-go/cmd/markata-go@latest && markata-go build --clean"
+  command = "go install github.com/WaylonWalker/markata/cmd/markata-go@latest && markata-go build --clean"
   publish = "public"
 
 [context.production]
@@ -1045,13 +1045,13 @@ jobs:
 
 ```dockerfile
 # Build stage
-FROM golang:1.22-alpine AS builder
+FROM golang:1.27-alpine AS builder
 WORKDIR /build
 
 ARG MARKATA_GO_URL=https://example.com
 ENV MARKATA_GO_URL=$MARKATA_GO_URL
 
-RUN go install github.com/example/markata-go/cmd/markata-go@latest
+RUN go install github.com/WaylonWalker/markata/cmd/markata-go@latest
 COPY . .
 RUN markata-go build --clean
 
