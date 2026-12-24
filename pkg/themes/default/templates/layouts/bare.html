@@ -1,0 +1,28 @@
+{# Markata's built-in bare layout: content only, no header or footer. #}
+{% extends "base.html" %}
+
+{% block title %}{{ post.title_text | default:config.title | default:'My Site' }}{% endblock %}
+{% block description %}{{ post.description | default:config.description | default:'' }}{% endblock %}
+
+{% block body_class %}layout layout--bare{% endblock %}
+
+{% block meta %}
+{{ block.Super() }}
+{% include "partials/content-assets.html" %}
+{% endblock %}
+
+{% block header %}
+{# No header in bare layout #}
+{% endblock %}
+
+{% block main %}
+<main class="layout-content layout-content--bare" id="main-content" tabindex="-1" style="--content-max-width: {{ config.layout.bare.content_max_width | default:'100%' }}">
+    <div class="post-content{% if post.css_class %} {{ post.css_class }}{% endif %}"{% if post.Extra.has_kubernetes_lab %} data-markata-k8s-scope{% endif %}>
+        {{ body | safe }}
+    </div>
+</main>
+{% endblock %}
+
+{% block footer %}
+{# No footer in bare layout #}
+{% endblock %}

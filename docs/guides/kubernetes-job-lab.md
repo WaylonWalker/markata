@@ -70,6 +70,6 @@ Repeated Advance actions and watch storms count against the unchanged
 64-unit work budget and 120-second simulated lifetime. Exhaustion closes
 the generation explicitly; reset to begin again.
 
-See [Teaching models](kubernetes-teaching-models.md) for the provenance and
-budget contract and [Readiness scenes](kubernetes-readiness-lab.md) for
+See [Teaching models](/docs/guides/kubernetes-teaching-models/) for the provenance and
+budget contract and [Readiness scenes](/docs/guides/kubernetes-readiness-lab/) for
 long-running workloads.

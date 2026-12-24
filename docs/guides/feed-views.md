@@ -25,7 +25,7 @@ Choose how each feed presents its posts—built-in **`default`**, **`simple`**, 
 
 :::
 
-Built-in feeds expose three presentation views by default: `default`, `simple`, and `calendar`. Two views are opt-in: `shorts` adds a full-screen photo/video player, and `daily` publishes one page per publishing day under `/<feed>/daily/` (see [Daily activity feeds](./feed-daily-activity.md)).
+Built-in feeds expose three presentation views by default: `default`, `simple`, and `calendar`. Two views are opt-in: `shorts` adds a full-screen photo/video player, and `daily` publishes one page per publishing day under `/<feed>/daily/` (see [Daily activity feeds](/docs/guides/feed-daily-activity/)).
 `default` is the feed's normal card/grid page and is always required. `simple` is the compact
 `/simple/` page, and `calendar` is the interactive `?view=calendar` peer view.
 
@@ -54,7 +54,7 @@ An empty list is invalid. Config overlays replace the view list rather than
 adding to it. Keep `default` in every explicit list. Rebuilding after disabling
 Simple removes its stale generated `/simple/` pages.
 
-See [feed configuration](./configuration.md) and [the feed guide](./feeds.md)
+See [feed configuration](/docs/guides/configuration/) and [the feed guide](/docs/guides/feeds/)
 for pagination and output-format options.
 
 ## Shorts view

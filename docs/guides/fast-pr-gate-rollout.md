@@ -29,7 +29,7 @@ Tracking issue: [#1747](https://github.com/WaylonWalker/markata/issues/1747).
 
 ## Current stage: shadow validation
 
-The new [Fast PR validation](../../.github/workflows/pr-fast.yml) workflow provides
+The new [Fast PR validation](https://github.com/WaylonWalker/markata/blob/main/.github/workflows/pr-fast.yml) workflow provides
 an always-present `PR Gate` job on pull requests, pushes to main, merge groups,
 and manual dispatch. It runs alongside existing `CI`; **do not replace any
 required check or weaken release gates until the new check has been observed**.
@@ -134,7 +134,7 @@ the successful sample. Include a mix of docs, Go, frontend and packaging PRs.
    any disagreement (especially tests skipped by `-short`).
 2. **Gate migration:** After evidence is accepted, make only `PR Gate` and
    relevant focused checks required. Keep the broad matrix on main and nightly.
-   Coordinate the change with the existing [CI specification](../../spec/spec/CI.md).
+   Coordinate the change with the existing [CI specification](https://github.com/WaylonWalker/markata/blob/main/spec/spec/CI.md).
 3. **Release hardening:** Validate immutable SHAs and artifacts before any
    stable publishing or promotion. Preserve the existing release/test/sign/SBOM
    checks throughout the transition.

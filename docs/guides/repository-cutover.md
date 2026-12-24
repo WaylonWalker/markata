@@ -20,7 +20,7 @@ Historical owner runbook recording the **October 18, 2026 GitHub repository cuto
 | Section | What it covers | Jump to |
 |---|---|---|
 | Preparation & Rename | Identity and sequencing, pre-move checks, owner-level rename | [Identity and sequencing](#identity-and-sequencing) · [Before moving either repository](#before-moving-either-repository) · [Perform the owner-level rename](#perform-the-owner-level-rename) |
-| Follow-Up | Post-swap compatibility work on 0.x | [Post-swap compatibility work — while remaining on 0.x](#post-swap-compatibility-work-while-remaining-on-0x) |
+| Follow-Up | Post-swap compatibility work on 0.x | [Post-swap compatibility work — while remaining on 0.x](#post-swap-compatibility-work-while-remaining-on-0-x) |
 
 :::
 

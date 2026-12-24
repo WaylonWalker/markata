@@ -20,4 +20,4 @@ Negative timings display as zero, and sub-millisecond timings round down.
 
 The model does not yet expose a waterfall or trace API. Benchmark retention and
 operator UI integration remain follow-up work. For recorded span data today,
-see [the performance guide](/guides/performance/).
+see [the performance guide](/docs/guides/performance/).

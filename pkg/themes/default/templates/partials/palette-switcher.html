@@ -6,7 +6,7 @@
 {% set show_full_switcher = config.theme.switcher.enabled %}
 {% set show_text_size_control = config.theme.show_text_size_control | default:true %}
 {% if show_mode_toggle or show_full_switcher or show_text_size_control %}
-<div class="theme-switcher{% if show_full_switcher %} theme-switcher--combined{% else %} theme-switcher--mode-only{% endif %}" data-pagefind-ignore>
+<div data-requires-js class="theme-switcher{% if show_full_switcher %} theme-switcher--combined{% else %} theme-switcher--mode-only{% endif %}" data-pagefind-ignore>
   {% if show_mode_toggle %}
   <button class="palette-mode-toggle" type="button" aria-label="Toggle dark/light mode" title="Toggle dark/light mode (\)">
     <span class="mode-icon" aria-hidden="true">

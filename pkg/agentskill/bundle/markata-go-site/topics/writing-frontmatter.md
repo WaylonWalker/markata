@@ -95,6 +95,10 @@ The `aliases` field (a string list) registers alternate names for a post. These 
 All four keys (`aliases`, `alias`, `handles`, `handle`) are merged and deduplicated.
 Alias resolution must remain identical across cold, cached, and edited builds;
 do not remove aliases or clear caches to work around missing wikilinks.
+An unresolved wikilink stays as literal `[[...]]` text and the build prints
+`Content warning: <file>:<line> broken-wikilink: ...`. Fix the target slug (with
+`slug_mode = "path"`, slugs include the directory, such as
+`[[docs/guides/configuration]]`) instead of ignoring the warning.
 
 ## Media Fields
 

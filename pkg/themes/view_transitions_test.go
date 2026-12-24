@@ -39,7 +39,7 @@ func TestViewTransitions_PreservesRuntimeStateAndBoundsPrefetch(t *testing.T) {
 	for _, needle := range []string{
 		"const MAX_PREFETCHED_DOCUMENTS = 8;",
 		"const RUNTIME_HTML_ATTRIBUTES = new Set(['data-theme', 'data-text-size', 'data-palette', 'data-aesthetic']);",
-		"const RUNTIME_HTML_CLASS_NAMES = new Set(['dark']);",
+		"const RUNTIME_HTML_CLASS_NAMES = new Set(['dark', 'js']);",
 		"'data-shared-transition-'",
 		"'data-post-transition-'",
 		"function reexecuteInlineModuleScripts()",

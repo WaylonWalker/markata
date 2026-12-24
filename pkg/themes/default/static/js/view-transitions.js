@@ -47,7 +47,8 @@
   // Visitor-controlled theme state must survive in-site navigation; the new
   // document only carries server defaults.
   const RUNTIME_HTML_ATTRIBUTES = new Set(['data-theme', 'data-text-size', 'data-palette', 'data-aesthetic']);
-  const RUNTIME_HTML_CLASS_NAMES = new Set(['dark']);
+  // js is set by theme-bootstrap.html and gates [data-requires-js] controls.
+  const RUNTIME_HTML_CLASS_NAMES = new Set(['dark', 'js']);
   const RUNTIME_HTML_ATTRIBUTE_PREFIXES = [
     'data-loading-',
     'data-adaptive-',

@@ -301,6 +301,33 @@ nesting cases and is checked by `TestNestedContainersFixture`.
 
 A `md-table` container with one direct simple table (one body, rectangular cells) opts in to client-side case-insensitive substring search across all cells or a selected column. It MUST preserve the source table, sorting, authored hidden rows, and complete no-JS/print output. Controls MUST be keyboard accessible, report the visible row count, and initialize idempotently during partial navigation and preview updates. Unsupported shapes remain readable ordinary tables. Search MUST NOT execute code, persist reader input, or make network requests.
 
+## Interactive checklists
+
+A `md-checklist` container wraps ordinary GFM task lists. Goldmark renders each
+task as a plain `<li>` whose first child is a disabled
+`<input type="checkbox">`; there is no `task-list-item` class. Without
+JavaScript the checkboxes MUST stay disabled and readable.
+
+Every task checkbox, inside or outside `md-checklist`, MUST have an accessible
+name. `render_markdown` renders it with `aria-label` set to the item's plain
+text after the checkbox (inline markup flattened, raw HTML dropped, whitespace
+collapsed, at most 160 characters). Entities in the source text are decoded
+once before the label is attribute-escaped, so `&amp;` never becomes
+`&amp;amp;`. The rest of the markup matches Goldmark's. The article HTML cache
+key includes a renderer revision (`articleHTMLRendererRevision`), bumped for
+this change, so warm builds re-render cached posts once instead of keeping
+unlabeled checkboxes until each post is edited.
+
+Detection MUST match this rendered markup, not a class the renderer does not
+emit. `render_markdown` sets `needs_md_checklists` when the article HTML has an
+element whose `class` contains the `md-checklist` token, and `base.html` then
+loads `js/markdown-checklists.js` in every layout. After a view-transition
+body swap, `conditional-css.js` MUST detect `.post-content .md-checklist li >
+input[type="checkbox"]` and load the script, or re-run
+`window.markataInitChecklists` when it is already loaded. The enhancer enables
+only checkboxes inside `md-checklist` containers. Running it again MUST NOT
+bind a second change handler.
+
 ## Published unified diffs
 
 An `md-diff` container with exactly one direct `diff` fence MAY render a static addition/deletion summary only when all unified hunk lengths validate. Metadata headers MUST NOT count as edits. Only `diff --git`, `index`, `---`, `+++`, `new file mode` and `deleted file mode` headers are recognized; rename, copy, similarity and mode headers make the patch unsupported. An empty line inside a hunk that still expects lines on both sides MUST count as context (matching `git apply` and GNU patch); empty lines after a complete hunk are ignored. CR before LF is ignored. The summary text MUST use singular and plural forms ("1 addition", "2 deletions"), MUST separate the two counts with text that survives without CSS, and MUST meet WCAG AA contrast (accent color, if any, on a decorative marker). The original fence MUST remain unchanged, readable and copyable. Malformed/unsupported or oversized (over 10,000 lines) patches MUST NOT get a misleading summary. No repository access, patch application or executable behavior is implied.

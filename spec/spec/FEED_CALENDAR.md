@@ -28,7 +28,7 @@ The dedicated `calendar-feed.html` template remains supported for intentional ca
 A normal feed calendar integration MUST:
 
 1. Preserve the existing server-rendered primary feed as the no-JavaScript default.
-2. Keep Calendar controls hidden until enhancement initializes successfully.
+2. Keep Calendar controls hidden until enhancement initializes successfully. The switch ships with `hidden` for no-JS visitors. When `<html>` has the `js` class (set by the theme bootstrap before first paint), `feeds.css` gives the hidden switch its final size with `visibility: hidden`, so revealing it repaints without shifting the feed. The switch's sizing rules and the calendar feed header spacing live in the render-blocking `feeds.css`, not in `calendar-feed.css`, which loads after first paint.
 3. Build calendar source data from the complete `feed.posts` collection, not `page.posts`, so pagination does not truncate history.
 4. Switch between the primary feed presentation and Calendar in place.
 5. Set `?view=calendar` when Calendar is selected and remove that query value when returning to the primary presentation.
