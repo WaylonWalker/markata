@@ -10,7 +10,7 @@
 {# sidebar_posts is injected when the current post belongs to a configured feed. #}
 {% if sidebar.enabled and (sidebar_posts or feed.posts) %}
 <aside class="feed-sidebar feed-sidebar--{{ sidebar.position | default:'left' }}" style="--feed-sidebar-width: {{ sidebar.width | default:'250px' }}" aria-label="Feed navigation">
-    <button type="button" class="sidebar-toggle" aria-expanded="false" aria-label="Open series sidebar" data-sidebar-label="series" {% if (sidebar.position | default:'left') == 'left' %}aria-keyshortcuts="b" data-sidebar-hotkey="b"{% else %}aria-keyshortcuts="Shift+B" data-sidebar-hotkey="Shift+B"{% endif %}>
+    <button type="button" class="sidebar-toggle" data-requires-js aria-expanded="false" aria-label="Open series sidebar" data-sidebar-label="series" {% if (sidebar.position | default:'left') == 'left' %}aria-keyshortcuts="b" data-sidebar-hotkey="b"{% else %}aria-keyshortcuts="Shift+B" data-sidebar-hotkey="Shift+B"{% endif %}>
         <svg class="sidebar-toggle__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3l5 5-5 5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <span class="sidebar-toggle__label">Series</span>
         <kbd class="sidebar-toggle__kbd" aria-hidden="true">{% if (sidebar.position | default:'left') == 'left' %}b{% else %}&#8679;B{% endif %}</kbd>
@@ -42,9 +42,9 @@
             {% if sidebar_feeds_json %}
             <div class="feed-nav-controls">
             <span class="feed-nav-cycle" id="feed-nav-cycle">
-                <button class="feed-nav-cycle-btn" id="feed-nav-prev-feed" aria-label="Previous primary feed" title="Previous primary feed ({)">&lsaquo;</button>
+                <button type="button" data-requires-js class="feed-nav-cycle-btn" id="feed-nav-prev-feed" aria-label="Previous primary feed" title="Previous primary feed ({)">&lsaquo;</button>
                 <span class="feed-nav-counter" id="feed-nav-counter" title="Press { or } to switch primary feeds"></span>
-                <button class="feed-nav-cycle-btn" id="feed-nav-next-feed" aria-label="Next primary feed" title="Next primary feed (})">&rsaquo;</button>
+                <button type="button" data-requires-js class="feed-nav-cycle-btn" id="feed-nav-next-feed" aria-label="Next primary feed" title="Next primary feed (})">&rsaquo;</button>
             </span>
             </div>
             {% endif %}

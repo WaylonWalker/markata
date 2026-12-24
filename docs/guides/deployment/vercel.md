@@ -357,5 +357,5 @@ Or set the **Root Directory** in project settings.
 ## Next Steps
 
 - [Vercel Docs](https://vercel.com/docs) - Official documentation
-- [Configuration Guide](../configuration/) - Customize your markata-go site
-- [Themes Guide](../themes/) - Change your site's appearance
+- [Configuration Guide](/docs/guides/configuration/) - Customize your markata-go site
+- [Themes Guide](/docs/guides/themes/) - Change your site's appearance

@@ -3,6 +3,7 @@ package plugins
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/WaylonWalker/markata/pkg/models"
 )
@@ -258,5 +259,139 @@ func TestHashtagTagsPlugin_ProcessHashtagsInContent(t *testing.T) {
 				t.Errorf("processHashtagsInContent(%q)\nresult: %q\nshould not contain: %q", tt.input, got, tt.notContains)
 			}
 		})
+	}
+}
+
+// TestHashtagTagsPlugin_ProtectedRegions checks that a "#" inside link
+// destinations, code, URLs, HTML and attribute blocks is never rewritten,
+// while standalone hashtags in prose still become tag links. Fragments such
+// as /docs/getting-started/#installation used to become tag links whenever a
+// post had the matching tag, which broke the link.
+func TestHashtagTagsPlugin_ProtectedRegions(t *testing.T) {
+	p := NewHashtagTagsPlugin()
+	tagStats := map[string]*TagStats{
+		"installation": {Tag: "installation", Slug: "installation", Count: 2, ReadingTime: 4, ReadingTimeText: "4 minutes"},
+		"go":           {Tag: "go", Slug: "go", Count: 5, ReadingTime: 30, ReadingTimeText: "30 minutes"},
+		"39":           {Tag: "39", Slug: "39", Count: 1, ReadingTime: 1, ReadingTimeText: "1 minute"},
+	}
+	link := func(tag string) string { return `<a href="/tags/` + tag + `/"` }
+
+	unchanged := []struct {
+		name  string
+		input string
+	}{
+		{"link destination fragment", "Read [the guide](/docs/getting-started/#installation) first."},
+		{"link destination with title", `See [setup](/docs/#installation "Install #go") now.`},
+		{"angle-bracket link destination", "See [setup](</docs/a b/#installation>)."},
+		{"link text", "See [#installation steps](/docs/getting-started/)."},
+		{"image destination", "![Diagram](/img/a.svg#installation)"},
+		{"same-page fragment link", "Jump to [install](#installation)."},
+		{"reference link", "See [install][#installation]."},
+		{"reference definition", "[install]: /docs/getting-started/#installation \"Install\""},
+		{"wikilink fragment", "See [[getting-started#installation]] and [[#installation]]."},
+		{"autolink", "Visit <https://markata.dev/docs/#installation>."},
+		{"raw URL", "Visit https://markata.dev/docs/#installation today."},
+		{"raw www URL", "Visit www.markata.dev/#installation today."},
+		{"bare path fragment", "Open /docs/getting-started/#installation in a browser."},
+		{"inline code span", "Use `#installation` as the anchor."},
+		{"double backtick code span", "Use ``a ` b #installation`` here."},
+		{"fenced code block", "```\n#installation\n```"},
+		{"tilde fence", "~~~bash\necho #installation\n~~~"},
+		{"indented fence in admonition", "!!! note\n    ```text\n    #installation\n    ```"},
+		{"longer closing fence", "````\n```\n#installation\n````"},
+		{"unclosed fence", "```\n#installation"},
+		{"HTML attribute", `<a href="#installation" title="#go">Install</a>`},
+		{"HTML div attribute", `<div data-target="#installation"></div>`},
+		{"raw HTML code element", "<code>#installation</code>"},
+		{"raw HTML pre element", "<pre>\n#go\n</pre>"},
+		{"HTML comment", "<!-- todo #installation -->"},
+		{"heading attribute block", "## Installing {#installation}"},
+		{"container attribute block", `::: note {data-ref="#installation"}`},
+		{"numeric HTML entity", "It&#39;s here."},
+		{"unknown tag", "This is #unknown."},
+		{"heading marker", "# installation"},
+		// A protected-region match that starts inside code must not swallow
+		// the text after it and leave later links unprotected.
+		{"code span with raw HTML before a link", "Use `<a href=\"/x/\">` then [#installation docs](/docs/#installation) and </a> later."},
+		{"code spans interleaved with links", "`<!--` [#go](/a/#go) `[x](` [#installation](/b/#installation) `<code>` [see #go](#go) `</code>`"},
+		{"fenced HTML before a link", "```html\n<a href=\"#\">\n```\n\n[#go guide](/go/#go) </a>"},
+	}
+	for _, tt := range unchanged {
+		t.Run("unchanged/"+tt.name, func(t *testing.T) {
+			if got := p.processHashtagsInContent(tt.input, tagStats); got != tt.input {
+				t.Fatalf("content changed\ninput: %q\ngot:   %q", tt.input, got)
+			}
+		})
+	}
+
+	linked := []struct {
+		name  string
+		input string
+		want  []string // tags that must be linked, in order
+	}{
+		{"prose", "I love #go programming.", []string{"go"}},
+		{"start of content", "#go is great", []string{"go"}},
+		{"start of line", "Intro\n#installation steps", []string{"installation"}},
+		{"several tags", "Use #go for #installation.", []string{"go", "installation"}},
+		{"parenthesis", "(#go)", []string{"go"}},
+		{"list item", "- #installation\n- #go", []string{"installation", "go"}},
+		{"table cell", "| Tag |\n|---|\n| #go |", []string{"go"}},
+		{"blockquote", "> #go rocks", []string{"go"}},
+		{"heading text", "## Notes on #go", []string{"go"}},
+		{"after a link", "[guide](/docs/#installation) covers #installation.", []string{"installation"}},
+		{"after a code span", "`#go` and #go", []string{"go"}},
+		{"after a fenced block", "```\n#go\n```\nThen #go.", []string{"go"}},
+		{"unmatched backtick", "it`s #go time", []string{"go"}},
+		{"code span does not cross paragraphs", "a `b\n\n#go c` d", []string{"go"}},
+		{"after a URL", "See https://go.dev/ and #go.", []string{"go"}},
+		{"between code spans and links", "`#go` #go [#go](/go/) `[x](` #installation `<a>` #go", []string{"go", "installation", "go"}},
+	}
+	for _, tt := range linked {
+		t.Run("linked/"+tt.name, func(t *testing.T) {
+			got := p.processHashtagsInContent(tt.input, tagStats)
+			if n := strings.Count(got, `class="hashtag-tag"`); n != len(tt.want) {
+				t.Fatalf("want %d tag links, got %d\ninput: %q\ngot:   %q", len(tt.want), n, tt.input, got)
+			}
+			rest := got
+			for _, tag := range tt.want {
+				i := strings.Index(rest, link(tag))
+				if i < 0 {
+					t.Fatalf("missing link for #%s in order\ninput: %q\ngot:   %q", tag, tt.input, got)
+				}
+				rest = rest[i+1:]
+			}
+		})
+	}
+}
+
+// TestHashtagTagsPlugin_LargeRawHTML guards against quadratic span lookups on
+// posts with many protected regions and many "#" characters, such as raw HTML
+// with inline colors.
+func TestHashtagTagsPlugin_LargeRawHTML(t *testing.T) {
+	p := NewHashtagTagsPlugin()
+	tagStats := map[string]*TagStats{"go": {Tag: "go", Slug: "go", Count: 1}, "fff": {Tag: "fff", Slug: "fff", Count: 1}}
+	var b strings.Builder
+	for i := 0; i < 20000; i++ {
+		b.WriteString(`<span style="color:#fff">x</span> `)
+	}
+	b.WriteString("Prose #go.")
+	content := b.String()
+	start := time.Now()
+	got := p.processHashtagsInContent(content, tagStats)
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("processing %d bytes took %v", len(content), elapsed)
+	}
+	if strings.Count(got, `class="hashtag-tag"`) != 1 || !strings.HasSuffix(got, ">#go</a>.") {
+		t.Fatalf("want only the prose #go linked, got suffix %q", got[len(got)-200:])
+	}
+}
+
+func BenchmarkHashtagTagsPlugin_LargeRawHTML(b *testing.B) {
+	p := NewHashtagTagsPlugin()
+	tagStats := map[string]*TagStats{"go": {Tag: "go", Slug: "go", Count: 1}, "fff": {Tag: "fff", Slug: "fff", Count: 1}}
+	content := strings.Repeat(`<span style="color:#fff">x</span> `+"`#go` ", 5000) + "Prose #go."
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		p.processHashtagsInContent(content, tagStats)
 	}
 }

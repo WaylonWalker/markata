@@ -2068,10 +2068,10 @@ body:has(.background-decoration) article.post {
 
 .post-byline__role {
   font-size: var(--text-xs);
+  /* Muted text is contrast-checked at full opacity; fading it fell to 4.0:1. */
   color: var(--color-text-muted);
   font-style: italic;
   line-height: 1.2;
-  opacity: 0.85;
 }
 
 /* --------------------------------------------------------------------------
@@ -2577,6 +2577,21 @@ body:has(.background-decoration) div.feed {
   background: var(--color-border);
 }
 
+/* feed-relative-time.js turns exact dates into labels such as "3d ago". The
+   exact date stays in the grid cell as an invisible sizer, so the label never
+   changes the box width and the rest of the meta line does not move. */
+time[data-feed-time-precision] {
+  display: inline-grid;
+}
+
+time[data-feed-time-precision] > span {
+  grid-area: 1 / 1;
+}
+
+time[data-feed-time-precision] > span[aria-hidden="true"] {
+  visibility: hidden;
+}
+
 /* Glossary Terms (glossary plugin) */
 .glossary-term {
   color: var(--color-link, var(--color-primary));
@@ -2590,6 +2605,12 @@ body:has(.background-decoration) div.feed {
 .glossary-term:hover {
   text-decoration-style: solid;
   text-decoration-color: var(--color-link-hover, var(--color-primary));
+}
+
+.glossary-term:focus-visible {
+  text-decoration-style: solid;
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 /* Mermaid Diagrams (mermaid plugin) */
@@ -2619,7 +2640,11 @@ a.wikilink:focus-visible {
   text-decoration-style: solid;
   background: color-mix(in srgb, var(--color-link, var(--color-primary)) 12%, transparent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-link, var(--color-primary)) 18%, transparent);
-  outline: none;
+}
+
+a.wikilink:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 a.wikilink.wikilink-missing {
@@ -2851,7 +2876,14 @@ a.wikilink.wikilink-missing:focus-visible {
 [data-hover-description]:focus-visible {
   text-decoration-style: solid;
   background: color-mix(in srgb, var(--color-primary) 12%, transparent);
-  outline: none;
+}
+
+/* Hover-card triggers (glossary terms, wikilinks, dates) keep a visible
+   keyboard focus ring; the tint alone is too faint to find (WCAG 2.4.7). */
+[data-hover-title]:focus-visible,
+[data-hover-description]:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 .tooltip-path {
@@ -3226,5 +3258,45 @@ a.wikilink.wikilink-missing:focus-visible {
 @media print {
   .post-content .md-table > [data-markata-table-search] { display: none !important; }
   .post-content .md-table tr[data-markata-search-hidden] { display: table-row !important; }
+}
+}
+
+/* ==========================================================================
+   JavaScript-only controls and scrollable regions
+   Copy, appearance, shortcut, sidebar and sort controls do nothing without
+   JavaScript, so they carry data-requires-js. theme-bootstrap.html sets
+   html.js before first paint: no-JS visitors never see dead buttons, and
+   everyone else sees the controls from the first frame without a shift.
+   None of them work on paper, so print hides them too (spec/spec/THEMES.md).
+   ========================================================================== */
+@layer components {
+html:not(.js) [data-requires-js] {
+  display: none !important;
+}
+
+@media print {
+  [data-requires-js],
+  .code-block__copy {
+    display: none !important;
+  }
+}
+
+/* scroll-regions.js makes horizontally scrolling code blocks and tables
+   keyboard focusable (WCAG 2.1.1) and marks them with this attribute. */
+[data-markata-scroll-region]:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+}
+
+/* Links in article prose are underlined so they stand apart from body text
+   without relying on color (WCAG 1.4.1, issue #2434). It sits in the base
+   layer at element specificity: it overrides the global a rule, and any
+   class-styled link (heading anchors, cards, buttons) keeps its own look. */
+@layer base {
+:where(.post-content) a {
+  text-decoration-line: underline;
+  text-decoration-thickness: from-font;
+  text-underline-offset: 0.18em;
 }
 }

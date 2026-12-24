@@ -17,9 +17,9 @@ Maintainer reference for Markata's bounded **experimental Kubernetes teaching mo
 
 This experimental seam is not a released site-author feature. The marker
 profile is a maintainer fixture; the closed `job-v1` profile additionally backs
-the [finite Job lesson](kubernetes-job-lab.md). The `cronjob-v1` profile backs
-the [UTC schedule lesson](kubernetes-cronjob-lab.md); `volume-v1` backs
-the [volume persistence lesson](kubernetes-volume-lab.md), with actual Pod
+the [finite Job lesson](/docs/guides/kubernetes-job-lab/). The `cronjob-v1` profile backs
+the [UTC schedule lesson](/docs/guides/kubernetes-cronjob-lab/); `volume-v1` backs
+the [volume persistence lesson](/docs/guides/kubernetes-volume-lab/), with actual Pod
 image runs reading/writing a generation-local teaching store. Ordinary existing Kubernetes
 fences do not activate it. The marker fixture works as follows:
 
@@ -82,6 +82,6 @@ Longhorn, persistent-volume mount, or headless-Service implementation.
 Future profiles require separate specifications, typed admission and measured
 limits; do not expand article allowlists beyond the specified closed profiles.
 
-See the [lab specification](/spec/spec/kubernetes-labs/) and
-[selector guide](/guides/kubernetes-selector-lab/). Logical model budgets are
+See the [lab specification](https://github.com/WaylonWalker/markata/blob/main/spec/spec/KUBERNETES_LABS.md) and
+[selector guide](/docs/guides/kubernetes-selector-lab/). Logical model budgets are
 not a browser CPU/memory quota or a pass of the broader S7 security gate.

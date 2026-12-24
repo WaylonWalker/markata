@@ -41,9 +41,10 @@
     <span class="p-name">{{ config.title }}</span>
     {% endif %}
 
-    {# Canonical site URL #}
+    {# Canonical site URL. The card is visually hidden, so keep the link out of #}
+    {# the tab order; microformats parsers still read u-url and u-uid. #}
     {% if config.url %}
-    <a class="u-url u-uid" href="{{ config.url }}">{{ config.url }}</a>
+    <a class="u-url u-uid" href="{{ config.url }}" tabindex="-1">{{ config.url }}</a>
     {% endif %}
 
     {# Author avatar/photo from SEO config #}

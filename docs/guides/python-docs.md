@@ -107,5 +107,5 @@ interpreter = "python3"
 
 ## Related
 
-- [Built-in Plugins Reference](../reference/plugins.md)
-- [Configuration Reference](./configuration.md)
+- [Built-in Plugins Reference](/docs/reference/plugins/)
+- [Configuration Reference](/docs/guides/configuration/)

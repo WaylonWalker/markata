@@ -4,10 +4,12 @@ package plugins
 import (
 	"fmt"
 	"html"
+	"os"
 	"regexp"
 	"sort"
 	"strings"
 
+	"github.com/WaylonWalker/markata/pkg/diagnostics"
 	"github.com/WaylonWalker/markata/pkg/lifecycle"
 	"github.com/WaylonWalker/markata/pkg/models"
 	"github.com/yuin/goldmark/parser"
@@ -65,8 +67,14 @@ func (p *WikilinksPlugin) Transform(m *lifecycle.Manager) error {
 		}
 	}
 
+	contentDir := m.Config().ContentDir
+	if contentDir == "" {
+		contentDir = "."
+	}
+
 	return m.ProcessPostsSliceConcurrently(posts, func(post *models.Post) error {
-		content, warnings, dependencies := p.processWikilinks(post.Content, postIndex)
+		source := post.Content
+		content, warnings, dependencies := p.processWikilinks(source, postIndex)
 		post.Content = content
 
 		// Record dependencies for incremental build cache
@@ -78,10 +86,84 @@ func (p *WikilinksPlugin) Transform(m *lifecycle.Manager) error {
 		if len(warnings) > 0 && p.warnOnBroken {
 			existingWarnings, _ := post.Extra["wikilink_warnings"].([]string) //nolint:errcheck // type assertion ok to fail
 			post.Set("wikilink_warnings", append(existingWarnings, warnings...))
+			reportBrokenWikilinks(m.ContentLedger(), post, fullContentPath(post.Path, contentDir), source, warnings)
 		}
 
 		return nil
 	})
+}
+
+// reportBrokenWikilinks records one content warning per unresolved wikilink,
+// so the build summary shows it instead of leaving the literal [[slug]] on the
+// page silently (spec/spec/DEFAULT_PLUGINS.md, wikilinks). Wikilinks inside
+// fenced code blocks or inline code spans never warn. warnings holds the
+// "broken wikilink: [[slug]]" entries from this pass.
+//
+// Earlier transforms (icons, Jinja) can change the line count of the body, so
+// lines come from the source file when it is readable; otherwise they are
+// counted from the transformed body plus the frontmatter block.
+func reportBrokenWikilinks(ledger *diagnostics.ContentLedger, post *models.Post, sourcePath, source string, warnings []string) {
+	if ledger == nil || len(warnings) == 0 {
+		return
+	}
+	broken := make(map[string]bool, len(warnings))
+	for _, warning := range warnings {
+		broken[warning] = true
+	}
+	bodyLine := 0
+	if post.RawFrontmatter != "" {
+		// Opening delimiter, frontmatter lines, closing delimiter.
+		bodyLine = strings.Count(strings.TrimRight(post.RawFrontmatter, "\n"), "\n") + 3
+	}
+	fileLines := proseWikilinkLines(sourcePath)
+	// Code samples show wikilink syntax (and TOML arrays such as
+	// [[markata-go.feeds]]) literally; they are not broken links.
+	code := markdownCodeRegions(source)
+	for _, match := range wikilinkRegex.FindAllStringSubmatchIndex(source, -1) {
+		if markdownInSpans(code, match[0]) {
+			continue
+		}
+		literal := source[match[0]:match[1]]
+		line := bodyLine + strings.Count(source[:match[0]], "\n")
+		if lines := fileLines[literal]; len(lines) > 0 {
+			line, fileLines[literal] = lines[0], lines[1:]
+		}
+		slug := strings.TrimSpace(source[match[2]:match[3]])
+		if idx := strings.Index(slug, "#"); idx >= 0 {
+			slug = slug[:idx]
+		}
+		if !broken[fmt.Sprintf("broken wikilink: [[%s]]", slug)] {
+			continue
+		}
+		ledger.AddIssue(diagnostics.Issue{
+			File:     post.Path,
+			Range:    diagnostics.Range{StartLine: line, EndLine: line},
+			Code:     "broken-wikilink",
+			Severity: diagnostics.SeverityWarning,
+			Message:  fmt.Sprintf("wikilink target %q was not found; the link stays as literal text", slug),
+		})
+	}
+}
+
+// proseWikilinkLines maps each wikilink literal outside code in the source
+// file to the 0-based lines where it appears, in order. It returns nil when
+// the file cannot be read.
+func proseWikilinkLines(path string) map[string][]int {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	text := string(data)
+	code := markdownCodeRegions(text)
+	lines := make(map[string][]int)
+	for _, loc := range wikilinkRegex.FindAllStringIndex(text, -1) {
+		if markdownInSpans(code, loc[0]) {
+			continue
+		}
+		literal := text[loc[0]:loc[1]]
+		lines[literal] = append(lines[literal], strings.Count(text[:loc[0]], "\n"))
+	}
+	return lines
 }
 
 // wikilinkRegex matches [[slug]] and [[slug|display text]] patterns.

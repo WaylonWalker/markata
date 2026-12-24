@@ -94,8 +94,8 @@ html = "pins.html"
 html = true
 ```
 
-See [feeds](./feeds.md) for pagination and format options, and
-[templates](./templates.md) for overriding the board design.
+See [feeds](/docs/guides/feeds/) for pagination and format options, and
+[templates](/docs/guides/templates/) for overriding the board design.
 
 The `link` field is intentionally render-neutral outside the pinboard. Adding `link:` does not inject an external preview into the individual post and does not cause an external metadata request by itself. Existing sites can therefore keep using `link` as ordinary frontmatter without changing post rendering.
 

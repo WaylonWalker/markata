@@ -704,6 +704,6 @@ jobs:
 
 ## Next Steps
 
-- [[gitlab-ci|GitLab CI Guide]] - GitLab CI/CD pipelines
-- [[../deployment|Deployment Guide]] - Manual deployment options
+- [[docs/guides/ci-cd/gitlab-ci|GitLab CI Guide]] - GitLab CI/CD pipelines
+- [Deployment Guide](/docs/guides/deployment/) - Manual deployment options
 - [GitHub Actions Documentation](https://docs.github.com/en/actions) - Official docs

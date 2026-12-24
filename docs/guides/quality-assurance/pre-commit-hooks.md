@@ -804,6 +804,6 @@ Or exclude files in `.markdownlintignore`.
 
 ## See Also
 
-- [GitHub Actions](github-actions/) - CI/CD quality checks
-- [Custom Rules](custom-rules/) - Configure linting rules
-- [Troubleshooting](troubleshooting/) - Common issues and solutions
+- [GitHub Actions](/docs/guides/quality-assurance/github-actions/) - CI/CD quality checks
+- [Custom Rules](/docs/guides/quality-assurance/custom-rules/) - Configure linting rules
+- [Troubleshooting](/qa-troubleshooting/) - Common issues and solutions

@@ -190,10 +190,11 @@ hooks = ["default", "experimental_kubernetes_labs"]
 Labs run on posts and on every built-in layout: `docs`, `blog`, `landing` and
 `bare`. A custom page template must do what `post.html` does. Put
 `data-markata-k8s-scope` on the element that wraps `{{ body }}` when
-`post.Extra.has_kubernetes_lab` is set, and load
-`/assets/kubernetes-lab/article.css` and `/assets/kubernetes-lab/article.mjs`
-in its `meta` block after `{{ block.Super() }}`. Without both, lab controls
-stay inert.
+`post.Extra.has_kubernetes_lab` is set, and add
+`{% include "partials/content-assets.html" %}` to its `meta` block after
+`{{ block.Super() }}`. That partial loads `/assets/kubernetes-lab/article.css`
+and `/assets/kubernetes-lab/article.mjs`, plus the table and 3D model scripts.
+Without both, lab controls stay inert.
 
 Place a view where readers first encounter the Service. Put its actions beside
 the paragraphs that explain them. Each view includes a start button. A cluster

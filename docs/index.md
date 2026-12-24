@@ -163,7 +163,7 @@ Use frontmatter, wikilinks, admonitions, cards, tabs, roads, Mermaid, and Chart.
 
 Tune `markata-go.toml`, switch themes and palettes, build custom feeds, and override templates.
 
-[Browse all docs](/docs/)
+[Browse all docs](/docs/guides/)
 
 ::::
 

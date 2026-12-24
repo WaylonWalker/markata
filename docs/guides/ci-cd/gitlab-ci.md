@@ -656,6 +656,6 @@ Check that protected variables are available:
 
 ## Next Steps
 
-- [[github-actions|GitHub Actions Guide]] - GitHub Actions workflows
-- [[../deployment|Deployment Guide]] - Manual deployment options
+- [[docs/guides/ci-cd/github-actions|GitHub Actions Guide]] - GitHub Actions workflows
+- [Deployment Guide](/docs/guides/deployment/) - Manual deployment options
 - [GitLab CI/CD Documentation](https://docs.gitlab.com/ee/ci/) - Official docs

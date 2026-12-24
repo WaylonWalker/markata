@@ -108,7 +108,7 @@ func (f encryptionPipelineFixture) buildWithFullCacheExpectation(t *testing.T, p
 		t.Fatal("failed fresh full-page cache write left stale full-page reference available")
 	}
 	if cache.GetCachedPostDataLatest(post.Path) != nil ||
-		cache.GetCachedArticleHTML(post.Path, buildcache.ContentHash("# Exact inferred title\n\nPrivate body.\n")) != "" {
+		cache.GetCachedArticleHTML(post.Path, articleHTMLCacheKey("# Exact inferred title\n\nPrivate body.\n")) != "" {
 		t.Fatal("decrypted parsed/article source cache persisted")
 	}
 	return m, post

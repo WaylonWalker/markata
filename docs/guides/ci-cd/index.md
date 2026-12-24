@@ -22,7 +22,7 @@ Automate building and deploying your Markata-Go site with **CI/CD pipelines**—
 
 | Area | Topics covered | Jump to |
 |---|---|---|
-| Getting Started | Why CI/CD, platform guides, quick start, deployment targets | [Why CI/CD?](#why-cicd) · [Platform Guides](#platform-guides) · [Quick Start](#quick-start) · [Deployment Targets](#deployment-targets) |
+| Getting Started | Why CI/CD, platform guides, quick start, deployment targets | [Why CI/CD?](#why-ci-cd) · [Platform Guides](#platform-guides) · [Quick Start](#quick-start) · [Deployment Targets](#deployment-targets) |
 | Workflows & Operations | Key concepts, multi-environment deployments, preview deployments, troubleshooting, next steps | [Key Concepts](#key-concepts) · [Multi-Environment Deployments](#multi-environment-deployments) · [Preview Deployments](#preview-deployments) · [Troubleshooting](#troubleshooting) · [Next Steps](#next-steps) |
 
 :::
@@ -44,8 +44,8 @@ Choose your CI/CD platform:
 
 | Platform | Guide | Best For |
 |----------|-------|----------|
-| **GitHub Actions** | [[github-actions|GitHub Actions Guide]] | GitHub repositories, GitHub Pages |
-| **GitLab CI** | [[gitlab-ci|GitLab CI Guide]] | GitLab repositories, GitLab Pages |
+| **GitHub Actions** | [[docs/guides/ci-cd/github-actions|GitHub Actions Guide]] | GitHub repositories, GitHub Pages |
+| **GitLab CI** | [[docs/guides/ci-cd/gitlab-ci|GitLab CI Guide]] | GitLab repositories, GitLab Pages |
 
 ## Quick Start
 
@@ -102,11 +102,11 @@ markata-go generates static files that can be deployed anywhere. Common targets 
 
 | Target | Description | Guide Section |
 |--------|-------------|---------------|
-| **GitHub Pages** | Free hosting from GitHub | [[github-actions#github-pages|GitHub Actions]] |
-| **GitLab Pages** | Free hosting from GitLab | [[gitlab-ci#gitlab-pages|GitLab CI]] |
-| **Netlify** | CDN with deploy previews | [[github-actions#netlify|GitHub Actions]] |
-| **Cloudflare Pages** | Fast global CDN | [[github-actions#cloudflare-pages|GitHub Actions]] |
-| **AWS S3** | Scalable object storage | [[github-actions#aws-s3|GitHub Actions]] |
+| **GitHub Pages** | Free hosting from GitHub | [[docs/guides/ci-cd/github-actions#github-pages|GitHub Actions]] |
+| **GitLab Pages** | Free hosting from GitLab | [[docs/guides/ci-cd/gitlab-ci#gitlab-pages|GitLab CI]] |
+| **Netlify** | CDN with deploy previews | [[docs/guides/ci-cd/github-actions#netlify|GitHub Actions]] |
+| **Cloudflare Pages** | Fast global CDN | [[docs/guides/ci-cd/github-actions#cloudflare-pages|GitHub Actions]] |
+| **AWS S3** | Scalable object storage | [[docs/guides/ci-cd/github-actions#aws-s3|GitHub Actions]] |
 | **Self-hosted** | Your own server | [Self-Hosting Guide](/docs/guides/self-hosting/) |
 
 ## Key Concepts
@@ -165,7 +165,7 @@ jobs:
     environment: production
 ```
 
-See [[github-actions#multi-environment|Multi-Environment Deployments]] for complete examples.
+See [[docs/guides/ci-cd/github-actions#multi-environment-deployments|Multi-Environment Deployments]] for complete examples.
 
 ## Preview Deployments
 
@@ -175,7 +175,7 @@ Preview deployments create temporary sites for pull requests, allowing reviewers
 - **Vercel** - Automatic preview deployments
 - **GitHub Pages** - Custom workflow with PR-specific paths
 
-See [[github-actions#preview-deployments|Preview Deployments]] for implementation details.
+See [[docs/guides/ci-cd/github-actions#preview-deployments|Preview Deployments]] for implementation details.
 
 ## Troubleshooting
 
@@ -237,7 +237,7 @@ markata-go config show --sources
 
 ## Next Steps
 
-- [[github-actions|GitHub Actions Guide]] - Complete GitHub Actions workflows
-- [[gitlab-ci|GitLab CI Guide]] - GitLab CI/CD pipelines
+- [[docs/guides/ci-cd/github-actions|GitHub Actions Guide]] - Complete GitHub Actions workflows
+- [[docs/guides/ci-cd/gitlab-ci|GitLab CI Guide]] - GitLab CI/CD pipelines
 - [Deployment Guide](/docs/guides/deployment/) - Manual deployment options
-- [[troubleshooting|Troubleshooting]] - Common issues and solutions
+- [[docs/troubleshooting|Troubleshooting]] - Common issues and solutions

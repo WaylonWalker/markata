@@ -62,7 +62,7 @@ url = "/docs/examples/"
 
 [[markata-go.nav]]
 label = "All docs"
-url = "/docs/"
+url = "/docs/guides/"
 
 [[markata-go.nav]]
 label = "GitHub"

@@ -8,10 +8,7 @@
 
 {% block meta %}
 {{ block.Super() }}
-{% if post.Extra.has_kubernetes_lab and body and '<markata-k8s-' in body %}
-<link rel="stylesheet" href="/assets/kubernetes-lab/article.css">
-<script type="module" src="/assets/kubernetes-lab/article.mjs"></script>
-{% endif %}
+{% include "partials/content-assets.html" %}
 {% endblock %}
 
 {% block header %}
@@ -33,7 +30,7 @@
             {% include "components/search.html" %}
             {% endif %}
             {% include "partials/palette-switcher.html" %}
-            <button class="mobile-menu-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="sidebar">
+            <button class="mobile-menu-toggle" type="button" data-requires-js aria-label="Toggle navigation" aria-expanded="false" aria-controls="sidebar">
                 <span class="hamburger-line" aria-hidden="true"></span>
                 <span class="hamburger-line" aria-hidden="true"></span>
                 <span class="hamburger-line" aria-hidden="true"></span>

@@ -319,5 +319,5 @@ In **Site settings** > **Build & deploy** > **Post processing**:
 ## Next Steps
 
 - [Netlify Docs](https://docs.netlify.com/) - Official documentation
-- [Configuration Guide](../configuration/) - Customize your markata-go site
-- [Feeds Guide](../feeds/) - Set up RSS and Atom feeds
+- [Configuration Guide](/docs/guides/configuration/) - Customize your markata-go site
+- [Feeds Guide](/docs/guides/feeds/) - Set up RSS and Atom feeds

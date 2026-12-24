@@ -204,7 +204,7 @@ A post at `contributors/jane-doe.md` becomes `@jane-doe`.
 
 ## Resolving from Blogroll
 
-If you have a [blogroll](/guides/blogroll/) configured, handles are automatically extracted from your RSS/Atom feeds:
+If you have a [blogroll](/docs/guides/blogroll/) configured, handles are automatically extracted from your RSS/Atom feeds:
 
 ```toml
 [markata-go.blogroll]

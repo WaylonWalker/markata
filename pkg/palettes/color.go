@@ -121,6 +121,37 @@ func ContrastRatioFromHex(fgHex, bgHex string) (float64, error) {
 	return ContrastRatio(fg, bg), nil
 }
 
+// ReadableOn returns a text color for content drawn on the fill color, such as
+// a primary button label. It picks the preferred candidate with the highest
+// contrast against fill when that reaches 4.5:1 (WCAG AA for normal text),
+// and otherwise black or white, whichever contrasts more. Black or white
+// always reaches at least 4.58:1. Invalid colors are skipped; an invalid fill
+// returns "".
+func ReadableOn(fill string, preferred ...string) string {
+	fillColor, err := ParseHexColor(fill)
+	if err != nil {
+		return ""
+	}
+	best, bestRatio := "", 0.0
+	for _, candidate := range preferred {
+		color, parseErr := ParseHexColor(candidate)
+		if parseErr != nil {
+			continue
+		}
+		if ratio := ContrastRatio(color, fillColor); ratio > bestRatio {
+			best, bestRatio = color.Hex(), ratio
+		}
+	}
+	if bestRatio >= 4.5 {
+		return best
+	}
+	black, white := Color{}, Color{R: 255, G: 255, B: 255}
+	if ContrastRatio(black, fillColor) >= ContrastRatio(white, fillColor) {
+		return black.Hex()
+	}
+	return white.Hex()
+}
+
 // WCAGLevel represents WCAG compliance levels.
 type WCAGLevel string
 

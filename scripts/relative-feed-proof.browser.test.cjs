@@ -42,7 +42,7 @@ fs.mkdirSync(output,{recursive:true});
         await page.screenshot({path:path.join(output,'relative-exact-'+mode+'.png')});
         await page.keyboard.press('Escape');
         await page.goto(base+'/activity/simple/',{waitUntil:'networkidle'});
-        assert.ok((await page.locator('time[data-feed-time-precision]').allTextContents()).includes('30s ago'));
+        assert.ok((await page.locator('time[data-feed-time-precision]').allInnerTexts()).includes('30s ago'));
       } finally {await context.close();}
     }
     const context=await browser.newContext({javaScriptEnabled:false});
