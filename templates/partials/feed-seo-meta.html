@@ -1,0 +1,35 @@
+{# SEO and social metadata for one page of a feed. #}
+{# Every paginated page names itself: its own URL, a "Page N" title and #}
+{# description suffix, and a CollectionPage JSON-LD url, so search engines #}
+{# and link previews never collapse page 2 onto page 1 (spec/spec/FEEDS.md). #}
+<link rel="canonical" href="{{ config.url }}{% if feed.slug %}/{{ feed.slug }}/{% else %}/{% endif %}{% if page and page.number > 1 %}page/{{ page.number }}/{% endif %}">
+<meta property="og:site_name" content="{{ config.title }}">
+<meta property="og:title" content="{{ feed.title | default:config.title | default:'Posts' }}{% if page and page.number > 1 %} – Page {{ page.number }}{% endif %}">
+<meta property="og:type" content="website">
+<meta property="og:url" content="{{ config.url }}{% if feed.slug %}/{{ feed.slug }}/{% else %}/{% endif %}{% if page and page.number > 1 %}page/{{ page.number }}/{% endif %}">
+{% if feed.description or config.description %}
+<meta property="og:description" content="{{ feed.description | default:config.description }}{% if page and page.number > 1 %} (Page {{ page.number }}){% endif %}">
+{% endif %}
+{% if config.seo.default_image %}
+<meta property="og:image" content="{% if config.seo.default_image | startswith:'http' %}{{ config.seo.default_image }}{% else %}{{ config.url }}{{ config.seo.default_image }}{% endif %}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="{% if config.seo.default_image | startswith:'http' %}{{ config.seo.default_image }}{% else %}{{ config.url }}{{ config.seo.default_image }}{% endif %}">
+{% else %}
+<meta name="twitter:card" content="summary">
+{% endif %}
+{% if config.seo.twitter_handle %}
+<meta name="twitter:site" content="@{{ config.seo.twitter_handle }}">
+{% endif %}
+<meta name="twitter:title" content="{{ feed.title | default:config.title | default:'Posts' }}{% if page and page.number > 1 %} – Page {{ page.number }}{% endif %}">
+{% if feed.description or config.description %}
+<meta name="twitter:description" content="{{ feed.description | default:config.description }}{% if page and page.number > 1 %} (Page {{ page.number }}){% endif %}">
+{% endif %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "CollectionPage",
+  "name": {% filter json_string %}{{ feed.title | default:config.title | safe }}{% if page and page.number > 1 %} – Page {{ page.number }}{% endif %}{% endfilter %},
+  "url": "{{ config.url }}{% if feed.slug %}/{{ feed.slug }}/{% else %}/{% endif %}{% if page and page.number > 1 %}page/{{ page.number }}/{% endif %}"{% if feed.description or config.description %},
+  "description": {% filter json_string %}{{ feed.description | default:config.description | safe }}{% if page and page.number > 1 %} (Page {{ page.number }}){% endif %}{% endfilter %}{% endif %}
+}
+</script>

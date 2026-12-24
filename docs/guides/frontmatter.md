@@ -611,7 +611,7 @@ All three (`author`, `by`, `writer`) set the same author field. Priority order: 
 
 **Priority:** If both `authors` and `author` (or its aliases) are set on the same post, `authors` takes precedence.
 
-**Related:** See [Authors Configuration](configuration.md#authors-configuration) for defining author profiles.
+**Related:** See [Authors Configuration](/docs/guides/configuration/#authors-configuration) for defining author profiles.
 
 ---
 

@@ -1195,8 +1195,8 @@ The best SSG is the one that fits your workflow. markata-go excels for content-h
 
 ## Further Reading
 
-- [[getting-started|Getting Started Guide]]
-- [[feeds-guide|Feed System Guide]]
-- [[plugin-development|Plugin Development Guide]]
-- [[templates-guide|Template Guide]]
-- [[configuration-guide|Configuration Guide]]
+- [[docs/getting-started|Getting Started Guide]]
+- [[docs/guides/feeds|Feed System Guide]]
+- [[docs/guides/plugin-development|Plugin Development Guide]]
+- [[docs/guides/templates|Template Guide]]
+- [[docs/guides/configuration|Configuration Guide]]

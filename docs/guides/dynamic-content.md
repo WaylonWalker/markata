@@ -733,6 +733,6 @@ jinja: true  # Don't forget this!
 
 ## See Also
 
-- [[templates-guide|Templates Guide]] - Full template syntax and filters
-- [[feeds-guide|Feeds Guide]] - Configure feed collections
-- [[configuration-guide|Configuration Guide]] - Site-wide settings
+- [[docs/guides/templates|Templates Guide]] - Full template syntax and filters
+- [[docs/guides/feeds|Feeds Guide]] - Configure feed collections
+- [[docs/guides/configuration|Configuration Guide]] - Site-wide settings

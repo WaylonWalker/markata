@@ -31,9 +31,9 @@ Complete reference for all **Markata-Go built-in and optional plugins**—organi
 This reference documents all built-in plugins that ship with markata-go. Plugins are organized by their lifecycle stage.
 
 **Related guides:**
-- [[plugin-development|Plugin Development]] - Create your own plugins
-- [[configuration-guide|Configuration]] - Configure plugins
-- [[feeds-guide|Feeds]] - Feed plugins in detail
+- [[docs/guides/plugin-development|Plugin Development]] - Create your own plugins
+- [[docs/guides/configuration|Configuration]] - Configure plugins
+- [[docs/guides/feeds|Feeds]] - Feed plugins in detail
 
 ## Plugin Lifecycle Overview
 
@@ -718,7 +718,10 @@ Section with custom text: [[other-post-slug#getting-started|See getting started]
 2. Splits the target on the first `#` to extract slug and optional fragment
 3. Looks up target post by slug (case-insensitive), also checks aliases
 4. If found: converts to `<a href="/slug/#fragment">Title</a>` (fragment omitted if empty)
-5. If not found: keeps original syntax, adds warning to post
+5. If not found: keeps original syntax, adds a warning to the post, and prints
+   a `broken-wikilink` content warning with the source file and line in the
+   build summary (unless `wikilinks_warn_broken = false`). Wikilink syntax
+   inside fenced code or inline code never warns.
 
 **Post fields added (in `Extra`):**
 | Field | Type | Description |
@@ -738,6 +741,43 @@ Check out my <a href="/getting-started/">Getting Started</a> guide.
 You might also like <a href="/advanced-topics/">the advanced guide</a>.
 Jump to <a href="/getting-started/#installation">Getting Started</a> for setup steps.
 ```
+
+---
+
+### hashtag_tags
+
+**Name:** `hashtag_tags`<br>
+**Stage:** Transform (late, after tags are final)<br>
+**Purpose:** Turns a standalone `#tag` in prose into a link to the tag page, when a published post uses that tag.
+
+**Configuration (TOML):**
+```toml
+[markata-go]
+hashtag_tags_css_class = "hashtag-tag"  # CSS class on generated links (default)
+```
+
+**Example:**
+```markdown
+Notes on #go and #installation.
+```
+
+Becomes (when posts are tagged `go` and `installation`):
+```html
+Notes on <a href="/tags/go/" class="hashtag-tag" data-tag="go" ...>#go</a> and
+<a href="/tags/installation/" class="hashtag-tag" data-tag="installation" ...>#installation</a>.
+```
+
+**Not rewritten:** a `#` inside these places stays as written, so links and
+code samples keep working:
+
+- link destinations, link text, and titles: `[Install](/docs/getting-started/#installation)`
+- reference definitions, wikilinks, autolinks, and raw URLs: `https://example.com/#installation`
+- URL path fragments in prose: `/docs/getting-started/#installation`
+- inline code and fenced code blocks, including fences indented in admonitions
+- HTML tags and attribute values: `<a href="#installation">`, and the content of raw `<a>`, `<code>`, `<pre>`, `<script>`, `<style>`, and `<textarea>` elements
+- HTML comments, HTML entities such as `&#39;`, and attribute blocks such as `## Install {#installation}`
+
+Tags that no published post uses stay as plain text.
 
 ---
 
@@ -958,8 +998,8 @@ enabled = false
 - [Schema.org Validator](https://validator.schema.org/)
 
 **Related:**
-- [[structured-data-guide|Structured Data Guide]] - Detailed user guide
-- [[#templates|templates]] - Template integration
+- [[docs/guides/structured-data|Structured Data Guide]] - Detailed user guide
+- [templates](#templates) - Template integration
 
 ---
 
@@ -1020,11 +1060,11 @@ active = true
 
 Each author object includes a `details` field (when set via frontmatter) that provides a per-post description of the author's contribution, displayed as a CSS tooltip on hover.
 
-The extended frontmatter format supports key aliases for convenience (`name`/`handle` for `id`, `job`/`position`/`part`/`title` for `role`, `detail`/`description` for `details`). See the [Frontmatter Guide](../guides/frontmatter.md#authors) for the full alias table.
+The extended frontmatter format supports key aliases for convenience (`name`/`handle` for `id`, `job`/`position`/`part`/`title` for `role`, `detail`/`description` for `details`). See the [Frontmatter Guide](/docs/guides/frontmatter/#authors) for the full alias table.
 
 **Related:**
-- [Authors Configuration](../guides/configuration.md#authors-configuration) -- Config setup guide
-- [Frontmatter Guide](../guides/frontmatter.md) -- `authors` and `author` fields
+- [Authors Configuration](/docs/guides/configuration/#authors-configuration) -- Config setup guide
+- [Frontmatter Guide](/docs/guides/frontmatter/) -- `authors` and `author` fields
 
 ---
 
@@ -1335,7 +1375,7 @@ without JavaScript/IntersectionObserver uses native controls. Only
 controller-started video pauses offscreen, not manually started video.
 Raw HTML retains its own explicit autoplay intent, and Markdown configuration
 never adds autoplay to raw video that omitted it. See
-[Adaptive loading](../adaptive-loading/) for policy and recovery behavior.
+[Adaptive loading](/docs/guides/adaptive-loading/) for policy and recovery behavior.
 
 To use traditional video behavior (click to play with sound):
 ```toml
@@ -1840,7 +1880,7 @@ container_class = "chartjs-container"                  # CSS class for wrapper d
 Optional top-level JSON strings `title` and `caption` create a semantic,
 accessible figure card without adding a TOC heading. Top-level `data_display`
 overrides the site default per chart. All three keys are stripped before Chart.js
-initialization. See [chart figures and fallbacks](../guides/markdown-chart-fallback.md).
+initialization. See [chart figures and fallbacks](/docs/guides/markdown-chart-fallback/).
 
 **Markdown syntax:**
 ````markdown
@@ -2150,7 +2190,7 @@ The plugin also fits rendered graphs to narrow content columns automatically, so
 - Contribution tracking
 - Habit tracking displays
 
-**Related:** [[analytics|Analytics Guide]]
+**Related:** [[docs/guides/analytics|Analytics Guide]]
 
 ---
 
@@ -2631,8 +2671,8 @@ enabled = false
 ```
 
 **Related:**
-- [[#overwrite_check|overwrite_check]] - Detects conflicts between generated files
-- [[#static_assets|static_assets]] - Copies static files to output
+- [overwrite_check](#overwrite_check) - Detects conflicts between generated files
+- [static_assets](#static_assets) - Copies static files to output
 
 ---
 
@@ -2684,9 +2724,9 @@ description = "A step-by-step guide to building CLIs with Go and Cobra"
 - Runs before the `feeds` plugin so generated configs are available for processing
 
 **Related:**
-- [[series-guide|Series Guide]] - Complete usage documentation
-- [[#feeds|feeds]] - Processes the feed configs generated by this plugin
-- [[#prevnext|prevnext]] - Calculates prev/next from feeds and series
+- [[docs/guides/series|Series Guide]] - Complete usage documentation
+- [feeds](#feeds) - Processes the feed configs generated by this plugin
+- [prevnext](#prevnext) - Calculates prev/next from feeds and series
 
 ---
 
@@ -2750,7 +2790,7 @@ filter = "tags contains 'go' or tags contains 'python'"
 filter = "date >= '2024-01-01'"
 ```
 
-See [[feeds-guide|Feeds Guide]] for complete filter syntax.
+See [[docs/guides/feeds|Feeds Guide]] for complete filter syntax.
 
 ---
 
@@ -3407,8 +3447,8 @@ Include the generated CSS in your base template:
 - `code-operator`
 
 **Related plugins:**
-- [[#render_markdown|render_markdown]] - Uses CSS classes for syntax highlighting
-- [[#palette_css|palette_css]] - Generates theme color variables
+- [render_markdown](#render_markdown) - Uses CSS classes for syntax highlighting
+- [palette_css](#palette_css) - Generates theme color variables
 
 ---
 
@@ -3732,8 +3772,8 @@ The plugin tries multiple URL variants to match webmentions:
 - Double-slash normalization (common in webmention.io data)
 
 **Related:**
-- [[webmentions|WebMentions Guide]] - Complete webmentions documentation
-- [[#webmentions_leaderboard|webmentions_leaderboard]] - Engagement statistics
+- [[docs/webmentions|WebMentions Guide]] - Complete webmentions documentation
+- [webmentions_leaderboard](#webmentions_leaderboard) - Engagement statistics
 
 ---
 
@@ -3824,8 +3864,8 @@ jinja: true
 - Gamification/motivation for content creators
 
 **Related:**
-- [[webmentions|WebMentions Guide]] - Complete webmentions documentation
-- [[#webmentions_fetch|webmentions_fetch]] - Fetches webmentions
+- [[docs/webmentions|WebMentions Guide]] - Complete webmentions documentation
+- [webmentions_fetch](#webmentions_fetch) - Fetches webmentions
 
 ---
 
@@ -4327,7 +4367,7 @@ When `source = "vendor"`, the plugin downloads Web Awesome through the shared `[
 
 The longer `::: webawesome comparison` alias is also supported. Web Awesome classes can be combined with other container classes; detection treats `wa-*` or `webawesome <component>` as class tokens rather than requiring them to appear first.
 
-See the [[webawesome-components|Web Awesome Components]] guide for demos and self-hosting details.
+See the [[docs/guides/webawesome|Web Awesome Components]] guide for demos and self-hosting details.
 
 ---
 
@@ -4711,7 +4751,7 @@ enabled = false
 **Lazy loading:**
 Pagefind CSS and JS are loaded on user interaction (hover on search, press `/`, press `Ctrl+K`) rather than eagerly on page load. This saves ~30-50KB on initial page load for pages where search is not used.
 
-See [[search|Search Guide]] for detailed usage and customization.
+See [[docs/guides/search|Search Guide]] for detailed usage and customization.
 
 ---
 
@@ -4776,9 +4816,9 @@ preserve_comments = ["Copyright"]   # Strings that mark comments to preserve
 ```
 
 **Related plugins:**
-- [[#palette_css|palette_css]] - Generates palette CSS (minified by this plugin)
-- [[#chroma_css|chroma_css]] - Generates syntax highlighting CSS (minified by this plugin)
-- [[#js_minify|js_minify]] - Companion JS minification plugin
+- [palette_css](#palette_css) - Generates palette CSS (minified by this plugin)
+- [chroma_css](#chroma_css) - Generates syntax highlighting CSS (minified by this plugin)
+- [js_minify](#js_minify) - Companion JS minification plugin
 
 ---
 
@@ -4824,7 +4864,7 @@ exclude = ["pagefind-ui.js"]        # Files to skip (exact names or glob pattern
 | `copy-code.js` | ~2KB | ~1KB | ~50% |
 
 **Related plugins:**
-- [[#css_minify|css_minify]] - Companion CSS minification plugin
+- [css_minify](#css_minify) - Companion CSS minification plugin
 
 Both minifiers store private per-asset exact-input records and verified result blobs
 outside published output, under `<content_dir>/.markata/asset-minify/v1/` or the
@@ -4843,7 +4883,7 @@ failures are explicit warnings, not fatal build
 errors. Fast mode, disabled plugins, exclusions, and `_pagefind` retain their
 existing behavior. Legacy sidecars are not trusted or removed; perform a
 source-regenerating rebuild after upgrading. See the
-[performance guide](../guides/performance.md#persistent-css-and-javascript-minification)
+[performance guide](/docs/guides/performance/#persistent-css-and-javascript-minification)
 for privacy, recovery limits, and measurement details.
 
 ---
@@ -4918,7 +4958,7 @@ plugins.RegisterPluginConstructor("my_plugin", func() lifecycle.Plugin {
 })
 ```
 
-See [[plugin-development|Plugin Development Guide]] for complete instructions.
+See [[docs/guides/plugin-development|Plugin Development Guide]] for complete instructions.
 
 ### Experimental Kubernetes labs
 

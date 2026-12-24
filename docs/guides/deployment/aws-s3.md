@@ -408,4 +408,4 @@ aws budgets create-budget \
 
 - [AWS S3 Docs](https://docs.aws.amazon.com/s3/) - Official S3 documentation
 - [CloudFront Docs](https://docs.aws.amazon.com/cloudfront/) - CDN configuration
-- [Configuration Guide](../configuration/) - Customize your markata-go site
+- [Configuration Guide](/docs/guides/configuration/) - Customize your markata-go site

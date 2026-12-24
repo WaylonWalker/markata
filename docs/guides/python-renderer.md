@@ -21,7 +21,7 @@ Render Markata Markdown directly from **Python and FastAPI** using the bundled G
 | Area | Topics covered | Jump to |
 |---|---|---|
 | Python & FastAPI API | Fragments and signals, serving assets separately, scope and trusted content | [Fragments and signals](#fragments-and-signals) · [Serve assets separately](#serve-assets-separately) · [Scope and trusted content](#scope-and-trusted-content) · [Site-only features](#site-only-features) |
-| Protocol & Assets | CLI protocol, appearance controls, installation size and offline icons | [CLI protocol](#cli-protocol) · [Reuse the site's appearance controls](#reuse-the-sites-appearance-controls) · [Installation size and offline icons](#installation-size-and-offline-icons) |
+| Protocol & Assets | CLI protocol, appearance controls, installation size and offline icons | [CLI protocol](#cli-protocol) · [Reuse the site's appearance controls](#reuse-the-site-s-appearance-controls) · [Installation size and offline icons](#installation-size-and-offline-icons) |
 
 :::
 
@@ -232,7 +232,7 @@ CronJob uses `data-schedule`, `data-suspend`, `data-deadline`, `data-missed`,
 Preserve `data-markata-k8s-scope` on the one outer root only. This allowlist
 does not enable a fence that an adapter does not support; its unsupported-fence
 diagnostic remains authoritative. Never allow authored event handlers or
-`data-engine-url`. See the [host contract](../../spec/spec/KUBERNETES_LABS.md)
+`data-engine-url`. See the [host contract](https://github.com/WaylonWalker/markata/blob/main/spec/spec/KUBERNETES_LABS.md)
 for the complete interactive and separate static sanitizer surfaces.
 
 The linked example uses `script-src 'self'` for module/engine loads and
@@ -248,8 +248,8 @@ about unrelated authored links, images, or other rendering features.
 ### What renders the same as a site build
 
 Supported: Markata's Markdown extensions, syntax highlighting, containers,
-admonitions and [GitHub-style alerts](markdown.md#github-style-alerts) (`github_alerts`), Mermaid,
-Chart.js, roads, [scrollytelling](scrollytelling.md), sortable tables, and opt-in checklists. These site-build
+admonitions and [GitHub-style alerts](/docs/guides/markdown/#github-style-alerts) (`github_alerts`), Mermaid,
+Chart.js, roads, [scrollytelling](/docs/guides/scrollytelling/), sortable tables, and opt-in checklists. These site-build
 transforms also render the same way, with no extra CSS or JavaScript assets:
 
 ::: md-table
@@ -299,7 +299,7 @@ transforms and other lifecycle plugins are outside this API.
 
 Raw authored HTML is disabled by default. In that mode, container attribute
 blocks also drop event handlers, `style`, and script URLs (see
-[Markdown containers](markdown-containers.md#classes-and-attributes)). Set
+[Markdown containers](/docs/guides/markdown-containers/#classes-and-attributes)). Set
 `unsafe=True` only for trusted content. Rich Markdown output is **not an HTML
 sanitizer**; sanitize untrusted
 content using your application's policy. Inline styles and scripts also require

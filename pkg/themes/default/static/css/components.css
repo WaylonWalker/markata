@@ -1366,7 +1366,8 @@
   border-radius: 0 var(--radius-lg, 8px) var(--radius-lg, 8px) 0;
   cursor: pointer;
   visibility: visible;
-  opacity: 0.85;
+  /* Full opacity: the muted label measured 4.1:1 at 0.85 (WCAG 1.4.3). */
+  opacity: 1;
   transition: color 0.2s ease, background-color 0.2s ease, opacity 0.2s ease;
 }
 
@@ -5929,4 +5930,121 @@ body.reader-mode::after {
     outline: 2px solid var(--color-primary, currentColor);
     outline-offset: 2px;
   }
+}
+
+/* ==========================================================================
+   Search trigger and header layout (first paint)
+   base.html loads search.css after first paint. Every rule that sizes the
+   header, the closed search trigger or its placeholder lives here, in a
+   render-blocking stylesheet, so the header does not move when search.css
+   arrives. The header keeps the position its layout class gives it
+   (site-header--sticky, site-header--transparent); search must not reset it
+   (spec/spec/THEMES.md, issue #2437).
+   ========================================================================== */
+@layer components {
+/* Pre-load placeholder: before pagefind-ui.js loads, #pagefind-search is an
+   empty div. Render it as a search-input lookalike so the navbar isn't bare.
+   :empty stops matching the moment PagefindUI injects its markup. */
+#pagefind-search:empty {
+  height: 2.125rem;
+  min-width: 0;
+  width: 100%;
+  position: relative;
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  background: var(--color-background);
+  cursor: text;
+}
+
+.search-container {
+  position: relative;
+}
+
+.search-container--navbar,
+.search--navbar {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.header-controls .search-container--navbar,
+.header-controls .search--navbar {
+  width: clamp(10rem, 18vw, 16rem);
+  max-width: 100%;
+  margin-left: 0;
+  position: relative;
+  z-index: 40;
+}
+
+.header-controls .search-container--navbar #pagefind-search,
+.header-controls .search-container--navbar .pagefind-ui {
+  width: 100%;
+  position: relative;
+}
+
+/* Inline SVG mask avoids a new image/font dependency. */
+.search-container--navbar #pagefind-search:empty::before,
+.search--navbar #pagefind-search:empty::before,
+.search-container--navbar .pagefind-ui__form::after,
+.search--navbar .pagefind-ui__form::after,
+.search-container--navbar .bleve-search::before,
+.search--navbar .bleve-search::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0.725rem;
+  z-index: 1;
+  width: 0.875rem;
+  height: 0.875rem;
+  transform: translateY(-50%);
+  background: var(--color-text-muted);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='10.8' cy='10.8' r='6.8' fill='none' stroke='black' stroke-width='2'/%3E%3Cpath d='m16 16 5 5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='10.8' cy='10.8' r='6.8' fill='none' stroke='black' stroke-width='2'/%3E%3Cpath d='m16 16 5 5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  pointer-events: none;
+}
+.search-container--navbar #pagefind-search:empty,
+.search--navbar #pagefind-search:empty {
+  background: var(--color-surface, var(--color-background));
+  border-color: var(--color-border-soft, var(--color-border));
+}
+
+/* The results dropdown overflows the header; the header's own layout class
+   decides its position. */
+.site-header {
+  overflow: visible !important;
+}
+
+.site-header .site-title {
+  flex-shrink: 0;
+}
+
+.site-header .site-nav {
+  flex-grow: 1;
+}
+
+@media (max-width: 768px) {
+  .header-controls .search-container--navbar {
+    width: 100%;
+  }
+
+  /* Share the row with the theme controls instead of overflowing them. */
+  .header-controls .search-container--navbar,
+  .header-controls .search--navbar {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+  }
+
+  .search-container--navbar,
+  .search--navbar {
+    width: 100%;
+    margin-top: 0.5rem;
+  }
+
+  .search-container--navbar #pagefind-search,
+  .search--navbar #pagefind-search,
+  .search-container--navbar .pagefind-ui,
+  .search--navbar .pagefind-ui {
+    width: 100%;
+  }
+}
 }
