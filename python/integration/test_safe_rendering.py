@@ -4,6 +4,7 @@ Run against an installed wheel, or a source checkout with the Go binary at
 python/markata/bin/markata and PYTHONPATH=python.
 """
 import asyncio
+import re
 import unittest
 from html.parser import HTMLParser
 
@@ -102,7 +103,10 @@ class SafeAttrsTest(unittest.TestCase):
         self.assertIn('<h1 id="user-content-chartjs-1">', html)
         self.assertIn('href="#user-content-chartjs-1"', html)
         self.assertIn('href="#comments"', html)
-        self.assertEqual(html.count('id="chartjs-1"'), 1)
+        # Generated chart IDs are content-hashed (chartjs-<hash>-N) and stay unprefixed.
+        canvas = re.search(r'<canvas id="(chartjs-[0-9a-f]+-1)"', html)
+        self.assertIsNotNone(canvas, html)
+        self.assertEqual(html.count(f'id="{canvas.group(1)}"'), 1)
 
     def test_safe_attrs_rejects_unsafe(self):
         with self.assertRaisesRegex(ValueError, "safe_attrs cannot be combined"):
