@@ -213,14 +213,12 @@ So `--fast` is good for content, template, and most styling iteration, but it is
   aliases sharing a link limit do not randomly change cold-build output.
   Nested protected links/code are restored outermost first without internal
   marker leakage. Pre-fix results refresh once through the cache identity.
-- The experimental `--dag` executor is serial and does not automatically skip
-  more work or add parallelism. Compare it with explicit `--dag=false` on the
-  same site/config/cache inputs, alternating at least three warm samples.
-  The verbose plan digest is structural, not a content-cache fingerprint.
+- `--dag` and `MARKATA_GO_DAG` are deprecated no-ops since v0.17.0, when the
+  DAG executor was retired. They do not speed up a build; do not benchmark them.
 - On real-site benchmarks, keep encryption settings identical, disable
   publication/index-ingestion side effects, and keep unencrypted measurements
   in isolated local copies. Network-backed embeds and favicons need a shared
-  external-cache snapshot before byte-level executor comparisons are meaningful.
+  external-cache snapshot before byte-level output comparisons are meaningful.
 - Warm fontpack annotation should not recopy page bodies whose root element
   already selects the resolved pack. If fontpack remains a hotspot, distinguish
   catalog/coverage resolution from HTML annotation before changing typography.

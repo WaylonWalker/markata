@@ -44,7 +44,7 @@ Templates wrap your rendered Markdown content in HTML layouts. The template syst
 
 ## Cached HTML on Warm Builds
 
-Both DAG and legacy warm builds can reuse cached article and full-page HTML.
+Warm builds can reuse cached article and full-page HTML.
 Restored HTML preserves the exact cached bytes, without changing your template
 output. Disk restoration reads directly into string-owned storage, avoiding
 an extra full-page byte buffer and string copy. A small reusable transfer buffer

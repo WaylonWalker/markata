@@ -114,9 +114,7 @@ func init() {
 
 func runBuildCommand(cmd *cobra.Command, args []string) error {
 	managedCacheDir := os.Getenv(runtimeenv.EnvBuilderCleanCacheDir)
-	if err := validateDAGEnvironment(cmd); err != nil {
-		return err
-	}
+	warnRetiredDAGOptIn(cmd)
 	if err := validateBuildOptions(); err != nil {
 		return err
 	}
@@ -399,9 +397,6 @@ func printBuildResult(result *BuildResult) {
 	printBuildBenchmarkSummary(result.Benchmark)
 
 	outlnf("  %s %.2fs", buildLabel("Duration:"), result.Duration)
-	if result.Executor == lifecycle.BuildExecutorDAG {
-		outlnf("  %s %s", buildLabel("Executor:"), "serial DAG (experimental)")
-	}
 }
 
 func printContentSummary(snapshot diagnostics.ContentLedgerSnapshot) {

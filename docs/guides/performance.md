@@ -43,7 +43,7 @@ summary retains hotspots and aggregate cache statistics without the much larger
 per-source feed matrix. Keep benchmark artifacts outside the site source tree;
 Content Index fingerprints untracked source-tree files at both build boundaries.
 Run a clean build, one cache-priming warm build, and then repeated steady-state
-warm builds before comparing executors or code changes.
+warm builds before comparing code changes.
 
 Warm template builds still restore every usable full page into public
 `Post.HTML` before rendering any misses, so custom templates can inspect
