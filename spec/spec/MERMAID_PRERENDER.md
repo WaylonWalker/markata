@@ -142,6 +142,72 @@ so markata replaces delimiters inside quotes with private-use placeholders
 before parsing and restores them in the SVG. Sources that already contain
 those placeholder runes are passed through unchanged.
 
+#### Security: Native SVG Sanitizing
+
+The diagram source is untrusted author input, and the SVG is embedded in an
+HTML page. Browsers parse inline SVG with the HTML parser, not an XML parser.
+go-mermaid v0.1.6 writes `style`, `classDef` and `linkStyle` colors, and
+sequence `rect` colors, into attributes without escaping them. So native
+output MUST NOT be emitted as go-mermaid wrote it.
+
+The native renderer MUST:
+
+1. Remove unsafe declarations from `style`, `classDef` and `linkStyle` lines
+   before go-mermaid reads them. A declaration is kept only when its name and
+   value match `[A-Za-z0-9#%.()\s_+-]*` and the value contains no `url(` and
+   no `expression`. A directive with no kept declarations becomes a blank
+   line. This is a second layer only.
+2. Parse the SVG as XML tokens and write a new SVG (the trust boundary).
+   - The root MUST be `svg`. It is written with
+     `xmlns="http://www.w3.org/2000/svg"`. Content after the root is dropped.
+   - Allowed elements: `svg` (root only), `g`, `defs`, `marker`, `title`,
+     `desc`, `a`, `rect`, `circle`, `line`, `path`, `polygon`, `text`,
+     `tspan`. Elements must be in the SVG namespace (or none). Any other
+     element is dropped with all of its content (for example `script`,
+     `style`, `foreignObject`, `image`, `use`, `animate`, `set`, and HTML
+     elements such as `img`, `div` and `meta`).
+   - Allowed attributes: `x`, `y`, `x1`, `y1`, `x2`, `y2`, `cx`, `cy`, `r`,
+     `rx`, `width`, `height`, `dy`, `d`, `points`, `viewBox`, `refX`, `refY`,
+     `markerWidth`, `markerHeight`, `orient`, `transform`, `fill`,
+     `fill-opacity`, `stroke`, `stroke-width`, `stroke-dasharray`,
+     `stroke-opacity`, `marker-end`, `text-anchor`, `font-size`,
+     `font-weight`. Their values MUST match `[A-Za-z0-9#%.,()\s_+-]*`, MUST
+     NOT contain `expression`, and MAY contain `url(` only as a local
+     reference such as `url(#arrow)`.
+   - Attributes with their own rules: `font-family` (letters, digits, spaces,
+     `,`, quotes, `_`, `-`); `id` (`[A-Za-z][A-Za-z0-9_.-]*`); `role` (root
+     only, value `img`); `href` and `target` on `a` only (`href` must be an
+     http, https, mailto or relative URL, for Mermaid `click` links; `target`
+     must be `_blank`).
+   - There is no `style` attribute. go-mermaid writes colors as presentation
+     attributes, so a `style` attribute can only come from injection.
+   - Namespaced attributes (`xlink:href`, `xmlns:*`), `on*` attributes, and
+     any attribute not listed are dropped. For a repeated attribute, only the
+     first is kept, as browsers do.
+   - Comments, CDATA markers, processing instructions and doctypes are
+     dropped. Every attribute value and text node is HTML-escaped.
+3. Check the result again with the output gate (`validateNativeMermaidSVG`).
+   A sanitizer or gate failure is a render error; unsafe markup is never
+   emitted.
+
+Legitimate diagrams render the same. Only the markup changes (attribute
+order on the root, `&#34;` for `&quot;`, whitespace after the root).
+
+The rendered SVG cache key starts with `mermaid-svg-v2`. Changing SVG
+post-processing MUST change this revision, so SVG cached by an earlier
+version is rendered again. The build cache format version (`CacheVersion`
+4) also changed in v0.17.1, so full pages cached with unsanitized SVG are
+rebuilt once.
+
+Before v0.17.1 (v0.16.0 through v0.17.0), an author could break out of the
+SVG through a `style` or `classDef` value, for example
+`style A fill:#f00"/><!--><img src=x onerror=alert(1)>--><rect x="0`. The XML
+output check did not see the `<img>` because XML reads `<!-->...-->` as one
+comment, but HTML ends the comment at `<!-->`.
+
+- Links that keep `target="_blank"` MUST also carry `rel="noopener noreferrer"`.
+- The `cli` and `chromium` modes are opt-in and do not pass through this sanitizer. They render with Mermaid.js at `securityLevel: "strict"`, which applies Mermaid's own sanitizing. Treat them as trusted-author modes: a multi-user renderer SHOULD keep the default `go` mode or use `client` mode.
+
 ### Render Errors
 
 A diagram that fails to pre-render in any pre-rendering mode MUST be recorded
@@ -190,7 +256,7 @@ and cached at `~/.cache/markata-go/mermaid/mermaid-v{version}.min.js` following
 XDG conventions. Subsequent builds load from cache, eliminating the network
 download. The cache persists across projects and `--clean` / `--clean-all`.
 
-**Rendered SVG caching:** In `cli` and `chromium` modes, each rendered SVG is
+**Rendered SVG caching:** In `go`, `cli` and `chromium` modes, each rendered SVG is
 cached in the build cache and keyed by the diagram source plus rendering inputs:
 mode, theme, CSS-variable usage, lightbox setting, renderer configuration, and
 resolved palette theme variables. Hot builds reuse matching SVGs without

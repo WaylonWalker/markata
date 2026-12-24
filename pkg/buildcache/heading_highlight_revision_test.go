@@ -1,6 +1,7 @@
 package buildcache
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -9,7 +10,7 @@ import (
 
 func TestHeadingHighlightRevision_LegacyMetadata(t *testing.T) {
 	dir := t.TempDir()
-	legacy := `{"version":3,"posts":{"legacy.md":{"input_hash":"unchanged","output_path":"legacy/index.html","template":"post.html"}}}`
+	legacy := fmt.Sprintf(`{"version":%d,"posts":{"legacy.md":{"input_hash":"unchanged","output_path":"legacy/index.html","template":"post.html"}}}`, CacheVersion)
 	if err := os.WriteFile(filepath.Join(dir, CacheFileName), []byte(legacy), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -90,7 +90,7 @@ func (r *nativeMermaidRenderer) render(source string) (string, error) {
 		options = append(options, gomermaid.WithTransparentBackground())
 	}
 
-	source, protected := protectQuotedMermaidLabels(source)
+	source, protected := protectQuotedMermaidLabels(sanitizeNativeMermaidSource(source))
 	svg, err := gomermaid.Render(source, options...)
 	if err != nil {
 		return "", fmt.Errorf("native Mermaid: %w", err)
@@ -100,6 +100,12 @@ func (r *nativeMermaidRenderer) render(source string) (string, error) {
 	}
 	if r.palette != nil && r.config.UseCSSVariables {
 		svg = nativeMermaidPaletteCSS(svg, r.palette)
+	}
+	// Never emit go-mermaid markup directly: rebuild it from an allowlist,
+	// then check the result again.
+	svg, err = sanitizeNativeMermaidSVG(svg)
+	if err != nil {
+		return "", fmt.Errorf("reject unsafe native Mermaid output: %w", err)
 	}
 	if err := validateNativeMermaidSVG(svg); err != nil {
 		return "", fmt.Errorf("reject unsafe native Mermaid output: %w", err)
