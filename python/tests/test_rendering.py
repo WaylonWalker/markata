@@ -315,7 +315,8 @@ class RealRendererContractTest(unittest.TestCase):
         def init(result):
             return ''.join(a['content'] for a in result.assets if a['id'].startswith('generated-'))
         # auto: data stays visible without JavaScript; a successful init collapses it.
-        self.assertIn("#chartjs-1-data > details", init(rendering.render(CHART)))
+        # Chart IDs are content-hashed (chartjs-<hash>-N); match the stable suffix.
+        self.assertIn("-1-data > details')", init(rendering.render(CHART)))
         self.assertIn("const data = null;", init(rendering.render(CHART, chart_table='open')))
         with tempfile.TemporaryDirectory() as folder:
             Path(folder, 'markata-go.toml').write_text('[markata-go]\ntitle = "Site"\n')

@@ -214,7 +214,8 @@ func chartInitScripts(result *StandaloneResult) string {
 
 func TestRenderStandalone_ChartTable(t *testing.T) {
 	const open, closed = `<details class="chartjs-data" open>`, `<details class="chartjs-data">`
-	const collapse, keep = "document.querySelector('#chartjs-1-data > details')", "const data = null;"
+	// Chart IDs are content-hashed (chartjs-<hash>-N), so match the stable suffix.
+	const collapse, keep = "-1-data > details')", "const data = null;"
 	titled := strings.Replace(assetTestChart, `{"type"`, `{"title":"Votes","type"`, 1)
 	configured := func(chartjs map[string]interface{}) *models.Config {
 		extra := map[string]interface{}{}
