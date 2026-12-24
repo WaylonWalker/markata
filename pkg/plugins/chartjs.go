@@ -240,11 +240,15 @@ func (p *ChartJSPlugin) processPost(post *models.Post) error {
 // generated element of a kind within one post. A short hash of the post slug
 // (or path when the slug is empty) keeps IDs unique when several posts share a
 // page, such as feeds and archives that embed full content, and keeps them
-// valid CSS selectors whatever characters the slug contains.
+// valid CSS selectors whatever characters the slug contains. Standalone
+// renders have neither, so their source content is hashed instead.
 func postScopedElementID(prefix string, post *models.Post, index int) string {
 	key := post.Slug
 	if key == "" {
 		key = post.Path
+	}
+	if key == "" {
+		key = "content:" + post.Content
 	}
 	sum := sha256.Sum256([]byte(key))
 	return fmt.Sprintf("%s-%s-%d", prefix, hex.EncodeToString(sum[:5]), index)

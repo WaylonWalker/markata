@@ -189,7 +189,11 @@ warning (code `config.ignored_section`) that names the table and suggests the
 prefixed form (`[markata-go.icons]`). The check applies to TOML, YAML and JSON
 after includes are merged. Builds show this warning without `--verbose`.
 Top-level scalars and tables with other names (`[tool.ruff]`, `[project]`)
-MUST NOT warn. There is no strict mode for build configuration, so the warning
+MUST NOT warn. Tables the loader itself reads at the top level, currently
+`[content_templates]`, are in the right place and MUST NOT warn. Built-in
+section names are always known; plugin names are known only after the CLI
+registers the plugin registry in `Execute()`, so a library caller that loads
+config directly gets warnings for built-in names only. There is no strict mode for build configuration, so the warning
 never fails a build.
 
 ### Why Namespacing?

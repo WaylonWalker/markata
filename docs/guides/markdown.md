@@ -823,8 +823,9 @@ Use en dashes for ranges like 9–5, and em dashes for breaks in thought—like 
 
 To disable smart quotes (use straight quotes instead):
 
+<!-- config-check: skip (markdown.extensions table does not load yet, #2442) -->
 ```toml
-[markdown.extensions]
+[markata-go.markdown.extensions]
 typographer = false
 ```
 
@@ -875,8 +876,9 @@ CSS
 
 **Disabling:**
 
+<!-- config-check: skip (markdown.extensions table does not load yet, #2442) -->
 ```toml
-[markdown.extensions]
+[markata-go.markdown.extensions]
 definition_list = false
 ```
 
@@ -931,8 +933,9 @@ First citation.[^1] Second citation.[^2] Reuse first.[^1]
 
 **Disabling:**
 
+<!-- config-check: skip (markdown.extensions table does not load yet, #2442) -->
 ```toml
-[markdown.extensions]
+[markata-go.markdown.extensions]
 footnote = false
 ```
 
@@ -958,8 +961,9 @@ Enable proper line breaking for Chinese, Japanese, and Korean (CJK) text. Withou
 
 **Configuration:**
 
+<!-- config-check: skip (markdown.extensions table does not load yet, #2442) -->
 ```toml
-[markdown.extensions]
+[markata-go.markdown.extensions]
 cjk = true  # default: true
 ```
 
@@ -997,8 +1001,9 @@ This is the caption for the figure.
 
 **Configuration:**
 
+<!-- config-check: skip (markdown.extensions table does not load yet, #2442) -->
 ```toml
-[markdown.extensions]
+[markata-go.markdown.extensions]
 figure = true  # default: true
 ```
 
@@ -1087,8 +1092,9 @@ that belong to embedded cards (for example from `render_feed`) are left alone.
 
 **Configuration:**
 
+<!-- config-check: skip (markdown.extensions table does not load yet, #2442) -->
 ```toml
-[markdown.extensions]
+[markata-go.markdown.extensions]
 anchor = false  # default: false (use heading_anchors plugin instead)
 ```
 

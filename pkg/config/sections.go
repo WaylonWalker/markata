@@ -20,21 +20,35 @@ const markataGoSectionKey = "markata-go"
 
 var sectionNameSources struct {
 	sync.RWMutex
-	sources []func() []string
+	next    int
+	sources map[int]func() []string
 }
 
 // RegisterSectionNameSource adds a source of plugin config section names,
 // such as the plugin registry. Plugins read their settings from
 // [markata-go.<name>], so a top-level [<name>] table is almost certainly a
 // misplaced setting. Sources are called only when a config file has
-// top-level tables other than markata-go.
-func RegisterSectionNameSource(source func() []string) {
+// top-level tables other than markata-go. The CLI registers the plugin
+// registry in Execute; library callers that load config without it only get
+// warnings for built-in section names. The returned function removes the
+// source, for example in a test cleanup.
+func RegisterSectionNameSource(source func() []string) (unregister func()) {
 	if source == nil {
-		return
+		return func() {}
 	}
 	sectionNameSources.Lock()
 	defer sectionNameSources.Unlock()
-	sectionNameSources.sources = append(sectionNameSources.sources, source)
+	if sectionNameSources.sources == nil {
+		sectionNameSources.sources = make(map[int]func() []string)
+	}
+	id := sectionNameSources.next
+	sectionNameSources.next++
+	sectionNameSources.sources[id] = source
+	return func() {
+		sectionNameSources.Lock()
+		defer sectionNameSources.Unlock()
+		delete(sectionNameSources.sources, id)
+	}
 }
 
 // ignoredTopLevelSections returns, sorted, the top-level tables of a raw
@@ -71,14 +85,28 @@ func knownSectionNames() map[string]bool {
 		known[key] = true
 	}
 	sectionNameSources.RLock()
-	sources := append([]func() []string(nil), sectionNameSources.sources...)
+	sources := make([]func() []string, 0, len(sectionNameSources.sources))
+	for _, source := range sectionNameSources.sources {
+		sources = append(sources, source)
+	}
 	sectionNameSources.RUnlock()
 	for _, source := range sources {
 		for _, key := range source() {
 			known[key] = true
 		}
 	}
+	// Tables the loader reads at the top level are in the right place.
+	for _, key := range topLevelSectionKeys {
+		delete(known, key)
+	}
 	return known
+}
+
+// IsMarkataSectionName reports whether name is a markata-go section or a
+// registered plugin section, so a top-level table with that name would be
+// ignored. Tables the loader reads at the top level return false.
+func IsMarkataSectionName(name string) bool {
+	return knownSectionNames()[name]
 }
 
 // recordIgnoredSections stores ignored section names for ValidateConfig.

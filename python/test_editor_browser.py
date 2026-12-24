@@ -188,16 +188,22 @@ class EditorBrowserTest(unittest.TestCase):
         expect(self.preview.locator('head style[data-markata-render-head]')).to_have_count(0)
 
     def test_chart_config_updates_without_reloading_the_preview(self):
-        self.edit(chart_source("First"))
-        self.frame().wait_for_function("""() => {
-          const canvas = document.querySelector('canvas[id^="chartjs-"]');
-          return canvas && window.Chart?.getChart(canvas)?.data.labels[0] === 'First';
-        }""")
-        self.edit(chart_source("Second"))
-        self.frame().wait_for_function("""() => {
-          const canvas = document.querySelector('canvas[id^="chartjs-"]');
-          return canvas && window.Chart?.getChart(canvas)?.data.labels[0] === 'Second';
-        }""")
+        # Standalone chart IDs are chartjs-<10 hex of the source hash>-<n>.
+        # These labels give hashes that start with a digit (7a08...), a letter
+        # (ec47...) and a digit again (88b2...), so the preview must find the
+        # canvas for both forms.
+        hash_starts = set()
+        for label in ("First", "First 0", "Second"):
+            self.edit(chart_source(label))
+            self.frame().wait_for_function("""label => {
+              const canvas = document.querySelector('canvas[id^="chartjs-"]');
+              return canvas && window.Chart?.getChart(canvas)?.data.labels[0] === label;
+            }""", arg=label)
+            chart_id = self.frame().evaluate("""() =>
+              document.querySelector('canvas[id^="chartjs-"]').id""")
+            hash_starts.add("digit" if chart_id[len("chartjs-")].isdigit() else "letter")
+        self.assertEqual(hash_starts, {"digit", "letter"},
+                         "chart sources must cover digit-first and letter-first ID hashes")
         self.assertEqual(self.errors, [], "Chart.js rerenders must not leave stale initializers")
 
     def test_new_diagram_does_not_block_following_preview_updates(self):

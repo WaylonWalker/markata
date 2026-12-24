@@ -52,7 +52,7 @@ Unknown shortcodes are preserved verbatim. This lets Goldmark's emoji extension 
 ## Configuration
 
 ```toml
-[icons]
+[markata-go.icons]
 enabled = true
 auto_vendor = true
 paths = [".icons", "static/.icons"]

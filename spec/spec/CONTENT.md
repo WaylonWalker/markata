@@ -404,8 +404,9 @@ Automatically converts straight quotes to typographic (curly) quotes and other p
 **Note:** These are HTML entities (`&ldquo;`, `&rdquo;`, etc.) that render as proper typographic characters.
 
 **Configuration:**
+<!-- config-check: skip (markdown.extensions table does not load yet, #2442) -->
 ```toml
-[markdown.extensions]
+[markata-go.markdown.extensions]
 typographer = true  # Enable smart quotes (default: true)
 ```
 
@@ -434,8 +435,9 @@ Output:
 ```
 
 **Configuration:**
+<!-- config-check: skip (markdown.extensions table does not load yet, #2442) -->
 ```toml
-[markdown.extensions]
+[markata-go.markdown.extensions]
 definition_list = true  # Enable definition lists (default: true)
 ```
 
@@ -463,8 +465,9 @@ Output:
 ```
 
 **Configuration:**
+<!-- config-check: skip (markdown.extensions table does not load yet, #2442) -->
 ```toml
-[markdown.extensions]
+[markata-go.markdown.extensions]
 footnote = true  # Enable footnotes (default: true)
 ```
 
@@ -482,8 +485,9 @@ Output:
 ```
 
 **Configuration:**
+<!-- config-check: skip (markdown.extensions table does not load yet, #2442) -->
 ```toml
-[markdown.extensions]
+[markata-go.markdown.extensions]
 cjk = true  # Enable CJK line breaks (default: true)
 ```
 
@@ -510,8 +514,9 @@ Output:
 ```
 
 **Configuration:**
+<!-- config-check: skip (markdown.extensions table does not load yet, #2442) -->
 ```toml
-[markdown.extensions]
+[markata-go.markdown.extensions]
 figure = true  # Enable figures (default: true)
 ```
 
@@ -567,8 +572,9 @@ Output:
 ```
 
 **Configuration:**
+<!-- config-check: skip (markdown.extensions table does not load yet, #2442) -->
 ```toml
-[markdown.extensions]
+[markata-go.markdown.extensions]
 anchor = false  # Enable goldmark heading anchors (default: false; use heading_anchors plugin instead)
 ```
 
@@ -971,15 +977,16 @@ footnote = true          # PHP Markdown Extra footnotes (default: true)
 
 Individual extensions can be disabled if needed:
 
+<!-- config-check: skip (markdown.extensions table does not load yet, #2442) -->
 ```toml
 # Disable all optional extensions
-[markdown.extensions]
+[markata-go.markdown.extensions]
 typographer = false
 definition_list = false
 footnote = false
 
 # Or disable just one
-[markdown.extensions]
+[markata-go.markdown.extensions]
 typographer = false  # Keep straight quotes
 ```
 

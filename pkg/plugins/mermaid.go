@@ -343,7 +343,9 @@ func recordMermaidRenderDiagnostic(ledger *diagnostics.ContentLedger, post *mode
 	})
 }
 
-var mermaidFenceLinePattern = regexp.MustCompile("^\\s{0,3}(?:```+|~~~+)\\s*mermaid\\b")
+// mermaidFenceLinePattern finds Mermaid fence openings at any indentation and
+// after blockquote markers, so fences in lists and admonitions are located.
+var mermaidFenceLinePattern = regexp.MustCompile("^[ \\t>]*(?:```+|~~~+)[ \\t]*mermaid\\b")
 
 // mermaidFenceLine returns the 0-based source line of the index-th Mermaid
 // fence (counting from 1), offset past the frontmatter. It returns 0 when the

@@ -376,7 +376,7 @@ const changedDiagrams=changedNodes.flatMap(node=>[...(node.matches('pre.mermaid'
 for(const source of sources){if(source.src&&[...document.scripts].some(s=>s.src===assetURL(source,'src')))continue;
 if(!source.src){
   const scriptText=source.textContent;
-  const chartID=scriptText.match(/chartjs-\d+/)?.[0];
+  const chartID=scriptText.match(/chartjs-[0-9a-f]{10}-\d+/)?.[0];
   if(chartID){
     const canvas=document.getElementById(chartID);
     if(!canvas||(!chartChanged&&window.Chart?.getChart?.(canvas))){executedInlineScripts.add(scriptText);continue;}

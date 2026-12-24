@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
@@ -638,5 +640,63 @@ func TestChartJSPlugin_ChartIDsStableUnderConcurrentRender(t *testing.T) {
 			}
 			seen[id[1]] = post.Slug
 		}
+	}
+}
+
+// Standalone renders have no slug or path. Their ID prefix must still be
+// deterministic and must differ between documents embedded on one page.
+func TestPostScopedElementID_StandaloneUsesContentHash(t *testing.T) {
+	a := &models.Post{Content: "# One\n"}
+	b := &models.Post{Content: "# Two\n"}
+	if postScopedElementID("chartjs", a, 1) == postScopedElementID("chartjs", b, 1) {
+		t.Fatal("standalone documents with different sources share a chart ID")
+	}
+	if postScopedElementID("chartjs", a, 1) != postScopedElementID("chartjs", &models.Post{Content: "# One\n"}, 1) {
+		t.Fatal("standalone chart ID is not deterministic")
+	}
+	if postScopedElementID("contribution-graph", a, 1) == postScopedElementID("contribution-graph", b, 1) {
+		t.Fatal("standalone documents with different sources share a contribution graph ID")
+	}
+}
+
+// The workbench preview finds each chart's canvas by matching the chart ID in
+// its initialization script. The hash part of the ID can start with a digit or
+// a letter; both must yield the full canvas ID.
+func TestChartJSPlugin_WorkbenchPreviewMatchesChartIDs(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("..", "workbench", "web", "preview.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	literal := regexp.MustCompile(`scriptText\.match\(/(.+?)/\)`).FindSubmatch(source)
+	if literal == nil {
+		t.Fatal("preview.js no longer matches chart IDs with scriptText.match(/.../)")
+	}
+	pattern := regexp.MustCompile(string(literal[1]))
+	found := map[bool]bool{}
+	for i := 0; len(found) < 2 && i < 100; i++ {
+		post := &models.Post{
+			Slug:        fmt.Sprintf("chart-%d", i),
+			ArticleHTML: `<pre><code class="language-chartjs">{"type":"pie","data":{"labels":["a"],"datasets":[{"data":[1]}]}}</code></pre>`,
+		}
+		id := postScopedElementID("chartjs", post, 1)
+		digit := id[len("chartjs-")] >= '0' && id[len("chartjs-")] <= '9'
+		if found[digit] {
+			continue
+		}
+		found[digit] = true
+		if err := NewChartJSPlugin().processPost(post); err != nil {
+			t.Fatal(err)
+		}
+		start := strings.Index(post.ArticleHTML, "<script>")
+		if start < 0 {
+			t.Fatalf("no initialization script in %s", post.ArticleHTML)
+		}
+		script := post.ArticleHTML[start:]
+		if got := pattern.FindString(script); got != id {
+			t.Errorf("digit-first=%v: preview.js matched %q, want canvas ID %q", digit, got, id)
+		}
+	}
+	if len(found) != 2 {
+		t.Fatal("did not find both digit-first and letter-first chart IDs")
 	}
 }

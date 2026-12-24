@@ -244,16 +244,16 @@ When no placement is configured for a template, the default directory is
 ### Author Configuration
 
 ```toml
-[authors]
+[markata-go.authors]
 generate_pages = true
 
-[authors.authors.alice]
+[markata-go.authors.authors.alice]
 id = "alice"
 name = "Alice"
 default = true
 active = true
 
-[authors.authors.bob]
+[markata-go.authors.authors.bob]
 id = "bob"
 name = "Bob"
 active = true

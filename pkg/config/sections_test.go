@@ -2,9 +2,16 @@ package config
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 )
+
+// registerTestSectionNames adds plugin section names for one test only.
+func registerTestSectionNames(t *testing.T, names ...string) {
+	t.Helper()
+	t.Cleanup(RegisterSectionNameSource(func() []string { return names }))
+}
 
 func ignoredSectionMessages(t *testing.T, data string, format Format) []string {
 	t.Helper()
@@ -28,7 +35,7 @@ func ignoredSectionMessages(t *testing.T, data string, format Format) []string {
 // Regression for #2424: an unprefixed table that names a markata-go section
 // is silently ignored, so the setting looks applied but does nothing.
 func TestValidateConfig_WarnsOnUnprefixedKnownSections(t *testing.T) {
-	RegisterSectionNameSource(func() []string { return []string{"icons"} })
+	registerTestSectionNames(t, "icons")
 	tests := []struct {
 		name   string
 		format Format
@@ -101,5 +108,44 @@ enabled = false
 `
 	if messages := ignoredSectionMessages(t, data, FormatTOML); len(messages) != 0 {
 		t.Fatalf("unrelated tables must not warn: %q", messages)
+	}
+}
+
+// The loader reads [content_templates] at the top level as well as under
+// markata-go, so that table is not misplaced and must not warn.
+func TestValidateConfig_TopLevelSectionsTheLoaderReadsDoNotWarn(t *testing.T) {
+	data := `[markata-go]
+title = "Site"
+
+[content_templates]
+directory = "archetypes"
+`
+	if messages := ignoredSectionMessages(t, data, FormatTOML); len(messages) != 0 {
+		t.Fatalf("a table the loader reads must not warn: %q", messages)
+	}
+}
+
+// Every key listed as read at the top level must really change the loaded
+// config, so the exclusion list cannot drift from the loader.
+func TestTopLevelSectionKeys_AreReadByTheLoader(t *testing.T) {
+	samples := map[string]string{
+		contentTemplatesSection: "[content_templates]\ndirectory = \"archetypes\"\n",
+	}
+	base, err := LoadFromString("[markata-go]\ntitle = \"Site\"\n", FormatTOML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range topLevelSectionKeys {
+		sample, ok := samples[key]
+		if !ok {
+			t.Fatalf("add a sample table for top-level key %q", key)
+		}
+		cfg, err := LoadFromString("[markata-go]\ntitle = \"Site\"\n\n"+sample, FormatTOML)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reflect.DeepEqual(cfg.ContentTemplates, base.ContentTemplates) {
+			t.Errorf("top-level [%s] did not change the loaded config", key)
+		}
 	}
 }

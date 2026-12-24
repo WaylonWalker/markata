@@ -265,3 +265,18 @@ func TestMermaidPlugin_RenderErrorIsContentDiagnostic(t *testing.T) {
 		t.Fatalf("no %s diagnostic recorded: %+v", diagnostics.ReasonMermaidRenderError, snapshot.Entries)
 	}
 }
+
+// Fences inside lists, admonitions and blockquotes are indented by more than
+// three spaces or prefixed by ">", and must still be located.
+func TestMermaidFenceLine_IndentedContainers(t *testing.T) {
+	post := &models.Post{
+		RawFrontmatter: "title: x",
+		Content: "Intro\n\n- item\n\n    ```mermaid\n    graph TD\n    ```\n\n" +
+			"!!! note\n\n        ```mermaid\n        graph TD\n        ```\n\n> ```mermaid\n> graph TD\n> ```\n",
+	}
+	for index, want := range map[int]int{1: 3 + 4, 2: 3 + 10, 3: 3 + 14} {
+		if got := mermaidFenceLine(post, index); got != want {
+			t.Errorf("diagram %d: line %d, want %d", index, got, want)
+		}
+	}
+}
