@@ -746,8 +746,8 @@ Jump to <a href="/getting-started/#installation">Getting Started</a> for setup s
 
 ### hashtag_tags
 
-**Name:** `hashtag_tags`  
-**Stage:** Transform (late, after tags are final)  
+**Name:** `hashtag_tags`<br>
+**Stage:** Transform (late, after tags are final)<br>
 **Purpose:** Turns a standalone `#tag` in prose into a link to the tag page, when a published post uses that tag.
 
 **Configuration (TOML):**
