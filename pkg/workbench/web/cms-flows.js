@@ -400,8 +400,33 @@
   quickDialog.querySelectorAll('[data-qn-dest]').forEach((btn) => {
     btn.addEventListener('click', () => setQuickDest(btn.dataset.qnDest));
   });
-  quickDialog.querySelector('.cms-flow-close').addEventListener('click', () => quickDialog.close());
-  quickDialog.querySelector('.cms-flow-cancel').addEventListener('click', () => quickDialog.close());
+  // Closing a share without saving keeps it (and its ?share_id= link) for
+  // 24 hours, but stops a plain editor start from reopening it every time.
+  async function dismissStagedShare(id) {
+    const db = await shareDatabase();
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(SHARE_STORE, 'readwrite');
+        const store = tx.objectStore(SHARE_STORE);
+        const req = store.get(id);
+        req.onsuccess = () => {
+          if (req.result) store.put({ ...req.result, dismissedAt: Date.now() });
+        };
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally { db.close(); }
+  }
+  function cancelQuickNote() {
+    if (pendingShareId) dismissStagedShare(pendingShareId).catch(() => {});
+    quickDialog.close();
+  }
+  quickDialog.querySelector('.cms-flow-close').addEventListener('click', cancelQuickNote);
+  quickDialog.querySelector('.cms-flow-cancel').addEventListener('click', cancelQuickNote);
+  quickDialog.addEventListener('cancel', () => {
+    if (pendingShareId) dismissStagedShare(pendingShareId).catch(() => {});
+  });
   qnDiscardShare.addEventListener('click', async () => {
     if (!pendingShareId) return;
     try {
@@ -780,7 +805,9 @@
         const tx = db.transaction(SHARE_STORE, 'readonly');
         const req = tx.objectStore(SHARE_STORE).getAll();
         req.onsuccess = () => {
-          const fresh = (req.result || []).filter((item) =>
+          // Shares the author closed without saving are not reopened on a
+          // plain start; their ?share_id= link still opens them until expiry.
+          const fresh = (req.result || []).filter((item) => !item?.dismissedAt &&
             item?.createdAt && Date.now() - item.createdAt <= 24 * 60 * 60 * 1000);
           fresh.sort((a, b) => b.createdAt - a.createdAt);
           resolve(fresh[0] || null);
@@ -796,6 +823,7 @@
       if (capture) await removeStagedShare(shareId);
       throw new Error('The share expired or is no longer available.');
     }
+    if (capture.notice) toast('Share: ' + capture.notice, 'warning');
     const doc = sharedDocumentPrefill(capture.documents);
     const shared = splitSharedURL(capture.url || '', capture.text || '');
     const text = [shared.text, doc.text].filter((part) => part && part.trim()).join('\n\n');

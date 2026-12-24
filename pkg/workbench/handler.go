@@ -338,6 +338,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveIndex(w, r)
 	case r.URL.Path == "/manifest.webmanifest":
 		h.handlePWAManifest(w, r)
+	case r.URL.Path == pwaShareHandoffPath:
+		h.handlePWAShareHandoff(w, r)
 	case r.URL.Path == "/sw.js":
 		h.handlePWAServiceWorker(w, r)
 	case r.URL.Path == "/pwa-icon.svg":

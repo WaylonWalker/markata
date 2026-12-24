@@ -1463,6 +1463,26 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         page.wait_for_timeout(1000)
         expect(dialog).not_to_be_visible()
 
+    def test_android_share_closed_without_saving_is_not_reopened_on_plain_start(self):
+        _, page, _ = self._share_page()
+        self._wait_for_share_worker(page)
+        self._submit_share_form(page, {"share_title": "Read later", "share_text": "Maybe"})
+        share_url = page.url
+        self.assertIn("share_id=", share_url)
+        dialog = page.locator("#cms-quick-note-dialog")
+        expect(dialog).to_be_visible(timeout=10000)
+        dialog.locator(".cms-flow-cancel").click()
+        expect(dialog).not_to_be_visible()
+        page.wait_for_timeout(300)
+        page.goto(self.url)
+        page.wait_for_timeout(1000)
+        expect(dialog).not_to_be_visible()
+        # The share is kept: its own link still opens it until it expires.
+        page.goto(share_url)
+        expect(dialog).to_be_visible(timeout=10000)
+        expect(dialog.locator("#cms-qn-heading")).to_have_value("Read later")
+        dialog.locator("#cms-qn-discard-share").click()
+
     def test_android_share_offline_redirect_keeps_share_on_device(self):
         context, page, _ = self._share_page()
         self._wait_for_share_worker(page)
@@ -1487,18 +1507,26 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         tiny_png = base64.b64decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLhqQAAAABJRU5ErkJggg=="
         )
+        # Large non-ASCII text: a percent-encoded redirect would be ~40 KiB.
+        long_text = "日本語のメモ " * 1500
         self._submit_share_form(page, {
             "share_title": "No worker yet",
+            "share_text": long_text,
             "share_url": "https://example.com/fallback",
         }, "images", {"name": "nav.png", "mimeType": "image/png", "buffer": tiny_png})
         dialog = page.locator("#cms-quick-note-dialog")
         expect(dialog).to_be_visible(timeout=10000)
         expect(dialog.locator("#cms-qn-heading")).to_have_value("No worker yet")
         expect(dialog.locator("#cms-qn-url")).to_have_value("https://example.com/fallback")
+        body = dialog.locator("#cms-qn-body").input_value()
+        self.assertTrue(body and long_text.startswith(body), body[:40])
+        self.assertLessEqual(len(body.encode("utf-8")), 8192)
         expect(dialog.locator("#cms-qn-photo-list img")).to_have_count(0)
         expect(page.locator(".cms-toast-message")).to_contain_text("Open the editor once")
-        self.assertNotIn("share_", page.url)
+        # Only an opaque share ID is in the URL, never the shared text.
+        self.assertRegex(page.url, r"/\?share_id=[0-9a-f-]+$")
         self.assertFalse(list(self.site.rglob("no-worker-yet*")))
+        dialog.locator("#cms-qn-discard-share").click()
         self.assertEqual(errors, [])
 
     def test_pwa_android_single_photo_is_visible_in_post_body(self):

@@ -145,8 +145,12 @@ before anything is sent to the editor server.
   when you are online again; it reopens the share.
 - **Signed out:** sign in, then open the editor. If the sign-in page lost the
   share link, the editor still reopens the newest unsaved share.
-- **Closed or reloaded before Save:** the editor reopens the share the next time
-  it starts. Select **Discard share** to delete it.
+- **Reloaded or closed by Android before Save:** the editor reopens the share
+  the next time it starts.
+- **Closed with ✕ or Cancel:** the editor does not reopen the share on its own.
+  It stays on the phone for 24 hours, and its `?share_id=` link (for example,
+  the browser's back history) still opens it. Select **Discard share** to delete
+  it at once.
 
 If the share helper is not running (for example, after you cleared Chrome's
 site data), the editor still receives shared titles, text and URLs. It cannot

@@ -7,10 +7,10 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func fetchManifest(t *testing.T, h *Handler) map[string]any {
@@ -141,23 +141,34 @@ func shareTargetBody(t *testing.T, fields, files map[string]string) (body *bytes
 	return body, writer.FormDataContentType()
 }
 
-func postShareTarget(t *testing.T, h *Handler, body *bytes.Buffer, contentType string) (rec *httptest.ResponseRecorder, query url.Values) {
+// postShareTarget posts a share with no service worker and decodes the
+// handoff page's JSON data block.
+func postShareTarget(t *testing.T, h *Handler, body *bytes.Buffer, contentType string) (rec *httptest.ResponseRecorder, share pwaShareHandoff) {
 	t.Helper()
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "http://localhost/share-target", body)
 	req.Header.Set("Content-Type", contentType)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("POST /share-target returned %d, want 303: %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("POST /share-target = %d %q, want 200 HTML: %s", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
 	}
-	location, err := url.Parse(rec.Header().Get("Location"))
-	if err != nil || location.Path != "/" {
-		t.Fatalf("redirect location = %q, want /", rec.Header().Get("Location"))
+	if rec.Header().Get("Location") != "" {
+		t.Fatalf("shared text must not travel in a redirect: %q", rec.Header().Get("Location"))
 	}
-	return rec, location.Query()
+	page := rec.Body.String()
+	const open = `<script type="application/json" id="markata-share">`
+	start := strings.Index(page, open)
+	end := strings.Index(page, `</script><script src="`+pwaShareHandoffPath+`"></script>`)
+	if start < 0 || end < start {
+		t.Fatalf("handoff page lacks its data block and script: %s", page)
+	}
+	if err := json.Unmarshal([]byte(page[start+len(open):end]), &share); err != nil {
+		t.Fatalf("handoff data: %v", err)
+	}
+	return rec, share
 }
 
-func TestShareTargetFallback_ForwardsTextFieldsToQuickNote(t *testing.T) {
+func TestShareTargetFallback_HandsTextToQuickNoteWithoutURL(t *testing.T) {
 	h := newHandler(t)
 	body, contentType := shareTargetBody(t, map[string]string{
 		"share_title": "Interesting article",
@@ -165,17 +176,75 @@ func TestShareTargetFallback_ForwardsTextFieldsToQuickNote(t *testing.T) {
 		"share_url":   "https://example.com/post",
 		"unexpected":  "dropped",
 	}, nil)
-	rec, query := postShareTarget(t, h, body, contentType)
-	want := url.Values{
-		"share_title": {"Interesting article"},
-		"share_text":  {"Worth reading"},
-		"share_url":   {"https://example.com/post"},
+	rec, share := postShareTarget(t, h, body, contentType)
+	want := pwaShareHandoff{Title: "Interesting article", Text: "Worth reading", URL: "https://example.com/post"}
+	if share != want {
+		t.Fatalf("handoff = %#v, want %#v", share, want)
 	}
-	if !reflect.DeepEqual(query, want) {
-		t.Fatalf("redirect query = %v, want %v", query, want)
+	if strings.Contains(rec.Body.String(), "dropped") {
+		t.Fatal("unexpected field reached the handoff page")
 	}
-	if rec.Header().Get("Cache-Control") != "no-store" {
-		t.Fatalf("share redirect cache policy = %q", rec.Header().Get("Cache-Control"))
+	for header, want := range map[string]string{
+		"Cache-Control":   "no-store",
+		"Referrer-Policy": "no-referrer",
+	} {
+		if rec.Header().Get(header) != want {
+			t.Errorf("%s = %q, want %q", header, rec.Header().Get(header), want)
+		}
+	}
+	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self'") || strings.Contains(csp, "unsafe-inline") {
+		t.Errorf("handoff CSP must allow only same-origin scripts: %q", csp)
+	}
+}
+
+// Percent-encoding a large non-ASCII share in a redirect would exceed common
+// proxy header limits (8 KiB) and put private text in access logs.
+func TestShareTargetFallback_LargeNonASCIIShareStaysOutOfHeaders(t *testing.T) {
+	h := newHandler(t)
+	text := strings.Repeat("日本語のテキスト ", 2000)
+	body, contentType := shareTargetBody(t, map[string]string{
+		"share_title": strings.Repeat("título ", 500),
+		"share_text":  text,
+		"share_url":   "https://example.com/" + strings.Repeat("ü", 3000),
+	}, nil)
+	rec, share := postShareTarget(t, h, body, contentType)
+	headerBytes := 0
+	for name, values := range rec.Header() {
+		for _, value := range values {
+			headerBytes += len(name) + len(value)
+		}
+	}
+	if headerBytes > 1024 {
+		t.Fatalf("response headers are %d bytes; shared text must stay in the body", headerBytes)
+	}
+	if strings.Contains(strings.Join(rec.Header().Values("Location"), ""), "%E6") {
+		t.Fatal("shared text leaked into Location")
+	}
+	if !strings.HasPrefix(text, share.Text) || share.Text == "" || len(share.Text) > pwaShareFallbackMaxText {
+		t.Fatalf("text = %d bytes, want a non-empty prefix within %d bytes", len(share.Text), pwaShareFallbackMaxText)
+	}
+	for _, value := range []string{share.Title, share.Text, share.URL} {
+		if !utf8.ValidString(value) {
+			t.Fatalf("handoff field is not valid UTF-8: %q", value)
+		}
+	}
+	if strings.Contains(rec.Body.String(), "</script><script>") {
+		t.Fatal("handoff page must not contain inline script")
+	}
+}
+
+// Shared text cannot close the data block: json.Marshal escapes '<'.
+func TestShareTargetFallback_EscapesScriptBreakout(t *testing.T) {
+	h := newHandler(t)
+	body, contentType := shareTargetBody(t, map[string]string{
+		"share_text": `</script><script>alert(1)</script>`,
+	}, nil)
+	rec, share := postShareTarget(t, h, body, contentType)
+	if strings.Contains(rec.Body.String(), "alert(1)</script>") {
+		t.Fatalf("share text escaped the data block: %s", rec.Body.String())
+	}
+	if share.Text != `</script><script>alert(1)</script>` {
+		t.Fatalf("text = %q", share.Text)
 	}
 }
 
@@ -184,48 +253,66 @@ func TestShareTargetFallback_DiscardsFilesAndExplains(t *testing.T) {
 	body, contentType := shareTargetBody(t,
 		map[string]string{"share_title": "Holiday"},
 		map[string]string{"photo.jpg": strings.Repeat("x", 64<<10)})
-	_, query := postShareTarget(t, h, body, contentType)
-	if query.Get("share_title") != "Holiday" {
-		t.Fatalf("title lost when files were present: %v", query)
+	rec, share := postShareTarget(t, h, body, contentType)
+	if share.Title != "Holiday" {
+		t.Fatalf("title lost when files were present: %#v", share)
 	}
-	if query.Get("share_error") != pwaShareFallbackFilesMsg {
-		t.Fatalf("share_error = %q, want files message", query.Get("share_error"))
+	if share.Notice != pwaShareFallbackFilesMsg {
+		t.Fatalf("notice = %q, want files message", share.Notice)
 	}
-	if strings.Contains(query.Encode(), "xxxx") {
-		t.Fatal("file content leaked into the redirect")
+	if strings.Contains(rec.Body.String(), "xxxx") {
+		t.Fatal("file content leaked into the handoff page")
 	}
 }
 
 func TestShareTargetFallback_TruncatesLongFields(t *testing.T) {
 	h := newHandler(t)
+	// The ASCII prefix makes the byte limit fall inside a two-byte rune.
 	body, contentType := shareTargetBody(t, map[string]string{
 		"share_title": strings.Repeat("t", pwaShareFallbackMaxTitle+500),
-		"share_text":  strings.Repeat("é", pwaShareFallbackMaxText),
+		"share_text":  "a" + strings.Repeat("é", pwaShareFallbackMaxText),
 	}, nil)
-	_, query := postShareTarget(t, h, body, contentType)
-	if got := len(query.Get("share_title")); got != pwaShareFallbackMaxTitle {
+	_, share := postShareTarget(t, h, body, contentType)
+	if got := len(share.Title); got != pwaShareFallbackMaxTitle {
 		t.Fatalf("title length = %d, want %d", got, pwaShareFallbackMaxTitle)
 	}
-	text := query.Get("share_text")
-	if len(text) > pwaShareFallbackMaxText || !strings.HasPrefix(text, "éé") || strings.ContainsRune(text, '�') {
-		t.Fatalf("text not truncated to valid UTF-8 within %d bytes: %d bytes", pwaShareFallbackMaxText, len(text))
+	if !utf8.ValidString(share.Text) || strings.ContainsRune(share.Text, utf8.RuneError) {
+		t.Fatalf("text truncated mid-rune: %q", share.Text[len(share.Text)-4:])
+	}
+	// "a" + 4095 complete runes = 8191 bytes; the split half rune is dropped.
+	if want := 1 + 2*((pwaShareFallbackMaxText-1)/2); len(share.Text) != want || !strings.HasPrefix(share.Text, "aé") {
+		t.Fatalf("text = %d bytes, want %d", len(share.Text), want)
 	}
 }
 
 func TestShareTargetFallback_RejectsMalformedBodies(t *testing.T) {
 	h := newHandler(t)
-	_, query := postShareTarget(t, h, bytes.NewBufferString("share_title=x"), "application/x-www-form-urlencoded")
-	if query.Get("share_error") != pwaShareFallbackReadMsg || query.Get("share_title") != "" {
-		t.Fatalf("non-multipart share query = %v", query)
+	_, share := postShareTarget(t, h, bytes.NewBufferString("share_title=x"), "application/x-www-form-urlencoded")
+	if share.Notice != pwaShareFallbackReadMsg || share.Title != "" {
+		t.Fatalf("non-multipart share = %#v", share)
 	}
 	limit := pwaShareFallbackMaxBody
 	pwaShareFallbackMaxBody = 1 << 10
 	t.Cleanup(func() { pwaShareFallbackMaxBody = limit })
 	oversized := bytes.NewBufferString("--b\r\nContent-Disposition: form-data; name=\"images\"; filename=\"a.png\"\r\n\r\n")
 	oversized.Write(bytes.Repeat([]byte("x"), int(pwaShareFallbackMaxBody)+1))
-	_, query = postShareTarget(t, h, oversized, "multipart/form-data; boundary=b")
-	if query.Get("share_error") != pwaShareFallbackReadMsg {
-		t.Fatalf("oversized share query = %v", query)
+	_, share = postShareTarget(t, h, oversized, "multipart/form-data; boundary=b")
+	if share.Notice != pwaShareFallbackReadMsg {
+		t.Fatalf("oversized share = %#v", share)
+	}
+}
+
+func TestShareTargetHandoffScriptServed(t *testing.T) {
+	h := newHandler(t)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "http://localhost"+pwaShareHandoffPath, http.NoBody))
+	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/javascript") {
+		t.Fatalf("GET %s = %d %q", pwaShareHandoffPath, rec.Code, rec.Header().Get("Content-Type"))
+	}
+	for _, want := range []string{"markata-share-captures-v1", "'captures'", "/?share_id=", "markata-share"} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("handoff script missing %q", want)
+		}
 	}
 }
 

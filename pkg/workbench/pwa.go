@@ -24,6 +24,7 @@ const (
 	pwaShareDocumentsField = "documents"
 	pwaGalleryFlagTrue     = "true"
 	pwaShareTargetPath     = "/share-target"
+	pwaShareHandoffPath    = "/share-target-handoff.js"
 	pwaShareTitleField     = "share_title"
 	pwaShareTextField      = "share_text"
 	pwaShareURLField       = "share_url"
@@ -442,36 +443,107 @@ func (h *Handler) handlePWAIcon(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// pwaShareHandoffScript stages a fallback share in the same IndexedDB store
+// the service worker uses, then opens it by ID. Shared text never travels in
+// a URL, so it cannot overflow proxy header limits or reach access logs.
+var pwaShareHandoffScript = []byte(`(() => {
+  'use strict';
+  const STORE = 'captures';
+  const fail = () => location.replace('/?share_error=' + encodeURIComponent(
+    'This browser could not keep the share. Open the editor once, then share again.'));
+  let share;
+  try { share = JSON.parse(document.getElementById('markata-share').textContent); } catch { fail(); return; }
+  const id = crypto.randomUUID();
+  const request = indexedDB.open('markata-share-captures-v1', 1);
+  request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: 'id' });
+  request.onerror = fail;
+  request.onsuccess = () => {
+    const db = request.result;
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).put({
+      id, createdAt: Date.now(), title: share.title || '', text: share.text || '',
+      url: share.url || '', notice: share.notice || '', files: [], documents: [],
+    });
+    tx.oncomplete = () => { db.close(); location.replace('/?share_id=' + encodeURIComponent(id)); };
+    tx.onerror = tx.onabort = () => { db.close(); fail(); };
+  };
+})();
+`)
+
+type pwaShareHandoff struct {
+	Title  string `json:"title"`
+	Text   string `json:"text"`
+	URL    string `json:"url"`
+	Notice string `json:"notice,omitempty"`
+}
+
 // handleShareTargetFallback receives a Web Share Target POST that no service
 // worker intercepted, for example after site data was cleared while the
-// installed app remained. It never writes to the workspace: it forwards the
-// bounded text fields to the editor's Quick Note dialog and discards files.
+// installed app remained. It never writes to the workspace. It returns a
+// small same-origin page whose script stages the bounded text fields in the
+// browser and opens them in the Quick Note dialog; file bytes are discarded.
 func (h *Handler) handleShareTargetFallback(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	query := url.Values{}
-	hadFiles, readErr := readShareTargetFields(http.MaxBytesReader(w, r.Body, pwaShareFallbackMaxBody), r.Header.Get("Content-Type"), query)
+	fields := url.Values{}
+	hadFiles, readErr := readShareTargetFields(http.MaxBytesReader(w, r.Body, pwaShareFallbackMaxBody), r.Header.Get("Content-Type"), fields)
+	share := pwaShareHandoff{
+		Title: fields.Get(pwaShareTitleField),
+		Text:  fields.Get(pwaShareTextField),
+		URL:   fields.Get(pwaShareURLField),
+	}
 	switch {
 	case readErr != nil:
-		query.Set(pwaShareErrorField, pwaShareFallbackReadMsg)
+		share.Notice = pwaShareFallbackReadMsg
 	case hadFiles:
-		query.Set(pwaShareErrorField, pwaShareFallbackFilesMsg)
+		share.Notice = pwaShareFallbackFilesMsg
 	}
+	// json.Marshal escapes <, > and &, so the data block cannot close its
+	// script element. The block is data, not script, under any CSP.
+	data, err := json.Marshal(share)
+	if err != nil {
+		http.Error(w, "cannot encode share", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	target := "/"
-	if encoded := query.Encode(); encoded != "" {
-		target += "?" + encoded
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy",
+		"default-src 'none'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	var page bytes.Buffer
+	page.WriteString(`<!doctype html><html lang="en"><head><meta charset="utf-8">` +
+		`<meta name="viewport" content="width=device-width,initial-scale=1"><title>Opening share…</title></head>` +
+		`<body><p>Opening the share in the editor…</p>` +
+		`<noscript><p>Turn on JavaScript to receive shares.</p></noscript>` +
+		`<script type="application/json" id="markata-share">`)
+	page.Write(data)
+	page.WriteString(`</script><script src="` + pwaShareHandoffPath + `"></script></body></html>`)
+	if _, err := w.Write(page.Bytes()); err != nil {
+		return
 	}
-	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
-// readShareTargetFields streams a multipart share body into query, keeping
+func (h *Handler) handlePWAShareHandoff(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	if r.Method == http.MethodGet {
+		if _, err := w.Write(pwaShareHandoffScript); err != nil {
+			return
+		}
+	}
+}
+
+// readShareTargetFields streams a multipart share body into fields, keeping
 // only the bounded title, text and URL fields. It reports whether any file
 // part was present.
-func readShareTargetFields(body io.Reader, contentType string, query url.Values) (bool, error) {
+func readShareTargetFields(body io.Reader, contentType string, fields url.Values) (bool, error) {
 	mediaType, params, err := mime.ParseMediaType(contentType)
 	if err != nil || mediaType != "multipart/form-data" || params["boundary"] == "" {
 		return false, errors.New("share target requires multipart/form-data")
@@ -511,8 +583,8 @@ func readShareTargetFields(body io.Reader, contentType string, query url.Values)
 				return hadFiles, err
 			}
 		}
-		if text := strings.TrimSpace(strings.ToValidUTF8(string(value), "")); text != "" && query.Get(name) == "" {
-			query.Set(name, text)
+		if text := strings.TrimSpace(strings.ToValidUTF8(string(value), "")); text != "" && fields.Get(name) == "" {
+			fields.Set(name, text)
 		}
 	}
 }

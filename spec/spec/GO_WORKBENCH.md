@@ -320,20 +320,35 @@ the network is unavailable, it MUST return a small offline page that says the
 share is kept on this device until the editor is reachable.
 
 Staged shares MUST expire after 24 hours. Opening `/` without share, flow or
-error parameters MUST reopen the newest unexpired staged share. A share made
-offline, before sign-in, or while the editor was closed is then not lost when
-the redirect loses its query string.
+error parameters MUST reopen the newest unexpired staged share that the author
+has not closed. A share made offline, before sign-in, or while the editor was
+closed is then not lost when the redirect loses its query string. Closing the
+dialog without Save or Discard MUST mark the share as dismissed: a plain start
+MUST NOT reopen it, but its `?share_id=` URL MUST still open it until it
+expires.
 
 When no service worker controls the request, the server MUST handle
 `POST /share-target`. It MUST read the multipart body as a stream of at most
 50 MiB and keep only `share_title` (2,048 bytes), `share_text` (8,192 bytes)
-and `share_url` (4,096 bytes). It MUST discard file content without storing it.
-It MUST respond `303 See Other` to `/` with those values as `share_title`,
-`share_text` and `share_url` query parameters. When file parts were present or
-the body could not be read, it MUST add a `share_error` that asks the author to
-open the editor once and share again. Other methods MUST receive 405 with
-`Allow: POST`. In hosted mode, the existing hosted authentication MUST apply
-before this handler.
+and `share_url` (4,096 bytes), truncated on a UTF-8 character boundary. It MUST
+discard file content without storing it. Shared values MUST NOT be put in a
+response header or redirect URL: percent-encoding can exceed proxy header
+limits (often 8 KiB), and URLs are written to access logs.
+
+The server MUST respond `200` with a small `no-store`, `no-referrer` HTML page.
+The page carries the values as a JSON data block
+(`<script type="application/json" id="markata-share">`, with `<`, `>` and `&`
+escaped) and loads the same-origin script `/share-target-handoff.js`. Its CSP
+MUST be `default-src 'none'; script-src 'self'; base-uri 'none';
+form-action 'none'; frame-ancestors 'none'`, so the page has no inline script.
+The script MUST store the values as a staged share in the service worker's
+IndexedDB store and replace the location with `/?share_id=<id>`. If the browser
+cannot store the share, it MUST go to `/?share_error=` with a fixed message
+that contains no shared text. When file parts were present or the body could
+not be read, the staged share MUST carry a `notice` that asks the author to open
+the editor once and share again; the editor shows it when it opens the share.
+Other methods MUST receive 405 with `Allow: POST`. In hosted mode, the existing
+hosted authentication MUST apply before this handler.
 
 `/share-target` MUST NOT change the workspace. Both handlers only stage data or
 forward it to the Quick Note dialog. Only an explicit Save writes a file, through
