@@ -45,7 +45,7 @@ Read only the files the task needs. Paths are relative to this skill.
 | --- | --- |
 | `topics/visualize-session.md` | "visualize this session", "visualize this", or "make a visual post": create, serve, and open. A source-only or single-file request skips the preview. |
 | `topics/visual-authoring.md` | Any visual, diagram, dashboard, scorecard, roadmap, or "make it scannable" request. Read it **before** `topics/rich-markdown.md`: it says which primitives to compose and how to pace them. |
-| `topics/rich-markdown.md` | Syntax for icons, cards, feature rows, tabs, metrics, searchable tables, checklists, terminal transcripts, and display math. |
+| `topics/rich-markdown.md` | Syntax for icons, cards, feature rows, tabs, metrics, searchable tables, checklists, published diffs, terminal transcripts, and display math. |
 | `topics/chart-authoring.md` | Numbers to plot: bar, line, area, stacked, doughnut, scatter, or time series. Author real `chartjs` JSON with the no-JS table fallback. |
 | `topics/roads.md` | Timelines, roadmaps, step paths, or branch histories in a post. |
 | `topics/analytics-storytelling.md` | Analytics pages and data stories built from the site's own content. |

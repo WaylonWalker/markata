@@ -5867,6 +5867,32 @@ body.reader-mode::after {
 }
 
 @layer components {
+  .post-content .md-diff-summary {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: .8rem;
+    font-family: var(--font-mono, monospace);
+    font-size: .85em;
+    margin-block: .5rem;
+  }
+  /* Counts stay on the readable text token; the accent is a decorative marker. */
+  .post-content .md-diff-added,
+  .post-content .md-diff-removed {
+    display: inline-flex;
+    align-items: center;
+    gap: .35em;
+    color: var(--color-text);
+  }
+  .post-content .md-diff-added::before,
+  .post-content .md-diff-removed::before {
+    content: "";
+    inline-size: .6em;
+    block-size: .6em;
+    border-radius: 2px;
+  }
+  .post-content .md-diff-added::before { background: var(--color-success, currentColor); }
+  .post-content .md-diff-removed::before { background: var(--color-error, currentColor); }
   .post-content .md-terminal {
     border: 1px solid var(--color-border);
     border-radius: var(--radius-lg, .75rem);
