@@ -45,6 +45,30 @@ The default theme includes `layouts/docs.html` for the docs layout. Use
 `layout.name = "docs"` before creating a project override; add
 `templates/layouts/docs.html` only when the page needs different markup.
 
+## Go editor companion fragments
+
+For site-aware unsaved post previews, add
+`<templates_dir>/editor/<resolved-html-template>` (for example
+`templates/editor/project.html` for `template: project`). HTML template
+selection uses per-format overrides, presets, explicit names, layout rules,
+and defaults. Nested resolved names retain their path below `editor/`.
+
+Keep companions as metadata fragments: no full-page navigation, scripts, or
+Markdown body. The editor renders the body once below the fragment and keeps
+source-line mapping separate. Use `post.title`, custom `post.Extra` fields,
+production filters, and public `config.title`, `url`, `description`, `author`,
+and `theme`; build helpers and arbitrary `config.Extra` are unavailable.
+Includes resolve beside the fragment first, then from the configured template
+root. Files and symlinks must stay in that workspace-owned root; only regular
+`.html` files up to 200,000 bytes are allowed, with at most 64 reads per render.
+
+Missing optional companions fall back quietly. A missing companion warns only
+for an explicitly selected template with a local full-page override; inferred
+layouts/defaults do not warn solely because their companion is absent.
+Failed companions show a notice and the basic preview. Empty-frontmatter
+notes and non-post files such as TOML do not use companions. This is a draft
+preview, not a published-page build.
+
 ## Default Files To Know
 
 - `templates/base.html`

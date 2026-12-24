@@ -6,6 +6,14 @@
 
 {% block body_class %}layout layout--blog{% endblock %}
 
+{% block meta %}
+{{ block.Super() }}
+{% if post.Extra.has_kubernetes_lab and body and '<markata-k8s-' in body %}
+<link rel="stylesheet" href="/assets/kubernetes-lab/article.css">
+<script type="module" src="/assets/kubernetes-lab/article.mjs"></script>
+{% endif %}
+{% endblock %}
+
 {% block header %}
 <header class="site-header site-header--{{ config.layout.blog.header_style | default:'full' }}{% if config.header.sticky %} site-header--sticky{% endif %}" data-pagefind-ignore>
     <div class="container">
@@ -52,7 +60,7 @@
             </figure>
             {% endif %}
 
-            <div class="post-content{% if post.css_class %} {{ post.css_class }}{% endif %}">
+            <div class="post-content{% if post.css_class %} {{ post.css_class }}{% endif %}"{% if post.Extra.has_kubernetes_lab %} data-markata-k8s-scope{% endif %}>
                 {{ body | safe }}
             </div>
 

@@ -5,17 +5,34 @@
   const currentScript = document.currentScript;
   const assetBase = currentScript && currentScript.src
     ? new URL('../assets/vendor/three-r128/', currentScript.src).href
-    : new URL('/assets/vendor/three-r128/', window.location.href).href;
-  const viewerSelector = '[data-markata-stl-model]';
+    : new URL('/assets/vendor/three-r128/', document.baseURI).href;
+  const viewerSelector = '[data-markata-model], [data-markata-stl-model]';
+  // Only registered formats may select loaders. Never load a script named by markup.
+  const modelAdapters = new Map([
+    ['stl', {
+      loader: 'STLLoader.js',
+      ready: (three) => !!three.STLLoader,
+      createModel: createSTLModel,
+      prepareURL: (source) => source.searchParams.set('markata_stl', '1'),
+    }],
+  ]);
+  function getModelAdapter(widget) {
+    const format = widget.dataset.modelFormat ||
+      (widget.hasAttribute('data-markata-stl-model') ? 'stl' : '');
+    const adapter = modelAdapters.get(format);
+    if (!adapter) throw new Error('Unsupported 3D model format');
+    return adapter;
+  }
   const activeViewers = new WeakMap();
-  let dependenciesPromise;
+  const dependenciesPromises = new Map();
+  let sharedDependenciesPromise;
   const cameraViews = {
     iso: { direction: [2.1, -2.4, 1.8], up: [0, 0, 1] },
     front: { direction: [0, -1, 0], up: [0, 0, 1] },
     back: { direction: [0, 1, 0], up: [0, 0, 1] },
     left: { direction: [-1, 0, 0], up: [0, 0, 1] },
     right: { direction: [1, 0, 0], up: [0, 0, 1] },
-    top: { direction: [0, 0, 1], up: [0, -1, 0] },
+    top: { direction: [0, 0, 1], up: [0, 1, 0] },
     bottom: { direction: [0, 0, -1], up: [0, -1, 0] },
     'iso-front-left-top': { direction: [-1, -1, 1], up: [0, 0, 1] },
     'iso-front-right-top': { direction: [1, -1, 1], up: [0, 0, 1] },
@@ -129,33 +146,65 @@
     controls.update();
   }
 
-  function setCameraView(camera, controls, THREE, name) {
+  // Interpolate the camera's orientation on a sphere around the orbit target,
+  // not the model geometry. Both viewport and cube use the same frame pose.
+  function beginCameraView(state, camera, controls, THREE, name) {
     const view = cameraViews[name];
     if (!view) return;
     const target = controls.target.clone();
     const distance = Math.max(camera.position.distanceTo(target), 0.01);
-    camera.up.set(...view.up);
-    camera.position.copy(target).add(new THREE.Vector3(...view.direction).normalize().multiplyScalar(distance));
-    camera.lookAt(target);
-    controls.update();
+    const destination = camera.clone();
+    destination.up.set(...view.up);
+    destination.position.copy(target).add(new THREE.Vector3(...view.direction).normalize().multiplyScalar(distance));
+    destination.lookAt(target);
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    state.viewTransition = {
+      start: performance.now(),
+      duration: reducedMotion ? 0 : 320,
+      from: camera.quaternion.clone(),
+      to: destination.quaternion.clone(),
+      up: destination.up.clone(),
+      target,
+      distance,
+    };
+    advanceCameraView(state, camera, controls, THREE, performance.now());
+  }
+
+  function advanceCameraView(state, camera, controls, THREE, now) {
+    const transition = state.viewTransition;
+    if (!transition) return false;
+    const t = transition.duration ? Math.max(0, Math.min(1, (now - transition.start) / transition.duration)) : 1;
+    const eased = t * t * (3 - 2 * t);
+    camera.quaternion.copy(transition.from).slerp(transition.to, eased);
+    camera.position.copy(transition.target).add(
+      new THREE.Vector3(0, 0, transition.distance).applyQuaternion(camera.quaternion),
+    );
+    camera.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    if (t === 1) {
+      camera.up.copy(transition.up);
+      state.viewTransition = null;
+      controls.update();
+    }
+    return true;
   }
 
   function updateViewCube(viewCube, camera, target, THREE) {
     if (!viewCube) return;
     const direction = camera.position.clone().sub(target).normalize();
-    const yaw = -Math.atan2(direction.x, -direction.y) * 180 / Math.PI;
-    const pitch = Math.asin(Math.max(-1, Math.min(1, direction.z))) * 180 / Math.PI;
-    const forward = direction.clone().negate();
-    const referenceUp = new THREE.Vector3(0, 0, 1).projectOnPlane(forward);
-    if (referenceUp.lengthSq() < 0.0001) referenceUp.set(0, -1, 0);
-    referenceUp.normalize();
-    const viewUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion).normalize();
-    const roll = Math.atan2(
-      forward.dot(new THREE.Vector3().crossVectors(referenceUp, viewUp)),
-      referenceUp.dot(viewUp),
-    ) * 180 / Math.PI;
+    const inverse = camera.quaternion.clone().invert();
+    // CSS cube axes: right = +X, down = -Z, front = -Y.
+    // Express these axes in camera space; CSS screen Y increases downward.
+    // A matrix avoids Euler wraparound and pole jumps during view snaps.
+    const axes = [
+      new THREE.Vector3(1, 0, 0),
+      new THREE.Vector3(0, 0, -1),
+      new THREE.Vector3(0, -1, 0),
+    ].map((axis) => axis.applyQuaternion(inverse));
     const cube = viewCube.querySelector('[data-markata-view-cube]');
-    if (cube) cube.style.transform = `rotateZ(${roll}deg) rotateX(${-pitch}deg) rotateY(${yaw}deg)`;
+    if (cube) {
+      const matrix = axes.flatMap((axis) => [axis.x, -axis.y, axis.z, 0]);
+      cube.style.transform = 'matrix3d(' + [...matrix, 0, 0, 0, 1].join(',') + ')';
+    }
 
     let activeView = null;
     for (const [name, view] of Object.entries(cameraViews)) {
@@ -220,6 +269,7 @@
       }
     };
     const onPointerDown = (event) => {
+      state.viewTransition = null;
       if (event.pointerType !== 'mouse') return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -237,6 +287,7 @@
       renderNavigation(widget, state);
     };
     const onWheel = (event) => {
+      state.viewTransition = null;
       const binding = navigationLayouts[state.navLayout].bindings.find((item) => item.wheel);
       if (!binding) return;
       event.preventDefault();
@@ -302,23 +353,122 @@
     });
   }
 
-  function ensureThree() {
-    if (window.THREE && THREE.STLLoader && THREE.OrbitControls) {
-      return Promise.resolve(THREE);
-    }
-    if (!dependenciesPromise) {
-      dependenciesPromise = (async () => {
-        await loadScript('three.min.js');
-        await loadScript('STLLoader.js');
-        await loadScript('OrbitControls.js');
-        await loadScript('BufferGeometryUtils.js');
+  function ensureSharedThree() {
+    if (!sharedDependenciesPromise) {
+      sharedDependenciesPromise = (async () => {
+        if (!window.THREE) await loadScript('three.min.js');
+        if (!window.THREE.OrbitControls) await loadScript('OrbitControls.js');
+        if (!window.THREE.BufferGeometryUtils) await loadScript('BufferGeometryUtils.js');
         return window.THREE;
       })().catch((error) => {
-        dependenciesPromise = null;
+        sharedDependenciesPromise = null;
         throw error;
       });
     }
-    return dependenciesPromise;
+    return sharedDependenciesPromise;
+  }
+
+  function ensureThree(adapter) {
+    if (!dependenciesPromises.has(adapter)) {
+      const pending = (async () => {
+        const three = await ensureSharedThree();
+        if (!adapter.ready(three)) await loadScript(adapter.loader);
+        if (!adapter.ready(three)) throw new Error('Model loader did not initialize');
+        return three;
+      })().catch((error) => {
+        dependenciesPromises.delete(adapter);
+        throw error;
+      });
+      dependenciesPromises.set(adapter, pending);
+    }
+    return dependenciesPromises.get(adapter);
+  }
+
+  // Adapters return an owned Object3D, not just a BufferGeometry. Future
+  // scene formats can retain materials, transforms and assembly hierarchies.
+  function createSTLModel(THREE, buffer) {
+    let geometry = new THREE.STLLoader().parse(buffer);
+    try {
+      if (THREE.BufferGeometryUtils && !geometry.index) {
+        const smoothed = THREE.BufferGeometryUtils.mergeVertices(geometry, 0.0001);
+        geometry.dispose();
+        geometry = smoothed;
+        geometry.computeVertexNormals();
+      }
+      const material = new THREE.MeshStandardMaterial({
+        color: 0x8294a9,
+        metalness: 0.0,
+        roughness: 0.84,
+      });
+      return new THREE.Mesh(geometry, material);
+    } catch (error) {
+      geometry.dispose();
+      throw error;
+    }
+  }
+
+  function disposeModel(model) {
+    if (!model) return;
+    const geometries = new Set();
+    const materials = new Set();
+    const textures = new Set();
+    model.traverse((object) => {
+      if (object.geometry) geometries.add(object.geometry);
+      for (const material of [].concat(object.material || [])) {
+        if (!material) continue;
+        materials.add(material);
+        for (const value of Object.values(material)) {
+          if (value && value.isTexture) textures.add(value);
+        }
+      }
+    });
+    textures.forEach((texture) => texture.dispose());
+    materials.forEach((material) => material.dispose());
+    geometries.forEach((geometry) => geometry.dispose());
+  }
+
+  function prepareModel(THREE, object, source) {
+    const bounds = new THREE.Box3().setFromObject(object);
+    if (bounds.isEmpty() || ![...bounds.min.toArray(), ...bounds.max.toArray()].every(Number.isFinite)) {
+      throw new Error('Model has no finite geometry');
+    }
+    // Center through a wrapper, never mutate the adapter's geometry/transforms.
+    const centered = new THREE.Group();
+    centered.add(object);
+    centered.position.copy(bounds.getCenter(new THREE.Vector3())).negate();
+    const model = new THREE.Group();
+    model.add(centered);
+    model.rotation.order = 'XYZ';
+    model.rotation.set(
+      (Number(source.searchParams.get('rx')) || 0) * Math.PI / 180,
+      (Number(source.searchParams.get('ry')) || 0) * Math.PI / 180,
+      (Number(source.searchParams.get('rz')) || 0) * Math.PI / 180,
+    );
+    const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+    return { model, radius: Math.max(sphere.radius, 0.01) };
+  }
+
+  // Use a one-shot channel to ask the authenticated editor parent for local
+  // model bytes. The frame remains sandboxed without allow-same-origin.
+  function requestWorkspaceModel(raw, signal) {
+    return new Promise((resolve, reject) => {
+      if (signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return; }
+      const channel = new MessageChannel();
+      const cleanup = () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', abort);
+        channel.port1.close();
+      };
+      const abort = () => { cleanup(); reject(new DOMException('Aborted', 'AbortError')); };
+      const timer = setTimeout(() => { cleanup(); reject(new Error('Local model request timed out')); }, 35000);
+      signal.addEventListener('abort', abort, { once: true });
+      channel.port1.onmessage = (event) => {
+        cleanup();
+        if (event.data?.buffer instanceof ArrayBuffer) resolve(event.data.buffer);
+        else reject(new Error('Local model is unavailable'));
+      };
+      window.parent.postMessage({ type: 'preview-model-request', url: raw }, '*', [channel.port2]);
+    });
   }
 
   function disposeViewer(state) {
@@ -331,8 +481,7 @@
     if (state.disposeFullscreen) state.disposeFullscreen();
     if (state.keyboardHandler) state.mount.removeEventListener('keydown', state.keyboardHandler);
     if (state.controls) state.controls.dispose();
-    if (state.geometry) state.geometry.dispose();
-    if (state.material) state.material.dispose();
+    disposeModel(state.model);
     if (state.renderer) {
       state.renderer.dispose();
       state.renderer.domElement.remove();
@@ -349,7 +498,12 @@
     if (!button) return;
     const expanded = document.fullscreenElement === viewer || viewer.classList.contains('is-expanded');
     button.setAttribute('aria-pressed', String(expanded));
-    button.textContent = expanded ? 'Exit full screen' : 'Full screen';
+    const label = expanded ? 'Exit full screen' : 'Full screen';
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    const text = button.querySelector('span');
+    if (text) text.textContent = label;
+    else button.textContent = label;
   }
 
   function handleViewerKeydown(event, camera, controls, THREE, fitCamera, setView) {
@@ -426,57 +580,54 @@
     setStatus(widget, 'Loading the 3D model…');
 
     try {
-      const THREE = await ensureThree();
+      const adapter = getModelAdapter(widget);
+      const THREE = await ensureThree(adapter);
       if (state.closed) return;
 
-      const source = new URL(widget.dataset.modelUrl, window.location.href);
+      const rawSource = widget.dataset.modelUrl;
+      const source = new URL(rawSource, document.baseURI);
+      if (!['http:', 'https:'].includes(source.protocol) || source.username || source.password) {
+        throw new Error('Unsupported model URL');
+      }
+      // Legacy widgets were exclusively trusted Dropper URLs. New direct
+      // assets use normal same-origin credentials and never forward cookies
+      // to arbitrary external hosts.
+      const dropper = widget.dataset.modelSource === 'dropper' ||
+        (!widget.dataset.modelSource && widget.hasAttribute('data-markata-stl-model'));
       // Dropper may have an older edge-cached response for the bare file URL
       // without the current CORS headers. A viewer-specific query key gets a
       // fresh response while keeping the source URL and its access options.
-      source.searchParams.set('markata_stl', '1');
+      if (dropper) adapter.prepareURL(source);
       state.abortController = new AbortController();
-      const response = await fetch(source.href, {
-        credentials: 'include',
-        signal: state.abortController.signal,
-      });
-      if (!response.ok) throw new Error(`Model request failed (${response.status})`);
-
-      const buffer = await response.arrayBuffer();
-      if (state.closed) return;
-      let geometry = new THREE.STLLoader().parse(buffer);
-      if (THREE.BufferGeometryUtils && !geometry.index) {
-        const smoothed = THREE.BufferGeometryUtils.mergeVertices(geometry, 0.0001);
-        geometry.dispose();
-        geometry = smoothed;
-        geometry.computeVertexNormals();
+      let buffer;
+      if (!dropper && window.markataEditorPreview && window.parent !== window &&
+          !/^[a-z][a-z0-9+.-]*:/i.test(rawSource) && !rawSource.startsWith('//')) {
+        buffer = await requestWorkspaceModel(rawSource, state.abortController.signal);
+      } else {
+        const response = await fetch(source.href, {
+          credentials: dropper ? 'include' : 'same-origin',
+          signal: state.abortController.signal,
+        });
+        if (!response.ok) throw new Error(`Model request failed (${response.status})`);
+        buffer = await response.arrayBuffer();
       }
-      geometry.computeBoundingBox();
-      geometry.computeBoundingSphere();
-      const center = geometry.boundingBox.getCenter(new THREE.Vector3());
-      geometry.translate(-center.x, -center.y, -center.z);
-
-      const radius = Math.max(geometry.boundingSphere.radius, 0.01);
-      const material = new THREE.MeshStandardMaterial({
-        color: 0x8eb9df,
-        metalness: 0.03,
-        roughness: 0.68,
-      });
-      const model = new THREE.Mesh(geometry, material);
-      model.rotation.order = 'XYZ';
-      model.rotation.set(
-        (Number(source.searchParams.get('rx')) || 0) * Math.PI / 180,
-        (Number(source.searchParams.get('ry')) || 0) * Math.PI / 180,
-        (Number(source.searchParams.get('rz')) || 0) * Math.PI / 180,
-      );
+      if (state.closed) return;
+      const object = await adapter.createModel(THREE, buffer);
+      if (state.closed) {
+        disposeModel(object);
+        return;
+      }
+      state.model = object;
+      const { model, radius } = prepareModel(THREE, object, source);
 
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0x0b1118);
       scene.add(model);
-      scene.add(new THREE.HemisphereLight(0xeaf4ff, 0x25303a, 1.6));
-      const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+      scene.add(new THREE.HemisphereLight(0xeef2f7, 0x536073, 0.65));
+      const keyLight = new THREE.DirectionalLight(0xffffff, 1.05);
       keyLight.position.set(radius * -1.5, radius * -2, radius * 3);
       scene.add(keyLight);
-      const fillLight = new THREE.DirectionalLight(0xb8d9ff, 0.8);
+      const fillLight = new THREE.DirectionalLight(0xe4e9f2, 0.38);
       fillLight.position.set(radius * 2, radius, radius * 0.5);
       scene.add(fillLight);
 
@@ -503,13 +654,17 @@
       camera.lookAt(0, 0, 0);
 
       const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+      state.renderer = renderer;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.setSize(width, height);
       renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.0;
       renderer.domElement.setAttribute('aria-hidden', 'true');
       mount.replaceChildren(renderer.domElement);
 
       const controls = new THREE.OrbitControls(camera, renderer.domElement);
+      state.controls = controls;
       controls.target.set(0, 0, 0);
       controls.enableDamping = true;
       controls.dampingFactor = 0.08;
@@ -521,7 +676,7 @@
       state.disposeOrbitInput = bindCADNavigation(renderer.domElement, widget, state, camera, controls, THREE);
       const viewCube = widget.querySelector('.md-3d-model-view-cube');
       state.viewer = stage;
-      state.setCameraView = (name) => setCameraView(camera, controls, THREE, name);
+      state.setCameraView = (name) => beginCameraView(state, camera, controls, THREE, name);
       state.toggleFullscreen = async () => {
         if (document.fullscreenElement === stage) {
           await document.exitFullscreen().catch(() => stage.classList.add('is-expanded'));
@@ -556,6 +711,7 @@
       updateFullscreenButton(widget, stage);
 
       const fitCamera = () => {
+        state.viewTransition = null;
         const bounds = new THREE.Box3().setFromObject(model);
         if (bounds.isEmpty()) return;
         const center = bounds.getCenter(new THREE.Vector3());
@@ -596,11 +752,17 @@
       if (fitButton) fitButton.disabled = false;
       updateViewCube(viewCube, camera, controls.target, THREE);
 
-      state.keyboardHandler = (event) => handleViewerKeydown(event, camera, controls, THREE, fitCamera, state.setCameraView);
+      state.keyboardHandler = (event) => {
+        if (!event.altKey && !event.ctrlKey && !event.metaKey &&
+            (event.key.startsWith('Arrow') || ['+', '=', '-', '_', 'Add', 'Subtract', 'f', 'F'].includes(event.key))) {
+          state.viewTransition = null;
+        }
+        handleViewerKeydown(event, camera, controls, THREE, fitCamera, state.setCameraView);
+      };
       mount.addEventListener('keydown', state.keyboardHandler);
       mount.focus({ preventScroll: true });
 
-      Object.assign(state, { geometry, material, renderer, controls });
+      Object.assign(state, { renderer, controls });
       const resize = () => {
         if (state.closed) return;
         const nextWidth = Math.max(mount.clientWidth, 1);
@@ -624,11 +786,11 @@
         state.fallbackResize = resize;
         window.addEventListener('resize', resize);
       }
-      setStatus(widget, 'Choose a mouse layout below. Use its chords to orbit, pan, or zoom. Click a view cube face or corner to snap; use 0–3 for standard views and F to fit.');
+      setStatus(widget, '');
 
-      const render = () => {
+      const render = (now = performance.now()) => {
         if (state.closed) return;
-        controls.update();
+        if (!advanceCameraView(state, camera, controls, THREE, now)) controls.update();
         updateViewCube(viewCube, camera, controls.target, THREE);
         renderer.render(scene, camera);
         state.animationFrame = requestAnimationFrame(render);
@@ -642,7 +804,7 @@
       trigger.hidden = true;
       trigger.setAttribute('aria-expanded', 'false');
       setStatus(widget, 'Could not load this model. Check the file link and try again.');
-      console.error('Markata STL viewer failed to load a model:', error);
+      console.error('Markata 3D viewer failed to load a model:', error);
     }
   }
 

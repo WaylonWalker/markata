@@ -11,7 +11,57 @@ tags:
 ---
 
 
-markata-go can generate multiple output formats for each post beyond the standard HTML. This enables use cases like providing raw markdown for API consumers, plain text for accessibility, ANSI terminal output for `curl`, or generating social media preview cards.
+Generate multiple output formats for every post—standard **HTML**, raw **Markdown**, **Plain Text**, **ANSI** terminal output for `curl`, and **OpenGraph** preview cards—from a single source file.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to configure `[markata-go.post_formats]`, override formats per post in frontmatter, serve `llms.txt`/`robots.txt` and clean URLs, set up Nginx/Caddy/Apache content negotiation, and automate OG card screenshots.
+
+::: md-grid {data-columns="3" data-gap="lg"}
+
+:::: md-card
+
+### :lucide-file-code: Multi-format output
+
+Emit HTML, Markdown, Plain Text, ANSI terminal, and OpenGraph card HTML per post.
+
+[Configuration](#configuration) · [Available Formats](#available-formats)
+
+::::
+
+:::: md-card
+
+### :lucide-globe: Content negotiation
+
+Serve HTML to browsers and Markdown/ANSI to `curl` via Nginx, Caddy, or Apache `Accept` headers.
+
+[Content Negotiation](#content-negotiation)
+
+::::
+
+:::: md-card
+
+### :lucide-image: OG cards & automation
+
+Customize social preview cards, media helpers, STL models, and automated screenshots.
+
+[OpenGraph Card](#opengraph-card-og) · [Automation Example](#automation-example)
+
+::::
+
+:::
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Setup & Formats | `[markata-go.post_formats]`, per-post frontmatter overrides, HTML/Markdown/Text/ANSI/OG/STL | [Configuration](#configuration) · [Per-Post Overrides](#per-post-overrides) · [Available Formats](#available-formats) |
+| Web & Links | Standard `.txt` files, guidelines, reversed redirects, clean URLs, format links, chat copy | [Standard Web Txt Files](#standard-web-txt-files) · [Clean URLs](#clean-urls) · [Visible Format Links](#visible-format-links) |
+| Server Negotiation | How `Accept` negotiation works, Nginx, Caddy, Apache configs, testing | [Content Negotiation](#content-negotiation) |
+| Homepages & Automation | `index.md` homepages, directory indexes, full config example, screenshot automation | [Homepage with index.md](#homepage-with-indexmd) · [Example Configuration](#example-configuration) · [Automation Example](#automation-example) |
+
+:::
 
 ## Configuration
 
@@ -208,9 +258,27 @@ Use a Dropper file URL as a Markdown image to show a lightweight poster. The rea
 ![Bracket](https://dropper.waylonwalker.com/file/bracket.stl)
 ```
 
-The browser downloads the STL only after the reader selects **Load interactive 3D view**. Drag to tumble freely without pole locking, or use the arrow keys to rotate. The view cube snaps to six faces and eight isometric corners. Dragging the cursor down tilts the camera upward; dragging up tilts it downward, following CAD conventions. Choose SolidWorks, Fusion, Blender, Tinkercad, or Web / Three.js navigation in the footer; it highlights the active mouse chord. Select **Full screen** to expand the viewer. Select **Fit view** or press **F** to frame the model. Scroll or press **+**/**−** to zoom; press **0** for isometric, **1** for front, **2** for top, or **3** for right. The viewer uses orthographic projection by default. The `projection=perspective` and `rx`, `ry`, and `rz` query parameters set the initial camera view. Keep access query parameters on the file URL when the model requires them.
+The browser downloads the STL only after the reader selects **Load interactive
+3D view**. Drag to tumble freely without pole locking, or use the arrow keys to
+rotate. The view cube snaps to six faces and eight isometric corners. Dragging
+the cursor down tilts the camera upward; dragging up tilts it downward,
+following CAD conventions. Choose SolidWorks, Fusion, Blender, Tinkercad, or
+Web / Three.js navigation below the viewer, then expand **Help** to see its
+mouse chords and the active chord. Use **Home** to restore the isometric view.
+The stage overlay provides **Fit**, **Full screen**, and **Close**; press **F**
+to frame the model. Scroll or press **+**/**−** to zoom; press **0** for
+isometric, **1** for front, **2** for top, or **3** for right. The viewer uses
+orthographic projection by default. The `projection=perspective` and `rx`,
+`ry`, and `rz` query parameters set the initial camera view. Keep access query
+parameters on the file URL when the model requires them.
 
 Dropper must allow the page's origin through CORS so the browser can fetch the STL bytes. The same viewer works in editor previews when the editor can reach both the page assets and the Dropper file URL.
+
+STL files in your own site also work. Put the file in `static/assets/models/`
+(or your configured `assets_dir`) and link its published URL, such as
+`![Bracket](/assets/models/bracket.stl)`. These models show the alt text
+instead of a poster. See [Markdown features](/docs/guides/markdown/) for relative
+URLs, remote hosts, and editor preview limits.
 
 ## Standard Web Txt Files
 

@@ -2,7 +2,6 @@ package palettes
 
 import (
 	"fmt"
-	"image/color"
 	"math"
 	"regexp"
 	"strconv"
@@ -156,38 +155,6 @@ func MeetsWCAG(ratio float64, level WCAGLevel, isLargeText bool) bool {
 		return ratio >= req.LargeText
 	}
 	return ratio >= req.NormalText
-}
-
-// MeetsWCAGUI checks if a contrast ratio meets WCAG for UI components.
-func MeetsWCAGUI(ratio float64, level WCAGLevel) bool {
-	req, ok := WCAGRequirements[level]
-	if !ok {
-		return false
-	}
-	return ratio >= req.UI
-}
-
-// PassedLevels returns all WCAG levels that a contrast ratio passes.
-func PassedLevels(ratio float64, isLargeText bool) []WCAGLevel {
-	var levels []WCAGLevel
-	for _, level := range []WCAGLevel{WCAGLevelA, WCAGLevelAA, WCAGLevelAAA} {
-		if MeetsWCAG(ratio, level, isLargeText) {
-			levels = append(levels, level)
-		}
-	}
-	return levels
-}
-
-// ColorFromStdlib converts a standard library color.Color to our Color type.
-func ColorFromStdlib(c color.Color) Color {
-	r, g, b, _ := c.RGBA()
-	// Right-shifting by 8 converts from 16-bit (0-65535) to 8-bit (0-255).
-	// The result is always in uint8 range, so the conversion is safe.
-	return Color{
-		R: uint8(r >> 8), //nolint:gosec // r>>8 is always <= 255
-		G: uint8(g >> 8), //nolint:gosec // g>>8 is always <= 255
-		B: uint8(b >> 8), //nolint:gosec // b>>8 is always <= 255
-	}
 }
 
 // Lighten returns a lighter version of the color.

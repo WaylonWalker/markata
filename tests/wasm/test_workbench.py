@@ -38,6 +38,11 @@ class WorkbenchTest(unittest.TestCase):
         self.requests = []
         self.page.on('pageerror', lambda error: self.errors.append(str(error)))
         self.page.on('request', lambda request: self.requests.append(request))
+        # Playwright intercepts file choosers only once a filechooser listener
+        # exists, and enables that without waiting. Adding the listener inside
+        # expect_file_chooser lets a fast click open (and cancel) a native
+        # chooser first, so the event never fires. Enable it before loading.
+        self.page.on('filechooser', lambda chooser: None)
         self.page.goto(self.url)
         self.assertEqual(self.errors, [], 'JavaScript failed during application startup')
         expect(self.page.locator('#status')).to_contain_text('rendered locally', timeout=60000)

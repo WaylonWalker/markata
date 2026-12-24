@@ -99,11 +99,6 @@ func FinalRenderPalette(p Palette) map[string]string {
 	}
 }
 
-// FinalRenderColor applies the final CSS projection's contrast adjustment.
-func FinalRenderColor(foreground, background string, required float64) string {
-	return finalAccessibleColor(foreground, background, required)
-}
-
 // FinalRenderContrast checks the values a Markata render actually emits.
 // Normal text stays at 4.5:1; controls and focus indicators use 3:1.
 func FinalRenderContrast(p Palette) []palettes.ContrastCheck {

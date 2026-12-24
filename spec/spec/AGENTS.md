@@ -54,7 +54,19 @@ The initial eval files are:
 
 The entrypoint SHOULD tell agents to read only the topic files relevant to the current task. Reference and example files SHOULD be used when agents need exact shapes or starter material rather than narrative guidance.
 
-The `SKILL.md` frontmatter description MUST name concrete site-repository tasks and decision contexts so the bundled skill triggers reliably for real work instead of only broad repository descriptions.
+`SKILL.md` MUST act as a router: a short entrypoint with one "read X when Y"
+table that names every other bundled file. Long domain guidance (visual
+editorial rules, Kubernetes labs, standalone rendering) belongs in topic
+files, and each rule SHOULD live in exactly one file. Commands in the bundle
+use the `markata-go` executable name; `SKILL.md` notes that the canonical
+`markata` name runs the same CLI. `topics/first-setup.md` is the exception:
+it is printed by `markata --skill` and uses the canonical name.
+
+Bundle content MUST work without the Markata source tree. Links to user
+documentation use the public docs site (`https://markata.dev/docs/...`), not
+repository paths such as `docs/guides/*.md`.
+
+The `SKILL.md` frontmatter description MUST name concrete site-repository tasks and decision contexts so the bundled skill triggers reliably for real work instead of only broad repository descriptions. It MUST lead with Markata, mention `markata-go.toml`, stay at or under 400 characters, and say it is not for generic chart or diagram work outside Markata, so it does not trigger in unrelated repositories. Usage instructions belong in the body, not the description.
 
 ## Skill Content Requirements
 
@@ -73,6 +85,27 @@ The bundled skill MUST also include a starter eval set that covers at least:
 - template or layout edits
 - build or deploy debugging
 - deciding whether work belongs in config, templates, feeds, CSS, or plugins
+- negative trigger cases (`"should_trigger": false`): generic chart or diagram
+  requests in repositories that are not Markata sites
+
+## Bundle Conformance Tests
+
+CI MUST fail when the bundle drifts from the product:
+
+- **Config examples.** Every fenced `toml` block in the bundle and in `spec/`
+  that declares a `[markata-go...]` table, and every bundled `*.toml` example
+  that does, MUST load through the real config loader
+  (`config.LoadFromString`). Blocks without a `[markata-go...]` table
+  (palettes, other tools' config, bare key fragments) are not checked. A
+  deliberately invalid or planned-only snippet opts out with an HTML comment
+  on the last non-blank line before its fence:
+  `<!-- config-check: skip (reason) -->`. Alternative configurations MUST be
+  separate blocks rather than repeated tables in one block.
+- **Reachability.** Every bundled file MUST be reachable from `SKILL.md` by
+  following relative path references through Markdown files.
+- **CLI references.** Every `markata-go <command> [--flag]` (or `markata ...`)
+  invocation in inline code or a fenced block MUST resolve to a command and
+  flags in the cobra command tree of the binary that embeds the bundle.
 
 ## Visualize Workflow
 
@@ -88,7 +121,10 @@ The workflow excludes secrets and unrequested private material.
 
 An explicit source-only or single-file request takes precedence over automatic preview.
 Ordinary chart, diagram, and styling requests do not automatically start this workflow.
-Outside a Markata site, preview scaffolding stays in an isolated temporary directory.
+Outside a Markata site, the preview uses single-file mode: the agent copies the
+authored file into a scratch directory outside the repository and runs
+`markata-go serve <file>.md` there. No site configuration is created, and
+generated output and cache stay out of the unrelated repository.
 The workflow preserves existing publication flags and requires separate authorization for public publishing.
 
 Agents reuse only a server that serves the intended site and output.

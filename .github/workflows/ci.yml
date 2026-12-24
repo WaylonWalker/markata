@@ -148,6 +148,25 @@ jobs:
       - name: Check generated rendering contract artifacts
         run: go run ./scripts/rendering-contract --check
 
+  packed-assets:
+    name: Packed Release Assets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: Pack embedded assets as GoReleaser does
+        run: go run ./internal/assetpack/cmd/assetpack
+      - name: Build release-tagged binary
+        run: go build -trimpath -tags markata_packedassets -ldflags="-s -w" -o "$RUNNER_TEMP/markata-go" ./cmd/markata-go
+      - name: Test asset consumers against packed archives
+        run: >-
+          go test -tags markata_packedassets
+          ./internal/assetpack/... ./pkg/themes ./pkg/visualizations ./pkg/workbench
+          ./pkg/servecontrol ./pkg/plugins ./pkg/agentskill ./pkg/palettes
+
   helm-chart:
     name: Helm Chart
     needs: changes

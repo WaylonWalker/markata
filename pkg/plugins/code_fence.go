@@ -46,6 +46,7 @@ var pluginFenceLanguages = map[string]bool{
 	"k8s-view":     true,
 	"k8s-topology": true,
 	"k8s-action":   true,
+	"k8s-traffic":  true,
 	"csv":          true,
 	"chartjs":      true,
 	"mermaid":      true,
@@ -119,7 +120,7 @@ func (t *codeFenceTransformer) Transform(node *ast.Document, reader text.Reader,
 			return ast.WalkContinue, nil
 		}
 		info := strings.TrimSpace(string(fence.Info.Segment.Value(source)))
-		if lang := strings.ToLower(string(fence.Language(source))); pluginFenceLanguages[lang] {
+		if lang := strings.ToLower(string(fence.Language(source))); pluginFenceLanguages[lang] || strings.HasPrefix(lang, "k8s-") {
 			replacements = append(replacements, fence)
 			return ast.WalkContinue, nil
 		}

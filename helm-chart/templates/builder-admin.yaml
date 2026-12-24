@@ -9,7 +9,7 @@
 {{- $_ := required "builderAdmin.auth.trustedProxyCIDRs must be non-empty when builder-admin is enabled" (first .Values.builderAdmin.auth.trustedProxyCIDRs) }}
 {{- $_ := required "builderAdmin.auth.headers.userID is required when builder-admin is enabled" .Values.builderAdmin.auth.headers.userID }}
 {{- if .Values.builderAdmin.webhook.enabled }}{{- $_ := required "builderAdmin.webhook.existingSecretName is required when builderAdmin.webhook.enabled" .Values.builderAdmin.webhook.existingSecretName }}{{- $_ := required "builderAdmin.webhook.existingSecretKey is required when builderAdmin.webhook.enabled" .Values.builderAdmin.webhook.existingSecretKey }}{{- end }}
-{{- if .Values.builderAdmin.sourceGit.enabled }}{{- $_ := required "builderAdmin.sourceGit.repository is required when builderAdmin.sourceGit.enabled" .Values.builderAdmin.sourceGit.repository }}{{- $_ := required "builderAdmin.sourceGit.branch is required when builderAdmin.sourceGit.enabled" .Values.builderAdmin.sourceGit.branch }}{{- if lt (int .Values.builderAdmin.sourceGit.depth) 1 }}{{ fail "builderAdmin.sourceGit.depth must be at least 1" }}{{ end }}{{- end }}
+{{- if .Values.builderAdmin.sourceGit.enabled }}{{- $_ := required "builderAdmin.sourceGit.repository is required when builderAdmin.sourceGit.enabled" .Values.builderAdmin.sourceGit.repository }}{{- $_ := required "builderAdmin.sourceGit.branch is required when builderAdmin.sourceGit.enabled" .Values.builderAdmin.sourceGit.branch }}{{- if lt (int .Values.builderAdmin.sourceGit.depth) 0 }}{{ fail "builderAdmin.sourceGit.depth must be 0 (full history) or greater" }}{{ end }}{{- end }}
 {{- if .Values.builderAdmin.editor.enabled }}
 {{- $_ := required "builderAdmin.editor.ingress.host is required when the hosted editor is enabled" .Values.builderAdmin.editor.ingress.host }}
 {{- $_ := required "builderAdmin.editor.ingress.ingressClassName is required when the hosted editor is enabled" .Values.builderAdmin.editor.ingress.ingressClassName }}
@@ -19,6 +19,14 @@
 {{- if ne (int .Values.builderAdmin.editor.port) 8766 }}{{ fail "builderAdmin.editor.port must match the editor's supported port 8766" }}{{ end }}
 {{- range .Values.builderAdmin.editor.extraEnv }}
 {{- if eq .name "DROPPER_TOKEN" }}{{ fail "DROPPER_TOKEN must be configured only on the hosted editor Dropper uploader sidecar" }}{{ end }}
+{{- end }}
+{{- if not (has .Values.builderAdmin.editor.workspace.mode (list "shared" "separate")) }}{{ fail "builderAdmin.editor.workspace.mode must be shared or separate" }}{{ end }}
+{{- if eq .Values.builderAdmin.editor.workspace.mode "separate" }}
+{{- if not .Values.builderAdmin.sourceGit.enabled }}{{ fail "separate editor workspace requires builderAdmin.sourceGit.enabled" }}{{ end }}
+{{- if ne (.Values.storage.source.mode | default "pvc") "pvc" }}{{ fail "separate editor workspace requires a source PVC" }}{{ end }}
+{{- $_ := required "editor workspace syncInterval is required" .Values.builderAdmin.editor.workspace.syncInterval }}
+{{- if not (has .Values.builderAdmin.editor.workspace.bootstrap (list "clone" "copy-legacy")) }}{{ fail "editor workspace bootstrap must be clone or copy-legacy" }}{{ end }}
+{{- if not (has .Values.builderAdmin.editor.workspace.legacySubPath (list "" "checkout")) }}{{ fail "editor legacySubPath must be empty or checkout" }}{{ end }}
 {{- end }}
 {{- end }}
 {{- if .Values.builderAdmin.workspace.enabled }}
@@ -76,6 +84,41 @@ spec:
       {{- end }}
       {{- if or .Values.builderAdmin.sourceGit.enabled (and (ne (.Values.storage.source.mode | default "pvc") "hostPath") .Values.search.waitForSource.enabled) .Values.builderAdmin.editor.enabled }}
       initContainers:
+        {{- if and .Values.builderAdmin.editor.enabled (eq .Values.builderAdmin.editor.workspace.mode "separate") }}
+        - name: initialize-editor-checkout
+          image: {{ .Values.builderAdmin.sourceGit.image | quote }}
+          imagePullPolicy: {{ .Values.builderAdmin.sourceGit.pullPolicy }}
+          command: ["/bin/sh", "-ceu"]
+          args:
+            - |
+              {{- .Files.Get "files/initialize-editor-checkout.sh" | nindent 14 }}
+            - initialize-editor-checkout
+            - {{ .Values.builderAdmin.editor.workspace.bootstrap | quote }}
+            - {{ .Values.builderAdmin.editor.workspace.legacySubPath | quote }}
+            - {{ (.Values.builderAdmin.editor.gitAuth.repository | default .Values.builderAdmin.sourceGit.repository) | quote }}
+            - {{ (.Values.builderAdmin.editor.gitAuth.branch | default .Values.builderAdmin.sourceGit.branch) | quote }}
+            - {{ .Values.builderAdmin.sourceGit.depth | quote }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, DAC_OVERRIDE, FOWNER, FSETID]
+          volumeMounts:
+            - name: source
+              mountPath: /data/legacy-source
+              readOnly: true
+            - name: editor-source
+              mountPath: /data/editor-volume
+        {{- end }}
         {{- if .Values.builderAdmin.sourceGit.enabled }}
         - name: initialize-source-git
           image: {{ .Values.builderAdmin.sourceGit.image | quote }}
@@ -92,19 +135,31 @@ spec:
                 rm -rf "$incomplete"
               done
               if git -C "$checkout" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-                git -C "$checkout" fetch --depth="$SOURCE_GIT_DEPTH" origin "$SOURCE_GIT_BRANCH"
+                if [ "$(git -C "$checkout" branch --show-current)" != "$SOURCE_GIT_BRANCH" ]; then
+                  echo "builder checkout is on the wrong branch; refusing to switch it" >&2
+                  exit 1
+                fi
+                git -C "$checkout" fetch origin "+refs/heads/$SOURCE_GIT_BRANCH:refs/remotes/origin/$SOURCE_GIT_BRANCH"
                 {{ if .Values.builderAdmin.sourceGit.recoverStaleHeadLock }}
                 rm -f "$checkout/.git/HEAD.lock"
                 {{ end }}
-                git -C "$checkout" reset --hard "origin/$SOURCE_GIT_BRANCH"
+                if [ -n "$(git -C "$checkout" status --porcelain)" ]; then
+                  echo "builder checkout has local changes; refusing to overwrite them" >&2
+                  exit 1
+                fi
+                git -C "$checkout" merge --ff-only "origin/$SOURCE_GIT_BRANCH"
               else
                 if [ -e "$checkout" ]; then
                   echo "source checkout path exists but is not a Git repository" >&2
                   exit 1
                 fi
                 bootstrap=$(mktemp -d "$source_volume/.checkout-bootstrap.XXXXXX")
-                git clone --depth "$SOURCE_GIT_DEPTH" --branch "$SOURCE_GIT_BRANCH" \
-                  "$SOURCE_GIT_REPOSITORY" "$bootstrap/checkout"
+                if [ "$SOURCE_GIT_DEPTH" -eq 0 ]; then
+                  git clone --branch "$SOURCE_GIT_BRANCH" "$SOURCE_GIT_REPOSITORY" "$bootstrap/checkout"
+                else
+                  git clone --depth "$SOURCE_GIT_DEPTH" --branch "$SOURCE_GIT_BRANCH" \
+                    "$SOURCE_GIT_REPOSITORY" "$bootstrap/checkout"
+                fi
                 mv "$bootstrap/checkout" "$checkout"
                 rmdir "$bootstrap"
               fi
@@ -192,9 +247,9 @@ spec:
                 - FOWNER
                 - FSETID
           volumeMounts:
-            - name: source
+            - name: {{ ternary "editor-source" "source" (eq .Values.builderAdmin.editor.workspace.mode "separate") }}
               mountPath: /data/source
-              {{- if .Values.builderAdmin.sourceGit.enabled }}
+              {{- if or (eq .Values.builderAdmin.editor.workspace.mode "separate") .Values.builderAdmin.sourceGit.enabled }}
               subPath: checkout
               {{- end }}
         - name: prepare-editor-git-key
@@ -247,6 +302,9 @@ spec:
             - {{ .Values.builderAdmin.port | quote }}
             - --source-dir
             - /data/source
+            {{- if .Values.builderAdmin.sourceGit.enabled }}
+            - --sync-source-before-build
+            {{- end }}
             - --release-dir
             - /data/site
             {{- if .Values.builderAdmin.workspace.enabled }}
@@ -436,9 +494,9 @@ spec:
               drop:
                 - ALL
           volumeMounts:
-            - name: source
+            - name: {{ ternary "editor-source" "source" (eq .Values.builderAdmin.editor.workspace.mode "separate") }}
               mountPath: /data/source
-              {{- if .Values.builderAdmin.sourceGit.enabled }}
+              {{- if or (eq .Values.builderAdmin.editor.workspace.mode "separate") .Values.builderAdmin.sourceGit.enabled }}
               subPath: checkout
               {{- end }}
             - name: editor-git-publish-key
@@ -526,6 +584,10 @@ spec:
             - {{ .Values.builderAdmin.editor.requiredScope | quote }}
             - --git-publisher-socket
             - /run/markata-publisher/publisher.sock
+            {{- if eq .Values.builderAdmin.editor.workspace.mode "separate" }}
+            - --origin-sync-interval
+            - {{ .Values.builderAdmin.editor.workspace.syncInterval | quote }}
+            {{- end }}
             {{- if .Values.builderAdmin.editor.dropperUploader.enabled }}
             - --dropper-uploader-socket
             - /run/markata-dropper/uploader.sock
@@ -551,9 +613,9 @@ spec:
           resources:
             {{- toYaml .Values.builderAdmin.editor.resources | nindent 12 }}
           volumeMounts:
-            - name: source
+            - name: {{ ternary "editor-source" "source" (eq .Values.builderAdmin.editor.workspace.mode "separate") }}
               mountPath: /data/source
-              {{- if .Values.builderAdmin.sourceGit.enabled }}
+              {{- if or (eq .Values.builderAdmin.editor.workspace.mode "separate") .Values.builderAdmin.sourceGit.enabled }}
               subPath: checkout
               {{- end }}
             - name: editor-git-publisher-socket
@@ -586,6 +648,11 @@ spec:
           persistentVolumeClaim:
             claimName: "{{ include "markata-notes.sourcePvcName" . }}"
           {{- end }}
+        {{- if and .Values.builderAdmin.editor.enabled (eq .Values.builderAdmin.editor.workspace.mode "separate") }}
+        - name: editor-source
+          persistentVolumeClaim:
+            claimName: "{{ include "markata-notes.editorPvcName" . }}"
+        {{- end }}
         {{- if .Values.builderAdmin.editor.enabled }}
         - name: editor-git-publisher-socket
           emptyDir: {}

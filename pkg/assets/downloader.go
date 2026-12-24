@@ -287,11 +287,6 @@ func (d *Downloader) CopyAssetsToOutput(outputDir string, assets []Asset) error 
 	return nil
 }
 
-// CopyAllToOutput copies all cached assets to the output directory.
-func (d *Downloader) CopyAllToOutput(outputDir string) error {
-	return d.CopyAssetsToOutput(outputDir, Registry())
-}
-
 // Clean removes all cached assets.
 func (d *Downloader) Clean() error {
 	return os.RemoveAll(d.cacheDir)

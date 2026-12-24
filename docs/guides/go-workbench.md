@@ -9,6 +9,22 @@ tags:
   - markdown
 ---
 
+Launch or embed markata-go's built-in **live Markdown editor** (`markata editor --workspace ./docs`) with side-by-side preview, language assistance, frontmatter editing, command palette, and git review.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to start `markata editor`, use language assistance and page-property forms, embed the Go HTTP handler in your own server, call the Render API, benchmark persistent preview updates, and review changes before publishing.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Editing & Features | Quick start, language assistance, editing page properties, command palette, git review | [Language assistance](#language-assistance) · [Edit page properties](#edit-page-properties) · [Command palette and Markdown commands](#command-palette-and-markdown-commands) · [Review changes before publishing (experimental)](#review-changes-before-publishing-experimental) |
+| Embedding & API | Embedding the Go handler, Render API, persistent preview checks, server benchmarks | [Embed the handler](#embed-the-handler) · [Render API](#render-api) · [Check persistent preview updates](#check-persistent-preview-updates) · [Benchmark the server](#benchmark-the-server) |
+
+:::
+
 Run the shipped Go editor command:
 
 ```bash
@@ -24,6 +40,18 @@ It uses the same Markdown renderer as the [Python API](./python-renderer/) and [
 The preview does not build a site. The language service indexes Markdown and reads workspace configuration for existing mention support.
 
 ### Experimental browser-local WASM preview
+
+The preview's **Kubernetes labs** selector defaults to **Off**. **Static**
+shows recorded, read-only evidence; **Interactive (experimental)** uses the
+fixed browser simulation and explicit Start controls. These previews stay on
+the native Go renderer. The `/render` request accepts `kubernetes_labs` with
+the same three modes and isolates cached results per mode. Lab assets are
+available under `/appearance/assets/kubernetes-lab/`, including engine and
+notices. The opaque-origin preview inlines the engine before the article
+module and disposes every scope before content replacement; cleanup failures
+leave the prior content in place and appear as preview errors.
+See the [embedding lifecycle and CSP example](python-renderer/#embed-an-experimental-kubernetes-lab)
+when reusing the render API in another host.
 
 When built using the repository's Dockerfile, the Go editor also embeds a
 release-matched browser WASM renderer and its Go JavaScript runtime. Ordinary
@@ -93,13 +121,17 @@ they do not need a separate Hlab login handoff.
 Do not expose the listener directly to the internet. Non-loopback binding is
 rejected unless all hosted authentication settings are valid.
 
-The Markata Helm chart can run the editor as a sidecar beside Builder Admin. It
-shares the site's source checkout, but uses a separate authenticated ingress:
+The Markata Helm chart can run the editor as a sidecar beside Builder Admin.
+Give the hosted editor its own persistent checkout so saved drafts cannot
+block the builder's Git pull:
 
 ```yaml
 builderAdmin:
   editor:
     enabled: true
+    workspace:
+      mode: separate
+      bootstrap: clone
     requiredScope: markata-editor:admin
     ingress:
       host: edit.example.com
@@ -113,7 +145,26 @@ builderAdmin:
       privateKeyKey: ssh-privatekey
       knownHosts: |
         github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+  sourceGit:
+    enabled: true
+    repository: https://github.com/owner/site
+    branch: main
 ```
+
+The chart creates an editor PVC and clones the public repository into it once.
+Builder Admin uses a different checkout on the source PVC. For a migration
+from a shared checkout, set `bootstrap: copy-legacy` for the first rollout.
+The chart keeps a full copy of the old checkout on the editor PVC, then clones
+origin as the active editor checkout and overlays local-only posts and unsent
+drafts. Back up the old source root before enabling this mode. Later starts
+keep the editor PVC as-is.
+Private repositories need a preseeded editor PVC because the bootstrap init
+container has no Git publish credential.
+The hosted editor fetches origin through its publisher sidecar every five
+minutes by default. It fast-forwards the editor checkout when incoming paths
+do not overlap saved drafts. An overlap or old local commit leaves the draft
+and branch unchanged and logs the reason for operator review. The builder's
+checkout and publication continue independently.
 
 The chart reuses the Builder Admin ForwardAuth service URL and trusted proxy
 CIDRs. It creates a separate middleware, service, ingress, and NetworkPolicy
@@ -652,7 +703,11 @@ Use the separate **Review changes** control or **Ctrl/Cmd+Shift+Enter** when
 you want a detailed comparison of the active post. The optional advanced
 review dialog still offers separate **Commit selected page** and
 **Push to origin** controls; these are not required for the primary quick
-publish path. For a Git-tracked file, **Discard changes…** requires a
+publish path in a local editor. In a hosted editor, the review offers only
+**Publish post** for publishing. It sends that one post to origin without
+creating a commit on the builder's local branch. **Check live status** verifies
+whether the resulting revision was deployed. For a Git-tracked file,
+**Discard changes…** requires a
 confirmation and restores exactly the last committed source in the local workbench.
 The server refuses stale source versions, changed Git HEAD, or staged edits to
 that file. New **untracked, non-ignored** Markdown posts can also be discarded. After

@@ -10,7 +10,22 @@ tags:
 ---
 
 
-This guide helps you migrate your existing Python markata site to markata-go. The migration tool automates most of the process while highlighting areas that need manual attention.
+Migrate an existing **Python markata** site to **markata-go** using the built-in `markata-go migrate` analyzer, plus side-by-side reference tables for config, filter expressions, and templates.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to run `markata-go migrate`, convert `[markata]` config and navigation tables to `[markata-go]`, update filter expressions and templates, follow the step-by-step checklist, and resolve common migration issues.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Tooling | Quick start with `markata-go migrate` and all migration CLI flags | [Quick Start](#quick-start) · [Migration Commands](#migration-commands) |
+| Syntax Changes | Config (`[markata]` → `[markata-go]`), filter expressions, template differences | [Configuration Changes](#configuration-changes) · [Filter Expression Changes](#filter-expression-changes) · [Template Changes](#template-changes) |
+| Walkthrough | Step-by-step migration checklist, common issues, getting help | [Step-by-Step Migration](#step-by-step-migration) · [Common Issues](#common-issues) · [Getting Help](#getting-help) |
+
+:::
 
 ## Quick Start
 

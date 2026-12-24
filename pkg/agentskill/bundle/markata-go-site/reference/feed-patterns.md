@@ -113,10 +113,10 @@ items_per_page = 0
 
 ## Global Feed Formats
 
-This is a top-level setting that controls which output formats are generated for all feeds. It is NOT placed inside a `[[markata-go.feeds]]` entry.
+Default output formats for every feed live under `feed_defaults`, not under `feeds`. `[markata-go.feeds]` is an array of feed tables, so a `[markata-go.feeds.formats]` table breaks config loading. Override formats for a single feed with `formats = { ... }` inside its `[[markata-go.feeds]]` entry.
 
 ```toml
-[markata-go.feeds.formats]
+[markata-go.feed_defaults.formats]
 html = true
 rss = true
 atom = true
@@ -132,17 +132,17 @@ Calendar is a presentation of HTML feed data, not a syndication/export format, s
 If the site uses shared feed defaults, check those before editing each feed:
 
 ```toml
-[markata-go.feeds.defaults]
+[markata-go.feed_defaults]
 items_per_page = 10
 pagination_type = "manual"
 
-[markata-go.feeds.defaults.formats]
+[markata-go.feed_defaults.formats]
 html = true
 rss = true
 atom = true
 sitemap = true
 
-[markata-go.feeds.defaults.syndication]
+[markata-go.feed_defaults.syndication]
 max_items = 20
 include_content = true
 ```
@@ -160,25 +160,25 @@ Calendar intentionally uses the complete `feed.posts` collection even when the v
 
 ## Auto-Generated Feeds
 
-Markata-go can automatically generate feeds from tags, categories, and date archives without manually defining each one.
+Markata-go can automatically generate feeds from tags, categories, and date archives without manually defining each one. These settings live under `auto_feeds`, not under `feeds`.
 
 ```toml
-[markata-go.feeds.auto_tags]
+[markata-go.auto_feeds.tags]
 enabled = true
 slug_prefix = "tags"
 
-[markata-go.feeds.auto_categories]
+[markata-go.auto_feeds.categories]
 enabled = true
 slug_prefix = "categories"
 
-[markata-go.feeds.auto_archives]
+[markata-go.auto_feeds.archives]
 enabled = true
 slug_prefix = "archive"
 yearly_feeds = true
 monthly_feeds = false
 ```
 
-**Defaults**: `auto_tags` is enabled by default; `auto_categories` and `auto_archives` are disabled by default.
+**Defaults**: tag feeds are enabled by default; category and archive feeds are disabled by default. Each section also accepts `formats = { ... }` and `robots`.
 
 Auto-tag feeds generate one feed per unique tag (e.g., `/tags/python/`). Auto-category feeds generate one feed per unique `category` frontmatter value. Auto-archive feeds generate per-year (and optionally per-month) feeds.
 
@@ -216,7 +216,7 @@ No additional config is needed. The sitemap plugin runs in the Write stage after
 
 - list/archive HTML usually uses `feed.html`
 - built-in normal and photo-grid feed templates expose primary, Simple, and Calendar presentations
-- per-feed HTML can still switch to another built-in primary template such as `[markata-go.feeds.templates] html = "feed-photo-grid.html"`
+- per-feed HTML can still switch to another built-in primary template such as `templates = { html = "feed-photo-grid.html" }` inside that feed's `[[markata-go.feeds]]` entry
 - Calendar enhancement reads a hidden complete `feed.posts` source and toggles against the existing primary presentation; preserve that full-feed source when customizing built-in calendar hooks
 - `calendar-feed.html` is a dedicated calendar-first template for compatibility/customization, not a required calendar setting
 - card rendering often happens in a partial

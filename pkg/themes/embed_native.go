@@ -1,4 +1,4 @@
-//go:build !js
+//go:build !js && !markata_packedassets
 
 package themes
 

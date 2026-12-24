@@ -31,8 +31,3 @@ func filterFeedPagePosts(posts []*models.Post, includePrivate bool) []*models.Po
 	visible, _ := splitFeedRenderablePosts(posts, includePrivate)
 	return visible
 }
-
-func filterFeedOutputPosts(posts []*models.Post, includePrivate bool) []*models.Post {
-	_, renderable := splitFeedRenderablePosts(posts, includePrivate)
-	return renderable
-}

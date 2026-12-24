@@ -5,6 +5,7 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -212,7 +213,7 @@ func (p *containerParser) Trigger() []byte {
 
 // Open is called when a new block starts.
 func (p *containerParser) Open(_ ast.Node, reader text.Reader, _ parser.Context) (ast.Node, parser.State) {
-	line, segment := reader.PeekLine()
+	line, _ := reader.PeekLine()
 	lineStr := string(line)
 	trimmedLine := strings.TrimLeft(lineStr, " \t")
 
@@ -268,44 +269,72 @@ func (p *containerParser) Open(_ ast.Node, reader text.Reader, _ parser.Context)
 	// Create the container node
 	node := NewContainer(classes, id, attrs, depth)
 
-	// Advance past the opening line
-	reader.Advance(segment.Len() - 1)
-	// Find the newline
-	for {
-		line, _ := reader.PeekLine()
-		if len(line) == 0 {
-			break
-		}
-		if line[0] == '\n' {
-			reader.Advance(1)
-			break
-		}
-		reader.Advance(1)
-	}
+	// Consume the opening line but leave its newline, so the next line is
+	// parsed by the normal per-line loop (and Continue) like any other line.
+	reader.AdvanceToEOL()
 
 	return node, parser.HasChildren
 }
 
 // Continue is called for each subsequent line.
-func (p *containerParser) Continue(node ast.Node, reader text.Reader, _ parser.Context) parser.State {
-	line, segment := reader.PeekLine()
-	lineStr := strings.TrimSpace(string(line))
-	trimmed := strings.TrimLeft(lineStr, " \t")
+//
+// goldmark calls Continue on every open block from the outermost inwards, so
+// an outer container sees each closing fence before its children do. A bare
+// fence is therefore resolved against the whole stack of open containers
+// (closeFenceTarget): only the container it targets closes, which also closes
+// everything nested inside it. Lines inside an open fenced code block are code
+// and never close a container.
+func (p *containerParser) Continue(node ast.Node, reader text.Reader, pc parser.Context) parser.State {
+	line, _ := reader.PeekLine()
+	trimmed := strings.TrimSpace(string(line))
 
-	if isContainerClose(trimmed) {
-		depth := len(trimmed)
-		if container, ok := node.(*Container); ok {
-			if depth == container.Depth {
-				reader.Advance(segment.Len())
-				return parser.Close
-			}
-			if depth < container.Depth {
-				return parser.Close
-			}
-		}
+	if !isContainerClose(trimmed) || closeFenceIsCode(line, reader, pc) {
+		return parser.Continue | parser.HasChildren
+	}
+	if closeFenceTarget(pc, len(trimmed)) != node {
+		return parser.Continue | parser.HasChildren
 	}
 
-	return parser.Continue | parser.HasChildren
+	// Consume the fence but leave its newline: the parser then sees a blank
+	// remainder, which closes any open paragraph instead of letting the
+	// following line lazily continue it.
+	reader.AdvanceToEOL()
+	return parser.Close
+}
+
+// closeFenceTarget returns the open container a bare closing fence of depth
+// colons closes: the nearest (innermost) open container opened with the same
+// number of colons. When no open container has that depth, the innermost open
+// container closes. It returns nil when no container is open.
+func closeFenceTarget(pc parser.Context, depth int) ast.Node {
+	blocks := pc.OpenedBlocks()
+	var innermost ast.Node
+	for i := len(blocks) - 1; i >= 0; i-- {
+		container, ok := blocks[i].Node.(*Container)
+		if !ok {
+			continue
+		}
+		if container.Depth == depth {
+			return container
+		}
+		if innermost == nil {
+			innermost = container
+		}
+	}
+	return innermost
+}
+
+// closeFenceIsCode reports whether a colon-only line belongs to an open code
+// block nested inside the container rather than being a closing fence.
+func closeFenceIsCode(line []byte, reader text.Reader, pc parser.Context) bool {
+	switch pc.LastOpenedBlock().Node.(type) {
+	case *ast.FencedCodeBlock:
+		return true
+	case *ast.CodeBlock:
+		width, _ := util.IndentWidth(line, reader.LineOffset())
+		return width >= 4
+	}
+	return false
 }
 
 // Close is called when the block ends.
@@ -415,45 +444,62 @@ func (r *containerHTMLRenderer) renderContainer(w util.BufWriter, source []byte,
 		tag = "section"
 	}
 	if entering {
-		_, _ = w.WriteString("<" + tag)
-
-		// Add ID if present
-		if container.ContainerID != "" {
-			_, _ = w.WriteString(` id="`)
-			_, _ = w.WriteString(escapeHTMLAttr(container.ContainerID))
-			_, _ = w.WriteString(`"`)
-		}
-
-		// Add classes if present
-		if len(container.Classes) > 0 {
-			_, _ = w.WriteString(` class="`)
-			for i, class := range container.Classes {
-				if i > 0 {
-					_, _ = w.WriteString(" ")
-				}
-				_, _ = w.WriteString(escapeHTMLAttr(class))
-			}
-			_, _ = w.WriteString(`"`)
-		}
-
-		// Add other attributes
-		for key, value := range container.ExtraAttrs {
-			_, _ = w.WriteString(` `)
-			_, _ = w.WriteString(escapeHTMLAttr(key))
-			_, _ = w.WriteString(`="`)
-			_, _ = w.WriteString(escapeHTMLAttr(value))
-			_, _ = w.WriteString(`"`)
-		}
-
-		_, _ = w.WriteString(">\n")
+		r.writeContainerOpenTag(w, tag, container)
 		r.renderGauge(w, container)
 		r.renderSparkline(w, container)
+		r.renderTerminalSummary(w, container)
 		r.renderDiffSummary(w, source, container)
 	} else {
 		_, _ = w.WriteString("</" + tag + ">\n")
 	}
 
 	return ast.WalkContinue, nil
+}
+
+// writeContainerOpenTag writes a container's opening tag with its ID, classes
+// and permitted attributes.
+//
+//nolint:errcheck // WriteString errors are handled at a higher level in goldmark
+func (r *containerHTMLRenderer) writeContainerOpenTag(w util.BufWriter, tag string, container *Container) {
+	_, _ = w.WriteString("<" + tag)
+
+	// Add ID if present
+	if container.ContainerID != "" {
+		_, _ = w.WriteString(` id="`)
+		_, _ = w.WriteString(escapeHTMLAttr(container.ContainerID))
+		_, _ = w.WriteString(`"`)
+	}
+
+	// Add classes if present
+	if len(container.Classes) > 0 {
+		_, _ = w.WriteString(` class="`)
+		for i, class := range container.Classes {
+			if i > 0 {
+				_, _ = w.WriteString(" ")
+			}
+			_, _ = w.WriteString(escapeHTMLAttr(class))
+		}
+		_, _ = w.WriteString(`"`)
+	}
+
+	// Add other attributes in a stable order. Without raw HTML, an attribute
+	// block must not add what raw HTML would have provided.
+	keys := make([]string, 0, len(container.ExtraAttrs))
+	for key := range container.ExtraAttrs {
+		if r.Unsafe || safeContainerAttribute(key, container.ExtraAttrs[key]) {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		_, _ = w.WriteString(` `)
+		_, _ = w.WriteString(escapeHTMLAttr(key))
+		_, _ = w.WriteString(`="`)
+		_, _ = w.WriteString(escapeHTMLAttr(container.ExtraAttrs[key]))
+		_, _ = w.WriteString(`"`)
+	}
+
+	_, _ = w.WriteString(">\n")
 }
 
 func nativeTabID(group, index int) string {
@@ -638,6 +684,56 @@ func formatSparklineCoord(v float64) string {
 
 func formatSparklineValue(v float64) string {
 	return strconv.FormatFloat(v, 'f', -1, 64)
+}
+
+// Container attributes dropped when raw HTML is disabled, and URL attributes
+// kept only with a safe value; see MARKDOWN_CONTAINERS.md.
+var (
+	containerUnsafeAttributes = attributeNameSet("style srcdoc action formaction srcset ping codebase data")
+	containerURLAttributes    = attributeNameSet("href src poster cite background")
+)
+
+func attributeNameSet(names string) map[string]bool {
+	set := make(map[string]bool)
+	for _, name := range strings.Fields(names) {
+		set[name] = true
+	}
+	return set
+}
+
+// safeContainerAttribute reports whether a container attribute may be written
+// when raw HTML is disabled. It drops names that add script or page behavior
+// and URL attributes with dangerous values. It is not an HTML sanitizer.
+func safeContainerAttribute(name, value string) bool {
+	name = strings.ToLower(name)
+	if name == "" || strings.HasPrefix(name, "on") {
+		return false
+	}
+	for _, c := range name {
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
+			return false
+		}
+	}
+	if containerUnsafeAttributes[name] {
+		return false
+	}
+	if containerURLAttributes[name] {
+		return !html.IsDangerousURL([]byte(browserURLForCheck(value)))
+	}
+	return true
+}
+
+// browserURLForCheck normalizes a URL as browsers do before reading its
+// scheme: they strip leading and trailing C0 controls and spaces and ignore
+// tabs and newlines anywhere, so "java\tscript:" still runs script.
+func browserURLForCheck(value string) string {
+	value = strings.Map(func(c rune) rune {
+		if c == '\t' || c == '\n' || c == '\r' {
+			return -1
+		}
+		return c
+	}, value)
+	return strings.TrimFunc(value, func(c rune) bool { return c <= ' ' })
 }
 
 // escapeHTMLAttr escapes a string for use in an HTML attribute.

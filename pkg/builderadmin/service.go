@@ -32,15 +32,16 @@ import (
 )
 
 const (
-	defaultLogDirName   = "logs"
-	defaultStateName    = "state.json"
-	defaultOverrideName = "overrides"
-	defaultLeaderName   = "leader.json"
-	defaultLockName     = "leader.lock"
-	defaultListenHost   = "127.0.0.1"
-	defaultListenPort   = 8080
-	defaultReleaseKeep  = 25
-	maxWebhookBodyBytes = 1 << 20
+	defaultLogDirName            = "logs"
+	defaultStateName             = "state.json"
+	defaultOverrideName          = "overrides"
+	defaultLeaderName            = "leader.json"
+	defaultLockName              = "leader.lock"
+	defaultListenHost            = "127.0.0.1"
+	defaultListenPort            = 8080
+	defaultReleaseKeep           = 25
+	maxWebhookBodyBytes          = 1 << 20
+	defaultSourceCatchUpInterval = 2 * time.Minute
 )
 
 const pageWeightReportPath = ".markata/page-weight.json"
@@ -48,34 +49,38 @@ const pageWeightReportPath = ".markata/page-weight.json"
 var ErrBuildQueueFull = errors.New("build queue is full")
 
 type Config struct {
-	Host                 string
-	Port                 int
-	SourceDir            string
-	BuilderVersion       string
-	BuilderCommit        string
-	SiteDir              string
-	WorkDir              string
-	ConfigPath           string
-	CacheMount           string
-	HistoryDir           string
-	WatchEnabled         bool
-	AutoBuildOnUpgrade   bool
-	WatchDebounce        time.Duration
-	Fast                 bool
-	SkipPageWeight       bool
-	MermaidMode          string
-	ReleasesKeep         int
-	SuccessfulBuildsKeep int
-	FailedBuildsKeep     int
-	RefreshRunsKeep      int
-	RefreshTasks         []RefreshTaskConfig
-	BuildTimeout         time.Duration
-	TrustedProxyCIDRs    []string
-	AuthHeaders          AuthHeaders
-	PublicAuthOrigin     string
-	PublicOrigin         string
-	PreviewOrigin        string
-	Webhook              WebhookConfig
+	Host                  string
+	Port                  int
+	SourceDir             string
+	BuilderVersion        string
+	BuilderCommit         string
+	SiteDir               string
+	WorkDir               string
+	ConfigPath            string
+	CacheMount            string
+	HistoryDir            string
+	WatchEnabled          bool
+	AutoBuildOnUpgrade    bool
+	WatchDebounce         time.Duration
+	Fast                  bool
+	SkipPageWeight        bool
+	MermaidMode           string
+	ReleasesKeep          int
+	SuccessfulBuildsKeep  int
+	FailedBuildsKeep      int
+	RefreshRunsKeep       int
+	RefreshTasks          []RefreshTaskConfig
+	BuildTimeout          time.Duration
+	TrustedProxyCIDRs     []string
+	AuthHeaders           AuthHeaders
+	PublicAuthOrigin      string
+	PublicOrigin          string
+	PreviewOrigin         string
+	Webhook               WebhookConfig
+	SyncSourceBeforeBuild bool
+	// SourceCatchUpInterval periodically fast-forwards the webhook branch and
+	// publishes when the live release is behind. Zero disables the poller.
+	SourceCatchUpInterval time.Duration
 }
 
 // WebhookConfig configures a signed GitHub or Forgejo push webhook.
@@ -166,6 +171,9 @@ type BuildRecord struct {
 	BuilderVersion     string                    `json:"builder_version,omitempty"`
 	BuilderCommit      string                    `json:"builder_commit,omitempty"`
 	SourceCommit       string                    `json:"source_commit,omitempty"`
+	// CheckoutCommit is the source checkout HEAD when a rollback ran. It is not
+	// the rolled-back release's source, which SourceCommit would imply.
+	CheckoutCommit string `json:"checkout_commit,omitempty"`
 }
 
 type RefreshRecord struct {
@@ -329,6 +337,12 @@ func New(cfg Config) (*Service, error) {
 	if cfg.Webhook.Branch == "" {
 		cfg.Webhook.Branch = "main"
 	}
+	if cfg.SourceCatchUpInterval == 0 && cfg.Webhook.Enabled && cfg.SyncSourceBeforeBuild {
+		cfg.SourceCatchUpInterval = defaultSourceCatchUpInterval
+	}
+	if cfg.SourceCatchUpInterval < 0 {
+		cfg.SourceCatchUpInterval = 0
+	}
 	for i := range cfg.RefreshTasks {
 		if cfg.RefreshTasks[i].Name == "" {
 			return nil, fmt.Errorf("refresh task name is required")
@@ -466,6 +480,9 @@ func (s *Service) tryBecomeLeader(ctx context.Context) {
 	if s.cfg.WatchEnabled {
 		go s.watchSource(leaderCtx)
 	}
+	if s.cfg.SourceCatchUpInterval > 0 && s.cfg.Webhook.Enabled && s.cfg.SyncSourceBeforeBuild {
+		go s.runSourceCatchUp(leaderCtx)
+	}
 }
 
 func (s *Service) releaseLeadership() {
@@ -539,6 +556,7 @@ func (s *Service) resumeLeaderSession() {
 		}
 	}
 	s.enqueueStartupRevisionBuild()
+	s.enqueueStartupSourceCatchUp()
 }
 
 // Called only after taking leadership. An already-queued ordinary build uses
@@ -1061,7 +1079,7 @@ func (s *Service) process(ctx context.Context, req queueRequest) {
 	s.removeQueued(req.ID)
 	switch req.Kind {
 	case "build":
-		if req.SyncSource {
+		if req.SyncSource || s.cfg.SyncSourceBeforeBuild {
 			s.updateRunningPhase("sync source")
 			syncCtx, cancel := context.WithTimeout(ctx, s.cfg.BuildTimeout)
 			changed, err := s.pullSource(syncCtx)
@@ -1070,7 +1088,7 @@ func (s *Service) process(ctx context.Context, req queueRequest) {
 				s.finishWebhookSyncFailure(req, err)
 				return
 			}
-			if !changed {
+			if req.SyncSource && !changed && s.skipUnchangedSyncBuild(req) {
 				return
 			}
 		}
@@ -1115,11 +1133,15 @@ func (s *Service) enqueueBuildAsForce(triggerType, detail string, changed []stri
 }
 
 func (s *Service) enqueueWebhookBuild(detail string) error {
+	return s.enqueueSyncBuild("webhook", detail)
+}
+
+func (s *Service) enqueueSyncBuild(triggerType, detail string) error {
 	queued := QueuedOperation{
 		ID:          nextID("build"),
 		Kind:        "build",
 		Label:       "Build",
-		TriggerType: "webhook",
+		TriggerType: triggerType,
 		Detail:      detail,
 		EnqueuedAt:  time.Now().UTC(),
 		SyncSource:  true,
@@ -1222,6 +1244,11 @@ func (s *Service) runBuild(ctx context.Context, req queueRequest) {
 		StartedAt:      started,
 		QueueWaitMS:    started.Sub(req.EnqueuedAt).Milliseconds(),
 	}
+	// Stamp the revision before any step can fail so catch-up can recognize
+	// an early failure at an unchanged HEAD.
+	if sourceCommit, gitErr := sourcegit.Head(ctx, s.cfg.SourceDir); gitErr == nil {
+		record.SourceCommit = reliableBuilderRevision(sourceCommit)
+	}
 	logPath, logFile, err := s.createLogFile(req.ID)
 	if err != nil {
 		record.Status = "failed"
@@ -1258,9 +1285,6 @@ func (s *Service) runBuild(ctx context.Context, req queueRequest) {
 	inputBefore, inputBeforeErr := s.noOpInputSnapshot(ctx)
 	_, _ = fmt.Fprintf(logFile, "no_op_baseline phase=before_snapshot duration_ms=%d source_ms=%d inputs_ms=%d input_entries=%d\n",
 		time.Since(phaseStart).Milliseconds(), inputBefore.SourceMS, inputBefore.InputsMS, inputBefore.InputEntries)
-	if sourceCommit, gitErr := sourcegit.Head(ctx, s.cfg.SourceDir); gitErr == nil {
-		record.SourceCommit = reliableBuilderRevision(sourceCommit)
-	}
 
 	buildWork := s.cfg.WorkDir
 	phaseStart = time.Now()
@@ -1438,6 +1462,9 @@ func (s *Service) runRollback(req queueRequest) {
 		StartedAt:       started,
 		QueueWaitMS:     started.Sub(req.EnqueuedAt).Milliseconds(),
 		RollbackRelease: req.ReleaseID,
+	}
+	if head, err := gitHead(s.cfg.SourceDir); err == nil {
+		record.CheckoutCommit = reliableBuilderRevision(head)
 	}
 	logPath, logFile, err := s.createLogFile(req.ID)
 	if err != nil {

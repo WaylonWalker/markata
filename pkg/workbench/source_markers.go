@@ -82,19 +82,24 @@ func sourceContainerSpans(lines []string) []sourceContainerSpan {
 	return containers
 }
 
+// closeSourceContainers applies the renderer's closing rule: a bare fence closes
+// the nearest open container with the same colon count and every container
+// nested inside it; with no such container it closes the innermost one.
 func closeSourceContainers(containers []sourceContainerSpan, stack []int, closeWidth, line int) []int {
-	for len(stack) > 0 {
-		index := stack[len(stack)-1]
-		if closeWidth > containers[index].width {
-			break
-		}
-		containers[index].endLine = line
-		stack = stack[:len(stack)-1]
-		if closeWidth == containers[index].width {
+	if len(stack) == 0 {
+		return stack
+	}
+	target := len(stack) - 1
+	for i := len(stack) - 1; i >= 0; i-- {
+		if containers[stack[i]].width == closeWidth {
+			target = i
 			break
 		}
 	}
-	return stack
+	for _, index := range stack[target:] {
+		containers[index].endLine = line
+	}
+	return stack[:target]
 }
 
 func appendContainerAttributes(line string, attributes []string) string {

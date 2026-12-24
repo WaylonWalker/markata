@@ -27,6 +27,7 @@ var (
 	editorRequiredScope         string
 	editorGitPublisherSocket    string
 	editorDropperUploaderSocket string
+	editorOriginSyncInterval    time.Duration
 )
 
 var editorCmd = &cobra.Command{
@@ -49,6 +50,7 @@ func init() {
 	editorCmd.Flags().StringVar(&editorRequiredScope, "required-scope", "", "app-specific Hlab writer scope required for every request")
 	editorCmd.Flags().StringVar(&editorGitPublisherSocket, "git-publisher-socket", "", "delegate hosted Git remote checks and pushes to a local Unix-socket publisher")
 	editorCmd.Flags().StringVar(&editorDropperUploaderSocket, "dropper-uploader-socket", "", "delegate hosted Dropper image uploads to a local Unix-socket uploader")
+	editorCmd.Flags().DurationVar(&editorOriginSyncInterval, "origin-sync-interval", 0, "periodically fast-forward an isolated hosted editor checkout without overwriting drafts")
 }
 
 func runEditorCommand(cmd *cobra.Command, _ []string) error {
@@ -94,6 +96,12 @@ func runEditorCommand(cmd *cobra.Command, _ []string) error {
 	}
 	if hosted {
 		if err := handler.EnableHostedAuth(hostedConfig); err != nil {
+			_ = handler.Close()
+			return err
+		}
+	}
+	if editorOriginSyncInterval != 0 {
+		if err := handler.StartHostedOriginSync(ctx, editorOriginSyncInterval); err != nil {
 			_ = handler.Close()
 			return err
 		}

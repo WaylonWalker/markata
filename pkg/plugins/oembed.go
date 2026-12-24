@@ -1115,16 +1115,6 @@ func extractGistID(rawURL string) (string, error) {
 	return "", fmt.Errorf("missing gist id")
 }
 
-func renderGistScriptEmbedHTML(gistURL, filename string) string {
-	if filename == "" {
-		filename = "gist"
-	}
-
-	return fmt.Sprintf(`<script src="%s.js?file=%s"></script>`,
-		strings.TrimSuffix(gistURL, ".json"),
-		url.QueryEscape(filename))
-}
-
 var (
 	giphyGifsRe  = regexp.MustCompile(`giphy\.com/gifs/[\w-]+-(\w+)`)
 	giphyMediaRe = regexp.MustCompile(`media\.giphy\.com/media/(\w+)/`)
