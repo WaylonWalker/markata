@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,7 +33,8 @@ func TestMarkdownChecklistsBecomeInteractive_Browser(t *testing.T) {
 		t.Skip("Chromium is unavailable")
 	}
 
-	const checklist = `<div class="md-checklist" data-id="deploy">
+	checklist := func(id string) string {
+		return `<div class="md-checklist" data-id="` + id + `">
 <ul>
 <li><input checked="" disabled="" type="checkbox"> Back up the configuration</li>
 <li><input disabled="" type="checkbox"> Run the build</li>
@@ -41,9 +43,10 @@ func TestMarkdownChecklistsBecomeInteractive_Browser(t *testing.T) {
 <ul>
 <li><input disabled="" type="checkbox"> Ordinary task list stays read-only</li>
 </ul>`
-	page := func(script string) string {
+	}
+	page := func(script, id string) string {
 		return `<!doctype html><html><head><meta charset="utf-8"></head><body>
-<div class="post-content">` + checklist + `</div>
+<div class="post-content">` + checklist(id) + `</div>
 <script src="` + script + `" defer></script>
 </body></html>`
 	}
@@ -57,7 +60,7 @@ func TestMarkdownChecklistsBecomeInteractive_Browser(t *testing.T) {
 		scripts["/"+name] = source
 	}
 
-	var fixture string
+	var fixture atomic.Pointer[string]
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if source, ok := scripts[r.URL.Path]; ok {
 			w.Header().Set("Content-Type", "text/javascript")
@@ -71,7 +74,7 @@ func TestMarkdownChecklistsBecomeInteractive_Browser(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html")
-		if _, writeErr := fmt.Fprint(w, fixture); writeErr != nil {
+		if _, writeErr := fmt.Fprint(w, *fixture.Load()); writeErr != nil {
 			t.Errorf("write HTML fixture: %v", writeErr)
 		}
 	}))
@@ -95,33 +98,42 @@ func TestMarkdownChecklistsBecomeInteractive_Browser(t *testing.T) {
 		Stored   string `json:"stored"`
 		Ordinary bool   `json:"ordinaryDisabled"`
 	}
-	const inspect = `(() => {
+	inspect := func(id string) string {
+		return `(() => {
 		const boxes = [...document.querySelectorAll(".md-checklist input[type=checkbox]")];
 		return {
 			enabled: boxes.map(box => !box.disabled),
 			checked: boxes.map(box => box.checked),
-			stored: localStorage.getItem("markata:checklist:v1:/:deploy") || "",
+			stored: localStorage.getItem("markata:checklist:v1:/:` + id + `") || "",
 			ordinaryDisabled: document.querySelector(".post-content > ul input").disabled,
 		};
 	})()`
+	}
 
 	for _, tc := range []struct {
 		name   string
 		script string
+		id     string
 	}{
-		{"server-side script tag", "/js/markdown-checklists.js"},
-		{"conditional-css.js runtime scan", "/js/conditional-css.js"},
+		{"server-side script tag", "/js/markdown-checklists.js", "server"},
+		{"conditional-css.js runtime scan", "/js/conditional-css.js", "runtime"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fixture = page(tc.script)
+			html := page(tc.script, tc.id)
+			fixture.Store(&html)
+			// A fresh tab per case, a single navigation and no reload: every
+			// evaluation runs in the loaded document's execution context.
+			// Each case uses its own data-id, so no storage reset is needed.
+			tab, cancelTab := chromedp.NewContext(browser)
+			defer cancelTab()
 			var got checklistState
-			if err := chromedp.Do(browser,
+			if err := chromedp.Do(tab,
 				chromedp.Navigate(server.URL),
-				evaluateVoid(`localStorage.clear()`),
-				chromedp.Reload(),
+				chromedp.WaitReady(`.md-checklist input`),
 				pollVoid(`[...document.querySelectorAll(".md-checklist input")].every(box => !box.disabled)`),
 				evaluateVoid(`document.querySelectorAll(".md-checklist input")[1].click()`),
-				evaluateInto(inspect, &got),
+				pollVoid(`localStorage.getItem("markata:checklist:v1:/:`+tc.id+`") === "[true,true]"`),
+				evaluateInto(inspect(tc.id), &got),
 			); err != nil {
 				t.Fatal(err)
 			}
