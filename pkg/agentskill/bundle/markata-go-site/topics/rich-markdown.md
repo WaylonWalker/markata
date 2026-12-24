@@ -183,7 +183,7 @@ Wrap one GFM table in `::: md-table` to opt in to reader-side search and a colum
 
 ## Published code diffs
 
-Use a `diff` fence inside `md-diff` for a single-file unified patch with computed addition/deletion counts. Provide actual hunk headers and original patch lines; do not fabricate counts. Use the existing fence title syntax for filenames. This is a static report, not an editor or apply action.
+Use a `diff` fence inside `md-diff` for a single-file unified patch with computed addition/deletion counts. Provide actual hunk headers and original patch lines; do not fabricate counts. Use the existing fence title syntax for filenames. Rename, copy or mode headers, multiple files, or more than 10,000 lines leave the patch without a summary. This is a static report, not an editor or apply action.
 
 ## Terminal and engineering reports
 

@@ -26,6 +26,8 @@ func hunkCount(value string) (int, bool) {
 }
 
 // isUnifiedDiffMetadata recognizes the pre-hunk headers of a single-file patch.
+// Rename, copy, similarity and mode headers are deliberately not recognized:
+// such patches render without a summary.
 func isUnifiedDiffMetadata(line string) bool {
 	if line == "" {
 		return true
@@ -50,61 +52,81 @@ func parseUnifiedHunk(line string) (oldLines, newLines int, valid bool) {
 	return oldCount, newCount, oldOK && newOK
 }
 
+// unifiedHunkCounter tracks the lines a unified hunk still expects and the
+// changes counted so far.
+type unifiedHunkCounter struct {
+	oldRemaining, newRemaining int
+	added, removed             int
+}
+
+func (c *unifiedHunkCounter) complete() bool {
+	return c.oldRemaining == 0 && c.newRemaining == 0
+}
+
+// line consumes one hunk body line and reports whether it is valid.
+func (c *unifiedHunkCounter) line(line string) bool {
+	if line == `\ No newline at end of file` {
+		return true
+	}
+	if line == "" {
+		// Editors and Markdown tooling often strip the single space of a
+		// blank context line. Like git apply and GNU patch, read it as
+		// context while the hunk still expects lines; ignore blank lines
+		// once the hunk is complete (trailing or between hunks).
+		if c.complete() {
+			return true
+		}
+		line = " "
+	}
+	switch line[0] {
+	case ' ':
+		c.oldRemaining--
+		c.newRemaining--
+	case '+':
+		c.newRemaining--
+		c.added++
+	case '-':
+		c.oldRemaining--
+		c.removed++
+	default:
+		return false
+	}
+	return c.oldRemaining >= 0 && c.newRemaining >= 0
+}
+
 // countUnifiedChanges validates hunk lengths before returning counts.
 // It never interprets or applies the patch.
 func countUnifiedChanges(lines []string) (added, removed int, valid bool) {
 	if len(lines) > maxMarkdownDiffLines {
 		return 0, 0, false
 	}
-	var oldRemaining, newRemaining int
+	var counter unifiedHunkCounter
 	seenHunk := false
 	for _, raw := range lines {
 		line := strings.TrimSuffix(strings.TrimSuffix(raw, "\n"), "\r")
-		if strings.HasPrefix(line, "@@") {
-			if oldRemaining != 0 || newRemaining != 0 {
+		switch {
+		case strings.HasPrefix(line, "@@"):
+			if !counter.complete() {
 				return 0, 0, false
 			}
 			var ok bool
-			oldRemaining, newRemaining, ok = parseUnifiedHunk(line)
+			counter.oldRemaining, counter.newRemaining, ok = parseUnifiedHunk(line)
 			if !ok {
 				return 0, 0, false
 			}
 			seenHunk = true
-			continue
-		}
-		if !seenHunk {
+		case !seenHunk:
 			if !isUnifiedDiffMetadata(line) {
 				return 0, 0, false
 			}
-			continue
-		}
-		if line == `\ No newline at end of file` {
-			continue
-		}
-		if line == "" {
-			return 0, 0, false
-		}
-		switch line[0] {
-		case ' ':
-			oldRemaining--
-			newRemaining--
-		case '+':
-			newRemaining--
-			added++
-		case '-':
-			oldRemaining--
-			removed++
-		default:
-			return 0, 0, false
-		}
-		if oldRemaining < 0 || newRemaining < 0 {
+		case !counter.line(line):
 			return 0, 0, false
 		}
 	}
-	if !seenHunk || oldRemaining != 0 || newRemaining != 0 {
+	if !seenHunk || !counter.complete() {
 		return 0, 0, false
 	}
-	return added, removed, true
+	return counter.added, counter.removed, true
 }
 
 // renderDiffSummary adds a static, accessible summary above the original
@@ -129,7 +151,16 @@ func (r *containerHTMLRenderer) renderDiffSummary(w util.BufWriter, source []byt
 	if !valid {
 		return
 	}
+	// The visually hidden separator keeps the two counts apart where CSS is
+	// absent (feeds, reader views, plain-text copies) and for screen readers.
 	_, _ = w.WriteString(`<p class="md-diff-summary"><span class="md-diff-added">+` +
-		strconv.Itoa(added) + ` additions</span><span class="md-diff-removed">−` +
-		strconv.Itoa(removed) + ` deletions</span></p>` + "\n")
+		pluralCount(added, "addition", "additions") + `</span><span class="visually-hidden">, </span><span class="md-diff-removed">−` +
+		pluralCount(removed, "deletion", "deletions") + `</span></p>` + "\n")
+}
+
+func pluralCount(n int, singular, plural string) string {
+	if n == 1 {
+		return "1 " + singular
+	}
+	return strconv.Itoa(n) + " " + plural
 }

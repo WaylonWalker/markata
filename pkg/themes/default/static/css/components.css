@@ -5851,8 +5851,23 @@ body.reader-mode::after {
     font-size: .85em;
     margin-block: .5rem;
   }
-  .post-content .md-diff-added { color: var(--color-success, var(--color-text)); }
-  .post-content .md-diff-removed { color: var(--color-error, var(--color-text)); }
+  /* Counts stay on the readable text token; the accent is a decorative marker. */
+  .post-content .md-diff-added,
+  .post-content .md-diff-removed {
+    display: inline-flex;
+    align-items: center;
+    gap: .35em;
+    color: var(--color-text);
+  }
+  .post-content .md-diff-added::before,
+  .post-content .md-diff-removed::before {
+    content: "";
+    inline-size: .6em;
+    block-size: .6em;
+    border-radius: 2px;
+  }
+  .post-content .md-diff-added::before { background: var(--color-success, currentColor); }
+  .post-content .md-diff-removed::before { background: var(--color-error, currentColor); }
   .post-content .md-terminal {
     border: 1px solid var(--color-border);
     border-radius: var(--radius-lg, .75rem);

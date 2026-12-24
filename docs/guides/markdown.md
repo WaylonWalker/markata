@@ -1109,6 +1109,13 @@ remains available through the usual code copy controls. Malformed or
 unsupported patches remain visible without a misleading summary. This
 component never applies patches or reads a Git repository.
 
+Blank lines inside a hunk count as unchanged context, as with `git apply`, so
+a patch survives an editor that strips trailing spaces. CRLF line endings are
+accepted. A patch gets no summary when it is longer than 10,000 lines, covers
+more than one file, or carries rename, copy or mode headers such as
+`rename from`, `similarity index` or `old mode`; it still renders as a normal
+diff.
+
 ~~~~markdown
 ::: md-diff
 

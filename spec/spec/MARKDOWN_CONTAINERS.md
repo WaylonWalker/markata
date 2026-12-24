@@ -277,7 +277,7 @@ A `md-table` container with one direct simple table (one body, rectangular cells
 
 ## Published unified diffs
 
-An `md-diff` container with exactly one direct `diff` fence MAY render a static addition/deletion summary only when all unified hunk lengths validate. Metadata headers MUST NOT count as edits. The original fence MUST remain unchanged, readable and copyable. Malformed/unsupported or oversized patches MUST NOT get a misleading summary. No repository access, patch application or executable behavior is implied.
+An `md-diff` container with exactly one direct `diff` fence MAY render a static addition/deletion summary only when all unified hunk lengths validate. Metadata headers MUST NOT count as edits. Only `diff --git`, `index`, `---`, `+++`, `new file mode` and `deleted file mode` headers are recognized; rename, copy, similarity and mode headers make the patch unsupported. An empty line inside a hunk that still expects lines on both sides MUST count as context (matching `git apply` and GNU patch); empty lines after a complete hunk are ignored. CR before LF is ignored. The summary text MUST use singular and plural forms ("1 addition", "2 deletions"), MUST separate the two counts with text that survives without CSS, and MUST meet WCAG AA contrast (accent color, if any, on a decorative marker). The original fence MUST remain unchanged, readable and copyable. Malformed/unsupported or oversized (over 10,000 lines) patches MUST NOT get a misleading summary. No repository access, patch application or executable behavior is implied.
 
 ## Recorded terminal transcripts
 
