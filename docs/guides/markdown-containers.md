@@ -197,6 +197,12 @@ paragraph directly after the heading becomes its eyebrow label. Add `reveal`
 entrances. `story` alone opts into larger type and diamond-bullet highlights;
 plain editorial roads keep their existing typography.
 
+## Scrollytelling
+
+`::: md-scrolly` puts a sticky stage (such as a chart) beside steps that
+activate as the reader scrolls, and `::: md-section {.sticky}` keeps a
+section's title on screen. See [Scrollytelling](/docs/guides/scrollytelling/).
+
 ## Responsive article layouts (static HTML and CSS)
 
 Markata also provides **opt-in, article-scoped** layout classes built from the

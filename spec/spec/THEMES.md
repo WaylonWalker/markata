@@ -1862,6 +1862,7 @@ The `document.startViewTransition()` update callback SHOULD stay limited to crit
 | Features | `webmentions.css` | `post.webmentions` or `needs_webmentions_css` |
 | Features | `encryption.css` | `has_encrypted_content` |
 | Content | `roads.css`, `roads.js` | `needs_roads` (content detection) |
+| Content | `md-scrolly.css`, `md-scrolly.js` | `needs_md_scrolly`; the script also for `needs_md_sticky_section` (content detection, see SCROLLYTELLING.md) |
 | Features | `glightbox.min.css` | `glightbox_enabled` and `needs_image_zoom` |
 | Features | `palette-switcher.css` | `config.theme.switcher.enabled` or (`config.theme.switcher.mode_toggle` and `config.header.show_theme_toggle`) |
 

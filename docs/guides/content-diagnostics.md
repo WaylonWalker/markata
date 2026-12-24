@@ -72,11 +72,12 @@ The top-level `schema`, `schema_version`, `generator`, `built_at`, `executor`,
 Consumers must check both `schema` and `schema_version` before interpreting the
 document.
 
-`executor` records the build engine that produced the artifact. Normal builds
-report `legacy`; builds explicitly using the feature-flagged DAG executor report
-`dag`. The same identity is included in `markata-go build --benchmark-json`
-output, which makes local benchmark reports and Builder Admin release artifacts
-unambiguous without parsing human-readable logs.
+`executor` records the build engine that produced the artifact. Builds report
+`legacy`. Artifacts written by builds before v0.17.0 that used the retired
+`--dag` executor may report `dag`. The same identity is included in
+`markata-go build --benchmark-json` output, which makes local benchmark reports
+and Builder Admin release artifacts unambiguous without parsing human-readable
+logs.
 
 `summary` contains counts for discovered files, candidates, loaded sources,
 valid frontmatter, posts, eligible posts, rendered posts, emitted outputs,

@@ -29,7 +29,7 @@ requirements:
     spec: spec/spec/SPEC.md
     implementation:
       - pkg/lifecycle/plugin.go
-      - pkg/lifecycle/plugin_execution.go
+      - pkg/lifecycle/hooks.go
     tests:
       - pkg/lifecycle/manager_test.go
     status: implemented

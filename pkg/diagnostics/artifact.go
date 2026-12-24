@@ -31,9 +31,12 @@ const (
 	// DefaultArtifactPath.
 	CompressedArtifactPath = DefaultArtifactPath + ".gz"
 
-	// ArtifactExecutorLegacy identifies the normal lifecycle build path.
+	// ArtifactExecutorLegacy identifies the normal lifecycle build path. Every
+	// build reports it.
 	ArtifactExecutorLegacy = "legacy"
-	// ArtifactExecutorDAG identifies the feature-flagged task-graph build path.
+	// ArtifactExecutorDAG identifies the experimental DAG executor, which was
+	// retired in v0.17.0. No build writes it; ParseArtifact still accepts it so
+	// artifacts written by older --dag builds stay readable.
 	ArtifactExecutorDAG = "dag"
 )
 

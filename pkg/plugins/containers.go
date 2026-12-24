@@ -440,9 +440,12 @@ func (r *containerHTMLRenderer) renderContainer(w util.BufWriter, _ []byte, n as
 		return ast.WalkContinue, nil
 	}
 	tag := "div"
-	if slices.Contains(container.Classes, "md-section") {
+	if slices.Contains(container.Classes, "md-section") || slices.Contains(container.Classes, "md-scrolly") {
 		tag = "section"
 	}
+	// A decorative stage only repeats its steps, so assistive technology
+	// reads the steps alone (spec/spec/SCROLLYTELLING.md).
+	decorativeStage := slices.Contains(container.Classes, "md-stage") && slices.Contains(container.Classes, "decorative")
 	if entering {
 		_, _ = w.WriteString("<" + tag)
 
@@ -482,6 +485,9 @@ func (r *containerHTMLRenderer) renderContainer(w util.BufWriter, _ []byte, n as
 			_, _ = w.WriteString(`"`)
 		}
 
+		if decorativeStage && container.ExtraAttrs["aria-hidden"] == "" {
+			_, _ = w.WriteString(` aria-hidden="true"`)
+		}
 		_, _ = w.WriteString(">\n")
 		r.renderGauge(w, container)
 		r.renderSparkline(w, container)

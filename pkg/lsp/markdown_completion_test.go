@@ -13,6 +13,11 @@ func TestContainerCompletion_MatchesCommandPaletteFamilies(t *testing.T) {
 		{"::: road e", "editorial"},
 		{":::: md-grid ", "rail"},
 		{":::: md-grid r", "rail"},
+		{":::: md-scr", "md-scrolly"},
+		{"::: md-sta", "md-stage"},
+		{"::: md-ste", "md-step"},
+		{"::: md-section s", "sticky"},
+		{"::: md-stage ", "decorative"},
 	}
 	for _, tt := range cases {
 		t.Run(tt.line, func(t *testing.T) {
@@ -34,6 +39,7 @@ func TestContainerAttributeCompletion_SuggestsNamesAndValues(t *testing.T) {
 	params := CompletionParams{Position: Position{Line: 0}}
 	cases := []struct{ line, want string }{
 		{"::::: md-icon {data-s", "data-size"},
+		{"::: md-step {data-hi", "data-highlight"},
 		{"::: wa-details {sum", "summary"},
 		{"::: wa-carousel {navi", "navigation"},
 		{"::: wa-badge {var", "variant"},

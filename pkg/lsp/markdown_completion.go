@@ -22,9 +22,13 @@ var containerClasses = []markdownSuggestion{
 	{"md-feature-body", "md-feature-body", "Feature text"}, {"md-feature-icon", "md-feature-icon", "Feature icon"},
 	{"md-grid", "md-grid", "Responsive card grid"}, {"md-icon", "md-icon", "Icon tile"},
 	{"md-layout", "md-layout", "Layout group"}, {"md-meter", "md-meter", "Measurement meter"},
-	{"md-progress", "md-progress", "Progress gauge"}, {"md-section", "md-section", "Story section"},
+	{"md-progress", "md-progress", "Progress gauge"},
+	{"md-scrolly", "md-scrolly", "Scrollytelling: sticky stage beside scrolling steps"},
+	{classSection, classSection, "Story section"},
 	{"md-source", "md-source", "Markdown source disclosure"}, {"md-sparkline", "md-sparkline", "Trend sparkline"},
 	{"md-stack", "md-stack", "Vertical stack"},
+	{classStage, classStage, "Scrolly sticky stage (chart, stat or image)"},
+	{"md-step", "md-step", "Scrolly step; data-* reach the stage and md:step"},
 	{"md-tab", "md-tab", "Native tab panel"}, {"md-tabs", "md-tabs", "Native accessible tabs"},
 	{"md-table", "md-table", "Searchable Markdown table"},
 	{"md-stat", "md-stat", "Metric statistic"}, {"md-status", "md-status", "Status badge"},
@@ -35,6 +39,17 @@ var containerClasses = []markdownSuggestion{
 	{"wa-qr", "wa-qr", "Web Awesome QR code"}, {"wa-tab", "wa-tab", "Web Awesome tab"},
 	{"wa-tabs", "wa-tabs", "Web Awesome tabs"}, {"wa-tag", "wa-tag", "Web Awesome tag"},
 	{"wa-tooltip", "wa-tooltip", "Web Awesome tooltip"},
+}
+
+const (
+	classSection = "md-section"
+	classStage   = "md-stage"
+)
+
+// scrollyModifiers are the class modifiers from spec/spec/SCROLLYTELLING.md.
+var scrollyModifiers = map[string][]markdownSuggestion{
+	classSection: {{"sticky", "sticky", "Section title sticks while the section is on screen"}},
+	classStage:   {{"decorative", "decorative", "Stage only repeats the steps (aria-hidden)"}},
 }
 
 var roadStyles = []markdownSuggestion{
@@ -52,6 +67,7 @@ var containerAttributes = []markdownSuggestion{
 	{"data-columns", "data-columns", "Grid columns: 2, 3, or 4"},
 	{"data-direction", "data-direction", "Connector direction"},
 	{"data-gap", "data-gap", "Grid or stack spacing"},
+	{"data-highlight", "data-highlight", "Scrolly step value mirrored onto the stage"},
 	{"data-label", "data-label", "Screen-reader label; only md-terminal shows it"},
 	{"data-max", "data-max", "Meter maximum"},
 	{"data-size", "data-size", "Icon size"},
@@ -141,6 +157,11 @@ func containerCompletions(line string, col int, params CompletionParams) ([]Comp
 	}
 	if len(fields) > 0 && fields[0] == "md-grid" && (len(fields) > 1 || trailingSpace) {
 		suggestions = []markdownSuggestion{{"pending", "pending", "Cards that are not ready"}, {"rail", "rail", "Overview card rail"}}
+	}
+	if len(fields) > 0 && (len(fields) > 1 || trailingSpace) {
+		if modifiers, ok := scrollyModifiers[fields[0]]; ok {
+			suggestions = modifiers
+		}
 	}
 	return filterSuggestions(suggestions, prefix, params, start, col), true
 }
