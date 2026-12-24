@@ -158,7 +158,7 @@ func TestMDVideoPlugin_ProcessPost_DropperSTLImage(t *testing.T) {
 		`Load interactive 3D view`,
 		`class="md-3d-model-canvas" role="group" tabindex="0"`,
 		`Use arrow keys to rotate`,
-		`0 through 3 to snap views`,
+		`0 through 6 to snap views`,
 		`data-markata-camera-view="top"`,
 		`data-markata-camera-view="iso-front-left-top"`,
 		`data-markata-nav-layout`,
@@ -874,5 +874,136 @@ func TestDirectModelPreservesAuthoredLink(t *testing.T) {
 	got := replaceDropperSTLImages(`<a href="/article/"><img src="/assets/part.stl" alt="My part"></a>`)
 	if !strings.Contains(got, `href="/article/">My part</a>`) || !strings.Contains(got, `data-model-url="/assets/part.stl"`) {
 		t.Fatalf("authored destination or model missing: %s", got)
+	}
+}
+
+func TestMDVideoPlugin_ModelNavigationResolution(t *testing.T) {
+	const dropperImage = `<p><img src="https://dropper.waylonwalker.com/file/part.stl" alt="Part"></p>`
+	tests := []struct {
+		name        string
+		config      map[string]interface{}
+		frontmatter interface{}
+		want        string
+	}{
+		{name: "default is auto", want: "auto"},
+		{name: "config default", config: map[string]interface{}{"model_navigation": "slicer"}, want: "slicer"},
+		{name: "config is case insensitive", config: map[string]interface{}{"model_navigation": " Onshape "}, want: "onshape"},
+		{name: "frontmatter overrides config", config: map[string]interface{}{"model_navigation": "slicer"}, frontmatter: "blender", want: "blender"},
+		{name: "frontmatter auto overrides config", config: map[string]interface{}{"model_navigation": "solidworks"}, frontmatter: "auto", want: "auto"},
+		{name: "unknown frontmatter falls back to config", config: map[string]interface{}{"model_navigation": "trackpad"}, frontmatter: "maya", want: "trackpad"},
+		{name: "non-string frontmatter is ignored", frontmatter: 3, want: "auto"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := lifecycle.NewManager()
+			if tt.config != nil {
+				m.Config().Extra["md_video"] = tt.config
+			}
+			p := NewMDVideoPlugin()
+			if err := p.Configure(m); err != nil {
+				t.Fatal(err)
+			}
+			post := &models.Post{ArticleHTML: dropperImage, Extra: map[string]interface{}{}}
+			if tt.frontmatter != nil {
+				post.Extra["model_navigation"] = tt.frontmatter
+			}
+			if err := p.processPost(post); err != nil {
+				t.Fatal(err)
+			}
+			if want := `data-model-navigation="` + tt.want + `"`; !strings.Contains(post.ArticleHTML, want) {
+				t.Fatalf("missing %s in %s", want, post.ArticleHTML)
+			}
+		})
+	}
+}
+
+func TestMDVideoPlugin_ModelNavigationRejectsUnknownConfig(t *testing.T) {
+	m := lifecycle.NewManager()
+	m.Config().Extra["md_video"] = map[string]interface{}{"model_navigation": "maya"}
+	err := NewMDVideoPlugin().Configure(m)
+	if err == nil || !strings.Contains(err.Error(), "model_navigation") || !strings.Contains(err.Error(), "slicer") {
+		t.Fatalf("expected a model_navigation error listing layouts, got %v", err)
+	}
+}
+
+func TestMDVideoPlugin_ModelNavigationRejectsNonString(t *testing.T) {
+	for _, raw := range []interface{}{3, true, []interface{}{"slicer"}} {
+		m := lifecycle.NewManager()
+		m.Config().Extra["md_video"] = map[string]interface{}{"model_navigation": raw}
+		err := NewMDVideoPlugin().Configure(m)
+		if err == nil || !strings.Contains(err.Error(), "must be a string") {
+			t.Errorf("model_navigation %#v: expected a type error, got %v", raw, err)
+		}
+	}
+}
+
+func TestRenderStandalone_RejectsInvalidModelNavigation(t *testing.T) {
+	for _, raw := range []interface{}{"maya", 7} {
+		config := models.NewConfig()
+		config.Extra = map[string]interface{}{"md_video": map[string]interface{}{"model_navigation": raw}}
+		_, err := RenderStandalone("![Part](https://dropper.waylonwalker.com/file/part.stl)", StandaloneOptions{Config: config, MermaidMode: "client"})
+		if err == nil || !strings.Contains(err.Error(), "md_video.model_navigation") {
+			t.Errorf("model_navigation %#v: standalone render should report the config error, got %v", raw, err)
+		}
+	}
+}
+
+func TestMDVideoPlugin_DefaultModelNavigationIsAuto(t *testing.T) {
+	if got := NewMDVideoPlugin().Config().ModelNavigation; got != models.ModelNavigationAuto {
+		t.Fatalf("ModelNavigation = %q, want auto", got)
+	}
+}
+
+func TestModelWidget_ListsEveryNavigationLayout(t *testing.T) {
+	got := replaceDropperSTLImages(`<img src="https://dropper.waylonwalker.com/file/part.stl" alt="Part">`)
+	for _, layout := range models.ModelNavigationLayouts {
+		if !strings.Contains(got, `<option value="`+layout+`">`) {
+			t.Errorf("layout %q missing from selector: %s", layout, got)
+		}
+	}
+	for _, want := range []string{
+		`<span class="md-3d-model-badge" aria-hidden="true">`,
+		`3D &middot; STL`,
+		`data-markata-model-size`,
+		`<span class="md-3d-model-trigger-label">Load interactive 3D view</span>`,
+		`<a class="md-3d-model-download" href="https://dropper.waylonwalker.com/file/part.stl" download>Download STL</a>`,
+		`Shift+arrows pan`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %s", want, got)
+		}
+	}
+}
+
+func TestModelWidget_NoScriptLinkForEverySource(t *testing.T) {
+	for _, tc := range []struct {
+		name, html, href string
+	}{
+		{"dropper", `<img src="https://dropper.waylonwalker.com/file/part.stl?token=t" alt="Part">`, "https://dropper.waylonwalker.com/file/part.stl?token=t"},
+		{"direct", `<img src="/assets/models/part.stl" alt="Part">`, "/assets/models/part.stl"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := replaceDropperSTLImages(tc.html)
+			want := `<noscript><a href="` + tc.href + `">Open original 3D model</a></noscript>`
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %s in %s", want, got)
+			}
+		})
+	}
+	linked := replaceDropperSTLImages(`<a href="/article/"><img src="https://dropper.waylonwalker.com/file/part.stl" alt="Part"></a>`)
+	if strings.Contains(linked, "<noscript>") {
+		t.Fatalf("linked image keeps its authored link as the only no-JS link: %s", linked)
+	}
+}
+
+func TestRenderStandalone_ModelNavigationFromConfig(t *testing.T) {
+	config := models.NewConfig()
+	config.Extra = map[string]interface{}{"md_video": map[string]interface{}{"model_navigation": "trackpad"}}
+	r, err := RenderStandalone("![Part](https://dropper.waylonwalker.com/file/part.stl)", StandaloneOptions{Config: config, MermaidMode: "client"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(r.HTML, `data-model-navigation="trackpad"`) {
+		t.Fatalf("standalone render ignored md_video.model_navigation: %s", r.HTML)
 	}
 }
