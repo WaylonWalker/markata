@@ -10,7 +10,21 @@ tags:
 ---
 
 
-markata-go automatically generates comprehensive structured data for your posts to improve search engine visibility and social media sharing.
+Automatically generate **JSON-LD Schema.org**, **OpenGraph**, and **Twitter Card** metadata for every post to improve search engine visibility and rich social sharing previews.
+
+!!! abstract "What you'll do & what you get"
+    Use this complete reference to configure `[markata-go.seo]` and `[markata-go.seo.structured_data]`, inspect generated JSON-LD and meta tags, understand image and author priority rules, disable structured data per post or globally, and validate output.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Setup & Output | Features, quick start, `[markata-go.seo]` config, generated JSON-LD/OG/Twitter output | [Features](#features) · [Quick Start](#quick-start) · [Configuration](#configuration) · [Generated Output](#generated-output) |
+| Priority & Testing | Image/author priority, disabling, validation tools, best practices, template access | [Image Priority](#image-priority) · [Author Priority](#author-priority) · [Testing Your Structured Data](#testing-your-structured-data) · [Template Access](#template-access) |
+
+:::
 
 ## Features
 

@@ -9,6 +9,21 @@ tags:
 ---
 
 
+Pick offline **system typography** or a vendored Markata **font pack** with zero external CDN requests—configured with a single `fontpack` setting.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to switch font packs (`fontpack` / `theme.fontpack`), list available packs and aliases, and compare packs side by side on a live site.
+
+## Jump to a Section
+
+::: md-table
+
+| Section | What it covers | Jump to |
+|---|---|---|
+| Setup & Packs | Choosing `fontpack` / `theme.fontpack`, offline defaults, vendored packs | [Compare packs on one site](#compare-packs-on-one-site) |
+
+:::
+
 Markata defaults to the offline `system` pack. It makes no external font
 requests and emits no font binaries. To choose another pack, add this to the
 site configuration:

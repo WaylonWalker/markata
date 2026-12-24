@@ -11,6 +11,22 @@ tags:
 ---
 
 
+Complete command-line reference for **markata-go**—covering all 40 subcommands, global and per-command flags, environment variables, exit codes, and common workflows.
+
+!!! abstract "What you'll do & what you get"
+    Use this reference to look up any `markata-go` command or flag, check short aliases (`b`, `s`, `serv`, `a`, `ls`), configure `MARKATA_GO_*` environment overrides, and copy common build, serve, lint, and CI workflows.
+
+## Jump to a Section
+
+::: md-table
+
+| Area | Topics covered | Jump to |
+|---|---|---|
+| Core CLI | Overview, `--skill`, `up`, `setup`, `triage`, global flags | [Overview](#overview) · [Agent-first setup: `--skill`](#agent-first-setup-skill) · [Local editor and preview: `up`](#local-editor-and-preview-up) · [Optional workspace bootstrap: `setup`](#optional-workspace-bootstrap-setup) · [Agent-assisted troubleshooting: `triage`](#agent-assisted-troubleshooting-triage) · [Global Flags](#global-flags) |
+| Commands & Automation | All subcommands, environment variables, exit codes, common workflows, editorial & standalone render | [Commands](#commands) · [Environment Variables](#environment-variables) · [Exit Codes](#exit-codes) · [Common Workflows](#common-workflows) · [Editorial authoring](#editorial-authoring) · [Render Markdown without a site](#render-markdown-without-a-site) · [Go Markdown workbench demo](#go-markdown-workbench-demo) |
+
+:::
+
 markata-go provides a command-line interface for building, serving, and managing your static site.
 
 ## Overview
@@ -163,6 +179,11 @@ These flags are available for all commands:
 | `--no-color` | | Disable ANSI color on all streams | `false` |
 | `--log-format` | | Log formatting: `auto`, `plain`, or `rich` | `auto` |
 | `--no-input` | | Disable prompts and interactive UI | `false` |
+| `--cpuprofile` | | Write CPU profile to file | `""` |
+| `--memprofile` | | Write memory profile to file | `""` |
+| `--skill` | | Print the bundled, agent-first setup guide to stdout | `false` |
+| `--version` | | Print version for `markata-go` | `false` |
+| `--help` | `-h` | Show help for `markata-go` or a subcommand | `false` |
 
 ### Config File Discovery
 
@@ -230,6 +251,27 @@ Issues: https://github.com/WaylonWalker/markata-go/issues
 ---
 
 ## Commands
+
+### Additional Commands Quick Reference
+
+Run `markata-go <command> --help` for full usage and flags on any subcommand.
+
+::: md-table
+
+| Command | Alias | Description | Key subcommands / flags |
+|---|---|---|---|
+| `admin` | `a` | Start the local Builder Admin control center (`/_markata/`) | `--fast`, `--port`, `--host` |
+| `benchmark` | | Run performance benchmarks on generated test sites (`small`, `medium`, ...) | `markata-go benchmark --help` |
+| `blogroll` | | Manage external RSS/Atom blogroll subscriptions | `add`, `check`, `disable`, `update` |
+| `completion` | | Generate shell autocompletion scripts | `bash`, `fish`, `powershell`, `zsh` |
+| `fonts` | | Inspect and maintain Markata font packs | `add`, `doctor`, `licenses`, `list` |
+| `import` | | Import content from external sources (PESOS pattern) | `rss`, `jsonfeed` |
+| `steam` | | Import Steam games and achievements as Markdown posts | `achievements` |
+| `theme` | | Test and validate themes and palettes | `render-all`, `gallery`, `check-all` |
+| `update` | | Check for and install the latest `markata-go` release | `--check`, `--force` |
+| `webmentions` | | Manage incoming and outgoing webmentions | `fetch` |
+
+:::
 
 ### version
 
@@ -566,6 +608,8 @@ markata-go build [flags]
 | `--benchmark-json` | | Write benchmark details as JSON; use `-` for stdout | `""` |
 | `--benchmark-summary-json` | | Write compact benchmark JSON without content entries; use `-` for stdout | `""` |
 | `--benchmark-detailed` | | Print per-stage benchmark resource summaries | `false` |
+| `--page-weight` | | Write per-page HTML weight telemetry and emit budget warnings | `true` |
+| `--page-weight-html-kb` | | Warn when a post exceeds this many KiB of generated HTML | `160` |
 | `--verbose` | `-v` | Enable verbose logging | `false` |
 | `--output` | `-o` | Override output directory | from config |
 
@@ -919,6 +963,7 @@ Pass a Markdown file to serve only that page at `/`, using the same single-file 
 | `--port` | `-p` | Port to listen on | `8000` |
 | `--host` | | Host address to bind to | `localhost` |
 | `--bind` | | Address to listen on (alias for `--host`) | `localhost` |
+| `--dag` | | Use the experimental serial DAG executor for initial builds and rebuilds | `false` |
 | `--admin` | | Explicitly enable the local Control Center on loopback | Loopback default |
 | `--no-admin` | | Disable the local Control Center | `false` |
 | `--no-tui` | | Use line-oriented output | `false` |
@@ -1340,11 +1385,11 @@ curl "http://localhost:3001/api/search?q=docker&tags=devops&from=2024-01-01"
 #### Configuration
 
 ```toml
-[search]
+[markata-go.search]
 backend = "bleve"           # "pagefind" (default) or "bleve"
 endpoint = "/api/search"    # API endpoint path
 
-[search.bleve]
+[markata-go.search.bleve]
 endpoint = "https://search.example.com/api/search"  # Optional remote endpoint for navbar client
 fuzzy = false               # Default fuzzy matching
 limit = 20                  # Default result limit
@@ -1596,20 +1641,20 @@ Built-in content types with aliases are shown in `markata-go new --list` as `typ
 **Configuration Example:**
 
 ```toml
-[content_templates]
+[markata-go.content_templates]
 directory = "content-templates"
 
-[content_templates.placement]
+[markata-go.content_templates.placement]
 post = "blog"       # Override: posts go to blog/
 page = "pages"
 docs = "documentation"
 
-[[content_templates.templates]]
+[[markata-go.content_templates.templates]]
 name = "tutorial"
 directory = "tutorials"
 body = "## Prerequisites\n\n## Steps\n\n## Summary"
 
-[content_templates.templates.frontmatter]
+[markata-go.content_templates.templates.frontmatter]
 templateKey = "tutorial"
 series = ""
 ```
@@ -1741,6 +1786,7 @@ markata-go lint [files...] [flags]
 
 | Flag | Description | Default |
 |------|-------------|---------|
+| `--dry-run` | Show which files would be checked without linting | `false` |
 | `--fix` | Automatically fix detected issues | `false` |
 
 #### Detected Issues
@@ -2371,6 +2417,7 @@ markata-go migrate templates [path]
 | `--dry-run` | `-n` | Show changes without writing | `false` |
 | `--format` | `-f` | Output format (toml, yaml) | `toml` |
 | `--json` | | Output results as JSON | `false` |
+| `--report` | | Write migration report to file | `""` |
 
 #### Subcommands
 

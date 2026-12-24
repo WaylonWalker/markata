@@ -9,6 +9,11 @@ tags:
   - editors
 ---
 
+Define reusable **Markdown content starters** once in `content-templates/` and share them across `markata-go new`, the interactive TUI, and the web workbench.
+
+!!! abstract "What you'll do & what you get"
+    Use this guide to author a Markdown starter file with `starter:` frontmatter, configure `[markata-go.content_templates]` placement and filename modes, and invoke starters from CLI, TUI, or workbench.
+
 Use a Markdown starter to define how a new page begins. The same starter is
 available to `markata-go new`, its interactive TUI, and the web workbench.
 
@@ -99,18 +104,18 @@ filename defaults for the selected type; those values are shared with
 To configure folder and filename defaults directly in TOML:
 
 ```toml
-[content_templates.placement]
+[markata-go.content_templates.placement]
 ping = "pages/ping"
 note = "pages/note"
 
-[content_templates.filename_mode]
+[markata-go.content_templates.filename_mode]
 ping = "numbered"
 gratitude = "numbered"
 note = "title"
 ```
 
 ```toml
-[content_templates]
+[markata-go.content_templates]
 image_upload = "auto"
 ```
 
