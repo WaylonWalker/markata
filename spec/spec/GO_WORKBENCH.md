@@ -142,12 +142,7 @@ resolved if that document is opened again. If the author removes the placeholder
 the editor MUST preserve the current source and report the uploaded Markdown so
 it can be recovered.
 
-In Vim normal or visual mode, `p` and `P` MUST check the browser clipboard for
-an image before invoking Vim's register paste. A clipboard image MUST use the
-same upload placeholder and Dropper flow as a native paste event. When no image
-is available, the editor MUST replay the original Vim paste command. Clipboard
-read failures MUST be reported accessibly and MUST preserve Vim's register paste
-behavior. `Ctrl+V` MUST retain Vim's blockwise visual-selection behavior.
+By default Vim yank, delete and change MUST synchronize the unnamed register to the system clipboard; plain `p` and `P` MUST accept clipboard text and images, falling back to the local register if clipboard access is denied. Named private registers MUST remain available. A persisted Writing setting MUST allow opting out of system clipboard synchronization. Native browser image paste MUST remain available in either mode. `Ctrl+V` MUST retain Vim blockwise visual selection. The source toolbar and command palette MUST offer an Insert Image via Dropper action opening the native file picker, uploading through the existing guarded endpoint and inserting Markdown at the saved selection.
 
 `POST /workspace/dropper-upload` MUST accept one multipart `image` file only
 for same-origin loopback workspace requests. It MUST enforce the existing
@@ -270,6 +265,39 @@ and writes against the reviewed disk version; using the disk copy replaces the
 editor buffer. Either choice updates the expected version before autosave
 resumes.
 
+A save that fails for a transient reason MUST be retried without another
+keystroke. Transient failures are a network error (offline, server
+restarting) and HTTP 408, 429 and 5xx. The browser retries only the newest
+edit, with capped exponential backoff (2, 4, 8, 16, 32 seconds, then 60
+seconds), at most eight times per edit. A new edit starts a new retry
+budget. The browser retries all pending saves at once when it receives an
+`online` event; that retry continues the current budget. While a retry is pending, the save status MUST say that the
+text is not saved to the site yet, give the reason and delay, and say that
+the draft is kept on this device. Other 4xx responses are not retried.
+Discard, **Use disk copy**, and restore actions MUST cancel a pending retry,
+so a retry never writes a source that those actions replaced. A 409 is a
+conflict, never a retry.
+
+Only the editor's JSON reply confirms a save: a 2xx response MUST NOT be
+redirected and MUST carry a `version` of 64 lowercase hex digits. Anything
+else, such as a proxy sign-in page returned with status 200, is a transient
+failure: the browser keeps the device draft and the expected version, and
+says that the writer may need to sign in again.
+
+A save whose reply was lost (network error, 408, 429 or 5xx) may still have
+written the file. The browser remembers those sources. If a later save of the
+same file gets 409 while such sources exist, the browser MUST read the file
+before reporting a conflict. When the disk holds the source being saved, the
+save succeeded: adopt the disk version. When the disk holds one of the
+remembered sources, adopt its version and send the newer source once more.
+Otherwise it is a real conflict. Discard and conflict choices forget the
+remembered sources.
+
+When the browser opens a site file whose recovery draft differs from disk
+but was based on the current disk version, it MUST resume saving that draft
+at once. A draft based on an older disk version remains a conflict, as
+above.
+
 The demo binds to 127.0.0.1 by default. It rejects cross-origin render requests
 and non-JSON content types. It has HTTP timeouts and graceful shutdown.
 The handler is reusable by a future builder; it does not depend on CLI globals.
@@ -290,6 +318,93 @@ When the local cursor follows trailing spaces that Markdown collapses, the
 preview SHOULD show subtle whitespace markers across the collapsed spaces and
 place the caret after the spaces before the source cursor. This cue MUST NOT
 change rendered Markdown or apply to non-trailing spaces.
+
+
+## Installable PWA and Android share target
+
+`GET /manifest.webmanifest` MUST return an installable manifest with `id`,
+`start_url` and `scope` of `/`, `display: standalone`, 192 and 512 pixel PNG
+icons (the 512 icon also as `maskable`) and an SVG icon. The page MUST link the
+manifest with `crossorigin="use-credentials"` so a hosted editor behind an
+authenticating proxy can fetch it.
+
+The manifest `share_target` MUST use `action: /share-target`, `method: POST`
+and `enctype: multipart/form-data`. Its `params` MUST map `title`, `text` and
+`url` to `share_title`, `share_text` and `share_url`. The `files` list MUST be
+nested in `params`; a top-level `files` key is invalid, and Android Chrome then
+does not offer the app for files. `params.files` MUST contain, in order:
+
+1. `images`, accepting `image/png`, `image/jpeg`, `image/gif` and `image/webp`
+   and their file extensions;
+2. `documents`, accepting `text/markdown`, `text/x-markdown`, `text/plain`,
+   `.md`, `.markdown` and `.txt`.
+
+The service worker (`/sw.js`, scope `/`) MUST handle `POST /share-target`
+without contacting the server. It MUST accept at most 8 files: images of at
+most 15 MiB each and 48 MiB total, and at most one document of at most
+200,000 bytes, decoded as UTF-8 text. It MUST reject any other file type.
+A valid share MUST be stored in this origin's IndexedDB
+(`markata-share-captures-v1`) with a random ID and creation time. A navigation
+MUST receive a 303 redirect to `/?share_id=<id>`; a script request MUST
+receive `201 {"share_id": ...}`. A rejected navigation MUST redirect to
+`/?share_error=<message>`. The service worker MUST NOT intercept other
+requests, with one exception: when a navigation to `/` carries `share_id` and
+the network is unavailable, it MUST return a small offline page that says the
+share is kept on this device until the editor is reachable.
+
+Staged shares MUST expire after 24 hours. Opening `/` without share, flow or
+error parameters MUST reopen the newest unexpired staged share that the author
+has not closed. A share made offline, before sign-in, or while the editor was
+closed is then not lost when the redirect loses its query string. Closing the
+dialog without Save or Discard MUST mark the share as dismissed: a plain start
+MUST NOT reopen it, but its `?share_id=` URL MUST still open it until it
+expires.
+
+When no service worker controls the request, the server MUST handle
+`POST /share-target`. It MUST read the multipart body as a stream of at most
+50 MiB and keep only `share_title` (2,048 bytes), `share_text` (8,192 bytes)
+and `share_url` (4,096 bytes), truncated on a UTF-8 character boundary. It MUST
+discard file content without storing it. Shared values MUST NOT be put in a
+response header or redirect URL: percent-encoding can exceed proxy header
+limits (often 8 KiB), and URLs are written to access logs.
+
+The server MUST respond `200` with a small `no-store`, `no-referrer` HTML page.
+The page carries the values as a JSON data block
+(`<script type="application/json" id="markata-share">`, with `<`, `>` and `&`
+escaped) and loads the same-origin script `/share-target-handoff.js`. Its CSP
+MUST be `default-src 'none'; script-src 'self'; base-uri 'none';
+form-action 'none'; frame-ancestors 'none'`, so the page has no inline script.
+The script MUST store the values as a staged share in the service worker's
+IndexedDB store and replace the location with `/?share_id=<id>`. If the browser
+cannot store the share, it MUST go to `/?share_error=` with a fixed message
+that contains no shared text. When file parts were present or the body could
+not be read, the staged share MUST carry a `notice` that asks the author to open
+the editor once and share again; the editor shows it when it opens the share.
+Other methods MUST receive 405 with `Allow: POST`. In hosted mode, the existing
+hosted authentication MUST apply before this handler.
+
+`/share-target` MUST NOT change the workspace. Both handlers only stage data or
+forward it to the Quick Note dialog. Only an explicit Save writes a file, through
+the existing same-origin workspace routes. A cross-site form that posts to
+`/share-target` can prefill the dialog, but it cannot create, change or publish
+content. The dialog MUST NOT preselect publishing. When the dialog shows a share
+error and also has shared text or a URL, it MUST show the error and still open
+the dialog with that text.
+
+The Quick Note dialog MUST map shared content as follows:
+
+- One or more images: a draft photo post with `template: photo`, tag `photo`
+  and `draft: true`, saved through `POST /workspace/new-post`. The first image
+  becomes the cover, and all images are added to the body.
+- A URL, from `share_url` or from a `share_text` that is only an `http(s)` URL:
+  a draft link post with `template: link`, `link: <url>` and tag `link`. The
+  editor MAY fetch the page title and description.
+- Text without a URL: a draft quick note.
+- A Markdown or text document: its body without YAML frontmatter becomes the
+  note text. When no title was shared, the title is the document's frontmatter
+  `title`, else its first `#` heading, else its file name without extension.
+
+Saving or discarding a staged share MUST delete it from IndexedDB.
 
 
 ## Integration benchmark

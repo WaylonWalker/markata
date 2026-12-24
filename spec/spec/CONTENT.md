@@ -359,6 +359,28 @@ Output:
 | `{#id .class}` | Combined | `{#main .featured}` → `id="main" class="featured"` |
 | `{key=value}` | Custom attribute | `{data-size=large}` → `data-size="large"` |
 
+#### URL Attributes Without Raw HTML
+
+When raw HTML is off (the default for standalone rendering, `markata-go
+render`, and Python `markata.render()`), an attribute block MUST NOT set
+`href`, `src`, `srcset`, `ping` or `formaction` on any element. These names
+are dropped (case-insensitive); other attributes in the same block still apply.
+
+A link or image already has its URL from Markdown. A second `href` gives
+`<a href="https://ok" href="javascript:...">`: browsers use the first value,
+but some HTML parsers use the last. `srcset`, `ping` and `formaction` load
+from or send to any host.
+
+```markdown
+[docs](https://example.com/){href=javascript:alert .x}
+```
+
+```html
+<a href="https://example.com/" class="x">docs</a>
+```
+
+Site builds allow raw HTML, so these attributes are kept there.
+
 ### Tables
 
 ```markdown
@@ -760,6 +782,30 @@ Asides are best used sparingly for:
 - Tangential commentary
 - References and citations
 - "Did you know?" facts
+
+### Security: Title Escaping
+
+An admonition title is text. When raw HTML is off (the default for standalone
+rendering, `markata-go render`, and Python `markata.render()`), the renderer
+MUST escape the title with HTML escaping (`&`, `<`, `>`, `"` and `'`) for
+every form: `!!!`, `???`, `???+`, `aside`, and custom types.
+
+```markdown
+!!! note "<img src=x onerror=alert(1)>"
+    Body.
+```
+
+```html
+<div class="admonition note">
+<p class="admonition-title">&lt;img src=x onerror=alert(1)&gt;</p>
+```
+
+Site builds allow raw HTML, so titles keep inline markup there (for example,
+markup that the mentions plugin adds). The admonition type is limited to
+`[\w-]+` by the parser, so it cannot add attributes to the class value.
+
+Before v0.17.1, titles were written raw even when raw HTML was off, so a
+title could run script (XSS).
 
 ---
 
