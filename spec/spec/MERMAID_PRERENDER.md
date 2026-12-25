@@ -133,7 +133,20 @@ mmdc --version
 
 ### Native Go Mode (Default)
 
-Native Mermaid generation runs inside the Go process without a browser, Node, or mmdc. Unsupported syntax produces an explicit error; select `client` or `chromium` explicitly to use Mermaid.js.
+Native Mermaid generation runs inside the Go process without a browser, Node, or mmdc. It MUST NOT fall back to Chromium, mmdc, or any other build-time browser.
+
+Only a gap in the native renderer falls back. When go-mermaid reports `ErrUnsupported` (a diagram type it does not implement) or `ErrLayout` (a layout it cannot compute) for one diagram, that diagram falls back on its own; other diagrams in the post stay server-rendered SVG:
+
+- If the bundled Mermaid.js (10.9.5, shared by `client` and `chromium` modes) supports the diagram type, the block becomes `<pre class="mermaid" data-markata-mermaid-fallback="client">` with the HTML-escaped source, and the post gets the client Mermaid script. Mermaid then renders it in the reader's browser, not at build time.
+- If Mermaid.js 10.9.5 cannot draw the type either (`architecture`, `kanban`, `packet`, `radar`, `treemap`, `zenuml`), the block stays a highlighted `language-mermaid` code block.
+
+Every other native error is a problem with the diagram, not a gap, and MUST fail the build with a `MermaidRenderError` that names the post, as in `cli` and `chromium` modes. This covers syntax go-mermaid cannot parse (`ErrParse`), render errors (`ErrRender`), and SVG the native sanitizer or validator rejects. Such a diagram MUST NOT be published through the client fallback. An author whose diagram uses syntax that only Mermaid.js parses can select `mode = "client"` or `mode = "chromium"`.
+
+In `go` mode every server-rendered SVG block is `<figure class="mermaid" data-markata-mermaid-static>`, whether or not the post used a fallback. (Before figures, it was a `<pre class="mermaid">` block with the same attribute; such cached blocks are still marked.) The client Mermaid script skips blocks with that attribute. Marking every block matters because feed and index pages inline the HTML of several posts, and the fallback script of one post scans the whole page.
+
+Each fallback logs a build warning that names the post path, the diagram type, and the error. A client fallback warning also names `[markata-go.mermaid] mode = "chromium"` (with the `markata-browser-builder` image) as the opt-in build-time renderer. A code-block warning says that no bundled renderer supports the type instead, because Chromium mode would fail too.
+
+`TestNativeMermaid_DiagramTypeCoverage` records which diagram types go-mermaid draws natively, so a dependency upgrade that adds or drops a type changes a test.
 
 As in Mermaid.js, a double-quoted flowchart label may contain shape delimiters
 (`[`, `]`, `(`, `)`, `{`, `}`), for example `A["[[markata-go.feeds]]"]` or
@@ -143,7 +156,8 @@ before parsing and restores them in the SVG. Sources that already contain
 those placeholder runes are passed through unchanged.
 
 Pre-rendered diagrams (native, CLI, and Chromium modes) are images, so they
-are wrapped in `<figure class="mermaid">`, never `<pre>`. Client mode keeps
+are wrapped in `<figure class="mermaid">`, never `<pre>`; native figures also
+carry `data-markata-mermaid-static`. Client mode keeps
 `<pre class="mermaid">` because Mermaid.js reads the source text from it.
 
 #### Accessible native SVGs
@@ -236,7 +250,8 @@ The rendered SVG cache key starts with `mermaid-svg-v2`. Changing SVG
 post-processing MUST change this revision, so SVG cached by an earlier
 version is rendered again. The build cache format version (`CacheVersion`
 4) also changed in v0.17.1, so full pages cached with unsanitized SVG are
-rebuilt once.
+rebuilt once. `CacheVersion` 5 rebuilds pages once more so every
+server-rendered block carries `data-markata-mermaid-static`.
 
 Before v0.17.1 (v0.16.0 through v0.17.0), an author could break out of the
 SVG through a `style` or `classDef` value, for example
@@ -396,6 +411,8 @@ To use client-side rendering instead, change your config:
 1. **Fix the dependency** - Install the required tool
 2. **Specify the path** - If tool is installed at non-standard location
 3. **Switch modes** - Change to `mode = "client"` for no-dependency fallback
+
+The default `go` mode has no external dependency. It never fails a build because a diagram is unsupported; see [Native Go Mode](#native-go-mode-default) for the per-diagram fallback.
 
 ## Feature Behavior
 

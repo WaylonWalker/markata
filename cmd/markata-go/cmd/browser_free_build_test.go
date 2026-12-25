@@ -76,7 +76,7 @@ func TestDefaultBuildNeverLaunchesBrowser(t *testing.T) {
 
 	output := manager.Config().OutputDir
 	diagrams := readTestFile(t, filepath.Join(output, "diagrams", "index.html"))
-	const staticBlock = `<pre class="mermaid" data-markata-mermaid-static>`
+	const staticBlock = `<figure class="mermaid" data-markata-mermaid-static>`
 	if got := strings.Count(diagrams, staticBlock); got != 3 {
 		t.Errorf("want 3 server-rendered Mermaid SVGs marked static, got %d", got)
 	}

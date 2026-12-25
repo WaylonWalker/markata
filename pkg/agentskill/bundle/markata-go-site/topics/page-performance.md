@@ -55,10 +55,11 @@ Check the `<head>` of a built page before adding new blocking assets:
   variables are inline and no font stylesheet is linked.
 - `[[markata-go.head.script]]` entries block parsing unless they set
   `defer = true` (or `async = true`). Prefer `defer` for enhancement scripts.
-- `link_avatars` defaults to `mode = "js"` with a deferred script, so it does
-  not block parsing, but each reader's browser contacts the favicon service.
-  For privacy, sites whose builds have network access can set
-  `mode = "local"` to fetch icons at build time instead.
+- `link_avatars` defaults to `mode = "local"`: the build downloads icons and
+  pages load them from the site, so readers' browsers never contact the
+  favicon service and no avatar script runs. `mode = "js"` uses a deferred
+  script that does not block parsing, but each reader's browser contacts the
+  favicon service; use it only when builds have no network access.
 
 ## Native navigation experiment
 

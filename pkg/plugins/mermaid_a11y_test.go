@@ -29,7 +29,7 @@ func TestNativeMermaidSVGIsANamedFigureWithUniqueIDs(t *testing.T) {
 	if strings.Contains(got, "<pre") {
 		t.Fatalf("rendered SVG must not be wrapped in <pre>: %s", got)
 	}
-	if n := strings.Count(got, `<figure class="mermaid">`); n != 3 {
+	if n := strings.Count(got, `<figure class="mermaid" `+mermaidStaticAttr+`>`); n != 3 {
 		t.Fatalf("want 3 mermaid figures, got %d", n)
 	}
 	ids := map[string]int{}
