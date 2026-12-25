@@ -338,6 +338,9 @@ jobs:
           printf 'MARKATA_GO_TEST_BINARY_REVISION=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           echo "CLI build: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
       - name: Run core tests (race + coverage)
+        # Coverage only off pull requests; -race always runs.
+        env:
+          COVER_FLAGS: ${{ github.event_name != 'pull_request' && '-coverprofile=coverage-core.out -covermode=atomic' || '' }}
         run: |
           start=$SECONDS
           go list ./... > "$RUNNER_TEMP/all-packages.txt"
@@ -364,9 +367,10 @@ jobs:
             packages+=("$package")
           done
           [[ ${#packages[@]} -gt 0 ]] || { echo "No core Go test packages were selected" >&2; exit 1; }
-          python3 scripts/ci/go_test_timing.py --label "Linux core race/coverage" --output "$RUNNER_TEMP/ci-timings/core.json" -- go test -json -v -race -timeout=30m -coverprofile=coverage-core.out -covermode=atomic "${packages[@]}"
+          python3 scripts/ci/go_test_timing.py --label "Linux core race/coverage" --output "$RUNNER_TEMP/ci-timings/core.json" -- go test -json -v -race -timeout=30m $COVER_FLAGS "${packages[@]}"
           echo "Core race + coverage: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
       - uses: codecov/codecov-action@v7
+        if: github.event_name != 'pull_request'
         with:
           files: ./coverage-core.out
           fail_ci_if_error: false
@@ -401,11 +405,11 @@ jobs:
         run: |
           "$MARKATA_GO_TEST_BINARY" version
           "$MARKATA_GO_TEST_BINARY" --help
-      - name: Run CLI and search tests (race + coverage, excluding observational Build Lab)
+      - name: Run CLI and search tests (race, excluding observational Build Lab)
         if: github.event_name == 'pull_request'
         run: |
           start=$SECONDS
-          python3 scripts/ci/go_test_timing.py --label "Linux CLI/search race/coverage (PR)" --output "$RUNNER_TEMP/ci-timings/cli.json" -- go test -json -v -race -timeout=30m -coverprofile=coverage-cli.out -covermode=atomic -skip '^TestBuildLab_LinkedAndFixtureMutationsCharacterizeProduct$' ./cmd/markata-go/cmd ./pkg/search ./pkg/searchapi
+          python3 scripts/ci/go_test_timing.py --label "Linux CLI/search race (PR)" --output "$RUNNER_TEMP/ci-timings/cli.json" -- go test -json -v -race -timeout=30m -skip '^TestBuildLab_LinkedAndFixtureMutationsCharacterizeProduct$' ./cmd/markata-go/cmd ./pkg/search ./pkg/searchapi
           echo "CLI/search race + coverage: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
       - name: Run CLI and search tests (race + coverage)
         if: github.event_name != 'pull_request'
@@ -421,6 +425,7 @@ jobs:
           python3 scripts/ci/go_test_timing.py --label "Linux streaming JSON allocation" --output "$RUNNER_TEMP/ci-timings/allocation.json" -- go test -json -v -count=1 -run '^TestBenchmarkJSONStreamAllocation$' ./cmd/markata-go/cmd
           echo "Streaming JSON allocation regression: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
       - uses: codecov/codecov-action@v7
+        if: github.event_name != 'pull_request'
         with:
           files: ./coverage-cli.out
           fail_ci_if_error: false
@@ -452,11 +457,15 @@ jobs:
           printf 'MARKATA_GO_TEST_BINARY_REVISION=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           echo "CLI build: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
       - name: Run site integration tests (race + coverage)
+        # Coverage only off pull requests; -race always runs.
+        env:
+          COVER_FLAGS: ${{ github.event_name != 'pull_request' && '-coverprofile=coverage-site.out -covermode=atomic' || '' }}
         run: |
           start=$SECONDS
-          python3 scripts/ci/go_test_timing.py --label "Linux site race/coverage" --output "$RUNNER_TEMP/ci-timings/site.json" -- go test -json -v -race -timeout=30m -coverprofile=coverage-site.out -covermode=atomic ./tests
+          python3 scripts/ci/go_test_timing.py --label "Linux site race/coverage" --output "$RUNNER_TEMP/ci-timings/site.json" -- go test -json -v -race -timeout=30m $COVER_FLAGS ./tests
           echo "Site integration race + coverage: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
       - uses: codecov/codecov-action@v7
+        if: github.event_name != 'pull_request'
         with:
           files: ./coverage-site.out
           fail_ci_if_error: false

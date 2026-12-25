@@ -22,6 +22,9 @@ not to site-author build or deployment workflows.
 - All three Linux race/coverage shards, their `test-linux` aggregate check, and
   macOS/Windows test jobs MUST remain. One existing Linux shard MUST smoke-test
   its already-built CLI with `version` and `--help`; no extra build job is needed.
+- The Linux shards MUST run with `-race` on every event. They MUST collect and
+  upload coverage only on pushes, the schedule and manual dispatch, not on
+  pull requests.
 - The required checks `Lint`, `Test (ubuntu-latest, 1.27)` and `PR Gate` MUST
   report on every PR. Their workflows MUST NOT use workflow-level `paths`
   filters. `Test (ubuntu-latest, 1.27)` MUST depend only on the Linux shards,

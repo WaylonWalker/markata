@@ -45,6 +45,8 @@ and through **Actions → CI → Run workflow**. Lint, all three Linux race/cove
 shards, their aggregate `Test (ubuntu-latest, 1.27)` check, and the Windows
 test job remain active. The CLI/search shard smoke-tests its existing binary
 with `version` and `--help`; there is no separate duplicate build.
+Pull requests run the shards with `-race` but without coverage; pushes to
+`main`, the nightly run and manual runs also collect and upload coverage.
 
 The required checks are `Lint`, `Test (ubuntu-latest, 1.27)` and `PR Gate`.
 Their workflows have no workflow-level `paths` filter, so they report on every
