@@ -201,8 +201,12 @@ func TestCMS_RemoteCoverIsALink(t *testing.T) {
 	if err := h.store.Write("posts/released.md", "---\ntitle: Released post\ndate: 2025-06-01\npublished: true\ntags: [go, ideas]\nimage: https://cdn.example.com/cover.png\n---\n\nPublished.\n"); err != nil {
 		t.Fatal(err)
 	}
-	body := cmsEventually(t, h, "/cms?post=posts%2Freleased.md", func(body string) bool { return strings.Contains(body, "cover.png") })
-	if strings.Contains(body, `<img class="cms-cover"`) || !strings.Contains(body, `<a href="https://cdn.example.com/cover.png" rel="noopener noreferrer" target="_blank">View cover image</a>`) {
+	// Wait for the cover itself: the frontmatter list (read from disk) can
+	// show cover.png before the workspace index, which feeds the cover,
+	// catches up on slower file watchers (Windows).
+	link := `<a href="https://cdn.example.com/cover.png" rel="noopener noreferrer" target="_blank">View cover image</a>`
+	body := cmsEventually(t, h, "/cms?post=posts%2Freleased.md", func(body string) bool { return strings.Contains(body, link) })
+	if strings.Contains(body, `<img class="cms-cover"`) {
 		t.Fatal("remote cover must be a link")
 	}
 }
