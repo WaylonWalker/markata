@@ -1,5 +1,6 @@
 import {remember as rememberPick, fileScope} from './search-history.js';
 import {attachFilePicker} from './file-picker.js';
+import {editorRouteURL, parseEditorRoute, routesEnabled} from './editor-route.js';
 import {FileTree} from '@pierre/trees';
 
 let files = SITE_FILES;
@@ -10,6 +11,21 @@ const storageKey = path => legacyStorageKey('buffer:') + (path === scratchPath ?
 let active = 'draft.md', drafts = {}, currentEditor, warning, label;
 let fileTree, feedTree, tagTree, syncing = false;
 let siteAutosave = false;
+// Address routing is on only where the Go workbench serves /edit/<path> and
+// the workspace loaded; otherwise the address is left alone.
+let routing = false;
+// Keep the address on the open file: 'push' adds a history entry, 'replace'
+// rewrites the current one (first open, reload targets), 'none' follows a
+// Back/Forward move that already changed it.
+function routeTo(path, mode) {
+  if (!routing || mode === 'none') return;
+  const draft = path === scratchPath;
+  const url = editorRouteURL(draft ? null : path, {draft, search:location.search, hash:mode === 'replace' ? location.hash : ''});
+  const current = location.pathname + location.search;
+  if (mode === 'push' && url === current) return;
+  try { history[mode === 'push' ? 'pushState' : 'replaceState'](history.state, '', url); }
+  catch { /* A sandboxed or file: page cannot rewrite its address. */ }
+}
 const aliases = {}, feedAliases = {};
 const baselines = {}, versions = {}, restored = {};
 let workspaceCounts = {files:0,feeds:0,tags:0};
@@ -219,7 +235,7 @@ function remember() {
   }
   catch { warning(); }
 }
-async function open(path) {
+async function open(path, route = 'push') {
   if (syncing) return false;
   if (!Object.hasOwn(files,path) && path !== scratchPath) return false;
   const openedAt = performance.now();
@@ -279,6 +295,7 @@ async function open(path) {
   } finally { syncing = false; }
   active = path;
   try { localStorage.setItem('markata-workspace-active-v1:' + workspaceKey, path); } catch { warning(); }
+  routeTo(path, route);
   if (!(path in drafts)) {
     drafts[path] = files[path] || '';
     if (editable(path)) {
@@ -371,6 +388,8 @@ window.MarkataSiteTree = {
       localStorage.removeItem(legacyStorageKey(path));
       localStorage.removeItem('markata-workspace-active-v1:' + workspaceKey);
     } catch { warning(); return false; }
+    // The caller reloads: land on /edit, not on the deleted file's route.
+    if (routing) history.replaceState(history.state, '', editorRouteURL(null, {search:location.search}));
     delete drafts[path];
     delete baselines[path];
     delete versions[path];
@@ -434,7 +453,8 @@ window.MarkataSiteTree = {
   activeFile: () => active,
   isSiteFile: path => Object.hasOwn(files, path),
   workspaceId: () => workspaceKey,
-  activate(path) { localStorage.setItem('markata-workspace-active-v1:' + workspaceKey,path); },
+  // Callers reload next: point the address at path so the reload opens it.
+  activate(path) { localStorage.setItem('markata-workspace-active-v1:' + workspaceKey,path); routeTo(path, 'replace'); },
   async attach(editor, storageWarning, options = {}) {
     currentEditor = editor; warning = storageWarning;
     siteAutosave = options.saveToSite === true;
@@ -444,6 +464,7 @@ window.MarkataSiteTree = {
       if (!response.ok) throw new Error(data.error || data.detail || 'Cannot load workspace');
       metadata = data.files; workspaceKey = data.rootUri || data.root || location.origin;
       files = Object.fromEntries(metadata.map(file => [file.path, null]));
+      routing = routesEnabled();
     } catch (error) {
       const box = document.querySelector('#error'); box.textContent = error.message; box.hidden = false;
       files = {};
@@ -456,11 +477,16 @@ window.MarkataSiteTree = {
     picker = attachFilePicker(editor, open);
     picker.update([{path:scratchPath}, ...metadata]);
     active = scratchPath;
+    // /edit/<path> names the file, /edit?draft=1 the draft and /edit alone
+    // the first-run file. Only / resumes the file remembered for the workspace.
+    const route = routing ? parseEditorRoute(location.pathname, location.search) : {view:'root', path:null, draft:false};
     let selected = firstRunFile(metadata) || scratchPath;
     try {
-      selected = localStorage.getItem('markata-workspace-active-v1:' + workspaceKey) || selected;
+      if (route.view !== 'edit') selected = localStorage.getItem('markata-workspace-active-v1:' + workspaceKey) || selected;
       drafts[scratchPath] = readDraft(scratchPath, editor.getValue());
     } catch { drafts[scratchPath] = editor.getValue(); warning(); }
+    if (route.draft) selected = scratchPath;
+    else if (route.path && Object.hasOwn(files, route.path)) selected = route.path;
     editor.setValue(drafts[scratchPath]);
     label = document.querySelector('#active-file');
     label.textContent = scratchPath;
@@ -527,7 +553,18 @@ window.MarkataSiteTree = {
     });
     document.querySelector('#site-view').dispatchEvent(new Event('change'));
     // Start with a real site post. The previous standalone draft stays in the tree.
-    await open(Object.hasOwn(files, selected) || selected === scratchPath ? selected : (firstRunFile(metadata) || scratchPath));
+    await open(Object.hasOwn(files, selected) || selected === scratchPath ? selected : (firstRunFile(metadata) || scratchPath), 'replace');
+    // Back and Forward reopen the file in the address without new entries.
+    if (routing) window.addEventListener('popstate', async () => {
+      const next = parseEditorRoute(location.pathname, location.search);
+      if (next.view !== 'edit') return;
+      const target = next.draft ? scratchPath : (next.path ?? firstRunFile(metadata) ?? scratchPath);
+      if (target === active) return;
+      const href = location.href;
+      const reopened = (target === scratchPath || Object.hasOwn(files, target)) && await open(target, 'none');
+      // A file that is gone leaves the current one open; say so in the address.
+      if (!reopened && location.href === href) routeTo(active, 'replace');
+    });
     // Yield to the initial preview; metadata is never part of attach's promise.
     setTimeout(async () => {
       try {

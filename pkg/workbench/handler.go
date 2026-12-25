@@ -248,6 +248,7 @@ func buildPresentation(root string, workspace workspaceSource, config lsp.Browse
 	// WASM bytes. Bare Go builds must remain fully functional without them.
 	// Editor CSS precedes theme overrides. Site article layout belongs in the iframe.
 	editorHead := fmt.Sprintf(`<script>window.MARKATA_EXCALIDRAW_RENDERER_VERSION=%q;window.MARKATA_EXCALIDRAW_EXPORT_THEME=%q;window.MARKATA_WASM_VERSION=%q;window.MARKATA_PREVIEW_FINGERPRINT=%q;</script><link rel="stylesheet" href="/editor/codemirror/lib/codemirror.css"><link rel="stylesheet" href="/editor/codemirror/addon/hint/show-hint.css"><link rel="stylesheet" href="/editor/codemirror/addon/dialog/dialog.css"><link rel="stylesheet" href="/editor/lsp.css"><script src="/editor/lsp.js" defer></script>`, excalidrawVersion, excalidrawTheme, wasmVersion, previewFingerprint)
+	editorHead += editorRoutesMeta // this server routes /edit/<path>; see routes.go
 	for _, name := range []string{"lib/codemirror", "mode/xml/xml", "mode/markdown/markdown", "mode/gfm/gfm", "mode/javascript/javascript", "mode/python/python", "mode/css/css", "mode/htmlmixed/htmlmixed", "addon/mode/overlay", "addon/edit/matchbrackets", "addon/hint/show-hint", "addon/search/searchcursor", "addon/dialog/dialog", "keymap/vim", "keymap/emacs", "keymap/sublime"} {
 		// Deferred scripts keep document order, so CodeMirror and its addons
 		// still run before the deferred editor scripts in <body>.
@@ -344,8 +345,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method != http.MethodGet && r.Method != http.MethodHead:
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	// Page routes: "/" returns to the last view; see routes.go.
 	case r.URL.Path == "/":
-		h.serveIndex(w, r)
+		h.serveRoot(w, r)
+	case isEditRoute(r.URL.Path):
+		h.serveEditRoute(w, r)
 	case r.URL.Path == "/manifest.webmanifest":
 		h.handlePWAManifest(w, r)
 	case r.URL.Path == pwaShareHandoffPath:
@@ -1086,18 +1090,23 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// localWorkspaceRequest reports whether a local-mode request comes from a
+// loopback peer addressed to a loopback host, the only callers allowed to
+// read the workspace without hosted authentication.
+func localWorkspaceRequest(r *http.Request) bool {
+	peer, _, peerErr := net.SplitHostPort(r.RemoteAddr)
+	if peerErr != nil || net.ParseIP(peer) == nil || !net.ParseIP(peer).IsLoopback() {
+		return false
+	}
+	host, hostErr := url.Parse("//" + r.Host)
+	return hostErr == nil && host.User == nil && host.Path == "" &&
+		(host.Hostname() == "localhost" || (net.ParseIP(host.Hostname()) != nil && net.ParseIP(host.Hostname()).IsLoopback()))
+}
+
 func (h *Handler) serveWorkspace(w http.ResponseWriter, r *http.Request) {
-	if h.hostedAuth == nil {
-		peer, _, peerErr := net.SplitHostPort(r.RemoteAddr)
-		if peerErr != nil || net.ParseIP(peer) == nil || !net.ParseIP(peer).IsLoopback() {
-			http.Error(w, "local workspace access required", http.StatusForbidden)
-			return
-		}
-		host, hostErr := url.Parse("//" + r.Host)
-		if hostErr != nil || host.User != nil || host.Path != "" || (host.Hostname() != "localhost" && (net.ParseIP(host.Hostname()) == nil || !net.ParseIP(host.Hostname()).IsLoopback())) {
-			http.Error(w, "local workspace access required", http.StatusForbidden)
-			return
-		}
+	if h.hostedAuth == nil && !localWorkspaceRequest(r) {
+		http.Error(w, "local workspace access required", http.StatusForbidden)
+		return
 	}
 	if r.URL.Path == "/workspace/image" {
 		name := r.URL.Query().Get("path")

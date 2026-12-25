@@ -54,6 +54,13 @@ shell with a bottom navigation bar (**Content**, **Write**, **Preview**, and
 
 ## Find files and commands
 
+Each open file has its own address, `/edit/<path>`, so you can bookmark a post
+or share a link to it. Opening a file adds a browser history entry, and
+**Back** and **Forward** move between the files you opened. Reloading keeps the
+same file open. `/edit` opens the most recently modified post, and `/` opens
+the file you had open last. See
+[Open a file by URL](/docs/guides/go-workbench/#open-a-file-by-url).
+
 Ctrl/Cmd+P finds files; Ctrl/Cmd+Shift+P finds commands with the default application
 keymap. Both support fuzzy matching. The file picker searches filename, path and
 post title. Recent choices appear first on an empty query. With a query, history
