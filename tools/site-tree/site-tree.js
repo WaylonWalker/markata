@@ -1,6 +1,6 @@
 import {remember as rememberPick, fileScope} from './search-history.js';
 import {attachFilePicker} from './file-picker.js';
-import {editorRouteURL, parseEditorRoute, routesEnabled} from './editor-route.js';
+import {editorRouteURL, parseEditorRoute, persistentSearch, routesEnabled} from './editor-route.js';
 import {FileTree} from '@pierre/trees';
 
 let files = SITE_FILES;
@@ -14,16 +14,30 @@ let siteAutosave = false;
 // Address routing is on only where the Go workbench serves /edit/<path> and
 // the workspace loaded; otherwise the address is left alone.
 let routing = false;
+// open() result when a newer open started before this one finished.
+const SUPERSEDED = null;
+// The file an entry stands for. The address names it, except for a file the
+// server cannot route (a backslash or drive letter in its name): that entry
+// is /edit and the path lives only in the entry's state.
+function entryFile() {
+  const route = parseEditorRoute(location.pathname, location.search);
+  if (route.view !== 'edit') return null;
+  if (route.draft) return scratchPath;
+  const remembered = history.state?.markataEditorPath;
+  return route.path ?? (typeof remembered === 'string' ? remembered : null);
+}
 // Keep the address on the open file: 'push' adds a history entry, 'replace'
 // rewrites the current one (first open, reload targets), 'none' follows a
-// Back/Forward move that already changed it.
+// Back/Forward move that already changed it. A new entry keeps only the
+// editor-wide query parameters; share hand-offs and shortcuts stay behind.
 function routeTo(path, mode) {
   if (!routing || mode === 'none') return;
+  if (mode === 'push' && entryFile() === path) return;
   const draft = path === scratchPath;
-  const url = editorRouteURL(draft ? null : path, {draft, search:location.search, hash:mode === 'replace' ? location.hash : ''});
-  const current = location.pathname + location.search;
-  if (mode === 'push' && url === current) return;
-  try { history[mode === 'push' ? 'pushState' : 'replaceState'](history.state, '', url); }
+  const search = mode === 'push' ? persistentSearch(location.search) : location.search;
+  const url = editorRouteURL(draft ? null : path, {draft, search, hash:mode === 'replace' ? location.hash : ''});
+  const state = {...(history.state && typeof history.state === 'object' ? history.state : {}), markataEditorPath:path};
+  try { history[mode === 'push' ? 'pushState' : 'replaceState'](state, '', url); }
   catch { /* A sandboxed or file: page cannot rewrite its address. */ }
 }
 const aliases = {}, feedAliases = {};
@@ -246,7 +260,7 @@ async function open(path, route = 'push') {
       const response = await fetch('/workspace/file?path=' + encodeURIComponent(path));
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || data.detail || 'Cannot open source');
-      if (request !== selection) return false;
+      if (request !== selection) return SUPERSEDED;
       disk = data;
     } catch (error) {
       const box = document.querySelector('#error'); box.textContent = error.message; box.hidden = false; return false;
@@ -389,7 +403,7 @@ window.MarkataSiteTree = {
       localStorage.removeItem('markata-workspace-active-v1:' + workspaceKey);
     } catch { warning(); return false; }
     // The caller reloads: land on /edit, not on the deleted file's route.
-    if (routing) history.replaceState(history.state, '', editorRouteURL(null, {search:location.search}));
+    if (routing) history.replaceState(null, '', editorRouteURL(null, {search:location.search}));
     delete drafts[path];
     delete baselines[path];
     delete versions[path];
@@ -487,6 +501,8 @@ window.MarkataSiteTree = {
     } catch { drafts[scratchPath] = editor.getValue(); warning(); }
     if (route.draft) selected = scratchPath;
     else if (route.path && Object.hasOwn(files, route.path)) selected = route.path;
+    // A reload keeps the entry's state: reopen a file the address cannot name.
+    else if (route.view === 'edit' && !route.path && Object.hasOwn(files, history.state?.markataEditorPath ?? '')) selected = history.state.markataEditorPath;
     editor.setValue(drafts[scratchPath]);
     label = document.querySelector('#active-file');
     label.textContent = scratchPath;
@@ -556,14 +572,14 @@ window.MarkataSiteTree = {
     await open(Object.hasOwn(files, selected) || selected === scratchPath ? selected : (firstRunFile(metadata) || scratchPath), 'replace');
     // Back and Forward reopen the file in the address without new entries.
     if (routing) window.addEventListener('popstate', async () => {
-      const next = parseEditorRoute(location.pathname, location.search);
-      if (next.view !== 'edit') return;
-      const target = next.draft ? scratchPath : (next.path ?? firstRunFile(metadata) ?? scratchPath);
+      if (parseEditorRoute(location.pathname, location.search).view !== 'edit') return;
+      const target = entryFile() ?? firstRunFile(metadata) ?? scratchPath;
       if (target === active) return;
       const href = location.href;
       const reopened = (target === scratchPath || Object.hasOwn(files, target)) && await open(target, 'none');
-      // A file that is gone leaves the current one open; say so in the address.
-      if (!reopened && location.href === href) routeTo(active, 'replace');
+      // A file that is gone leaves the current one open; say so in the
+      // address. A newer open (a click during the fetch) owns the address.
+      if (reopened === false && location.href === href) routeTo(active, 'replace');
     });
     // Yield to the initial preview; metadata is never part of attach's promise.
     setTimeout(async () => {

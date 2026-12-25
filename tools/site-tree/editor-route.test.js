@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {editorRouteURL, parseEditorRoute, routesEnabled} from './editor-route.js';
+import {editorRouteURL, parseEditorRoute, persistentSearch, routablePath, routesEnabled} from './editor-route.js';
 
 test('parses /edit routes', () => {
   assert.deepEqual(parseEditorRoute('/edit'), {view:'edit', path:null, draft:false});
@@ -20,7 +20,9 @@ test('separates other views', () => {
 
 test('rejects unsafe paths', () => {
   for (const pathname of ['/edit/../secret.md', '/edit/a/%2e%2e/b.md', '/edit//etc/passwd', '/edit/a//b.md',
-    '/edit/a/./b.md', '/edit/a%5Cb.md', '/edit/a%00.md', '/edit/%E0%A4%A.md', '/edit/posts/']) {
+    '/edit/a/./b.md', '/edit/a%5Cb.md', '/edit/a%00.md', '/edit/%E0%A4%A.md', '/edit/posts/',
+    // An escaped slash decodes before the check, as on the server.
+    '/edit/a%2F..%2Fb.md', '/edit/a%2F%2Fb.md', '/edit/%2Fetc%2Fpasswd', '/edit/C:/Windows/win.ini', '/edit/c%3Anotes.md']) {
     assert.equal(parseEditorRoute(pathname).path, null, pathname);
   }
 });
@@ -47,4 +49,26 @@ test('routing needs the server marker', () => {
   assert.equal(routesEnabled({querySelector: () => null}), false);
   assert.equal(routesEnabled({querySelector: selector => selector.includes('markata-editor-routes') ? {} : null}), true);
   assert.equal(routesEnabled(undefined), false);
+});
+
+test('routablePath matches the server rules', () => {
+  for (const path of ['posts/hello.md', 'a..b.md', 'notes/v1.2..3.md', 'café.md', 'ab:c.md', 'posts/x:y.md'])
+    assert.equal(routablePath(path), true, path);
+  for (const path of ['', '/abs.md', 'a\\b.md', 'c:notes.md', 'C:/x.md', 'a/../b.md', '../x.md', './x.md', 'a//b.md',
+    'a/', 'tab\tname.md', 'bell\u0007.md', 'del\u007f.md', 'x'.repeat(4097), 'é'.repeat(2049), null, undefined])
+    assert.equal(routablePath(path), false, JSON.stringify(path));
+  // Escaped slashes decode into real segments, exactly as the server reads them.
+  assert.equal(parseEditorRoute('/edit/posts%2Fhello.md').path, 'posts/hello.md');
+});
+
+test('files the server cannot route get /edit, never an unreloadable link', () => {
+  for (const path of ['a\\b.md', 'c:notes.md', 'line\nbreak.md', 'a/../b.md'])
+    assert.equal(editorRouteURL(path, {search:'?wasm-preview=1'}), '/edit?wasm-preview=1', JSON.stringify(path));
+});
+
+test('new entries keep only editor-wide query parameters', () => {
+  assert.equal(persistentSearch('?share_id=abc&flow=daily&share_title=x&wasm-preview=1&example'), '?wasm-preview=1');
+  assert.equal(persistentSearch('?share_id=abc'), '');
+  assert.equal(persistentSearch(''), '');
+  assert.equal(editorRouteURL('a.md', {search:persistentSearch('?share_id=abc&wasm-preview=1')}), '/edit/a.md?wasm-preview=1');
 });
