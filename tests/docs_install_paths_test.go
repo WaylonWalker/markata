@@ -15,6 +15,10 @@ import (
 // `go install` / `go run` (with or without flags such as -v) of the legacy
 // cmd/markata-go entry point, which installs a binary named markata-go rather
 // than markata.
+// legacyModule is split so the module-path migration check does not flag
+// this test's own sample inputs.
+const legacyModule = "github.com/WaylonWalker/" + "markata-go"
+
 var staleModulePaths = regexp.MustCompile(`(?i)github\.com/(example/markata-go|waylonwalker/markata-go/(cmd|pkg)/)|go\s+(install|run)(\s+-\S+)*\s+github\.com/waylonwalker/markata/cmd/markata-go@`)
 
 // wrongOutputEnvVar matches MARKATA_GO_OUTPUT used as a whole variable name.
@@ -134,11 +138,11 @@ func TestPublicDirViolations_Samples(t *testing.T) {
 // TestStaleModulePaths_Samples pins the install-command rule.
 func TestStaleModulePaths_Samples(t *testing.T) {
 	bad := []string{
-		`go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest`,
+		"go install " + legacyModule + "/cmd/markata-go@latest",
 		`go install github.com/WaylonWalker/markata/cmd/markata-go@latest`,
 		`go install -v github.com/WaylonWalker/markata/cmd/markata-go@latest`,
 		`go run github.com/WaylonWalker/markata/cmd/markata-go@latest build`,
-		`import "github.com/WaylonWalker/markata-go/pkg/models"`,
+		`import "` + legacyModule + `/pkg/models"`,
 	}
 	for _, line := range bad {
 		if !staleModulePaths.MatchString(line) {
