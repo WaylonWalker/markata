@@ -17,7 +17,7 @@ import (
 // directory. The destination path is derived from the bytes, not user input.
 // Existing identical assets are reused; mismatches are treated as corruption.
 func Publish(outputDir string, asset Asset) (string, error) {
-	canonical, err := NewSVGAsset(asset.SVG)
+	canonical, err := NewSVGAssetWithPolicy(asset.SVG, asset.Policy)
 	if err != nil {
 		return "", err
 	}
@@ -80,7 +80,7 @@ func FigureHTMLWithBasePath(asset Asset, alt, caption string, aboveFold bool, ba
 			return "", errors.New("SVG figure base path must be a normalized local URL path")
 		}
 	}
-	canonical, err := NewSVGAsset(asset.SVG)
+	canonical, err := NewSVGAssetWithPolicy(asset.SVG, asset.Policy)
 	if err != nil {
 		return "", err
 	}

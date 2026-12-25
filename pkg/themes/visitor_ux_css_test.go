@@ -27,7 +27,8 @@ func readCSS(t *testing.T, name string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(source)
+	// Windows checkouts use CRLF; the assertions below match LF text.
+	return strings.ReplaceAll(string(source), "\r\n", "\n")
 }
 
 // TestLateStylesheets_DoNotSizeFirstPaint guards the first-paint CSS split.

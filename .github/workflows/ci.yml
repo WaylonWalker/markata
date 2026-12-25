@@ -1,5 +1,7 @@
 # CI workflow for markata-go
-# Runs on main/master pushes and pull requests, daily, and on demand
+# Runs on main/master pushes and pull requests, daily, and on demand.
+# Native macOS tests live in ci-macos.yml so that PRs without Darwin-specific
+# changes do not wait for a scarce macOS runner.
 
 name: CI
 
@@ -19,10 +21,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  GO_VERSION: "1.27"
-  LINT_GO_VERSION: "1.27"
-
 jobs:
   changes:
     name: Specialized check inputs
@@ -35,6 +33,7 @@ jobs:
       rendering: ${{ steps.filter.outputs.rendering }}
       helm: ${{ steps.filter.outputs.helm }}
       goreleaser: ${{ steps.filter.outputs.goreleaser }}
+      packed_assets: ${{ steps.filter.outputs.packed_assets == 'true' || steps.buildtags.outputs.packed_assets == 'true' }}
     steps:
       - uses: actions/checkout@v7
       - name: Detect changed inputs
@@ -46,6 +45,8 @@ jobs:
           # against the previous commit, not main against itself.
           base: ${{ github.event_name == 'push' && github.event.before || github.event.repository.default_branch }}
           ref: ${{ github.event_name == 'push' && github.sha || '' }}
+          # go_sources_files feeds the build-tag content check below.
+          list-files: json
           filters: |
             fonts:
               - '.github/workflows/**'
@@ -69,6 +70,45 @@ jobs:
               - '.goreleaser.yml'
               - 'go.mod'
               - 'go.sum'
+            # Packed release assets: every package with a packed asset tree
+            # (see internal/assetpack/cmd/assetpack), the packing tool, the
+            # release config, and Go module metadata.
+            packed_assets:
+              - '.github/workflows/**'
+              - 'internal/assetpack/**'
+              - 'pkg/themes/**'
+              - 'pkg/visualizations/**'
+              - 'pkg/workbench/**'
+              - 'pkg/servecontrol/**'
+              - 'pkg/plugins/**'
+              - 'pkg/agentskill/**'
+              - 'pkg/palettes/**'
+              - '.goreleaser.yml'
+              - 'go.mod'
+              - 'go.sum'
+            go_sources:
+              - '**/*.go'
+      - name: Detect markata_packedassets build-tag changes
+        id: buildtags
+        if: steps.filter.outcome == 'success'
+        shell: bash
+        env:
+          GO_FILES: ${{ steps.filter.outputs.go_sources_files }}
+        run: |
+          set -euo pipefail
+          # A Go file with the release build tag outside the listed packages
+          # still selects the packed-assets check. Deleted files have no
+          # content; their package paths are covered by the filter above.
+          files="$(jq -r '.[]' <<< "${GO_FILES:-[]}")"
+          packed=false
+          while IFS= read -r path; do
+            [[ -n "$path" && -f "$path" ]] || continue
+            if grep -Eq '^//(go:build|[[:space:]]*\+build).*markata_packedassets' "$path"; then
+              packed=true
+              echo "Packed-asset build tag in $path"
+            fi
+          done <<< "$files"
+          echo "packed_assets=$packed" >> "$GITHUB_OUTPUT"
 
   lint:
     name: Lint
@@ -79,7 +119,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.LINT_GO_VERSION }}
+          go-version-file: go.mod
           cache: true
       # The v2 analyzer surfaces substantial legacy lint debt not reported
       # by v1. Preserve all configured linters, enforce new findings on PRs
@@ -94,6 +134,17 @@ jobs:
             base="$(git rev-parse HEAD^)"
           fi
           go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run --new-from-rev="$base" --timeout=5m
+      # The Docker image compiles the browser renderer for GOOS=js. Its
+      # workflow and the WASM workbench are path-filtered on PRs, so compile
+      # it here on every PR to catch js-incompatible changes in the ~35
+      # internal packages it imports. Runs even if lint fails.
+      - name: Build GOOS=js WASM renderer
+        if: ${{ !cancelled() }}
+        env:
+          GOOS: js
+          GOARCH: wasm
+          CGO_ENABLED: "0"
+        run: go build -trimpath -o "$RUNNER_TEMP/markata.wasm" ./cmd/markata-wasm
       - name: Report full v2 lint debt on scheduled CI
         if: github.event_name == 'schedule'
         continue-on-error: true
@@ -143,19 +194,22 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
           cache: true
       - name: Check generated rendering contract artifacts
         run: go run ./scripts/rendering-contract --check
 
   packed-assets:
     name: Packed Release Assets
+    needs: changes
+    # Fail closed: run when change detection did not succeed.
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.result != 'success' || needs.changes.outputs.packed_assets == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
           cache: true
       - name: Pack embedded assets as GoReleaser does
         run: go run ./internal/assetpack/cmd/assetpack
@@ -193,13 +247,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        # macOS runs in ci-macos.yml. The single-entry matrix keeps the
+        # existing check name `Test (windows-latest, 1.27)`; the Go toolchain
+        # itself comes from go.mod.
+        os: [windows-latest]
         go: ["1.27"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ matrix.go }}
+          go-version-file: go.mod
           cache: true
       - name: Download dependencies
         run: go mod download
@@ -273,12 +330,6 @@ jobs:
       - name: Run Windows full suite on main, nightly, and manual CI
         if: github.event_name != 'pull_request' && matrix.os == 'windows-latest'
         run: go test -v ./...
-      - name: Run tests (macOS short)
-        if: (github.event_name == 'pull_request' || github.event_name == 'push') && matrix.os == 'macos-latest'
-        run: go test -v -short ./...
-      - name: Run macOS full suite on nightly and manual CI
-        if: github.event_name != 'pull_request' && github.event_name != 'push' && matrix.os == 'macos-latest'
-        run: go test -v ./...
 
   test-linux-core:
     name: Linux tests (core)
@@ -287,7 +338,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
           cache: true
       - name: Download dependencies
         run: go mod download
@@ -298,7 +349,11 @@ jobs:
           printf 'MARKATA_GO_TEST_BINARY=%s\n' "$RUNNER_TEMP/markata-go" >> "$GITHUB_ENV"
           printf 'MARKATA_GO_TEST_BINARY_REVISION=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           echo "CLI build: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
-      - name: Run core tests (race + coverage)
+      - name: Run core tests (${{ github.event_name == 'pull_request' && 'race' || 'race + coverage' }})
+        # Coverage only off pull requests; -race always runs.
+        env:
+          COVER_FLAGS: ${{ github.event_name != 'pull_request' && '-coverprofile=coverage-core.out -covermode=atomic' || '' }}
+          MODE: ${{ github.event_name == 'pull_request' && 'race' || 'race + coverage' }}
         run: |
           start=$SECONDS
           go list ./... > "$RUNNER_TEMP/all-packages.txt"
@@ -325,9 +380,10 @@ jobs:
             packages+=("$package")
           done
           [[ ${#packages[@]} -gt 0 ]] || { echo "No core Go test packages were selected" >&2; exit 1; }
-          python3 scripts/ci/go_test_timing.py --label "Linux core race/coverage" --output "$RUNNER_TEMP/ci-timings/core.json" -- go test -json -v -race -timeout=30m -coverprofile=coverage-core.out -covermode=atomic "${packages[@]}"
-          echo "Core race + coverage: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/ci/go_test_timing.py --label "Linux core $MODE" --output "$RUNNER_TEMP/ci-timings/core.json" -- go test -json -v -race -timeout=30m $COVER_FLAGS "${packages[@]}"
+          echo "Core $MODE: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
       - uses: codecov/codecov-action@v7
+        if: github.event_name != 'pull_request'
         with:
           files: ./coverage-core.out
           fail_ci_if_error: false
@@ -347,7 +403,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
           cache: true
       - name: Download dependencies
         run: go mod download
@@ -362,12 +418,12 @@ jobs:
         run: |
           "$MARKATA_GO_TEST_BINARY" version
           "$MARKATA_GO_TEST_BINARY" --help
-      - name: Run CLI and search tests (race + coverage, excluding observational Build Lab)
+      - name: Run CLI and search tests (race, excluding observational Build Lab)
         if: github.event_name == 'pull_request'
         run: |
           start=$SECONDS
-          python3 scripts/ci/go_test_timing.py --label "Linux CLI/search race/coverage (PR)" --output "$RUNNER_TEMP/ci-timings/cli.json" -- go test -json -v -race -timeout=30m -coverprofile=coverage-cli.out -covermode=atomic -skip '^TestBuildLab_LinkedAndFixtureMutationsCharacterizeProduct$' ./cmd/markata-go/cmd ./pkg/search ./pkg/searchapi
-          echo "CLI/search race + coverage: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/ci/go_test_timing.py --label "Linux CLI/search race (PR)" --output "$RUNNER_TEMP/ci-timings/cli.json" -- go test -json -v -race -timeout=30m -skip '^TestBuildLab_LinkedAndFixtureMutationsCharacterizeProduct$' ./cmd/markata-go/cmd ./pkg/search ./pkg/searchapi
+          echo "CLI/search race: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
       - name: Run CLI and search tests (race + coverage)
         if: github.event_name != 'pull_request'
         run: |
@@ -382,6 +438,7 @@ jobs:
           python3 scripts/ci/go_test_timing.py --label "Linux streaming JSON allocation" --output "$RUNNER_TEMP/ci-timings/allocation.json" -- go test -json -v -count=1 -run '^TestBenchmarkJSONStreamAllocation$' ./cmd/markata-go/cmd
           echo "Streaming JSON allocation regression: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
       - uses: codecov/codecov-action@v7
+        if: github.event_name != 'pull_request'
         with:
           files: ./coverage-cli.out
           fail_ci_if_error: false
@@ -401,7 +458,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
           cache: true
       - name: Download dependencies
         run: go mod download
@@ -412,12 +469,17 @@ jobs:
           printf 'MARKATA_GO_TEST_BINARY=%s\n' "$RUNNER_TEMP/markata-go" >> "$GITHUB_ENV"
           printf 'MARKATA_GO_TEST_BINARY_REVISION=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           echo "CLI build: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
-      - name: Run site integration tests (race + coverage)
+      - name: Run site integration tests (${{ github.event_name == 'pull_request' && 'race' || 'race + coverage' }})
+        # Coverage only off pull requests; -race always runs.
+        env:
+          COVER_FLAGS: ${{ github.event_name != 'pull_request' && '-coverprofile=coverage-site.out -covermode=atomic' || '' }}
+          MODE: ${{ github.event_name == 'pull_request' && 'race' || 'race + coverage' }}
         run: |
           start=$SECONDS
-          python3 scripts/ci/go_test_timing.py --label "Linux site race/coverage" --output "$RUNNER_TEMP/ci-timings/site.json" -- go test -json -v -race -timeout=30m -coverprofile=coverage-site.out -covermode=atomic ./tests
-          echo "Site integration race + coverage: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/ci/go_test_timing.py --label "Linux site $MODE" --output "$RUNNER_TEMP/ci-timings/site.json" -- go test -json -v -race -timeout=30m $COVER_FLAGS ./tests
+          echo "Site integration $MODE: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
       - uses: codecov/codecov-action@v7
+        if: github.event_name != 'pull_request'
         with:
           files: ./coverage-site.out
           fail_ci_if_error: false
@@ -434,6 +496,8 @@ jobs:
     name: Test (ubuntu-latest, 1.27)
     runs-on: ubuntu-latest
     if: always()
+    # Required check: depends only on the Linux shards, never on macOS or
+    # Windows runner availability.
     needs: [test-linux-core, test-linux-cli, test-linux-site]
     steps:
       - name: Check Linux test shards
@@ -446,7 +510,7 @@ jobs:
             printf 'Linux test shards failed: core=%s cli=%s site=%s\n' "$CORE_RESULT" "$CLI_RESULT" "$SITE_RESULT" >&2
             exit 1
           fi
-          echo "All Linux race and coverage test shards passed"
+          echo "All Linux test shards passed"
 
   goreleaser-check:
     name: GoReleaser Check
@@ -459,7 +523,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
           cache: true
       - name: Check GoReleaser config
         uses: goreleaser/goreleaser-action@v7

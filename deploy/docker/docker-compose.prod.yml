@@ -12,7 +12,7 @@
 services:
   # Build the static site
   builder:
-    image: golang:1.22-alpine
+    image: golang:1.27-alpine
     working_dir: /site
     volumes:
       - ${SITE_DIR:-./../..}:/site:ro
@@ -23,8 +23,8 @@ services:
       - CGO_ENABLED=0
     command: >
       sh -c "
-        go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest &&
-        markata-go build --clean -o /output
+        go install github.com/WaylonWalker/markata/cmd/markata@latest &&
+        markata build --clean -o /output
       "
     # Only run once, then exit
     restart: "no"

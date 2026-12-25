@@ -54,6 +54,7 @@ func (r *cliRenderer) render(diagramCode string) (string, error) {
 	}
 
 	// Run mmdc to render the diagram
+	noteBrowserLaunch("mermaid mmdc renderer")
 	cmd := exec.Command(mmdc, "-i", inputFile, "-o", outputFile)
 	if r.config.CLIConfig.ExtraArgs != "" {
 		cmd.Args = append(cmd.Args, strings.Fields(r.config.CLIConfig.ExtraArgs)...)
@@ -306,6 +307,7 @@ func (r *chromiumRenderer) ensureCompiler() error {
 		}
 
 		log.Println("[mermaid] chromium: launching headless browser...")
+		noteBrowserLaunch("mermaid chromium renderer")
 
 		r.ensureCompilerCustom(jsSource)
 

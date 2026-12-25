@@ -356,7 +356,7 @@ markata-go config get glob.patterns
 
 **Symptom:**
 ```
-Error: failed to parse frontmatter in posts/my-post.md: yaml: line 5: could not find expected ':'
+Content error: posts/my-post.md:5 frontmatter.parse_error: frontmatter YAML could not be parsed at line 5: could not find expected ':'
 ```
 
 **Cause:** YAML syntax error in the frontmatter block.

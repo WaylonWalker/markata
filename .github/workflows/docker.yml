@@ -11,17 +11,34 @@ on:
       - "v*"
   # Select a branch/tag in the Actions UI to explicitly publish preview images.
   workflow_dispatch:
+  # PR builds validate Docker-specific inputs only. Ordinary Go changes are
+  # compiled and tested by CI; main pushes still build and publish every
+  # change. PR-only paths do not apply to push, tag or dispatch runs.
   pull_request:
     branches:
       - main
     paths:
-      - "Dockerfile"
+      - "Dockerfile*"
       - ".dockerignore"
       - ".github/workflows/docker.yml"
       - "go.mod"
       - "go.sum"
-      - "cmd/**"
-      - "pkg/**"
+      # Compiled only in the image (GOOS=js) and by the WASM workbench.
+      - "cmd/markata-wasm/**"
+      # Packs embedded assets for the markata_packedassets image build.
+      - "internal/assetpack/**"
+      # The builder image runs `markata-go assets download` at build time.
+      - "cmd/markata-go/cmd/assets.go"
+      - "pkg/assets/**"
+      # Copied into every image.
+      - "LICENSE"
+      - "third_party/**"
+
+# Cancel superseded PR builds only. Push, tag and dispatch runs each get a
+# unique group, so publishing is never cancelled or replaced.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   REGISTRY: ghcr.io
@@ -29,6 +46,9 @@ env:
 jobs:
   verify-publish:
     name: Verify source and embedded revision
+    # PR builds do not publish and already receive full CI; this job only
+    # gates publication.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -44,13 +64,10 @@ jobs:
 
       # Do not advance the mutable main-channel tag until tests have passed.
       - name: Test source before publish
-        # PR builds already receive full CI; avoid a third duplicate Go test.
-        # Preserve this fail-closed gate before main/tag/dispatch publication.
-        if: github.event_name != 'pull_request'
+        # Fail-closed gate before main/tag/dispatch publication.
         run: go test ./...
 
       - name: Verify the builder's embedded commit
-        if: github.event_name != 'pull_request'
         env:
           EXPECTED_COMMIT: ${{ github.sha }}
         shell: bash
@@ -356,8 +373,8 @@ jobs:
           platforms: linux/amd64
           push: false
           tags: markata-go:pr-${{ github.event.number }}
+          # Read the main cache; PR-scoped layers would only evict it.
           cache-from: type=gha,scope=markata-go-minimal
-          cache-to: type=gha,mode=max,scope=markata-go-minimal
           build-args: |
             VERSION=pr-${{ github.event.number }}
             COMMIT=${{ github.sha }}
@@ -413,8 +430,8 @@ jobs:
           platforms: linux/amd64
           push: false
           tags: markata-go-builder:pr-${{ github.event.number }}
+          # Read the main cache; PR-scoped layers would only evict it.
           cache-from: type=gha,scope=markata-go-builder
-          cache-to: type=gha,mode=max,scope=markata-go-builder
           build-args: |
             VERSION=pr-${{ github.event.number }}
             COMMIT=${{ github.sha }}
@@ -435,8 +452,8 @@ jobs:
           platforms: linux/amd64
           push: false
           tags: markata-go-browser-builder:pr-${{ github.event.number }}
+          # Read the main cache; PR-scoped layers would only evict it.
           cache-from: type=gha,scope=markata-go-browser-builder
-          cache-to: type=gha,mode=max,scope=markata-go-browser-builder
           build-args: |
             VERSION=pr-${{ github.event.number }}
             COMMIT=${{ github.sha }}

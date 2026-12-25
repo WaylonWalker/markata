@@ -1,0 +1,80 @@
+{
+ "appState": {
+  "gridSize": null,
+  "viewBackgroundColor": "#ffffff"
+ },
+ "elements": [
+  {
+   "angle": 0,
+   "backgroundColor": "transparent",
+   "boundElements": null,
+   "fillStyle": "solid",
+   "frameId": null,
+   "groupIds": [],
+   "height": 60,
+   "id": "freedraw-247",
+   "isDeleted": false,
+   "lastCommittedPoint": null,
+   "link": null,
+   "locked": false,
+   "opacity": 100,
+   "points": [
+    [
+     0,
+     30
+    ],
+    [
+     20,
+     10
+    ],
+    [
+     45,
+     5
+    ],
+    [
+     70,
+     25
+    ],
+    [
+     95,
+     50
+    ],
+    [
+     125,
+     55
+    ],
+    [
+     150,
+     35
+    ],
+    [
+     175,
+     12
+    ],
+    [
+     200,
+     20
+    ]
+   ],
+   "pressures": [],
+   "roughness": 1,
+   "roundness": null,
+   "seed": 247,
+   "simulatePressure": true,
+   "strokeColor": "#2f9e44",
+   "strokeStyle": "solid",
+   "strokeWidth": 2,
+   "type": "freedraw",
+   "updated": 1,
+   "version": 1,
+   "versionNonce": 1,
+   "width": 200,
+   "x": 0,
+   "y": 0
+  }
+ ],
+ "files": {},
+ "source": "markata-test",
+ "type": "excalidraw",
+ "version": 2
+}

@@ -14,9 +14,9 @@ func TestSetYamlValue_UpdatesNestedKey(t *testing.T) {
 		t.Fatalf("ParseKeyPath error: %v", err)
 	}
 	path = normalizeConfigPath(path)
-	updated, err := setYamlValue(input, path, "dark")
-	if err != nil {
-		t.Fatalf("setYamlValue error: %v", err)
+	updated, ok := editYamlInPlace(input, path, "dark")
+	if !ok {
+		t.Fatal("editYamlInPlace found no edit")
 	}
 	if !strings.Contains(string(updated), "palette: dark") {
 		t.Fatalf("unexpected output: %s", string(updated))

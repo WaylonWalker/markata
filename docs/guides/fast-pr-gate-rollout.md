@@ -39,8 +39,11 @@ PR classification is intentionally conservative:
 - Only changes confined to `docs/**`, `docs-site/**`, `README.md`, or
   `CONTRIBUTING.md` qualify for the docs-only Go-test exemption. The existing
   documentation-site workflow still validates relevant documentation changes.
-- All other changes check gofmt on changed Go files, run a CLI build and smoke check, and `go test -short ./...`
-  with the explicitly observational Build Lab characterization excluded.
+- All other changes check gofmt on changed Go files. On pull requests that is
+  the only Go step: the CI Linux race shards run the same tests as
+  `go test -short ./...` and more. Pushes, merge groups and manual runs also
+  run a CLI build and smoke check and `go test -short ./...`, with the
+  explicitly observational Build Lab characterization excluded.
 - Python-related source/packaging changes also run `python/tests` unit tests.
 - Main pushes, merge-group checks, and manual runs receive the broad path.
 - Failure to classify changed files is an error; unknown paths are **not**
@@ -99,14 +102,14 @@ package timings from the **same test invocation** using `go test -json`.
 No extra Go test pass is added. CI adds a short summary of the ten slowest
 packages and uploads machine-readable JSON as a workflow artifact for 14 days:
 
-- Fast PR validation: `pr-go-timings`.
+- Fast PR validation: `pr-go-timings` (pushes, merge groups and manual runs only).
 - Full CI: `ci-go-timings-linux-core`,
   `ci-go-timings-linux-cli`, and `ci-go-timings-linux-site`.
 
 Each JSON report records wall-clock command time, package-level Go-reported
 elapsed time, the slowest individual test cases, exit status, runner OS, and
 the tested SHA. The wrapper retains live test output and propagates failures.
-Missing artifacts on docs-only PRs or if tests never started are expected.
+Missing `pr-go-timings` artifacts on pull requests, docs-only runs, or runs where tests never started are expected.
 
 Interpret measurements carefully: package times **overlap** because Go runs
 packages concurrently, and their sum is not the job duration. Command wall

@@ -23,10 +23,15 @@ func newRenderCommand() *cobra.Command {
 	var workspaceRoot string
 	var capabilities bool
 	var stdio bool
+	var assetsOnly bool
+	var features []string
 	cmd := &cobra.Command{
 		Use: renderCommandName, Short: "Render Markdown from stdin without a site build",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if cmd.Flags().Changed("features") && !assetsOnly {
+				return fmt.Errorf("--features requires --assets-only")
+			}
 			if stdio {
 				if stdioHasConflictingFlags(cmd, appearance, capabilities, jsonOutput) {
 					return fmt.Errorf("--stdio takes per-request JSON options and cannot be combined with other render mode flags")
@@ -43,6 +48,9 @@ func newRenderCommand() *cobra.Command {
 				}
 				return renderprotocol.ServeWithOptions(cmd.InOrStdin(), cmd.OutOrStdout(), options)
 			}
+			if assetsOnly && (appearance || capabilities) {
+				return fmt.Errorf("--assets-only cannot be combined with --appearance or --capabilities")
+			}
 			if capabilities {
 				if appearance || cmd.Flags().Changed("workspace") {
 					return fmt.Errorf("--capabilities cannot be combined with --appearance or --workspace")
@@ -58,6 +66,13 @@ func newRenderCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
+			}
+			if assetsOnly {
+				result, err := plugins.StandaloneAssets(features, options)
+				if err != nil {
+					return err
+				}
+				return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
 			}
 			if appearance {
 				result, err := plugins.BuildStandaloneAppearanceForSite(options.Config, workspaceRoot)
@@ -91,11 +106,16 @@ func newRenderCommand() *cobra.Command {
 	cmd.Flags().StringVar(&options.AssetBase, "asset-base", "/markata-assets", "URL prefix for serving manifest assets")
 	cmd.Flags().StringVar(&options.MermaidMode, "mermaid-mode", "", "Mermaid rendering: go (default, native SVG) or client (browser)")
 	cmd.Flags().StringVar(&options.KubernetesLabs, "kubernetes-labs", "off", "Kubernetes labs: off (default), static, or experimental interactive")
+	cmd.Flags().StringVar(&options.ChartTable, "chart-table", "auto", "Chart data table: auto (open until the chart draws), open, or closed (hidden without JS)")
+	cmd.Flags().BoolVar(&assetsOnly, "assets-only", false, "Return the reusable assets for --features as JSON without reading stdin")
+	cmd.Flags().StringSliceVar(&features, "features", nil, "Standalone features for --assets-only, comma separated (see --capabilities)")
 	return cmd
 }
 
 func stdioHasConflictingFlags(cmd *cobra.Command, appearance, capabilities, jsonOutput bool) bool {
 	return appearance || capabilities || jsonOutput ||
+		cmd.Flags().Changed("assets-only") ||
+		cmd.Flags().Changed("chart-table") ||
 		cmd.Flags().Changed("inline-assets") ||
 		cmd.Flags().Changed("asset-base") ||
 		cmd.Flags().Changed("unsafe") ||

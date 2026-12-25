@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -72,8 +73,10 @@ func TestProcessAttachmentEmbedsPreservesFencedCode(t *testing.T) {
 func TestEmbedsCacheVersionInvalidatesExternalAttachmentFix(t *testing.T) {
 	t.Parallel()
 
-	const externalAttachmentFixCacheVersion = "v4"
-	if embedsCacheVersion != externalAttachmentFixCacheVersion {
-		t.Fatalf("embedsCacheVersion = %q, want %s for the external attachment fix", embedsCacheVersion, externalAttachmentFixCacheVersion)
+	// v4 introduced the external attachment fix. Later versions keep it.
+	const externalAttachmentFixCacheVersion = 4
+	version, err := strconv.Atoi(strings.TrimPrefix(embedsCacheVersion, "v"))
+	if err != nil || version < externalAttachmentFixCacheVersion {
+		t.Fatalf("embedsCacheVersion = %q, want v%d or later for the external attachment fix", embedsCacheVersion, externalAttachmentFixCacheVersion)
 	}
 }

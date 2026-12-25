@@ -7,7 +7,8 @@
 # The builder stage runs on the build machine's own platform and
 # cross-compiles for TARGETOS/TARGETARCH, so multi-platform builds use the
 # native Go toolchain instead of an emulated one.
-FROM --platform=$BUILDPLATFORM golang:1.27.3-alpine AS builder
+# Keep this patch release equal to the toolchain line in go.mod.
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS builder
 
 # Install ca-certificates for HTTPS support in final image
 RUN apk add --no-cache ca-certificates gzip
@@ -54,6 +55,11 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -tags
         -X github.com/WaylonWalker/markata/cmd/markata-go/cmd.Date=${BUILD_DATE}" \
     -o markata-go \
     ./cmd/markata-go
+
+# The scratch runtime image has no filesystem besides what we copy in. Give it
+# a world-writable, sticky /tmp (mode 1777) so tools that need scratch space,
+# such as the Pagefind auto-installer, work for any --user uid.
+RUN mkdir -p /rootfs/tmp && chmod 1777 /rootfs/tmp
 
 # Verify the binary was built for the target platform. Run it only when the
 # target matches the build platform; a cross-compiled binary cannot run here.
@@ -182,10 +188,16 @@ COPY --from=builder /app/markata-go /usr/local/bin/markata-go
 COPY --from=builder /app/LICENSE /usr/share/licenses/markata-go/LICENSE
 COPY --from=builder /app/third_party /usr/share/licenses/markata-go/third_party
 
+# Writable /tmp (mode 1777) for temporary files and the Pagefind download cache.
+COPY --from=builder /rootfs/ /
+ENV TMPDIR=/tmp \
+    XDG_CACHE_HOME=/tmp/.cache
+
 # Set working directory for user content
 WORKDIR /site
 
-# Run as non-root user (numeric UID/GID)
+# Run as non-root user (numeric UID/GID). Pass --user "$(id -u):$(id -g)" to
+# write into a mounted site directory owned by your own user.
 USER 65532:65532
 
 # Default entrypoint
