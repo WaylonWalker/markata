@@ -91,6 +91,13 @@ window.MarkataScrollSync = function (editor, frame, setting, workbench) {
     frame.contentWindow?.postMessage({type:'sync-scroll', y:top, id}, '*');
     setTimeout(() => { if (requestedPreview?.id === id) requestedPreview = null; }, 300);
   };
+  // The preview starts with content that has no source line of its own (the
+  // frontmatter title header). Anchor line 0 to the top of the preview so a
+  // cursor in the frontmatter shows that header instead of scrolling past it.
+  const previewPoints = points => {
+    if (!points?.length || points[0].line <= 0 || points[0].y <= 0) return points || [];
+    return [{line:0, y:0}, ...points];
+  };
   const editorPoints = () => {
     const info = editor.getScrollInfo();
     const at = line => editor.heightAtLine(clamp(line, editor.lastLine()), 'local');
@@ -123,7 +130,7 @@ window.MarkataScrollSync = function (editor, frame, setting, workbench) {
     const sourcePoints = editorPoints();
     const line = followCursor ? cursor.line : position(sourcePoints, info.top + info.clientHeight * preferred);
     if (line != null) markPreviewPosition(line, followCursor ? cursor : null);
-    const sourceY = height(sourcePoints, line), previewY = height(preview.points, line);
+    const sourceY = height(sourcePoints, line), previewY = height(previewPoints(preview.points), line);
     if (sourceY != null && previewY != null) {
       const ratio = sharedRatio(sourceY, info.height - info.clientHeight, info.clientHeight, previewY, preview.height - preview.clientHeight, preview.clientHeight, preferred);
       placePreview(previewY - preview.clientHeight * ratio);
@@ -132,9 +139,9 @@ window.MarkataScrollSync = function (editor, frame, setting, workbench) {
   function previewToEditor() {
     if (!active() || !preview || !lines.length) return;
     const info = editor.getScrollInfo(), preferred = .4;
-    const line = position(preview.visual_points || preview.points, preview.top + preview.clientHeight * preferred, lastMarkedLine >= 0 ? lastMarkedLine : null);
+    const line = position(previewPoints(preview.visual_points || preview.points), preview.top + preview.clientHeight * preferred, lastMarkedLine >= 0 ? lastMarkedLine : null);
     if (line != null) markPreviewPosition(line);
-    const editorY = height(editorPoints(), line), previewY = height(preview.points, line);
+    const editorY = height(editorPoints(), line), previewY = height(previewPoints(preview.points), line);
     if (editorY != null && previewY != null) {
       const ratio = sharedRatio(editorY, info.height - info.clientHeight, info.clientHeight, previewY, preview.height - preview.clientHeight, preview.clientHeight, preferred);
       placeEditor(editorY, ratio, info);

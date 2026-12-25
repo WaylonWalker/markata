@@ -168,6 +168,12 @@ def main():
                       const editor = document.querySelector('.CodeMirror')?.CodeMirror;
                       return !!editor && typeof ready !== 'undefined' && ready;
                     }""", timeout=60000)
+                    # First run opens the most recently modified post, which is
+                    # posts/relative-model.md (written last above). Scratch the
+                    # parity edits into another page so the later openFile of
+                    # relative-model.md loads it from disk.
+                    page.evaluate("() => window.MarkataSiteTree.openFile('pages/about.md')")
+                    expect(page.locator('#active-file')).to_have_text('pages/about.md', timeout=30000)
                     page.evaluate("""() => document.querySelector('.CodeMirror').CodeMirror.setValue(
                       '# Native parity\\n\\nOriginal body.')""")
                     try:

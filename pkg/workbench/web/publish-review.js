@@ -112,6 +112,7 @@
       publishStatus.textContent = compactStatus(message, level);
       publishStatus.dataset.state = level;
       publishStatus.title = message;
+      rememberPublishResult();
     }
     window.dispatchEvent(new CustomEvent('markata:publish-status', {
       detail: {message, type:level, pending:false}
@@ -884,6 +885,41 @@
   let quickBusy = false;
   let pendingQuick = null;
   let publishStatus = null;
+  // One status line: #saved says where the text is saved; this element says
+  // whether it is published. A publish outcome message stays until the text
+  // or the post changes; otherwise the state comes from the review snapshot
+  // and hosted origin sync (paused paths).
+  let publishResult = null, publishStatePath = null, originPausedPaths = [];
+  function rememberPublishResult() {
+    publishResult = {path:canOpen(), source:editor?.getValue()};
+  }
+  function originPaused(path) {
+    return Boolean(path) && originPausedPaths.some(paused => paused === path || paused.endsWith('/' + path));
+  }
+  function showPublishState() {
+    if (!publishStatus || quickBusy || pendingQuick) return;
+    const path = canOpen();
+    if (publishResult && (publishResult.path !== path || editor?.getValue() !== publishResult.source)) publishResult = null;
+    if (publishResult) return;
+    let text = '', title = '', state = 'idle';
+    if (path && originPaused(path)) {
+      text = 'Origin sync paused';
+      title = 'Origin changed this post while it has local edits. Open Changes to review it.';
+      state = 'warning';
+    } else if (path && publishSnapshot?.path === path) {
+      const unpublished = (publishSnapshot.changed && !publishSnapshot.sent) || editor?.getValue() !== publishSnapshot.current;
+      text = unpublished ? 'Unpublished changes' : 'No unpublished changes';
+      title = unpublished ? 'Saved to the site files; not published to Git yet.'
+        : 'Matches the last publish. Site deployment is not verified.';
+      state = unpublished ? 'changed' : 'clean';
+    } else if (path && publishStatePath === path) {
+      return; // Keep the last known state while the review refreshes.
+    }
+    publishStatePath = path;
+    publishStatus.textContent = text;
+    publishStatus.title = title;
+    publishStatus.dataset.state = state;
+  }
   let publishSnapshot = null;
   let publishRefreshTimer = null;
   function reportQuick(message, type='info') {
@@ -891,6 +927,7 @@
       publishStatus.textContent = compactStatus(message, type);
       publishStatus.dataset.state = type;
       publishStatus.title = message;
+      rememberPublishResult();
     }
     if (dialog?.open && type === 'warning') {
       window.dispatchEvent(new CustomEvent('markata:publish-status', {detail: {dismiss: true}}));
@@ -1034,6 +1071,7 @@
 
   function updatePublishButton() {
     if (!button || !editor) return;
+    showPublishState();
     const path = canOpen();
     const publishState = quickBusy ? 'publishing' : pendingQuick?.blocked ? 'sync-needed' : pendingQuick ? 'retry' :
       !path ? 'no-post' : 'ready';
@@ -1162,7 +1200,8 @@
       gutterKind=typeof data.last_sent_source==='string'?'last-sent':'last-committed';
       gutterBase=gutterKind==='last-sent'?data.last_sent_source:(data.baseline_exists?data.baseline:'');
       if (typeof data.current==='string' && typeof data.changed==='boolean') {
-        publishSnapshot={path,current:data.current,baselineExists:data.baseline_exists===true,changed:data.changed};
+        publishSnapshot={path,current:data.current,baselineExists:data.baseline_exists===true,changed:data.changed,
+          sent:typeof data.last_sent_source==='string'&&data.last_sent_source===data.current};
       }
       updatePublishButton();
       drawChangeGutter();
@@ -1246,6 +1285,20 @@
   }
   function changeInventorySignature(data) {
     return JSON.stringify({head:data.head,entries:data.entries});
+  }
+  // A new inventory invalidates "Kept" marks only for entries that changed or
+  // disappeared (or all of them when HEAD moved), not for unchanged paths.
+  function forgetChangedReviews(previous, next) {
+    if (!changesReviewed.size) return;
+    if (!previous || previous.head !== next.head) { changesReviewed.clear(); return; }
+    const before = new Map(previous.entries.map(change => [change.path, JSON.stringify(change)]));
+    const after = new Map(next.entries.map(change => [change.path, JSON.stringify(change)]));
+    for (const path of [...changesReviewed]) if (before.get(path) !== after.get(path)) changesReviewed.delete(path);
+  }
+  // Saving new text into a kept file means it needs another look.
+  function forgetSavedReviews(paths) {
+    for (const change of changesSnapshot?.entries || [])
+      if (paths.has(change.path) || paths.has(change.editor_path)) changesReviewed.delete(change.path);
   }
   function filteredChanges(entries, filter, query) {
     const needle = String(query || '').trim().toLocaleLowerCase();
@@ -1342,6 +1395,9 @@
     }
   }
   function renderOriginSync(status) {
+    originPausedPaths = status?.state === 'blocked' && Array.isArray(status.paths)
+      ? status.paths.filter(path => typeof path === 'string') : [];
+    showPublishState();
     const notice = changesPanel?.querySelector('#workspace-changes-origin');
     if (!notice) return;
     const text = originSyncText(status);
@@ -1682,7 +1738,7 @@
       if (generation !== changesGeneration) return;
       if (!response.ok || !Array.isArray(data.entries)) throw new Error(data.error || 'Change inventory unavailable');
       const changed = !changesSnapshot || changeInventorySignature(data) !== changeInventorySignature(changesSnapshot);
-      if (changed || force) changesReviewed.clear();
+      if (changed) forgetChangedReviews(changesSnapshot, data);
       if (changesOpen()) {
         showWorkspaceChanges(data, force);
       } else {
@@ -1819,9 +1875,19 @@
       refreshWorkspaceChanges(true);
       schedulePublishStateRefresh();
     });
-    window.addEventListener('markata-workspace-file-saved', () => {
-      refreshWorkspaceChanges(true);
+    // Autosave fires after each typing pause. Batch the Git inventory
+    // refresh (one /workspace/changes per burst) and keep other review marks.
+    let savedRefreshTimer = null;
+    const savedPaths = new Set();
+    window.addEventListener('markata-workspace-file-saved', event => {
+      if (event.detail?.path) savedPaths.add(event.detail.path);
       schedulePublishStateRefresh();
+      clearTimeout(savedRefreshTimer);
+      savedRefreshTimer = setTimeout(() => {
+        forgetSavedReviews(savedPaths);
+        savedPaths.clear();
+        refreshWorkspaceChanges(false);
+      }, 1500);
     });
     let persisted = false;
     try { persisted = localStorage.getItem('markata-workspace-changes-open') === 'true'; }
@@ -1846,7 +1912,10 @@
     document.querySelector('#saved')?.insertAdjacentElement('afterend',gutterStatus);
     editor.on('change',scheduleChangeGutter);
     const activeLabel=document.querySelector('#active-file');
-    if(activeLabel)new MutationObserver(refreshChangeGutter).observe(activeLabel,{childList:true,characterData:true,subtree:true});
+    // Opening a file both replaces the editor text (scheduleChangeGutter) and
+    // relabels it; refresh once per path rather than once per signal.
+    if(activeLabel)new MutationObserver(()=>{if(canOpen()!==gutterPath)refreshChangeGutter();})
+      .observe(activeLabel,{childList:true,characterData:true,subtree:true});
     setTimeout(refreshChangeGutter,0);
     const startPublish=()=>{quickPublish();return true;};
     editor.addKeyMap({'Ctrl-S':startPublish,'Cmd-S':startPublish,'Ctrl-X Ctrl-S':startPublish});
@@ -1887,7 +1956,8 @@
     publishStatus.id='markata-publish-status';
     publishStatus.setAttribute('role','status');
     publishStatus.setAttribute('aria-live','polite');
-    publishStatus.textContent='Not published';
+    publishStatus.textContent='';
+    publishStatus.dataset.state='idle';
     document.querySelector('#saved')?.insertAdjacentElement('afterend',publishStatus);
     liveCheckButton=document.createElement('button');
     liveCheckButton.type='button';

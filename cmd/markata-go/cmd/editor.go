@@ -33,7 +33,7 @@ var (
 var editorCmd = &cobra.Command{
 	Use:          "editor",
 	Short:        "Run the browser Markdown editor",
-	Long:         "Start Markata's Go Markdown editor and preview for a workspace. It binds to loopback unless hosted Hlab ForwardAuth settings are supplied. Browser drafts stay in memory; use Download .md to save a copy.",
+	Long:         "Start Markata's Go Markdown editor and preview for a workspace. It binds to loopback unless hosted Hlab ForwardAuth settings are supplied. Edits to site files autosave to the workspace as you type; the browser also keeps a recovery copy. Unsaved scratch drafts stay in the browser until you save them as a post.",
 	Example:      "  markata editor\n  markata editor --workspace ~/sites/blog\n  markata editor --listen 127.0.0.1:8767\n  markata editor --listen 0.0.0.0:8766 --public-origin https://edit.example.com --trusted-proxy-cidr 10.42.0.0/24 --required-scope markata-editor:admin",
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
