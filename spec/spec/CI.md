@@ -22,14 +22,27 @@ not to site-author build or deployment workflows.
 - All three Linux race/coverage shards, their `test-linux` aggregate check, and
   macOS/Windows test jobs MUST remain. One existing Linux shard MUST smoke-test
   its already-built CLI with `version` and `--help`; no extra build job is needed.
+- The required checks `Lint`, `Test (ubuntu-latest, 1.27)` and `PR Gate` MUST
+  report on every PR. Their workflows MUST NOT use workflow-level `paths`
+  filters. `Test (ubuntu-latest, 1.27)` MUST depend only on the Linux shards,
+  never on macOS or Windows runner availability.
 - PRs MUST keep the existing required Windows check identity. Ordinary PRs
   MUST run a Windows CLI build, version/help smoke checks, and focused portable
   tests; PRs touching Windows-specific files, platform-sensitive filesystem
   or process code, installer/package inputs, or platform CI workflows MUST
   run the existing full Windows short suite. Change detection MUST fail closed.
-- macOS PRs MUST retain the short suite. Main-branch pushes, scheduled and
-  manually dispatched CI MUST run the full Windows suite; scheduled/manual
-  CI MUST continue to run the full macOS suite.
+- macOS tests MUST run in a separate workflow (`ci-macos.yml`) with no
+  required check. Main-branch pushes MUST run the macOS short suite, and
+  scheduled and manually dispatched runs MUST run the full macOS suite. A PR
+  MUST run the macOS short suite when it carries the `ci:macos` label, or when
+  it changes Darwin-sensitive inputs: `*_darwin.go`/`*_ios.go` files, Go files
+  with `darwin`, `ios` or `unix` build constraints or a `"darwin"` GOOS check,
+  macOS packaging inputs (`.goreleaser.yml`, install scripts) or the macOS
+  workflow. If classification fails, the macOS job MUST run. Other PRs MUST
+  NOT wait for a macOS runner. A label event for another label MUST NOT
+  cancel or start a macOS run.
+- Main-branch pushes, scheduled and manually dispatched CI MUST run the full
+  Windows suite.
 - Tag-driven releases MUST gate publication on full Linux race tests AND full
   native macOS and Windows test suites from the exact tagged source revision,
   not merely the previous main-branch CI run.
@@ -44,8 +57,9 @@ not to site-author build or deployment workflows.
 ## Specialized checks
 
 Font completeness/determinism, rendering-contract generation, Helm validation,
-and GoReleaser configuration validation MUST run when relevant inputs change on
-PRs or pushes, and unconditionally on scheduled/manual CI.
+GoReleaser configuration validation and packed release assets MUST run when
+relevant inputs change on PRs or pushes, and unconditionally on scheduled/manual
+CI.
 
 Change detection MUST use the PR base diff (including fork PRs) and the previous
 push commit for pushes, not compare a pushed default branch with itself.
@@ -60,7 +74,10 @@ Filters MUST cover:
   targets, imported rendering/palette Go packages and embedded palettes, and
   `go.mod`/`go.sum`;
 - Helm: the entire chart, dependencies and chained chart test scripts;
-- GoReleaser: `.goreleaser.yml` and Go module metadata.
+- GoReleaser: `.goreleaser.yml` and Go module metadata;
+- packed release assets: `internal/assetpack/**`, every package with a packed
+  asset tree, `.goreleaser.yml`, Go module metadata, and any changed Go file
+  with a `markata_packedassets` build constraint.
 
 Any workflow change MUST select all specialized checks. Keep filter outputs
 explicit and preserve the existing check names and commands.
@@ -72,6 +89,14 @@ explicit and preserve the existing check names and commands.
 - Feature branch pushes MUST NOT publish automatically. Manual dispatch MAY
   publish from the selected workflow ref; branch/SHA tags allow explicit
   previews. PR validation MUST remain build-only for both images.
+- PR image builds MUST run only for Docker-specific inputs: `Dockerfile*`,
+  `.dockerignore`, the Docker workflow, Go module metadata, the WASM renderer
+  command, the asset packer, the `assets download` command and package, and
+  the license files copied into images. PR builds MUST read the main BuildKit
+  cache and MUST NOT write PR-scoped cache entries. The source-test and
+  embedded-revision job MUST gate publication and MUST NOT run on PRs.
+- Superseded PR runs of the Docker, WASM workbench and builder smoke workflows
+  MUST be cancelled. Push, tag and dispatch runs MUST NOT be cancelled.
 - Non-PR publishing jobs MUST NOT request unreachable PR metadata tags.
   Existing action versions MUST remain unchanged.
 - The initial performance sample MUST select exactly `BenchmarkBuild_EndToEnd`
@@ -89,8 +114,17 @@ See [Maintainer CI](../../docs/guides/maintainer-ci.md) for operational guidance
 
 - Run a fail-closed local merge preflight before agent PR readiness, including Go formatting, short tests, new lint and selected generated docs/contract/editor checks.
 - Fast PR validation MUST share executable Go formatting and short-test logic with the local preflight.
+- On pull requests, Fast PR validation MUST NOT repeat the Go short suite: the CI Linux race shards run the same tests. Pushes, merge groups and manual runs MUST keep it.
 - Read-only diagnostics on completed failed workflows MUST NOT execute PR code, alter conclusions, or retry jobs.
 - Required-check migration remains separate and MUST be supported by shadow fast-gate evidence.
+
+## Go toolchain
+
+CI, CI (macOS) and Fast PR validation MUST read the Go toolchain from `go.mod`
+(`go-version-file: go.mod`), so that required checks test one toolchain and
+share one module cache. Other workflows SHOULD do the same. The `toolchain`
+directive in `go.mod` MUST name that patch release, and the Dockerfile builder
+image MUST use the same patch release.
 
 ## Pinned lint installation
 

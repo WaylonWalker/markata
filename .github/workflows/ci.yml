@@ -1,5 +1,7 @@
 # CI workflow for markata-go
-# Runs on main/master pushes and pull requests, daily, and on demand
+# Runs on main/master pushes and pull requests, daily, and on demand.
+# Native macOS tests live in ci-macos.yml so that PRs without Darwin-specific
+# changes do not wait for a scarce macOS runner.
 
 name: CI
 
@@ -19,10 +21,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  GO_VERSION: "1.27"
-  LINT_GO_VERSION: "1.27"
-
 jobs:
   changes:
     name: Specialized check inputs
@@ -35,6 +33,7 @@ jobs:
       rendering: ${{ steps.filter.outputs.rendering }}
       helm: ${{ steps.filter.outputs.helm }}
       goreleaser: ${{ steps.filter.outputs.goreleaser }}
+      packed_assets: ${{ steps.filter.outputs.packed_assets == 'true' || steps.buildtags.outputs.packed_assets == 'true' }}
     steps:
       - uses: actions/checkout@v7
       - name: Detect changed inputs
@@ -46,6 +45,8 @@ jobs:
           # against the previous commit, not main against itself.
           base: ${{ github.event_name == 'push' && github.event.before || github.event.repository.default_branch }}
           ref: ${{ github.event_name == 'push' && github.sha || '' }}
+          # go_sources_files feeds the build-tag content check below.
+          list-files: json
           filters: |
             fonts:
               - '.github/workflows/**'
@@ -69,6 +70,45 @@ jobs:
               - '.goreleaser.yml'
               - 'go.mod'
               - 'go.sum'
+            # Packed release assets: every package with a packed asset tree
+            # (see internal/assetpack/cmd/assetpack), the packing tool, the
+            # release config, and Go module metadata.
+            packed_assets:
+              - '.github/workflows/**'
+              - 'internal/assetpack/**'
+              - 'pkg/themes/**'
+              - 'pkg/visualizations/**'
+              - 'pkg/workbench/**'
+              - 'pkg/servecontrol/**'
+              - 'pkg/plugins/**'
+              - 'pkg/agentskill/**'
+              - 'pkg/palettes/**'
+              - '.goreleaser.yml'
+              - 'go.mod'
+              - 'go.sum'
+            go_sources:
+              - '**/*.go'
+      - name: Detect markata_packedassets build-tag changes
+        id: buildtags
+        if: steps.filter.outcome == 'success'
+        shell: bash
+        env:
+          GO_FILES: ${{ steps.filter.outputs.go_sources_files }}
+        run: |
+          set -euo pipefail
+          # A Go file with the release build tag outside the listed packages
+          # still selects the packed-assets check. Deleted files have no
+          # content; their package paths are covered by the filter above.
+          files="$(jq -r '.[]' <<< "${GO_FILES:-[]}")"
+          packed=false
+          while IFS= read -r path; do
+            [[ -n "$path" && -f "$path" ]] || continue
+            if grep -Eq '^//(go:build|[[:space:]]*\+build).*markata_packedassets' "$path"; then
+              packed=true
+              echo "Packed-asset build tag in $path"
+            fi
+          done <<< "$files"
+          echo "packed_assets=$packed" >> "$GITHUB_OUTPUT"
 
   lint:
     name: Lint
@@ -79,7 +119,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.LINT_GO_VERSION }}
+          go-version-file: go.mod
           cache: true
       # The v2 analyzer surfaces substantial legacy lint debt not reported
       # by v1. Preserve all configured linters, enforce new findings on PRs
@@ -143,19 +183,21 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
           cache: true
       - name: Check generated rendering contract artifacts
         run: go run ./scripts/rendering-contract --check
 
   packed-assets:
     name: Packed Release Assets
+    needs: changes
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.packed_assets == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
           cache: true
       - name: Pack embedded assets as GoReleaser does
         run: go run ./internal/assetpack/cmd/assetpack
@@ -193,13 +235,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        # macOS runs in ci-macos.yml. The single-entry matrix keeps the
+        # existing check name `Test (windows-latest, 1.27)`; the Go toolchain
+        # itself comes from go.mod.
+        os: [windows-latest]
         go: ["1.27"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ matrix.go }}
+          go-version-file: go.mod
           cache: true
       - name: Download dependencies
         run: go mod download
@@ -273,12 +318,6 @@ jobs:
       - name: Run Windows full suite on main, nightly, and manual CI
         if: github.event_name != 'pull_request' && matrix.os == 'windows-latest'
         run: go test -v ./...
-      - name: Run tests (macOS short)
-        if: (github.event_name == 'pull_request' || github.event_name == 'push') && matrix.os == 'macos-latest'
-        run: go test -v -short ./...
-      - name: Run macOS full suite on nightly and manual CI
-        if: github.event_name != 'pull_request' && github.event_name != 'push' && matrix.os == 'macos-latest'
-        run: go test -v ./...
 
   test-linux-core:
     name: Linux tests (core)
@@ -287,7 +326,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
           cache: true
       - name: Download dependencies
         run: go mod download
@@ -347,7 +386,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
           cache: true
       - name: Download dependencies
         run: go mod download
@@ -401,7 +440,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
           cache: true
       - name: Download dependencies
         run: go mod download
@@ -434,6 +473,8 @@ jobs:
     name: Test (ubuntu-latest, 1.27)
     runs-on: ubuntu-latest
     if: always()
+    # Required check: depends only on the Linux shards, never on macOS or
+    # Windows runner availability.
     needs: [test-linux-core, test-linux-cli, test-linux-site]
     steps:
       - name: Check Linux test shards
@@ -459,7 +500,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
           cache: true
       - name: Check GoReleaser config
         uses: goreleaser/goreleaser-action@v7
