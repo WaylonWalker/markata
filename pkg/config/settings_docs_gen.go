@@ -655,6 +655,8 @@ var settingDocs = map[string]string{
 	"SEOConfig.OGImageService":                     "OGImageService is the URL for a screenshot service that generates OG images from OG card pages. The URL should accept a `url` query parameter. Example: \"https://shots.example.com/shot/\" generates URLs like: \"https://shots.example.com/shot/?url=https://site.com/post/og/&height=600&width=1200&format=jpg\"",
 	"SEOConfig.StructuredData":                     "StructuredData configures JSON-LD Schema.org generation",
 	"SEOConfig.TwitterHandle":                      "TwitterHandle is the Twitter/X username (without @) for twitter:site meta tag",
+	"ScriptTag.Async":                              "Async renders the script with the async attribute.",
+	"ScriptTag.Defer":                              "Defer renders the script with the defer attribute so it does not block HTML parsing. Plugin-injected enhancement scripts set it.",
 	"SearchConfig.Backend":                         "Backend selects the search engine: \"pagefind\" (default) or \"bleve\"",
 	"SearchConfig.Bleve":                           "Bleve configures the bleve search API options",
 	"SearchConfig.Enabled":                         "Enabled controls whether search is active (default: true)",

@@ -152,7 +152,8 @@ to those IDs:
 - `md-tabs` tab and panel IDs with their `aria-controls` and `aria-labelledby`;
 - chart canvas, data, and caption IDs, including the lookups in each chart's
   generated initialization script;
-- the marker IDs inside server-rendered Mermaid diagrams;
+- the marker, title and description IDs inside server-rendered Mermaid
+  diagrams;
 - the title ID of a contribution graph and its `aria-labelledby`.
 
 A prefix must start with an ASCII letter and contain only ASCII letters, digits,

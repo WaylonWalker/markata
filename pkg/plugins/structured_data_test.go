@@ -1,7 +1,12 @@
 package plugins
 
 import (
+	"bytes"
 	"encoding/json"
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -457,5 +462,107 @@ func TestStructuredDataPlugin_ArticleTags(t *testing.T) {
 
 	if tagCount != 3 {
 		t.Errorf("Expected 3 article:tag entries, got %d", tagCount)
+	}
+}
+
+func TestStructuredDataPlugin_OGImageUsesRealDimensionsAndLocale(t *testing.T) {
+	dir := t.TempDir()
+	staticDir := filepath.Join(dir, "static")
+	if err := os.MkdirAll(staticDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	square := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, square); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(staticDir, "avatar.png"), buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name       string
+		image      string
+		language   string
+		wantWidth  string
+		wantHeight string
+		wantLocale string
+	}{
+		{"local square image", "/avatar.png", "en-GB", "64", "64", "en_GB"},
+		{"absolute same-origin image", "https://example.com/avatar.png", "de", "64", "64", "de_DE"},
+		{"media URL with size", "https://cdn.example.net/a.jpg?w=800&h=450", "ja", "800", "450", "ja_JP"},
+		{"unknown size is omitted", "https://cdn.example.net/a.jpg", "", "", "", "en_US"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plugin := NewStructuredDataPlugin()
+			m := lifecycle.NewManager()
+			m.SetConfig(&lifecycle.Config{
+				ContentDir: dir,
+				OutputDir:  filepath.Join(dir, "output"),
+				Extra: map[string]interface{}{
+					"url":      "https://example.com",
+					"title":    "Test Site",
+					"language": tt.language,
+					"seo":      models.NewSEOConfig(),
+				},
+			})
+			title := "Post"
+			post := &models.Post{Path: "p.md", Title: &title, Slug: "p", Href: "/p/", Extra: map[string]interface{}{"image": tt.image}}
+			m.SetPosts([]*models.Post{post})
+			if err := plugin.Transform(m); err != nil {
+				t.Fatal(err)
+			}
+			sd, ok := post.Extra["structured_data"].(*models.StructuredData)
+			if !ok {
+				t.Fatal("missing structured data")
+			}
+			og := map[string]string{}
+			for _, tag := range sd.OpenGraph {
+				og[tag.Property] = tag.Content
+			}
+			if og["og:image:width"] != tt.wantWidth || og["og:image:height"] != tt.wantHeight {
+				t.Fatalf("og:image size = %sx%s, want %sx%s", og["og:image:width"], og["og:image:height"], tt.wantWidth, tt.wantHeight)
+			}
+			if og["og:locale"] != tt.wantLocale {
+				t.Fatalf("og:locale = %q, want %q", og["og:locale"], tt.wantLocale)
+			}
+		})
+	}
+}
+
+func TestImageDimensionResolverSkipsDocumentRelativeImages(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "static"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	square := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, square); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "static", "photo.png"), buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := newImageDimensionResolver(&lifecycle.Config{ContentDir: dir, Extra: map[string]interface{}{"url": "https://example.com"}})
+	if _, _, ok := r.dimensions("photo.png"); ok {
+		t.Fatal("a post-relative image must not be measured against site roots")
+	}
+	if w, h, ok := r.dimensions("/photo.png"); !ok || w != 8 || h != 8 {
+		t.Fatalf("root-relative image: %dx%d %v", w, h, ok)
+	}
+	if _, _, ok := r.dimensions("https://other.example/photo.png"); ok {
+		t.Fatal("another origin must not be measured locally")
+	}
+}
+
+func TestOGLocale(t *testing.T) {
+	for in, want := range map[string]string{
+		"": "en_US", "en": "en_US", "en-GB": "en_GB", "pt_BR": "pt_BR", "de": "de_DE",
+		"zh-Hant-TW": "zh_TW", "zh-Hans": "zh_CN", "sr-Latn-RS": "sr_RS",
+	} {
+		if got := ogLocale(in); got != want {
+			t.Errorf("ogLocale(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

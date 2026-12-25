@@ -186,14 +186,30 @@ func (p *CSSMinifyPlugin) isExcluded(filePath string) bool {
 	}
 
 	filename := filepath.Base(filePath)
-	// The generated font stylesheet lives at css/fonts.css. Minifying it
-	// again can rewrite unicode-range declarations on incremental builds.
-	// Do not exclude unrelated stylesheets just because they share its name.
-	if filename == "fonts.css" && filepath.Base(filepath.Dir(filePath)) == "css" {
+	// The fontpack plugin minifies css/fonts.css and css/fonts-all.css itself
+	// before hashing. Minifying again is not byte-stable (unicode-range is
+	// rewritten), and fonts-all.css is requested by a script URL that final
+	// CSS fingerprint reconciliation cannot rewrite.
+	if isFontpackStylesheet(filePath) {
 		return true
 	}
 	return isExcludedByPatterns(filename, p.exclude)
 }
+
+// isFontpackStylesheet reports whether path is css/fonts.css or
+// css/fonts-all.css. Unrelated files that share a name are not matched.
+func isFontpackStylesheet(filePath string) bool {
+	filename := filepath.Base(filePath)
+	return (filename == "fonts.css" || isFontpackCatalogStylesheet(filePath)) && filepath.Base(filepath.Dir(filePath)) == cssDirName
+}
+
+// isFontpackCatalogStylesheet reports whether path is css/fonts-all.css.
+func isFontpackCatalogStylesheet(filePath string) bool {
+	return filepath.Base(filePath) == "fonts-all.css" && filepath.Base(filepath.Dir(filePath)) == cssDirName
+}
+
+// cssDirName is the output directory that holds generated stylesheets.
+const cssDirName = "css"
 
 // minifyFile minifies a single CSS file in place.
 // Returns the original size and minified size.

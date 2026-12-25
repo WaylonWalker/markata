@@ -365,6 +365,18 @@ func TestLinkAvatars_Write_JSMode_WritesAssetsToCssAndJs(t *testing.T) {
 	}
 }
 
+func TestLinkAvatarsJSModeScriptIsDeferred(t *testing.T) {
+	modelsConfig := &models.Config{}
+	cfg := &lifecycle.Config{Extra: map[string]interface{}{"models_config": modelsConfig}}
+	p := NewLinkAvatarsPlugin()
+	p.config.Mode = linkAvatarModeJS
+	p.computeHashes()
+	p.injectHeadTags(cfg)
+	if len(modelsConfig.Head.Script) != 1 || !modelsConfig.Head.Script[0].Defer {
+		t.Fatalf("js mode must inject one deferred script, got %+v", modelsConfig.Head.Script)
+	}
+}
+
 // Regression for #2422: the build cache invalidates rendered pages when the
 // Validate-time asset registry changes. Link avatar assets registered only in
 // Write, so a changed script left cached pages pointing at the old hash.

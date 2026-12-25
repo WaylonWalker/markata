@@ -792,7 +792,7 @@ url = "https://example.com"      # Base URL for absolute links
 title = "My Site"                 # Site title
 description = "A great site"      # Site description
 author = "Jane Doe"               # Default author
-language = "en"                   # Site language for feeds and metadata
+language = "en"                   # Site language: feeds, <html lang> (config.lang, "_" → "-"), og:locale
 author_url = "https://example.com/about/"
 managing_editor = "editor@example.com (Jane Doe)"
 webmaster = "webmaster@example.com (Jane Doe)"
@@ -924,12 +924,16 @@ warning_threshold = 0
 
 CSS purge removes unused rules by scanning generated HTML and keeping only selectors
 that are actually present.
-CSS purge MUST preserve the default theme's `md-code-*` classes even when
-absent from generated HTML, because the code-copy enhancement adds them at
-browser runtime. The generated `code.css` MUST retain positioning and keyboard
-focus rules for `.md-code-copy` and `pre.md-code-enhanced`. This protection
+CSS purge MUST preserve the default theme's `md-code-*` and
+`code-block__copy*` classes even when absent from generated HTML, because the
+code-copy enhancement (`code-chrome.js`) adds them at browser runtime: it
+inserts a `button.code-block__copy` (and `code-block__copy--done` after a
+copy) into the server-rendered `.code-block__header`. The generated `code.css`
+MUST retain the layout and keyboard focus rules for `.code-block__copy`, plus
+the legacy `.md-code-copy` and `pre.md-code-enhanced` rules. This protection
 MUST NOT turn off purging for unrelated selectors. Sites overriding
-`preserve` should include `md-code-*` in their custom list.
+`preserve` should include `md-code-*` and `code-block__copy*` in their custom
+list.
 CSS purge MUST also preserve the `bleve-search*` classes even when they are
 absent from generated HTML, because `bleve-search.js` renders the search
 dropdown after page load. Sites overriding `preserve` MUST include
@@ -1126,7 +1130,8 @@ Special web files have an inverted structure to serve content at their expected 
 - HTML redirect at `/slug/index.txt/index.html` pointing to `/slug.txt`
 
 This enables standard web txt files to be served at their expected locations:
-- `/robots.txt` - Robot exclusion standard
+- `/robots.txt` - Robot exclusion standard (without one, the sitemap plugin
+  writes a permissive fallback that names the sitemap; see SPEC.md)
 - `/llms.txt` - AI/LLM guidance file  
 - `/humans.txt` - Human-readable site info
 - `/security.txt` - Security contact information

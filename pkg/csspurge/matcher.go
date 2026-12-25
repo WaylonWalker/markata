@@ -329,6 +329,10 @@ func DefaultPreservePatterns() []string {
 		// without this safeguard CSS purge strips their positioning and focus
 		// styles, causing the Copy button to overlap code in production.
 		"md-code-*",
+		// code-chrome.js adds the Copy button (code-block__copy, and
+		// code-block__copy--done after copying) to the server-rendered
+		// code-block header at runtime, so build-time HTML never has it.
+		"code-block__copy*",
 
 		// Roads (including road-entry-icon and road-entry-revealed added by roads.js)
 		"road-*",

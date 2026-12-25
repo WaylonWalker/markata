@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -446,5 +447,48 @@ func TestPublishFeedSitemapEmittedXMLSkipsExcludedPosts(t *testing.T) {
 		if strings.Contains(xml, "<loc>https://example.com"+excluded+"</loc>") {
 			t.Errorf("excluded post %s present in sitemap: %s", excluded, xml)
 		}
+	}
+}
+
+func TestSitemapPlugin_WritesDefaultRobotsTxtWithoutReplacingSiteFile(t *testing.T) {
+	newManager := func(outputDir string) *lifecycle.Manager {
+		m := lifecycle.NewManager()
+		config := m.Config()
+		config.OutputDir = outputDir
+		config.Extra = map[string]interface{}{
+			"url":           "https://example.com/",
+			"feed_defaults": models.NewFeedDefaults(),
+			"feeds_page":    models.NewFeedsPageConfig(),
+		}
+		return m
+	}
+
+	output := t.TempDir()
+	if err := NewSitemapPlugin().Write(newManager(output)); err != nil {
+		t.Fatal(err)
+	}
+	robots, err := os.ReadFile(filepath.Join(output, "robots.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"User-agent: *", "Allow: /", "Sitemap: https://example.com/sitemap.xml"} {
+		if !strings.Contains(string(robots), want) {
+			t.Fatalf("robots.txt lacks %q:\n%s", want, robots)
+		}
+	}
+
+	authored := []byte("User-agent: *\nDisallow: /private/\n")
+	if err := os.WriteFile(filepath.Join(output, "robots.txt"), authored, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewSitemapPlugin().Write(newManager(output)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(output, "robots.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, authored) {
+		t.Fatalf("site robots.txt was replaced:\n%s", got)
 	}
 }

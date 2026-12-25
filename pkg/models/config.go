@@ -794,6 +794,13 @@ type LinkTag struct {
 // ScriptTag represents a <script> tag configuration.
 type ScriptTag struct {
 	Src string `json:"src" yaml:"src" toml:"src"`
+
+	// Defer renders the script with the defer attribute so it does not block
+	// HTML parsing. Plugin-injected enhancement scripts set it.
+	Defer bool `json:"defer,omitempty" yaml:"defer,omitempty" toml:"defer,omitempty"`
+
+	// Async renders the script with the async attribute.
+	Async bool `json:"async,omitempty" yaml:"async,omitempty" toml:"async,omitempty"`
 }
 
 // AlternateFeed configures a <link rel="alternate"> tag for feed discovery.

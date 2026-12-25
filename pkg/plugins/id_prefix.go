@@ -214,10 +214,11 @@ var svgAttributePattern = regexp.MustCompile(`(\s)([A-Za-z_:][-\w:.]*)="([^"]*)"
 // svgURLReference finds a local paint or marker reference such as url(#arrow).
 var svgURLReference = regexp.MustCompile(`url\(#([^)\s]+)\)`)
 
-// scopeSVGIDs prefixes every id defined in svg, and every url(#id) and
-// href="#id" attribute reference to one, with scope. Third-party SVG
-// renderers use fixed ids such as "arrow" for markers, so each diagram needs
-// its own scope. Text content is never changed.
+// scopeSVGIDs prefixes every id defined in svg, and every url(#id),
+// href="#id" and id-reference attribute (such as aria-labelledby) that names
+// one, with scope. Third-party SVG renderers use fixed ids such as "arrow"
+// for markers, so each diagram needs its own scope. Text content is never
+// changed.
 func scopeSVGIDs(svg, scope string) string {
 	defined := make(map[string]bool)
 	for _, match := range svgAttributePattern.FindAllStringSubmatch(svg, -1) {
@@ -236,6 +237,8 @@ func scopeSVGIDs(svg, scope string) string {
 			value = scope + value
 		case (name == pageStyleHref || name == "xlink:href") && strings.HasPrefix(value, "#") && defined[value[1:]]:
 			value = "#" + scope + value[1:]
+		case idrefAttributes[name]:
+			value = prefixIDRefs(value, defined, elementIDs{prefix: scope})
 		default:
 			value = svgURLReference.ReplaceAllStringFunc(value, func(ref string) string {
 				if id := ref[len("url(#") : len(ref)-1]; defined[id] {

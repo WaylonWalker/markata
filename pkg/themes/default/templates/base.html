@@ -70,7 +70,12 @@
   <link rel="stylesheet" href="{{ 'css/layouts.css' | theme_asset_hashed }}">
   <link rel="stylesheet" href="{{ 'css/text-size.css' | theme_asset_hashed }}">
   {% if config.Extra.fontpack_css %}
+  {% if config.Extra.fontpack_inline_css %}
+  {# Rendered packs use no web fonts: inline their custom properties so no font stylesheet blocks paint. #}
+  <style data-markata-fonts>{{ config.Extra.fontpack_inline_css | safe }}</style>
+  {% else %}
   <link rel="stylesheet" href="{{ 'css/fonts.css' | theme_asset_hashed }}">
+  {% endif %}
   {% endif %}
 
   {# Native tabs need no JavaScript for reading; enhance only on tab pages. #}
@@ -485,7 +490,7 @@
 
     <!-- Script tags -->
     {% for script in config.head.script %}
-    <script src="{{ script.src }}"></script>
+    <script src="{{ script.src }}"{% if script.defer %} defer{% endif %}{% if script.async %} async{% endif %}></script>
     {% endfor %}
   {% endif %}
 

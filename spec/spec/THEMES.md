@@ -1472,8 +1472,11 @@ reflow while fonts are previewed. On small screens, every control is at least
 ### Fonts
 
 When the picker is enabled, the fontpack plugin resolves every catalog pack
-(not only the configured one) into `css/fonts.css`, one
-`[data-fontpack="<name>"]` block per pack, and appends:
+(not only the configured one), one `[data-fontpack="<name>"]` block per pack.
+Packs that pages render stay in the render-blocking `css/fonts.css`; the
+others go to `css/fonts-all.css`, which loads on demand (see
+[Font packs](FONTS.md#render-blocking-font-css)). `fonts.css` carries
+`--fontpack-default`; `fonts-all.css` carries the manifest:
 
 ```css
 :root{--fontpack-default:"system";--fontpack-manifest:'[{"name":"system","displayName":"System","heading":"system-ui","body":"system-ui","code":"ui-monospace"},{"name":"brush","displayName":"Brush","heading":"Knewave","body":"Space Grotesk","code":"DM Mono"},...]'}
@@ -1482,7 +1485,8 @@ When the picker is enabled, the fontpack plugin resolves every catalog pack
 Each manifest entry also carries `headingFont`, `headingWeight`, `bodyFont`,
 and `codeFont`, the CSS values of the pack's `--font-*` roles. Quotes are
 normalized to single quotes so the JSON survives the custom-property round
-trip. `@font-face` files are only fetched when used. A visitor choice is stored as
+trip. `@font-face` files are only fetched when used. The picker reads the
+manifest only after `fonts-all.css` has loaded. A visitor choice is stored as
 `theme-fontpack` and wins over per-post `fontpack` overrides. Without a
 stored choice, SPA navigation keeps each page's own `data-fontpack`.
 

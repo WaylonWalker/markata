@@ -60,6 +60,25 @@ func TestRenderMarkdownPlugin_FeatureFencesKeepPlainSource(t *testing.T) {
 	}
 }
 
+func TestRenderMarkdownPlugin_MermaidFenceTitleSurvives(t *testing.T) {
+	for _, content := range []string{
+		"```mermaid title=\"Build & deploy\"\ngraph TD\n  A --> B\n```",
+		"```mermaid {title=\"Build & deploy\"}\ngraph TD\n  A --> B\n```",
+	} {
+		p := NewRenderMarkdownPlugin()
+		post := &models.Post{Content: content}
+		if err := p.renderPost(post); err != nil {
+			t.Fatalf("renderPost error: %v", err)
+		}
+		if !strings.Contains(post.ArticleHTML, `<pre><code class="language-mermaid" data-title="Build &amp; deploy">`) {
+			t.Errorf("mermaid fence title lost: %q", post.ArticleHTML)
+		}
+		if got := mermaidFenceTitle(post.ArticleHTML); got != "Build & deploy" {
+			t.Errorf("mermaidFenceTitle = %q", got)
+		}
+	}
+}
+
 func TestPlainFeatureFenceLexerReturnsPlainText(t *testing.T) {
 	for _, source := range []string{"graph TD\n  A --> B\n", `{"type":"bar"}`} {
 		iterator, err := (&plainFeatureFenceLexer{}).Tokenise(nil, source)

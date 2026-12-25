@@ -49,7 +49,7 @@ with it:
 | `md-tabs` | `P` + `md-tab-G-I-tab` / `-panel` | `aria-controls`, `aria-labelledby` |
 | Footnotes | `P` + `fn:N`, `P` + `fnref:N` | footnote link and back-reference `href` |
 | Chart.js | `P` + `chartjs-<hash>-N`, plus `-data` and `-caption` | `aria-describedby`; `getElementById` / `querySelector` in the generated init script |
-| Native Mermaid SVG | `P` + `mermaid-N-` + SVG id (for example the `arrow` marker) | `url(#...)`, `href="#..."` and `xlink:href="#..."` inside that SVG |
+| Native Mermaid SVG | `P` + `mermaid-N-` + SVG id (marker, accessible title and description ids) | `url(#...)`, `href="#..."`, `xlink:href="#..."` and id-reference attributes such as `aria-labelledby` inside that SVG |
 | Native contribution graph | `P` + `contribution-graph-<hash>-N-title` | the SVG's `aria-labelledby` |
 | Kubernetes workspace (interactive) | `P` + `k8s-workspace-diagnostic-N` | none in static markup |
 

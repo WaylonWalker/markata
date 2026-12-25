@@ -63,6 +63,9 @@ type pluginFence struct {
 	ast.BaseBlock
 	lang  []byte
 	lines *text.Segments
+	// title is the fence title (```mermaid title="..."), kept for plugins
+	// that use it as an accessible name.
+	title []byte
 }
 
 // Kind implements ast.Node.
@@ -102,7 +105,13 @@ func (r *pluginFenceRenderer) render(w util.BufWriter, source []byte, node ast.N
 	}
 	_, _ = w.WriteString(`<pre><code class="language-`)
 	_, _ = w.Write(util.EscapeHTML(n.lang))
-	_, _ = w.WriteString(`">`)
+	_, _ = w.WriteString(`"`)
+	if len(n.title) > 0 {
+		_, _ = w.WriteString(` data-title="`)
+		_, _ = w.Write(util.EscapeHTML(n.title))
+		_, _ = w.WriteString(`"`)
+	}
+	_, _ = w.WriteString(`>`)
 	for i := 0; i < n.lines.Len(); i++ {
 		line := n.lines.At(i)
 		_, _ = w.Write(util.EscapeHTML(line.Value(source)))
@@ -129,6 +138,10 @@ func (t *codeFenceTransformer) Transform(node *ast.Document, reader text.Reader,
 		}
 		info := strings.TrimSpace(string(fence.Info.Segment.Value(source)))
 		if lang := strings.ToLower(string(fence.Language(source))); pluginFenceLanguages[lang] || strings.HasPrefix(lang, "k8s-") {
+			if lang == "mermaid" {
+				// Only the title is used: it names the rendered diagram.
+				applyCodeFenceInfo(fence, info)
+			}
 			replacements = append(replacements, fence)
 			return ast.WalkContinue, nil
 		}
@@ -141,7 +154,16 @@ func (t *codeFenceTransformer) Transform(node *ast.Document, reader text.Reader,
 	for _, fence := range replacements {
 		if parent := fence.Parent(); parent != nil {
 			lang := strings.ToLower(string(fence.Language(source)))
-			parent.ReplaceChild(parent, fence, &pluginFence{lang: []byte(lang), lines: fence.Lines()})
+			replacement := &pluginFence{lang: []byte(lang), lines: fence.Lines()}
+			if value, ok := fence.Attribute([]byte("title")); ok {
+				switch title := value.(type) {
+				case []byte:
+					replacement.title = title
+				case string:
+					replacement.title = []byte(title)
+				}
+			}
+			parent.ReplaceChild(parent, fence, replacement)
 		}
 	}
 }

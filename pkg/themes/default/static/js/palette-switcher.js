@@ -554,6 +554,11 @@
   }
 
   function cycleFont(direction) {
+    if (window.__markataLoadFontStyles && !window.__markataFontStylesReady) {
+      window.__markataLoadFontStyles().then(() => cycleFont(direction))
+        .catch((error) => showNotification(error.message));
+      return;
+    }
     const items = getFontManifest();
     if (items.length < 2) return;
     const names = items.map((item) => item.name);
@@ -1377,11 +1382,25 @@
     moveSelection(direction === 'prev' ? 'ArrowLeft' : 'ArrowRight');
   }
 
+  // Full palette and font catalogues load on demand; the page head carries
+  // only what the current page renders.
+  function loadPickerStyles() {
+    const pending = [];
+    if (window.__markataLoadPaletteStyles && !window.__markataPaletteStylesReady) {
+      pending.push(window.__markataLoadPaletteStyles());
+    }
+    if (window.__markataLoadFontStyles && !window.__markataFontStylesReady) {
+      pending.push(window.__markataLoadFontStyles());
+    }
+    return pending.length ? Promise.all(pending) : null;
+  }
+
   function openPicker(options) {
     if (!picker || !picker.panel.hidden) return;
-    if (window.__markataLoadPaletteStyles && !window.__markataPaletteStylesReady) {
+    const pickerStyles = loadPickerStyles();
+    if (pickerStyles) {
       picker.toggle.setAttribute('aria-busy', 'true');
-      window.__markataLoadPaletteStyles().then(() => {
+      pickerStyles.then(() => {
         if (picker) picker.toggle.removeAttribute('aria-busy');
         openPicker(options);
       }).catch((error) => {
@@ -1708,7 +1727,7 @@
           key: '>', modifiers: [], description: 'Next style', group: 'theme', priority: 50,
           handler: (event) => { event.preventDefault(); cycleAesthetic('next'); },
         });
-        if (getFontManifest().length > 1) {
+        if (getFontManifest().length > 1 || window.__markataLoadFontStyles) {
           registry.register({
             key: 'F', modifiers: [], description: 'Previous font', group: 'theme', priority: 50,
             handler: (event) => { event.preventDefault(); cycleFont('prev'); },

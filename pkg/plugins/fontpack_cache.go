@@ -9,7 +9,7 @@ import (
 	"github.com/WaylonWalker/markata/pkg/fontpacks"
 )
 
-func fontpackCacheKey(coverage, defaultName string, names []string, pickerEnabled bool, source *fontpacks.CatalogSource) (string, error) {
+func fontpackCacheKey(coverage, defaultName string, coreNames, names []string, pickerEnabled bool, source *fontpacks.CatalogSource) (string, error) {
 	if source == nil || source.Catalog == nil {
 		return "", fmt.Errorf("fontpack cache identity requires a catalog")
 	}
@@ -30,6 +30,16 @@ func fontpackCacheKey(coverage, defaultName string, names []string, pickerEnable
 	}
 	slices.Sort(canonical)
 	canonical = slices.Compact(canonical)
+	core := make([]string, 0, len(coreNames))
+	for _, name := range coreNames {
+		resolved, _, err := source.Catalog.ResolvePack(name)
+		if err != nil {
+			return "", fmt.Errorf("resolve core fontpack for cache identity: %w", err)
+		}
+		core = append(core, resolved)
+	}
+	slices.Sort(core)
+	core = slices.Compact(core)
 	if !slices.Contains(canonical, resolvedDefault) {
 		return "", fmt.Errorf("default fontpack %q is missing from effective packs", resolvedDefault)
 	}
@@ -40,11 +50,12 @@ func fontpackCacheKey(coverage, defaultName string, names []string, pickerEnable
 		Coverage      string
 		Default       string
 		Packs         []string
+		Core          []string
 		Picker        bool
 	}{
 		Version: fontpackCacheVersion, Catalog: source.Catalog,
 		ContentDigest: source.ContentDigest, Coverage: coverage,
-		Default: resolvedDefault, Packs: canonical, Picker: pickerEnabled,
+		Default: resolvedDefault, Packs: canonical, Core: core, Picker: pickerEnabled,
 	}
 	data, err := json.Marshal(identity)
 	if err != nil {

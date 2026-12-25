@@ -132,7 +132,7 @@ func TestMermaidPlugin_GoModeFallsBackToClientWithoutBrowser(t *testing.T) {
 		t.Fatalf("processPost() error = %v, want client fallback", err)
 	}
 	out := post.ArticleHTML
-	if !strings.Contains(out, `<pre class="mermaid" `+mermaidStaticAttr+`>`+"\n<svg") {
+	if !strings.Contains(out, `<figure class="mermaid" `+mermaidStaticAttr+`>`+"\n<svg") {
 		t.Error("server-rendered SVG is not marked static for the client script")
 	}
 	if !strings.Contains(out, `<pre class="mermaid" `+mermaidClientFallbackAttr+`>`) || !strings.Contains(out, "&lt;img src=x onerror=alert(1)&gt;") {
@@ -245,10 +245,10 @@ func TestMermaidPlugin_GoModeMarksEveryServerSVGStatic(t *testing.T) {
 	if err := p.processPost(post); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(post.ArticleHTML, `<pre class="mermaid" `+mermaidStaticAttr+`>`+"\n<svg") {
+	if !strings.Contains(post.ArticleHTML, `<figure class="mermaid" `+mermaidStaticAttr+`>`+"\n<svg") {
 		t.Fatalf("server-rendered SVG in a post without a fallback is not marked static:\n%.300s", post.ArticleHTML)
 	}
-	if strings.Contains(post.ArticleHTML, `<pre class="mermaid">`) {
+	if strings.Contains(post.ArticleHTML, `<pre class="mermaid">`) || strings.Contains(post.ArticleHTML, `<figure class="mermaid">`) {
 		t.Fatal("an unmarked Mermaid block remains")
 	}
 	if strings.Contains(post.ArticleHTML, "mermaid.initialize") {
