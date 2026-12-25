@@ -2856,9 +2856,9 @@ for the exact rules. With `--stdio`, pass `safe_attrs`, `safe_data_attrs`,
 `safe_id_prefix` and `video_hosts` as per-request options instead.
 
 Use `--id-prefix PREFIX` when several rendered fragments share one page. Every
-generated ID (headings, footnotes, tabs, charts, Mermaid diagrams, contribution graphs) and every
-reference to one, including chart initialization scripts, starts with
-`PREFIX`. The prefix must start with an ASCII letter followed by ASCII letters,
+generated ID (headings, footnotes, tabs, charts, Mermaid diagrams, contribution
+graphs) and every reference to one, including chart initialization scripts,
+starts with `PREFIX`. The prefix must start with an ASCII letter followed by ASCII letters,
 digits, `-`, or `_`; other values fail. Without the flag, output is unchanged.
 
 ```bash
