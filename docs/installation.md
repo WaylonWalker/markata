@@ -75,11 +75,11 @@ You can also use `pip install markata` or `pipx install markata`. Stick to one i
 Build from source using **Go 1.27 or newer**:
 
 ```bash
-go install github.com/WaylonWalker/markata/cmd/markata@main
+go install github.com/WaylonWalker/markata/cmd/markata@latest
 markata version
 ```
 
-Use `@main` for the `markata` entry point until a release tag ships it, and ensure `$(go env GOPATH)/bin` is on your `PATH`.
+Ensure `$(go env GOPATH)/bin` is on your `PATH`.
 
 ::::
 
@@ -87,7 +87,7 @@ Use `@main` for the `markata` entry point until a release tag ships it, and ensu
 
 Download the archive for your OS and architecture from [GitHub Releases](https://github.com/WaylonWalker/markata/releases), verify its checksum against `checksums.txt`, extract it, and place the binary on your `PATH`.
 
-Do not guess archive filenames—select directly from the release assets (historical v0.13.0 archives use `markata-go_<version>_<os>_<arch>.tar.gz` or `.zip` on Windows; newer releases may use `markata_...`).
+Do not guess archive filenames—select directly from the release assets (releases through v0.16.1 publish `markata-go_<version>_<os>_<arch>.tar.gz`, or `.zip` on Windows; later releases may use `markata_...`).
 
 ::::
 
@@ -97,7 +97,7 @@ Do not guess archive filenames—select directly from the release assets (histor
     **Custom location or version (Bash installer):** pass environment variables directly to `bash`:
 
     ```bash
-    MARKATA_INSTALL_DIR="$HOME/.local/bin" MARKATA_VERSION="v0.13.0" bash install-markata.sh
+    MARKATA_INSTALL_DIR="$HOME/.local/bin" MARKATA_VERSION="v0.16.1" bash install-markata.sh
     ```
 
     **Python Markata transition:** Current PyPI releases install the Go CLI following a version break from the original Python implementation (now at [WaylonWalker/markata-py](https://github.com/WaylonWalker/markata-py)). Older Python-era versions remain available when explicitly pinned. This is a CLI transition, not Python API compatibility.

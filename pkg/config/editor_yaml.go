@@ -13,20 +13,15 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func getYamlValue(data []byte, path []KeySegment) (any, error) {
-	valueNode, err := findYamlValueNode(data, path)
-	if err != nil {
-		return nil, err
-	}
-	valueText := strings.TrimSpace(nodeText(data, valueNode))
-	var value any
-	if err := yaml.Unmarshal([]byte(valueText), &value); err != nil {
-		return nil, err
-	}
-	return value, nil
+// editYamlInPlace sets one key with a tree-sitter byte-range edit, so the
+// rest of the file keeps its comments and layout. The caller verifies the
+// result and discards an edit that does not parse or changes anything else.
+func editYamlInPlace(data []byte, path []KeySegment, value any) ([]byte, bool) {
+	updated, err := yamlTreeSitterEdit(data, path, value)
+	return updated, err == nil
 }
 
-func setYamlValue(data []byte, path []KeySegment, value any) ([]byte, error) {
+func yamlTreeSitterEdit(data []byte, path []KeySegment, value any) ([]byte, error) {
 	parser := sitter.NewParser()
 	parser.SetLanguage(tsyaml.GetLanguage())
 	tree, err := parser.ParseCtx(context.Background(), nil, data)
@@ -65,17 +60,6 @@ func setYamlValue(data []byte, path []KeySegment, value any) ([]byte, error) {
 	}
 	pos := int(insertNode.EndByte())
 	return applyEdit(data, Edit{Start: pos, End: pos, NewText: insertText}), nil
-}
-
-func findYamlValueNode(data []byte, path []KeySegment) (*sitter.Node, error) {
-	parser := sitter.NewParser()
-	parser.SetLanguage(tsyaml.GetLanguage())
-	tree, err := parser.ParseCtx(context.Background(), nil, data)
-	if err != nil {
-		return nil, err
-	}
-	root := tree.RootNode()
-	return findYamlValueNodeWithRoot(data, root, path)
 }
 
 func findYamlValueNodeWithRoot(data []byte, root *sitter.Node, path []KeySegment) (*sitter.Node, error) {

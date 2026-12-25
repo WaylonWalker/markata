@@ -89,8 +89,8 @@ func TestExcalidrawDefaultModeDoesNotSelectChromium(t *testing.T) {
 		t.Fatalf("newExcalidrawRenderer() error = %v", err)
 	}
 	defer renderer.Close()
-	if renderer.ID() != "excalidraw-editor-artifact" {
-		t.Fatalf("default renderer = %q, want editor artifact renderer", renderer.ID())
+	if renderer.ID() != "excalidraw-auto" {
+		t.Fatalf("default renderer = %q, want the browser-free auto renderer", renderer.ID())
 	}
 }
 
@@ -104,6 +104,9 @@ func TestParseExcalidrawConfigMode(t *testing.T) {
 	}
 	if err := validateExcalidrawMode("node"); err == nil {
 		t.Fatal("validateExcalidrawMode(node) succeeded before a Node renderer is available")
+	}
+	if err := validateExcalidrawMode(excalidrawModeNative); err != nil {
+		t.Fatalf("validateExcalidrawMode(native) error = %v", err)
 	}
 }
 

@@ -118,6 +118,13 @@ error (per chart).
 With no new options, existing chart markup and the default-open fallback remain
 unchanged.
 
+The standalone renderer (`markata render`, the Python wheel, and the stdio
+pool) starts tables open (or as this setting says, with a workspace) and
+collapses them after the chart draws. Pass `chart_table="open"` to keep them
+open, or `chart_table="closed"` to start them closed, which hides the data when
+scripts don't run. See the
+[Python renderer guide](/docs/guides/python-renderer/#chart-data-tables).
+
 Legacy charts without these options also retain their original initialization
 script: it attempts to collapse the wrapper div rather than the disclosure,
 so their data stays open. Add a title, caption, or per-chart `data_display` (or

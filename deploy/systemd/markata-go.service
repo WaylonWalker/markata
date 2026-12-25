@@ -34,7 +34,7 @@ Environment=PATH=/var/www/mysite/.go/bin:/usr/local/go/bin:/usr/bin:/bin
 Environment=MARKATA_GO_URL=https://example.com
 
 # Build command
-ExecStart=/var/www/mysite/.go/bin/markata-go build --clean -o /var/www/mysite/public
+ExecStart=/var/www/mysite/.go/bin/markata build --clean -o /var/www/mysite/public
 
 # Logging
 StandardOutput=journal

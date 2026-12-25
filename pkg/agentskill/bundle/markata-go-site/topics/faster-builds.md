@@ -236,6 +236,17 @@ So `--fast` is good for content, template, and most styling iteration, but it is
   publication/index-ingestion side effects, and keep unencrypted measurements
   in isolated local copies. Network-backed embeds and favicons need a shared
   external-cache snapshot before byte-level output comparisons are meaningful.
+- Link avatars default to `mode = "local"`: the build downloads favicons once
+  (readers' browsers never contact the favicon service). Offline builds stop
+  after a few failed downloads and finish quickly; set `mode = "js"` only if
+  the site must never fetch icons at build time.
+- Network-backed embeds and local/hosted link avatars keep their results in
+  `.cache/embeds/` and `.cache/link-avatars/`, outside `output/` and
+  `.markata-cache/`. Keep those directories between CI builds to avoid
+  refetching. Failed lookups are remembered for `negative_cache_ttl` (1 day),
+  so a dead link costs one timeout per day, not one per build. Embed syntax in
+  inline code or fenced code is never fetched. Tune `fetch_concurrency` and
+  `fetch_per_host` only if a provider rate-limits you.
 - Warm fontpack annotation should not recopy page bodies whose root element
   already selects the resolved pack. If fontpack remains a hotspot, distinguish
   catalog/coverage resolution from HTML annotation before changing typography.

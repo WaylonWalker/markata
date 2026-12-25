@@ -58,8 +58,8 @@ jobs:
 
       - name: Install markata-go
         run: |
-          wget -qO- "https://github.com/WaylonWalker/markata-go/releases/latest/download/markata-go_linux_x86_64.tar.gz" | tar xz
-          sudo mv markata-go /usr/local/bin/
+          curl -fsSL https://markata.dev/install.sh | MARKATA_INSTALL_DIR="$HOME/.local/bin" bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Build site
         run: markata-go build --clean
@@ -72,7 +72,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./public
+          path: ./output
 
       - name: Deploy to GitHub Pages
         id: deployment
@@ -168,8 +168,8 @@ jobs:
 
       - name: Install markata-go
         run: |
-          wget -qO- "https://github.com/WaylonWalker/markata-go/releases/latest/download/markata-go_linux_x86_64.tar.gz" | tar xz
-          sudo mv markata-go /usr/local/bin/
+          curl -fsSL https://markata.dev/install.sh | MARKATA_INSTALL_DIR="$HOME/.local/bin" bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Build site
         run: markata-go build --clean
@@ -179,7 +179,7 @@ jobs:
       - name: Deploy to Netlify
         uses: nwtgck/actions-netlify@v3
         with:
-          publish-dir: ./public
+          publish-dir: ./output
           production-branch: main
           production-deploy: ${{ github.event_name == 'push' }}
           deploy-message: "Deploy from GitHub Actions"
@@ -226,8 +226,8 @@ jobs:
 
       - name: Install markata-go
         run: |
-          wget -qO- "https://github.com/WaylonWalker/markata-go/releases/latest/download/markata-go_linux_x86_64.tar.gz" | tar xz
-          sudo mv markata-go /usr/local/bin/
+          curl -fsSL https://markata.dev/install.sh | MARKATA_INSTALL_DIR="$HOME/.local/bin" bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Build site
         run: markata-go build --clean
@@ -240,7 +240,7 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           projectName: my-site
-          directory: public
+          directory: output
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
 ```
 
@@ -271,8 +271,8 @@ jobs:
 
       - name: Install markata-go
         run: |
-          wget -qO- "https://github.com/WaylonWalker/markata-go/releases/latest/download/markata-go_linux_x86_64.tar.gz" | tar xz
-          sudo mv markata-go /usr/local/bin/
+          curl -fsSL https://markata.dev/install.sh | MARKATA_INSTALL_DIR="$HOME/.local/bin" bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Build site
         run: markata-go build --clean
@@ -288,14 +288,14 @@ jobs:
 
       - name: Sync to S3
         run: |
-          aws s3 sync ./public s3://${{ vars.S3_BUCKET }} \
+          aws s3 sync ./output s3://${{ vars.S3_BUCKET }} \
             --delete \
             --cache-control "max-age=31536000" \
             --exclude "*.html" \
             --exclude "*.xml"
           
           # HTML and XML with shorter cache
-          aws s3 sync ./public s3://${{ vars.S3_BUCKET }} \
+          aws s3 sync ./output s3://${{ vars.S3_BUCKET }} \
             --cache-control "max-age=0, must-revalidate" \
             --include "*.html" \
             --include "*.xml"
@@ -345,8 +345,8 @@ jobs:
 
       - name: Install markata-go
         run: |
-          wget -qO- "https://github.com/WaylonWalker/markata-go/releases/latest/download/markata-go_linux_x86_64.tar.gz" | tar xz
-          sudo mv markata-go /usr/local/bin/
+          curl -fsSL https://markata.dev/install.sh | MARKATA_INSTALL_DIR="$HOME/.local/bin" bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Build site
         run: markata-go build --clean
@@ -357,7 +357,7 @@ jobs:
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./public
+          publish_dir: ./output
           destination_dir: pr-${{ github.event.number }}
 
       - name: Comment on PR
@@ -450,8 +450,8 @@ jobs:
 
       - name: Install markata-go
         run: |
-          wget -qO- "https://github.com/WaylonWalker/markata-go/releases/latest/download/markata-go_linux_x86_64.tar.gz" | tar xz
-          sudo mv markata-go /usr/local/bin/
+          curl -fsSL https://markata.dev/install.sh | MARKATA_INSTALL_DIR="$HOME/.local/bin" bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Determine environment
         id: env
@@ -474,7 +474,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: site-${{ steps.env.outputs.name }}
-          path: ./public
+          path: ./output
           retention-days: 1
 
   deploy-staging:
@@ -489,7 +489,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: site-staging
-          path: ./public
+          path: ./output
 
       - name: Deploy to staging
         run: |
@@ -508,7 +508,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: site-production
-          path: ./public
+          path: ./output
 
       - name: Deploy to production
         run: |
@@ -534,18 +534,19 @@ Speed up builds by caching dependencies and build artifacts.
 ### Cache markata-go Binary
 
 ```yaml
-- name: Cache markata-go
+- name: Cache markata
   id: cache-markata
   uses: actions/cache@v4
   with:
-    path: /usr/local/bin/markata-go
-    key: markata-go-${{ runner.os }}-v0.1.0
+    path: ~/.markata/bin
+    key: markata-${{ runner.os }}-v0.16.1
 
-- name: Install markata-go
+- name: Install markata
   if: steps.cache-markata.outputs.cache-hit != 'true'
-  run: |
-    wget -qO- "https://github.com/WaylonWalker/markata-go/releases/download/v0.1.0/markata-go_0.1.0_linux_x86_64.tar.gz" | tar xz
-    sudo mv markata-go /usr/local/bin/
+  run: curl -fsSL https://markata.dev/install.sh | MARKATA_VERSION=v0.16.1 MARKATA_INSTALL_DIR="$HOME/.markata/bin" bash
+
+- name: Add markata to PATH
+  run: echo "$HOME/.markata/bin" >> "$GITHUB_PATH"
 ```
 
 ### Cache Go Modules (if building from source)
@@ -554,11 +555,11 @@ Speed up builds by caching dependencies and build artifacts.
 - name: Setup Go
   uses: actions/setup-go@v5
   with:
-    go-version: '1.22'
+    go-version: '1.27'
     cache: true
 
 - name: Install markata-go
-  run: go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+  run: go install github.com/WaylonWalker/markata/cmd/markata@latest
 ```
 
 ### Full Workflow with Caching
@@ -587,18 +588,29 @@ jobs:
         with:
           fetch-depth: 0  # Full history for git dates
 
-      - name: Cache markata-go
-        id: cache-markata
-        uses: actions/cache@v4
-        with:
-          path: /usr/local/bin/markata-go
-          key: markata-go-${{ runner.os }}-v0.1.0
+      - name: Cache markata
 
-      - name: Install markata-go
+        id: cache-markata
+
+        uses: actions/cache@v4
+
+        with:
+
+          path: ~/.markata/bin
+
+          key: markata-${{ runner.os }}-v0.16.1
+
+
+      - name: Install markata
+
         if: steps.cache-markata.outputs.cache-hit != 'true'
-        run: |
-          wget -qO- "https://github.com/WaylonWalker/markata-go/releases/download/v0.1.0/markata-go_0.1.0_linux_x86_64.tar.gz" | tar xz
-          sudo mv markata-go /usr/local/bin/
+
+        run: curl -fsSL https://markata.dev/install.sh | MARKATA_VERSION=v0.16.1 MARKATA_INSTALL_DIR="$HOME/.markata/bin" bash
+
+
+      - name: Add markata to PATH
+
+        run: echo "$HOME/.markata/bin" >> "$GITHUB_PATH"
 
       - name: Build site
         run: markata-go build --clean
@@ -608,7 +620,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./public
+          path: ./output
 
   deploy:
     needs: build
@@ -693,5 +705,5 @@ jobs:
 ## Next Steps
 
 - [[docs/guides/ci-cd/gitlab-ci|GitLab CI Guide]] - GitLab CI/CD pipelines
-- [[docs/guides/deployment-guide|Deployment Guide]] - Manual deployment options
+- [Deployment Guide](/docs/guides/deployment/) - Manual deployment options
 - [GitHub Actions Documentation](https://docs.github.com/en/actions) - Official docs

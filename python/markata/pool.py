@@ -8,9 +8,10 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Iterable, Sequence
 
-from .rendering import RenderError, RenderResult, _command, _result, _validate_kubernetes_labs
+from .rendering import (RenderError, RenderResult, _command, _feature_names, _result,
+                        _validate_chart_table, _validate_kubernetes_labs)
 
 _MAX_SOURCE_BYTES = 200_000
 _MAX_RESPONSE_BYTES = 16 * 1024 * 1024
@@ -101,12 +102,15 @@ class RendererPool:
 
     @staticmethod
     async def _exchange(worker: _Worker, op: str, *,
-                        source: str = "", options: dict | None = None) -> dict:
+                        source: str = "", options: dict | None = None,
+                        features: list[str] | None = None) -> dict:
         worker.sequence += 1
         request_id = str(worker.sequence)
         request: dict = {"id": request_id, "op": op}
         if op == "render":
             request.update(source=source, options=options or {})
+        elif op == "assets":
+            request.update(features=features or [], options=options or {})
         data = (json.dumps(request, ensure_ascii=True, separators=(",", ":")) + "\n").encode("utf-8")
         if len(data) > 1 << 20:
             raise RenderError("Render request exceeds the 1 MiB protocol frame limit")
@@ -128,8 +132,34 @@ class RendererPool:
     async def render(self, markdown: str, *, inline_assets: bool = False,
                      asset_base: str = "/markata-assets", unsafe: bool = False,
                      mermaid_mode: str = "go", kubernetes_labs: str = "off",
-                     timeout: float = 30) -> RenderResult:
+                     chart_table: str = "auto", timeout: float = 30) -> RenderResult:
         """Render on a warm worker; cancellation/timeout replaces that worker."""
+        self._check_ready(timeout, mermaid_mode, kubernetes_labs)
+        _validate_chart_table(chart_table)
+        if not isinstance(markdown, str):
+            raise TypeError("markdown must be a string")
+        if len(markdown.encode("utf-8")) > _MAX_SOURCE_BYTES:
+            raise RenderError("Markdown exceeds 200000 UTF-8 bytes")
+        return await self._request(
+            "render", timeout, source=markdown,
+            options={"inline_assets": inline_assets, "asset_base": asset_base,
+                     "unsafe": unsafe, "mermaid_mode": mermaid_mode,
+                     "kubernetes_labs": kubernetes_labs, "chart_table": chart_table},
+        )
+
+    async def assets(self, features: Iterable[str] = (), *, inline: bool = False,
+                     asset_base: str = "/markata-assets", mermaid_mode: str = "go",
+                     kubernetes_labs: str = "off", timeout: float = 30) -> RenderResult:
+        """Return reusable feature assets from a warm worker, as markata.assets() does."""
+        names = _feature_names(features)
+        self._check_ready(timeout, mermaid_mode, kubernetes_labs)
+        return await self._request(
+            "assets", timeout, features=names,
+            options={"inline_assets": inline, "asset_base": asset_base,
+                     "mermaid_mode": mermaid_mode, "kubernetes_labs": kubernetes_labs},
+        )
+
+    def _check_ready(self, timeout: float, mermaid_mode: str, kubernetes_labs: str) -> None:
         if not self._started or self._closed:
             raise RenderError("RendererPool must be started inside an async lifespan")
         if self._failure is not None:
@@ -139,10 +169,9 @@ class RendererPool:
         if mermaid_mode not in ("client", "go"):
             raise ValueError("mermaid_mode must be client or go")
         _validate_kubernetes_labs(kubernetes_labs)
-        if not isinstance(markdown, str):
-            raise TypeError("markdown must be a string")
-        if len(markdown.encode("utf-8")) > _MAX_SOURCE_BYTES:
-            raise RenderError("Markdown exceeds 200000 UTF-8 bytes")
+
+    async def _request(self, op: str, timeout: float, *, source: str = "",
+                       features: list[str] | None = None, options: dict) -> RenderResult:
         if self._slots.locked():
             raise RenderError("Renderer pool queue is full")
         await self._slots.acquire()
@@ -152,11 +181,7 @@ class RendererPool:
                     worker = await self._idle.get()
                     try:
                         response = await self._exchange(
-                            worker, "render", source=markdown,
-                            options={"inline_assets": inline_assets,
-                                     "asset_base": asset_base, "unsafe": unsafe,
-                                     "mermaid_mode": mermaid_mode,
-                                     "kubernetes_labs": kubernetes_labs},
+                            worker, op, source=source, options=options, features=features,
                         )
                     except BaseException:
                         self._retire(worker)
