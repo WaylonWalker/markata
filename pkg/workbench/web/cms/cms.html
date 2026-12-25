@@ -6,7 +6,9 @@
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="same-origin">
 <title>{{if .Detail}}{{if .Detail.Found}}{{.Detail.Post.Title}} · {{end}}{{end}}CMS · {{.SiteTitle}}</title>
+<meta name="theme-color" content="#0f172a">
 <link rel="icon" href="data:,">
+<link rel="manifest" href="{{.Base}}manifest.webmanifest" crossorigin="use-credentials">
 <link rel="stylesheet" href="{{.CSS}}">
 </head>
 <body class="cms{{if .Detail}} has-detail{{end}}">
@@ -21,6 +23,7 @@
       {{if .New.Error}}<p class="cms-error" role="alert">{{.New.Error}}</p>{{end}}
       <label for="cms-new-title">Title</label>
       <input id="cms-new-title" name="title" type="text" required maxlength="200" autocomplete="off" value="{{.New.Title}}">
+      <span class="cms-hint">Up to 200 characters.</span>
       <label for="cms-new-type">Type</label>
       <select id="cms-new-type" name="type">{{range .New.Starters}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>
       <label for="cms-new-folder">Folder <span class="cms-hint">blank uses the type's folder</span></label>
@@ -74,7 +77,8 @@
       <div><dt>Tags</dt><dd>{{if .Post.Tags}}<ul class="cms-chips">{{range .Post.Tags}}<li>{{.}}</li>{{end}}</ul>{{else}}None{{end}}</dd></div>
       <div><dt>Feeds</dt><dd>{{if .Feeds}}{{range $i, $f := .Feeds}}{{if $i}}, {{end}}{{$f}}{{end}}{{else}}None{{end}}</dd></div>
     </dl>
-    {{if .Image}}<img class="cms-cover" src="{{.Image}}" alt="" loading="lazy" referrerpolicy="no-referrer">{{end}}
+    {{if .Image}}<img class="cms-cover" src="{{.Image}}" alt="" loading="lazy">{{end}}
+    {{if .ExternalImage}}<p class="cms-external-image"><a href="{{.ExternalImage}}" rel="noopener noreferrer" target="_blank">View cover image</a> <span class="cms-muted">(hosted on another site)</span></p>{{end}}
     <h3 class="cms-label">Frontmatter</h3>
     {{if .FieldsError}}<p class="cms-error">{{.FieldsError}}</p>{{else if .Fields}}
     <dl class="cms-fields">{{range .Fields}}<div><dt>{{.Name}}</dt><dd>{{if .List}}<ul class="cms-chips">{{range .List}}<li>{{.}}</li>{{end}}</ul>{{else}}{{.Value}}{{end}}</dd></div>{{end}}</dl>

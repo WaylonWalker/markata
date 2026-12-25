@@ -55,6 +55,7 @@ button, input, select { font: inherit; color: inherit; }
 /* Cross-site gate (no workspace data) */
 .cms-gate { max-width: 32rem; margin: 15vh auto; padding: 0 16px; }
 .cms-gate h1 { font-size: 22px; margin: 0 0 8px; }
+.cms-gate-open { min-height: 44px; padding: 10px 20px; font-size: 16px; }
 
 /* Header */
 .cms-top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 10px 16px; padding-top: max(10px, env(safe-area-inset-top)); background: var(--panel); border-bottom: 1px solid var(--line); }
@@ -120,6 +121,7 @@ button, input, select { font: inherit; color: inherit; }
 .cms-badge.is-draft { background: var(--draft-bg); color: var(--draft); }
 .cms-badge.is-published { background: var(--published-bg); color: var(--published); }
 .cms-badge.is-scheduled { background: var(--scheduled-bg); color: var(--scheduled); }
+.cms-badge.is-invalid { background: var(--draft-bg); color: var(--draft); outline: 1px solid currentColor; }
 .cms-empty { padding: 24px 12px; text-align: center; color: var(--muted); background: var(--panel); border: 1px dashed var(--line); border-radius: 10px; }
 .cms-pages { display: flex; justify-content: center; gap: 16px; padding: 14px 0 0; font-size: 14px; color: var(--muted); }
 

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/WaylonWalker/markata/pkg/config"
 	"github.com/WaylonWalker/markata/pkg/lifecycle"
@@ -21,13 +22,17 @@ import (
 
 // File describes a discovered source document.
 type File struct {
-	Path   string   `json:"path"`
-	Slug   string   `json:"slug,omitempty"`
-	Title  *string  `json:"title,omitempty"`
-	Tags   []string `json:"tags,omitempty"`
-	Image  string   `json:"image,omitempty"`
-	Date   string   `json:"date,omitempty"`
-	Status string   `json:"status,omitempty"`
+	Path  string   `json:"path"`
+	Slug  string   `json:"slug,omitempty"`
+	Title *string  `json:"title,omitempty"`
+	Tags  []string `json:"tags,omitempty"`
+	Image string   `json:"image,omitempty"`
+	Date  string   `json:"date,omitempty"`
+	// DateTime is the full publication time (RFC 3339) in the post's own
+	// zone; PublicationStatus compares it with the end of today, as feed
+	// filters such as "date <= today" do.
+	DateTime string `json:"datetime,omitempty"`
+	Status   string `json:"status,omitempty"`
 	// Modified is the source file's modification time (RFC 3339, UTC). The
 	// editor uses it to open the most recently edited post on first run.
 	Modified string `json:"modified,omitempty"`
@@ -39,6 +44,14 @@ func fileDate(post *models.Post) string {
 		return ""
 	}
 	return post.Date.Format("2006-01-02")
+}
+
+// fileDateTime formats a post's publication time as RFC 3339.
+func fileDateTime(post *models.Post) string {
+	if post.Date == nil {
+		return ""
+	}
+	return post.Date.Format(time.RFC3339Nano)
 }
 
 // fileStatus reports whether a post is a draft or published, or empty when neither.
@@ -61,18 +74,35 @@ const (
 )
 
 // PublicationStatus classifies the file for content lists. A published,
-// non-draft file dated after today (YYYY-MM-DD) is scheduled: the build hides
-// it until its date. Other published files are published; everything else,
-// including files without a published field, is a draft. The result depends on
-// today, so callers derive it per request instead of caching it.
-func (f File) PublicationStatus(today string) string {
+// non-draft file whose date is after the end of today (in now's location) is
+// scheduled: feeds filtered with "date <= today" leave it out until then,
+// using the same end-of-today bound as the filter evaluator. The post page
+// itself is still built. Other published files are published; everything
+// else, including files without a published field, is a draft. The result
+// depends on now, so callers derive it per request instead of caching it.
+func (f File) PublicationStatus(now time.Time) string {
 	if f.Status != StatusPublished {
 		return StatusDraft
 	}
-	if f.Date != "" && f.Date > today {
+	if f.datedAfterToday(now) {
 		return StatusScheduled
 	}
 	return StatusPublished
+}
+
+func (f File) datedAfterToday(now time.Time) bool {
+	endOfToday := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 999999999, now.Location())
+	if f.DateTime != "" {
+		if date, err := time.Parse(time.RFC3339Nano, f.DateTime); err == nil {
+			return date.After(endOfToday)
+		}
+	}
+	if f.Date != "" {
+		if date, err := time.ParseInLocation("2006-01-02", f.Date, now.Location()); err == nil {
+			return date.After(endOfToday)
+		}
+	}
+	return false
 }
 
 // Workspace confines discovery and reads to one directory.
@@ -320,7 +350,7 @@ func (w *Workspace) Files() ([]File, error) {
 		if value, ok := post.Extra["image"].(string); ok {
 			image = value
 		}
-		files = append(files, File{Path: filepath.ToSlash(post.Path), Slug: post.Slug, Title: post.Title, Tags: post.Tags, Image: image, Date: fileDate(post), Status: fileStatus(post)})
+		files = append(files, File{Path: filepath.ToSlash(post.Path), Slug: post.Slug, Title: post.Title, Tags: post.Tags, Image: image, Date: fileDate(post), DateTime: fileDateTime(post), Status: fileStatus(post)})
 	}
 	return files, nil
 }

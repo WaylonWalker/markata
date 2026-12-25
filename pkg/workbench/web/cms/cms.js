@@ -6,6 +6,11 @@
   'use strict';
   var doc = document;
   doc.documentElement.classList.add('js');
+  // Same registration as the editor (cms-flows.js): phones start here, so the
+  // CMS must make the app installable and enable the share target.
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {});
+  }
   var form = doc.querySelector('.cms-filters');
   if (!form || !window.fetch || !window.DOMParser || !window.history || !window.URL) return;
   var listPath = new URL(form.action, location.href).pathname;

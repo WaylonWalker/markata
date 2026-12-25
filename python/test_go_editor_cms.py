@@ -213,6 +213,51 @@ class GoEditorCMSTest(unittest.TestCase):
         page.get_by_role("link", name="Open the CMS").click()
         expect(page.locator(".cms-detail-title")).to_have_text("Released post")
 
+    def test_fresh_phone_can_install_and_share_from_cms(self):
+        # No view cookie: a new phone user starts at /cms and must still get
+        # the manifest, the service worker and the share target.
+        page = self.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        violations = []
+        page.on("console", lambda message: violations.append(message.text)
+                if "Content Security Policy" in message.text else None)
+        page.goto(self.url)
+        page.wait_for_url(self.url + "cms")
+        self.assertEqual({c["name"]: c["value"] for c in page.context.cookies()}["markata_editor_view"], "cms")
+        manifest = page.locator('link[rel="manifest"]').get_attribute("href")
+        self.assertEqual(manifest, "manifest.webmanifest")
+        response = page.request.get(self.url + manifest)
+        self.assertTrue(response.ok)
+        self.assertIn("share_target", response.json())
+        page.evaluate("""async () => {
+            await navigator.serviceWorker.ready;
+            if (!navigator.serviceWorker.controller) {
+                await new Promise((resolve, reject) => {
+                    const timeout = setTimeout(() => reject(Error('No controller')), 10000);
+                    navigator.serviceWorker.addEventListener('controllerchange', () => {
+                        clearTimeout(timeout); resolve();
+                    }, {once: true});
+                });
+            }
+            const form = document.createElement('form');
+            form.action = '/share-target';
+            form.method = 'POST';
+            form.enctype = 'multipart/form-data';
+            for (const [name, value] of [['share_title', 'Shared from a fresh phone'], ['share_text', 'Hello from the share sheet']]) {
+                const input = document.createElement('input');
+                input.name = name;
+                input.value = value;
+                form.append(input);
+            }
+            document.body.append(form);
+        }""")
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            page.evaluate("document.querySelector('form[action=\"/share-target\"]').submit()")
+        self.assertIn("share_id=", page.url)
+        dialog = page.locator("#cms-quick-note-dialog")
+        expect(dialog).to_be_visible(timeout=15000)
+        expect(dialog.locator("#cms-qn-heading")).to_have_value("Shared from a fresh phone")
+        self.assertEqual(violations, [])
+
     def test_phone_default_view(self):
         # A phone with no remembered view starts in the CMS list.
         page = self.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)

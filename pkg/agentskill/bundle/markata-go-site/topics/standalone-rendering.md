@@ -55,8 +55,9 @@ It does not load a site's configuration or run its full build lifecycle.
 See <https://markata.dev/docs/guides/go-workbench/> for the HTTP contract and embedding example.
 
 `markata editor` also serves a light CMS list at `/cms` (no flag): filter posts
-by feed, status (`draft`, `published`, `scheduled` = published with a future
-`date`), tag, `from`/`to` date and `q` text as URL parameters, and create a draft
+by feed, status (`draft`, `published`, `scheduled` = published with a `date`
+after today; the page is still built, only `date <= today` feeds skip it), tag,
+`from`/`to` date and `q` text as URL parameters, and create a draft
 with **+ New**. **Open in editor** links `/edit/<path>`. `/` resumes the last
 view (phones default to `/cms`). To show an author one
 filtered list, give them a URL such as `/cms?status=scheduled`.

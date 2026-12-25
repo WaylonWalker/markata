@@ -298,8 +298,17 @@ func TestCMS_NewDraftCreatesUnpublishedPost(t *testing.T) {
 		t.Fatalf("status %d: %s", response.Code, response.Body.String())
 	}
 	location := response.Header().Get("Location")
-	if location != "../cms?created=1&post=posts%2Funicode-quoted-draft-title.md&status=draft" {
+	if location != "../cms?post=posts%2Funicode-quoted-draft-title.md&status=draft" {
 		t.Fatalf("Location = %q", location)
+	}
+	var flash *http.Cookie
+	for _, cookie := range response.Result().Cookies() {
+		if cookie.Name == cmsCreatedCookie {
+			flash = cookie
+		}
+	}
+	if flash == nil || !flash.HttpOnly || flash.SameSite != http.SameSiteLaxMode || flash.MaxAge <= 0 {
+		t.Fatalf("created flash cookie = %+v", flash)
 	}
 	source, err := os.ReadFile(filepath.Join(root, "posts", "unicode-quoted-draft-title.md"))
 	if err != nil {
@@ -320,9 +329,21 @@ func TestCMS_NewDraftCreatesUnpublishedPost(t *testing.T) {
 	if values["title"] != form.Get("title") || values["published"] != false || values["date"] != time.Now().Format(cmsDateLayout) {
 		t.Fatalf("frontmatter = %v\n%s", values, source)
 	}
-	page := cmsGet(t, h, "/cms?created=1&post=posts%2Funicode-quoted-draft-title.md&status=draft").Body.String()
+	follow := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "http://127.0.0.1:8766/cms?post=posts%2Funicode-quoted-draft-title.md&status=draft", http.NoBody)
+	follow.RemoteAddr = "127.0.0.1:5000"
+	follow.AddCookie(flash)
+	followed := httptest.NewRecorder()
+	h.ServeHTTP(followed, follow)
+	page := followed.Body.String()
 	if !strings.Contains(page, "Draft created.") || !strings.Contains(page, `<span class="cms-badge is-draft">Draft</span>`) {
 		t.Fatal("the new draft is not listed as a draft")
+	}
+	cleared := false
+	for _, cookie := range followed.Result().Cookies() {
+		cleared = cleared || (cookie.Name == cmsCreatedCookie && cookie.MaxAge < 0)
+	}
+	if !cleared {
+		t.Fatal("the created flash must be shown once")
 	}
 
 	again := cmsPostNew(h, form, "http://127.0.0.1:8766", nil)
@@ -336,14 +357,55 @@ func TestCMS_NewDraftCreatesUnpublishedPost(t *testing.T) {
 		{"title": {""}},
 		{"title": {"x"}, "folder": {"../outside"}},
 		{"title": {"x"}, "type": {"builtin:nope"}},
-		{"title": {"!!!"}, "folder": {"posts"}},
+		{"title": {"x"}, "folder": {".git/hooks"}},
+		{"title": {"x"}, "folder": {"posts/.hidden"}},
+		{"title": {"x"}, "folder": {"./posts"}},
+		{"title": {"x"}, "folder": {"output"}},
+		{"title": {"x"}, "folder": {"templates/partials"}},
+		{"title": {"x"}, "folder": {"posts/" + strings.Repeat("a", 200)}},
+		{"title": {strings.Repeat("é", 201)}, "folder": {"posts"}},
 	} {
 		if response := cmsPostNew(h, bad, "http://127.0.0.1:8766", nil); response.Code != http.StatusBadRequest {
 			t.Fatalf("%v: status %d", bad, response.Code)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(root, "outside")); !os.IsNotExist(err) {
-		t.Fatal("folder traversal created a directory")
+	for _, dir := range []string{"outside", ".git", "output", "templates"} {
+		if _, err := os.Stat(filepath.Join(root, dir)); !os.IsNotExist(err) {
+			t.Fatalf("a rejected folder created %s", dir)
+		}
+	}
+	// 200 characters is accepted even when they take more than 200 bytes.
+	long := url.Values{"title": {strings.Repeat("é", 200)}, "folder": {"posts"}}
+	if response := cmsPostNew(h, long, "http://127.0.0.1:8766", nil); response.Code != http.StatusSeeOther {
+		t.Fatalf("200-character title: status %d", response.Code)
+	}
+	// A new subfolder is allowed when the content globs include it.
+	nested := url.Values{"title": {"Deep note"}, "folder": {"posts/new-section"}}
+	if response := cmsPostNew(h, nested, "http://127.0.0.1:8766", nil); response.Code != http.StatusSeeOther {
+		t.Fatalf("glob-matched folder: status %d", response.Code)
+	}
+	// A title without Latin letters or digits gets a dated slug.
+	cjk := cmsPostNew(h, url.Values{"title": {"日本語のメモ"}, "folder": {"posts"}}, "http://127.0.0.1:8766", nil)
+	if cjk.Code != http.StatusSeeOther || !regexp.MustCompile(`post=posts%2Fpost-\d{8}-\d{6}\.md`).MatchString(cjk.Header().Get("Location")) {
+		t.Fatalf("CJK title: %d %q", cjk.Code, cjk.Header().Get("Location"))
+	}
+}
+
+// ?created=1 or any URL cannot make the page announce a draft.
+func TestCMS_CreatedNoticeNeedsFlash(t *testing.T) {
+	_, h := newCMSSite(t)
+	for _, target := range []string{"/cms?post=Evil+text&created=1", "/cms?post=posts%2Freleased.md&created=1"} {
+		if body := cmsGet(t, h, target).Body.String(); strings.Contains(body, "Draft created") {
+			t.Fatalf("%s shows a created notice without the flash cookie", target)
+		}
+	}
+	request := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "http://127.0.0.1:8766/cms?post=posts%2Freleased.md", http.NoBody)
+	request.RemoteAddr = "127.0.0.1:5000"
+	request.AddCookie(&http.Cookie{Name: cmsCreatedCookie, Value: "cG9zdHMvb3RoZXIubWQ", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode}) // posts/other.md
+	response := httptest.NewRecorder()
+	h.ServeHTTP(response, request)
+	if strings.Contains(response.Body.String(), "Draft created") {
+		t.Fatal("a flash for another path must not show")
 	}
 }
 
@@ -467,7 +529,7 @@ func TestCMS_CrossSiteRequestsGetConstantGate(t *testing.T) {
 				t.Fatalf("%s: header %s differs", site, key)
 			}
 		}
-		if !strings.Contains(existing.Body.String(), `href="cms?post=posts%2Freleased.md"`) {
+		if !strings.Contains(existing.Body.String(), `href="./cms?post=posts%2Freleased.md"`) {
 			t.Fatalf("%s: gate must link to the same view", site)
 		}
 	}
@@ -546,9 +608,15 @@ func TestCMSSlugAndImage(t *testing.T) {
 			t.Errorf("cmsSlug(%q) = %q, want %q", title, got, want)
 		}
 	}
-	for raw, want := range map[string]string{"https://cdn.example.com/a.png": "https://cdn.example.com/a.png", "/images/a.png": "/images/a.png", "javascript:alert(1)": "", "http://x/a.png": "", "//evil.example/a.png": ""} {
-		if got := cmsImageURL(raw); got != want {
-			t.Errorf("cmsImageURL(%q) = %q, want %q", raw, got, want)
+	for raw, want := range map[string][2]string{
+		"https://cdn.example.com/a.png": {"", "https://cdn.example.com/a.png"},
+		"/images/a.png":                 {"/images/a.png", ""},
+		"javascript:alert(1)":           {"", ""},
+		"http://x/a.png":                {"", ""},
+		"//evil.example/a.png":          {"", ""},
+	} {
+		if local, external := cmsImageURLs(raw); local != want[0] || external != want[1] {
+			t.Errorf("cmsImageURLs(%q) = %q, %q, want %q", raw, local, external, want)
 		}
 	}
 }

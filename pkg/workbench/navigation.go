@@ -18,22 +18,37 @@ type feedEntry struct {
 	Paths       []string `json:"paths"`
 }
 
+// workspaceFeeds assembles configured feeds from the current site index. It
+// reads the configuration through the workspace store, never the
+// presentation fields that refreshPresentation replaces under h.gate.
 func (h *Handler) workspaceFeeds() []feedEntry {
-	if h.siteConfig == nil {
+	config := h.currentSiteConfig()
+	if config == nil {
 		return []feedEntry{}
 	}
-	var index *lsp.Index
-	if snapshot, ok := h.workspace.(interface{ Snapshot() (*lsp.Index, uint64) }); ok {
-		index, _ = snapshot.Snapshot()
+	index := h.workspaceIndex()
+	return feedEntriesFor(h.root, config, index)
+}
+
+// workspaceIndex returns the site index, loading metadata once when it has
+// not been built yet. It may return nil.
+func (h *Handler) workspaceIndex() *lsp.Index {
+	snapshot, ok := h.workspace.(interface{ Snapshot() (*lsp.Index, uint64) })
+	if !ok {
+		return nil
 	}
+	index, _ := snapshot.Snapshot()
 	if index == nil {
 		if _, err := h.workspace.Files(); err != nil {
-			return []feedEntry{}
+			return nil
 		}
-		if snapshot, ok := h.workspace.(interface{ Snapshot() (*lsp.Index, uint64) }); ok {
-			index, _ = snapshot.Snapshot()
-		}
+		index, _ = snapshot.Snapshot()
 	}
+	return index
+}
+
+// feedEntriesFor evaluates every configured feed filter over the index.
+func feedEntriesFor(root string, siteConfig *models.Config, index *lsp.Index) []feedEntry {
 	posts := make([]*models.Post, 0)
 	if index != nil {
 		for _, info := range index.AllPosts() {
@@ -43,16 +58,16 @@ func (h *Handler) workspaceFeeds() []feedEntry {
 				continue
 			}
 			// Feed filters use the same workspace-relative paths as site config.
-			post.Path, post.Slug = workspaceRelativePath(h.root, info.Path), info.Slug
+			post.Path, post.Slug = workspaceRelativePath(root, info.Path), info.Slug
 			post.Tags = append([]string(nil), getMetadataStrings(info.Metadata["tags"])...)
 			title := info.Title
 			post.Title = &title
 			posts = append(posts, &post)
 		}
 	}
-	feeds := make([]feedEntry, 0, len(h.siteConfig.Feeds))
-	for i := range h.siteConfig.Feeds {
-		config := &h.siteConfig.Feeds[i]
+	feeds := make([]feedEntry, 0, len(siteConfig.Feeds))
+	for i := range siteConfig.Feeds {
+		config := &siteConfig.Feeds[i]
 		entry := feedEntry{Slug: config.Slug, Title: config.Title, Description: config.Description, Paths: []string{}}
 		matches := posts
 		if config.Filter != "" {

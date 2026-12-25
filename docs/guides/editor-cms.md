@@ -25,6 +25,9 @@ Open `http://127.0.0.1:8766/cms`. In the editor, select **CMS** in the
 opens the CMS view; on a larger screen it opens the editor. Links such as
 `/edit/posts/hello.md` and share links always open the editor.
 
+The CMS view is also installable: on a phone, use your browser's **Install**
+or **Add to Home screen**, then share links, text and photos to the app.
+
 !!! tip "Why a separate page"
     The editor loads a code editor, a live preview and many tools. The CMS view
     is plain HTML and one stylesheet, about 13 KB on a cold load of the
@@ -44,8 +47,10 @@ opens the CMS view; on a larger screen it opens the editor. Links such as
 
 Each post shows its title, status, date and tags, and an **Open in editor**
 link. Select a title to see the details pane: path, status, date, tags, the
-feeds that include the post, and every frontmatter field. The details pane is
-read only. To change the post, select **Open in editor**.
+feeds that include the post, and every frontmatter field. A cover image from
+your site's `/images/` folder is shown; a cover hosted on another site is a
+**View cover image** link, so the page does not load it until you ask. The
+details pane is read only. To change the post, select **Open in editor**.
 
 ## Status
 
@@ -54,12 +59,21 @@ The CMS view uses three statuses:
 | Status | Frontmatter |
 |---|---|
 | **Draft** | `draft: true`, `published: false`, or no `published` field |
-| **Published** | `published: true` and a `date` of today or earlier (or no date) |
-| **Scheduled** | `published: true` and a `date` after today |
+| **Published** | `published: true` and a `date` up to the end of today (or no date) |
+| **Scheduled** | `published: true` and a `date` after the end of today |
 
-Scheduled posts are not in your built site until their date. See
+"Today" is the server's local date, and the full `date` (with its time and
+time zone) is compared, the same way feed filters compare `date <= today`.
+
+A scheduled post is still built: its page is written like any published post.
+Only feeds whose `filter` has a date condition, such as
+`published == True and date <= today`, leave it out until its date. See
 [Scheduled Publishing](/docs/guides/frontmatter/#scheduled-publishing). Rebuild
-the site on or after that date to publish them.
+the site on or after that date so those feeds include it.
+
+A post whose frontmatter cannot be read (for example broken YAML) is listed
+under **All** with its file name and an **Invalid frontmatter** badge. Select
+it to see the error, then select **Open in editor** to fix it.
 
 ## Filter the list
 
@@ -68,7 +82,7 @@ filtered list:
 
 | Parameter | Example | Shows |
 |---|---|---|
-| `feed` | `/cms?feed=blog` | Posts in the `blog` feed |
+| `feed` | `/cms?feed=blog` | Posts in the `blog` feed (`feed=/` is the feed with an empty slug, the site root) |
 | `status` | `/cms?status=scheduled` | Scheduled posts |
 | `tag` | `/cms?tag=python` | Posts tagged `python` |
 | `from`, `to` | `/cms?from=2026-01-01&to=2026-03-31` | Posts dated in that range |
@@ -91,13 +105,16 @@ select **Apply**. Press <kbd>/</kbd> to go to the search box.
    [content starters](/docs/guides/content-starters/). The default is
    **Blog post**.
 4. Optional: type a folder, for example `posts`. Leave it blank to use the
-   folder of the type. Use a folder that your `[markata-go.glob]` patterns
-   include, or the list cannot show the new post.
+   folder of the type. The folder must already hold posts, be the type's own
+   folder, or be included by your `[markata-go.glob]` patterns. Hidden folders
+   such as `.git` and folders outside the site are refused.
 5. Select **Create draft**.
 
 The CMS view writes `<folder>/<title-slug>.md` with the template, your title,
-today's date and `published: false`. It never replaces a file. Then it shows the
-new draft with **Open in editor**.
+today's date and `published: false`. A title with no Latin letters or digits
+(for example Japanese) gets a file name like `post-20261224-153000.md`. The
+title can have up to 200 characters. The CMS view never replaces a file. Then
+it shows the new draft with **Open in editor**.
 
 ## Open a post in the editor
 
@@ -117,7 +134,9 @@ CMS requests only from loopback addresses.
 A link to `/cms` from another site (or another subdomain) opens a short page
 with **Open the CMS** instead of the list, so other sites cannot read your
 content list. Select the button to continue. Bookmarks and typed addresses open
-the list directly.
+the list directly. Behind a sign-in proxy, the first page after you sign in
+can be this short page, because the sign-in redirect came from another site.
+One click continues.
 
 All links on the page are relative, so the page also works when a proxy serves
 the editor below a path.

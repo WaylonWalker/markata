@@ -127,6 +127,8 @@ type Handler struct {
 	publishSyncTimeouts publishSyncTimeouts
 	// originSync records hosted origin sync outcomes for the Changes panel.
 	originSync originSyncTracker
+	// cms caches derived CMS list data; see cms.go.
+	cms cmsCache
 }
 
 // New builds immutable appearance assets once. Reuse the handler for all requests.
