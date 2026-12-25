@@ -32,7 +32,7 @@ sudo chown -R markata:markata /var/www/mysite
 sudo -u markata bash -c '
     export HOME=/var/www/mysite
     export GOPATH=/var/www/mysite/.go
-    go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
+    go install github.com/WaylonWalker/markata/cmd/markata@latest
 '
 
 # 4. Copy and edit service files
@@ -94,7 +94,7 @@ WorkingDirectory=/var/www/mysite
 Environment=MARKATA_GO_URL=https://example.com
 
 # Output directory
-ExecStart=/var/www/mysite/.go/bin/markata-go build --clean -o /var/www/mysite/public
+ExecStart=/var/www/mysite/.go/bin/markata build --clean -o /var/www/mysite/public
 ```
 
 ### After Editing Services

@@ -188,6 +188,7 @@ func verifyBrowser(path string) bool {
 		return false
 	}
 	// Try running --version to verify it's a real browser, not a stub
+	noteBrowserLaunch("probe browser " + resolved)
 	cmd := exec.Command(resolved, "--version")
 	out, err := cmd.Output()
 	if err != nil {

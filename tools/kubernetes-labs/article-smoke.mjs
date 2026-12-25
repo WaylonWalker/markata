@@ -248,7 +248,9 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   const priorEngineRequests = requests.filter(url => url.endsWith("/engine.mjs")).length;
   await command("Page.navigate", { url: origin + "/topology/" });
-  await until("location.pathname === '/topology/' && document.querySelectorAll('markata-k8s-topology').length === 3");
+  // The parser inserts the elements before the deferred article module defines
+  // (and synchronously upgrades) them, so wait for the definition as well.
+  await until("location.pathname === '/topology/' && document.querySelectorAll('markata-k8s-topology').length === 3 && Boolean(customElements.get('markata-k8s-topology'))");
   const topology = 'document.querySelectorAll("markata-k8s-topology")';
   const topologyCounts = `Array.from(${topology}, view => view.querySelector("[data-count]").textContent)`;
   const topologyPhases = `Array.from(${topology}, view => view.querySelector("[data-phase]").textContent)`;
@@ -653,7 +655,7 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await command("Emulation.clearDeviceMetricsOverride");
 
   await command("Page.navigate", { url: origin + "/readiness/" });
-  await until("location.pathname === '/readiness/' && document.querySelector('markata-k8s-readiness')");
+  await until("location.pathname === '/readiness/' && document.querySelector('markata-k8s-readiness') && Boolean(customElements.get('markata-k8s-readiness'))");
   const readiness = 'document.querySelector("markata-k8s-readiness")';
   const baseline = `${readiness}.querySelector('[data-lane="baseline"]')`;
   const probe = `${readiness}.querySelector('[data-lane="probe"]')`;
@@ -1112,7 +1114,8 @@ export async function checkArticle({ command, evaluate, until, requests, excepti
   await checkPreviewCleanup({ command, evaluate, until, origin });
   const enginesBeforeTraffic = requests.filter(url => url.endsWith("/engine.mjs")).length;
   await command("Page.navigate", { url: origin + "/traffic/" });
-  await until("location.pathname === '/traffic/' && document.querySelectorAll('markata-k8s-traffic').length === 2");
+  // Parsed placeholders exist before the module upgrades them into buttons.
+  await until("location.pathname === '/traffic/' && document.querySelectorAll('markata-k8s-traffic').length === 2 && Boolean(customElements.get('markata-k8s-traffic'))");
   const traffic = 'document.querySelector("markata-k8s-traffic[data-cluster=traffic]")';
   const trafficView = 'document.querySelector("markata-k8s-view[data-cluster=traffic]")';
   const trafficStore = `${traffic}.store`;

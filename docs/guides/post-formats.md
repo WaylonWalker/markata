@@ -650,4 +650,4 @@ Homepage Markdown and text are served from `/index.md` and `/index.txt`. Older b
 
 - [Configuration Guide](/docs/guides/configuration/) - Full configuration reference
 - [Templates Guide](/docs/guides/templates/) - Customizing templates including og.html
-- [Deployment Guide](/docs/guides/deployment-guide/) - Deploying your generated site
+- [Deployment Guide](/docs/guides/deployment/) - Deploying your generated site

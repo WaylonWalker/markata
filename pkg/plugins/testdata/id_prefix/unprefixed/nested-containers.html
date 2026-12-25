@@ -1,0 +1,106 @@
+<hr>
+<h2 id="title-nested-container-fences-description-closing-fences-close-the-nearest-open-container-with-the-same-colon-count-in-either-nesting-order-slug-nested-containers-date-2026-12-24-published-true">title: &ldquo;Nested container fences&rdquo;
+description: &ldquo;Closing fences close the nearest open container with the same colon count, in either nesting order&rdquo;
+slug: &ldquo;nested-containers&rdquo;
+date: 2026-12-24
+published: true</h2>
+<h1 id="nested-container-fences">Nested container fences</h1>
+<p>A bare closing fence closes the nearest open container opened with the same
+number of colons. Every case below has an <code>id</code> so tests can check its shape.</p>
+<h2 id="outer-fence-longer-tight">Outer fence longer, tight</h2>
+<section id="outer-longer-tight" class="md-scrolly">
+<div class="md-step">
+<p>Question one.</p>
+</div>
+<div class="md-step">
+<p>Question three.</p>
+</div>
+</section>
+<h2 id="outer-fence-longer-blank-lines">Outer fence longer, blank lines</h2>
+<section id="outer-longer-blank" class="md-scrolly">
+<div class="md-step">
+<p>Question one.</p>
+</div>
+<div class="md-step">
+<p>Question three.</p>
+</div>
+</section>
+<h2 id="outer-fence-shorter-blank-lines">Outer fence shorter, blank lines</h2>
+<div id="outer-shorter-blank" class="md-columns">
+<div class="md-stat">
+<p>First stat</p>
+</div>
+<div class="md-stat">
+<p>Second stat</p>
+</div>
+</div>
+<h2 id="outer-fence-shorter-tight">Outer fence shorter, tight</h2>
+<div id="outer-shorter-tight" class="md-columns">
+<div class="md-stat">
+<p>First stat</p>
+</div>
+<div class="md-stat">
+<p>Second stat</p>
+</div>
+</div>
+<h2 id="scrolly-with-stage-and-steps">Scrolly with stage and steps</h2>
+<section id="scrolly-stage" class="md-scrolly">
+<div class="md-stage">
+<p>The stage.</p>
+</div>
+<div class="md-step">
+<p>Step one.</p>
+</div>
+<div class="md-step">
+<p>Step two.</p>
+</div>
+</section>
+<h2 id="three-levels-outer-longer">Three levels, outer longer</h2>
+<div id="three-longer" class="md-layout">
+<div class="md-columns">
+<div class="md-card">
+<p>Card body.</p>
+</div>
+<p>Columns note.</p>
+</div>
+<p>Layout note.</p>
+</div>
+<h2 id="three-levels-outer-shorter">Three levels, outer shorter</h2>
+<div id="three-shorter" class="md-layout">
+<div class="md-columns">
+<div class="md-card">
+<p>Card body.</p>
+</div>
+<p>Columns note.</p>
+</div>
+<p>Layout note.</p>
+</div>
+<h2 id="code-fences-inside-a-container">Code fences inside a container</h2>
+<div id="code-fences" class="md-card">
+<div class="code-block" data-lang="markdown"><div class="code-block__header"><div class="code-block__meta"><span class="code-block__lang">markdown</span></div></div><pre class="chroma"><code><span class="line"><span class="cl">::: md-step
+</span></span><span class="line"><span class="cl">:::
+</span></span><span class="line"><span class="cl">::::
+</span></span></code></pre></div>
+<div class="code-block" data-lang="text"><pre class="chroma"><code><span class="line"><span class="cl">:::
+</span></span></code></pre></div>
+<p>After the code.</p>
+</div>
+<h2 id="empty-containers">Empty containers</h2>
+<div id="empty-tight" class="md-chapters">
+</div>
+<div id="empty-blank" class="md-chapters">
+</div>
+<div id="empty-four" class="md-chapters">
+</div>
+<div id="empty-nested" class="md-layout">
+<div class="md-chapters">
+</div>
+<p>After the rail.</p>
+</div>
+<h2 id="a-longer-fence-closes-the-open-inner-container">A longer fence closes the open inner container</h2>
+<section id="outer-close-unwinds" class="md-scrolly">
+<div class="md-step">
+<p>Unclosed step.</p>
+</div>
+</section>
+<p>After the scrolly.</p>

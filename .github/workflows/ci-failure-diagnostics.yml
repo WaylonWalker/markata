@@ -2,7 +2,7 @@ name: CI failure diagnostics
 # Read completed run logs on main only; never execute pull-request code.
 on:
   workflow_run:
-    workflows: [CI, Fast PR validation, Docker, WASM workbench, Go Markata PyPI wheels, Archive startup browser regressions, Documentation site]
+    workflows: [CI, CI (macOS), Fast PR validation, Docker, WASM workbench, Go Markata PyPI wheels, Archive startup browser regressions, Documentation site]
     types: [completed]
 permissions:
   contents: read

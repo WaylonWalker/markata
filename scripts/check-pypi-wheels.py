@@ -53,6 +53,10 @@ def check_wheels(folder: Path) -> None:
                 ("lucide.txt", "pkg/plugins/standalone_icons/LICENSE"),
                 ("gomathgo/LICENSE", "third_party/gomathgo/LICENSE"),
                 ("gomathgo/NOTICE", "third_party/gomathgo/NOTICE"),
+                ("perfect-freehand/LICENSE", "third_party/perfect-freehand/LICENSE"),
+                ("perfect-freehand/NOTICE", "third_party/perfect-freehand/NOTICE"),
+                ("roughjs/LICENSE", "third_party/roughjs/LICENSE"),
+                ("roughjs/NOTICE", "third_party/roughjs/NOTICE"),
             ):
                 notice_path = f"{NAME}-{VERSION}.dist-info/licenses/{name}"
                 if notice_path not in filenames or archive.read(notice_path) != (root / source).read_bytes():

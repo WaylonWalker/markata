@@ -605,9 +605,10 @@ func TestMermaidPlugin_Render(t *testing.T) {
 
 	resultPosts := m.Posts()
 
-	// First post should be processed
-	if !strings.Contains(resultPosts[0].ArticleHTML, `<pre class="mermaid">`) {
-		t.Errorf("Post 1 should have mermaid pre block: %q", resultPosts[0].ArticleHTML)
+	// First post should be processed. The default go mode renders an image
+	// figure and marks it static for client scripts.
+	if !strings.Contains(resultPosts[0].ArticleHTML, `<figure class="mermaid" `+mermaidStaticAttr+`>`) {
+		t.Errorf("Post 1 should have a mermaid figure: %q", resultPosts[0].ArticleHTML)
 	}
 
 	// Second post should not have script (no mermaid)
@@ -616,7 +617,7 @@ func TestMermaidPlugin_Render(t *testing.T) {
 	}
 
 	// Third post should be unchanged (skipped)
-	if strings.Contains(resultPosts[2].ArticleHTML, `<pre class="mermaid">`) {
+	if strings.Contains(resultPosts[2].ArticleHTML, `<pre class="mermaid"`) {
 		t.Errorf("Skipped post should not be processed: %q", resultPosts[2].ArticleHTML)
 	}
 }

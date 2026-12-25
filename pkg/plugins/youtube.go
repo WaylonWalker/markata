@@ -18,6 +18,9 @@ import (
 // both plain URLs and autolinked URLs (from the Linkify extension).
 type YouTubePlugin struct {
 	config models.YouTubeConfig
+	// offline renders a link card instead of an iframe so the page makes no
+	// request to YouTube. Standalone rendering uses it.
+	offline bool
 }
 
 // NewYouTubePlugin creates a new YouTubePlugin with default settings.
@@ -133,6 +136,10 @@ func (p *YouTubePlugin) processPost(post *models.Post) error {
 
 		fullURL := submatches[1]
 		videoID := submatches[2]
+
+		if p.offline {
+			return offlineEmbedCard(html.UnescapeString(fullURL), "YouTube video", "youtube-embed-offline")
+		}
 
 		// Parse timestamp from URL
 		startTime := p.parseTimestamp(fullURL)

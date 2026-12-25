@@ -36,7 +36,12 @@ or removing any of them is a breaking change.
   with inner `:::`, or outer `:::` with inner `::::`), as defined in
   MARKDOWN_CONTAINERS.md.
 - Steps may carry any `data-*` attribute with the existing attribute block
-  syntax. Attributes pass through unchanged, also when raw HTML is disabled.
+  syntax. Site builds pass them through unchanged. When raw HTML is disabled
+  (standalone, Python and WASM renders), only names in the component data
+  allowlist (`data-highlight`, `data-show`, `data-mark`, `data-caption`,
+  `data-value` and the others in
+  [PYTHON_RENDERER.md](PYTHON_RENDERER.md#component-data-attributes)) or in the
+  host's `safe_data_attrs` pass, so the stage mirrors only those.
 - The stage is optional. A scrolly without a stage is a column of steps that
   still activate and fire events.
 - Only direct children count: `md-stage` and `md-step` containers nested

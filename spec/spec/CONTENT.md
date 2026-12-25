@@ -694,6 +694,12 @@ markup for the owning plugin.
 </div>
 ```
 
+Site builds allow raw HTML, so a title is written as authored (plugins such as
+mentions add markup to it). When raw HTML is disabled (standalone, Python and
+WASM renders without `unsafe`), the title is text: `<` and `>` MUST be escaped
+so a title cannot add elements or attributes. Character references such as
+`&amp;` still render.
+
 ### Collapsible (Optional)
 
 ```markdown
@@ -702,6 +708,46 @@ markup for the owning plugin.
 
 ???+ note "Expanded by default"
     Visible content.
+```
+
+### GitHub-style Alerts
+
+GitHub alert blockquotes are an alternative admonition syntax. The site build
+and the standalone renderer MUST accept them:
+
+```markdown
+> [!NOTE]
+> Useful information.
+
+> [!WARNING] Custom title
+> Careful.
+```
+
+- A blockquote is an alert when the first line of its first paragraph is
+  `[!TYPE]`, where TYPE is `NOTE`, `TIP`, `IMPORTANT`, `WARNING`, or
+  `CAUTION`. The marker is case-insensitive.
+- The alert MUST render as the admonition of the lowercase type, with the
+  same classes and styling as `!!! type`, plus a `data-alert="type"`
+  attribute that identifies the alert syntax. It is not collapsible.
+- The default title is the capitalized type (`Note`, `Tip`, `Important`,
+  `Warning`, `Caution`). Text after the marker on the same line replaces the
+  title (an Obsidian-compatible extension). The title is plain text and MUST
+  be HTML-escaped.
+- The marker line is removed. Remaining content, including lists, code, and
+  nested blockquotes, renders inside the admonition.
+- Detection uses the raw marker line, so typographer substitutions, autolinks,
+  and other inline markup on the marker line or in the body MUST NOT prevent
+  conversion.
+- Other types (`[!FOO]`), markers that are not on the first line, and alerts
+  inside code stay ordinary blockquotes or code. If inline markup starts on
+  the marker line and continues onto the next line, the blockquote stays
+  unchanged.
+
+```html
+<div class="admonition warning" data-alert="warning">
+<p class="admonition-title">Custom title</p>
+<p>Careful.</p>
+</div>
 ```
 
 ### Aside (Sidebar/Marginal Note)

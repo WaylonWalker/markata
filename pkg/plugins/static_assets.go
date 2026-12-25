@@ -24,7 +24,11 @@ import (
 // 1. Theme static files (themes/[theme]/static/*)
 // 2. Project static files (static/*)
 // Project files take precedence over theme files (local override).
-type StaticAssetsPlugin struct{}
+type StaticAssetsPlugin struct {
+	// avatars are small byline copies of configured avatars, written after
+	// the static layers are copied.
+	avatars []avatarDerivative
+}
 
 // NewStaticAssetsPlugin creates a new StaticAssetsPlugin.
 func NewStaticAssetsPlugin() *StaticAssetsPlugin {
@@ -74,6 +78,11 @@ func (p *StaticAssetsPlugin) Configure(m *lifecycle.Manager) error {
 
 	// Set hashes in templates package for theme_asset_hashed filter
 	templates.SetAssetHashes(assetHashes)
+
+	// Build-time image metadata for the media_height filter, and small
+	// byline avatar copies for the avatar_src filter.
+	templates.SetImageDimensionLookup(newImageDimensionResolver(config).dimensions)
+	p.avatars = planAvatarDerivatives(config)
 
 	return nil
 }
@@ -126,6 +135,10 @@ func (p *StaticAssetsPlugin) Write(m *lifecycle.Manager) error {
 		if err := p.copyDirWithRoot(projectStaticDir, outputDir, outputFS); err != nil {
 			return fmt.Errorf("copying project static files: %w", err)
 		}
+	}
+
+	if err := writeAvatarDerivatives(outputDir, p.avatars); err != nil {
+		return fmt.Errorf("writing avatar derivatives: %w", err)
 	}
 
 	return nil

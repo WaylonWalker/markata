@@ -386,6 +386,12 @@ func tabLabel(attrs map[string]string, index int) string {
 }
 
 func (p *WebAwesomePlugin) processGenericContainers(content string, needsWebAwesome *bool) string {
+	return processWebAwesomeContainers(content, needsWebAwesome, renderWebAwesomeContainer)
+}
+
+// processWebAwesomeContainers replaces generic wa-* containers with render's
+// output. Containers for which render returns "" are left unchanged.
+func processWebAwesomeContainers(content string, changed *bool, render func(component string, attrs map[string]string, body string) string) string {
 	var b strings.Builder
 	for {
 		loc := webAwesomeContainerOpenRegex.FindStringSubmatchIndex(content)
@@ -412,14 +418,14 @@ func (p *WebAwesomePlugin) processGenericContainers(content string, needsWebAwes
 		}
 
 		body := strings.TrimSpace(content[loc[1]:closeIndex])
-		rendered := renderWebAwesomeContainer(component, attrs, body)
+		rendered := render(component, attrs, body)
 		if rendered == "" {
 			b.WriteString(fullMatch)
 			content = content[closeIndex+len("</div>"):]
 			continue
 		}
 
-		*needsWebAwesome = true
+		*changed = true
 		b.WriteString(rendered)
 		content = content[closeIndex+len("</div>"):]
 	}
@@ -447,7 +453,7 @@ func renderWebAwesomeContainer(component string, attrs map[string]string, body s
 		return renderWebAwesomeTabs(attrs, body)
 	case "copy", "copy-button":
 		return renderWebAwesomeCopyButton(attrs, body)
-	case "qr", "qr-code":
+	case "qr", webAwesomeQRCode:
 		return renderWebAwesomeQRCode(attrs, body)
 	case "badge":
 		return renderWebAwesomeSimpleComponent("badge", attrs, body)

@@ -2,6 +2,8 @@ module github.com/WaylonWalker/markata
 
 go 1.27.0
 
+toolchain go1.27.5
+
 require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/PuerkitoBio/goquery v1.14.0

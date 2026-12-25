@@ -189,10 +189,11 @@ Packing reduces the linux/amd64 release binary by about 17 MB (about 20%).
 
 | Method | Command |
 |--------|---------|
-| jpillora/installer | `curl -sL https://i.jpillora.com/WaylonWalker/markata-go \| bash` |
-| eget | `eget WaylonWalker/markata-go` |
-| mise | `mise use -g github:WaylonWalker/markata-go` |
-| go install | `go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest` |
+| install.sh | `curl -fsSL https://markata.dev/install.sh \| bash` |
+| jpillora/installer | `curl -sL https://i.jpillora.com/WaylonWalker/markata \| bash` |
+| eget | `eget WaylonWalker/markata` |
+| mise | `mise use -g github:WaylonWalker/markata` |
+| go install | `go install github.com/WaylonWalker/markata/cmd/markata@latest` |
 
 ### Compatibility Requirements
 

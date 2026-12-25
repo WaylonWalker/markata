@@ -9,11 +9,25 @@ plain prose or a normal table when graphics would add no value.
 
 ## Renderer availability
 
-Excalidraw fences render to static SVG in native Go builds. Local Chrome or
-Chromium is needed only when a scene is present. The current adapter supports
-shapes, lines, arrows, freehand strokes, and text; images, links, and web
-embeds are not supported. SVG colors follow the site's configured light or
-dark fallback mode; dark is the default without site configuration. Do not
+Rendering is browser-free by default: builds need no Chrome, Chromium, Node,
+or mmdc, and the lighter `markata-builder` image is enough. Only
+`mode = "chromium"` (with the `markata-browser-builder` image) uses a browser;
+do not add it unless the user asks for the browser-based render.
+
+Excalidraw fences render to static SVG in every build. The default `auto`
+mode reuses an editor-exported SVG when it matches and otherwise renders the
+scene with the native Go renderer. It supports shapes, lines, arrows,
+freehand strokes, text, frames, and embedded PNG, JPEG, GIF, or WebP images;
+links and web embeds are rejected. SVG colors follow the site's configured
+light or dark fallback mode; dark is the default without site configuration.
+
+Mermaid renders natively to SVG by default. A diagram type the native
+renderer does not support falls back to client-side Mermaid with a build
+warning naming the post; read build warnings after adding Mermaid. A syntax
+error fails the build: fix the diagram, or set `mode = "client"` only when the
+syntax is valid Mermaid.js that go-mermaid cannot parse yet. `architecture-beta` is not
+supported by any bundled renderer and stays a code block, so draw
+architecture maps another way. Do not
 invent `d2` or `vega-lite` fences or an `offline-static` guarantee; they are
 unavailable. Use Mermaid for graph topology and Chart.js for data charts.
 Authoring and renderer limits:
@@ -90,6 +104,9 @@ arrows, and short labels explain the idea better than prose. Excalidraw scenes
 publish as static SVG. The current renderer supports shapes, lines, arrows,
 freehand strokes, and text; do not add embedded images, links, or web embeds.
 Use Mermaid when the diagram needs a precise graph or flowchart layout.
+Name each diagram for screen readers with a fence title
+(```` ```mermaid title="Release flow" ````) or `accTitle:`; otherwise it is
+announced only by its type, such as "Flowchart".
 
 | User intent | First choice in a Markata post |
 | --- | --- |
@@ -308,8 +325,8 @@ into a numbered outline.
 **Mermaid is optional**, not the default hero for a multi-section visual
 post. Use it for exact connections or complicated loops that a road
 and short prose cannot convey. Check runtime support first:
-`architecture-beta` is unavailable in Mermaid 10.9.5. Validate rendered
-output, not just fenced source.
+`architecture-beta` is unavailable in both the native renderer and Mermaid
+10.9.5. Validate rendered output and build warnings, not just fenced source.
 
 ### Example: a chart-driven article
 

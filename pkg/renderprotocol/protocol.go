@@ -9,7 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
+	"strings"
 
+	"github.com/WaylonWalker/markata/pkg/models"
 	"github.com/WaylonWalker/markata/pkg/plugins"
 )
 
@@ -28,6 +31,55 @@ type Options struct {
 	AssetBase      string `json:"asset_base,omitempty"`
 	MermaidMode    string `json:"mermaid_mode,omitempty"`
 	KubernetesLabs string `json:"kubernetes_labs,omitempty"`
+	ChartTable     string `json:"chart_table,omitempty"`
+	SafeAttrs      bool   `json:"safe_attrs,omitempty"`
+	SafeIDPrefix   string `json:"safe_id_prefix,omitempty"`
+	// SafeDataAttrs extends the data-* names authors may write.
+	SafeDataAttrs []string `json:"safe_data_attrs,omitempty"`
+	// VideoHosts restricts video hosts when present; [] allows none.
+	VideoHosts []string `json:"video_hosts,omitempty"`
+	// IDPrefix namespaces one document's generated ids. It is applied per
+	// request and is not part of the warm parser cache key (see key).
+	IDPrefix string `json:"id_prefix,omitempty"`
+}
+
+// standalone maps request options onto renderer options.
+func (o Options) standalone(config *models.Config) plugins.StandaloneOptions {
+	return plugins.StandaloneOptions{
+		Config: config, Unsafe: o.Unsafe, InlineAssets: o.InlineAssets,
+		AssetBase: o.AssetBase, MermaidMode: o.MermaidMode,
+		KubernetesLabs: o.KubernetesLabs, ChartTable: o.ChartTable,
+		SafeAttrs: o.SafeAttrs, VideoHosts: o.VideoHosts,
+		SafeDataAttrs: o.SafeDataAttrs, SafeIDPrefix: o.SafeIDPrefix,
+		IDPrefix: o.IDPrefix,
+	}
+}
+
+// key identifies renderers with identical parser options. Options holds
+// slices, so it cannot be a map key itself. Every string is quoted and each
+// list is encoded entry by entry (keyList), so no two distinct option sets
+// share a key, and nil and empty VideoHosts stay distinct. IDPrefix is left
+// out: it is applied per render (RenderWithIDPrefix), so documents with
+// different prefixes share a warm renderer.
+func (o Options) key() string {
+	return fmt.Sprintf("%t %t %q %q %q %q %t %s %s %q", o.Unsafe, o.InlineAssets, o.AssetBase,
+		o.MermaidMode, o.KubernetesLabs, o.ChartTable, o.SafeAttrs, keyList(o.VideoHosts),
+		keyList(o.SafeDataAttrs), o.SafeIDPrefix)
+}
+
+// keyList encodes a list for key: "nil", or each entry quoted inside [ ].
+func keyList(values []string) string {
+	if values == nil {
+		return "nil"
+	}
+	var b strings.Builder
+	b.WriteByte('[')
+	for _, value := range values {
+		b.WriteString(strconv.Quote(value))
+		b.WriteByte(' ')
+	}
+	b.WriteByte(']')
+	return b.String()
 }
 
 // Request is the v1 request envelope shared by future protocol adapters.
@@ -36,6 +88,8 @@ type Request struct {
 	Op      string  `json:"op"`
 	Source  string  `json:"source,omitempty"`
 	Options Options `json:"options,omitempty"`
+	// Features names the standalone features of an "assets" request.
+	Features []string `json:"features,omitempty"`
 }
 
 // ProtocolError is a stable machine-readable error for a single request.
@@ -59,8 +113,15 @@ func failure(id, code, message string) Response {
 
 // Handle is transport-neutral. It does not retain per-request configuration.
 func Handle(req Request) Response {
+	return handleWithConfig(req, nil)
+}
+
+func handleWithConfig(req Request, config *models.Config) Response {
 	if req.ID == "" || len(req.ID) > MaxRequestIDBytes {
 		return failure("", "invalid_id", "id must contain 1 to 128 UTF-8 bytes")
+	}
+	if req.Features != nil && req.Op != "assets" {
+		return failure(req.ID, "invalid_request", "features is valid only for the assets operation")
 	}
 	switch req.Op {
 	case "capabilities":
@@ -70,11 +131,16 @@ func Handle(req Request) Response {
 		if len(req.Source) > MaxSourceBytes {
 			return failure(req.ID, "source_too_large", fmt.Sprintf("source exceeds %d bytes", MaxSourceBytes))
 		}
-		result, err := plugins.RenderStandalone(req.Source, plugins.StandaloneOptions{
-			Unsafe: req.Options.Unsafe, InlineAssets: req.Options.InlineAssets,
-			AssetBase: req.Options.AssetBase, MermaidMode: req.Options.MermaidMode,
-			KubernetesLabs: req.Options.KubernetesLabs,
-		})
+		result, err := plugins.RenderStandalone(req.Source, req.Options.standalone(config))
+		if err != nil {
+			return failure(req.ID, "render_failed", err.Error())
+		}
+		return Response{ID: req.ID, OK: true, Result: result}
+	case "assets":
+		result, err := plugins.StandaloneAssets(req.Features, req.Options.standalone(config))
+		if errors.Is(err, plugins.ErrUnknownStandaloneFeature) {
+			return failure(req.ID, "unknown_feature", err.Error())
+		}
 		if err != nil {
 			return failure(req.ID, "render_failed", err.Error())
 		}
@@ -89,33 +155,32 @@ func Handle(req Request) Response {
 // session keeps configured parsers warm within one sequential stdio connection.
 // An individual StandaloneRenderer must never be shared across concurrent calls.
 type session struct {
-	renderers map[Options]*plugins.StandaloneRenderer
+	renderers map[string]*plugins.StandaloneRenderer
 	base      plugins.StandaloneOptions
 }
 
 func (s *session) handle(req Request) Response {
 	if req.Op != "render" || req.ID == "" || len(req.ID) > MaxRequestIDBytes ||
-		len(req.Source) > MaxSourceBytes {
-		return Handle(req)
+		len(req.Source) > MaxSourceBytes || req.Features != nil {
+		return handleWithConfig(req, s.base.Config)
 	}
 	if s.renderers == nil {
-		s.renderers = make(map[Options]*plugins.StandaloneRenderer)
+		s.renderers = make(map[string]*plugins.StandaloneRenderer)
 	}
-	renderer := s.renderers[req.Options]
+	key := req.Options.key()
+	renderer := s.renderers[key]
 	if renderer == nil {
 		// Limit variants when clients provide arbitrary asset base URLs.
 		if len(s.renderers) >= 8 {
-			s.renderers = make(map[Options]*plugins.StandaloneRenderer)
+			s.renderers = make(map[string]*plugins.StandaloneRenderer)
 		}
-		renderer = plugins.NewStandaloneRenderer(plugins.StandaloneOptions{
-			Config: s.base.Config, Unsafe: req.Options.Unsafe,
-			InlineAssets: req.Options.InlineAssets, AssetBase: req.Options.AssetBase,
-			MermaidMode:    req.Options.MermaidMode,
-			KubernetesLabs: req.Options.KubernetesLabs,
-		})
-		s.renderers[req.Options] = renderer
+		// The cached renderer carries no prefix; each render passes its own.
+		shared := req.Options
+		shared.IDPrefix = ""
+		renderer = plugins.NewStandaloneRenderer(shared.standalone(s.base.Config))
+		s.renderers[key] = renderer
 	}
-	result, err := renderer.Render(req.Source)
+	result, err := renderer.RenderWithIDPrefix(req.Source, req.Options.IDPrefix)
 	if err != nil {
 		return failure(req.ID, "render_failed", err.Error())
 	}

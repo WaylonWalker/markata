@@ -23,6 +23,10 @@ type StandaloneCapabilities struct {
 	LoadsSiteConfig     bool                `json:"loads_site_config"`
 	ExternalURLAudit    bool                `json:"external_url_audit"`
 	KubernetesLabsModes []string            `json:"kubernetes_labs_modes,omitempty"`
+	ChartTableModes     []string            `json:"chart_table_modes,omitempty"`
+	// SiteOnlyFeatures need other site posts or site configuration. Their
+	// syntax renders as plain text or links instead of raw Markdown.
+	SiteOnlyFeatures []string `json:"site_only_features"`
 }
 
 // GetStandaloneCapabilities returns a fresh, deterministic description of the
@@ -31,7 +35,11 @@ type StandaloneCapabilities struct {
 func GetStandaloneCapabilities() StandaloneCapabilities {
 	features := []string{
 		standaloneFeatureAdmonitions, "anchors", featureFenceChartJS, "checklists", standaloneFeatureCode,
-		"figures", "kubernetes_labs", featureFenceMermaid, standaloneFeatureRoads, standaloneFeatureScrolly, "tables",
+		"figures", "kubernetes_labs", featureFenceMermaid, standaloneFeatureRoads, standaloneFeatureScrolly,
+		standaloneFeatureSTLModel, standaloneFeature3MFModel, "tables", standaloneFeatureTabs,
+		standaloneFeatureCSV, standaloneFeatureContributionGraph, standaloneFeatureDetails,
+		standaloneFeatureEmbedCards, standaloneFeatureGitHubAlerts, standaloneFeatureQR,
+		standaloneFeatureSiteOnly, standaloneFeatureVideo, standaloneFeatureYouTube,
 	}
 	diagramModes := map[string][]string{
 		featureFenceChartJS: {mermaidModeClient},
@@ -46,12 +54,14 @@ func GetStandaloneCapabilities() StandaloneCapabilities {
 		SchemaVersion:       StandaloneSchemaVersion,
 		Renderer:            "markata-standalone",
 		Formats:             []string{"html_fragment"},
-		Options:             []string{"asset_base", "inline_assets", "unsafe", "mermaid_mode", "kubernetes_labs"},
+		Options:             []string{"asset_base", "inline_assets", "unsafe", "mermaid_mode", "kubernetes_labs", "chart_table", "safe_attrs", "safe_data_attrs", "safe_id_prefix", "video_hosts", "id_prefix"},
 		Features:            features,
 		DiagramModes:        diagramModes,
 		AssetModes:          []string{"inline", "linked"},
 		LoadsSiteConfig:     false,
 		ExternalURLAudit:    false,
 		KubernetesLabsModes: []string{labModeOff, labModeStatic, labModeInteractive},
+		ChartTableModes:     []string{standaloneChartTableAuto, standaloneChartTableOpen, standaloneChartTableClosed},
+		SiteOnlyFeatures:    append([]string(nil), standaloneSiteOnlyFeatures...),
 	}
 }

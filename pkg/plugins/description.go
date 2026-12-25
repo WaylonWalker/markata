@@ -137,18 +137,22 @@ var (
 	// Match Jinja/template expressions {{ ... }} and {% ... %} and {# ... #}
 	// These may appear in content with jinja: true before the jinja_md plugin resolves them
 	jinjaExprRegex = regexp.MustCompile(`\{\{.*?\}\}|\{%.*?%\}|\{#.*?#\}`)
+
+	// descriptionBlockSplit separates Markdown blocks at blank lines.
+	descriptionBlockSplit = regexp.MustCompile(`\n[ \t]*\n`)
 )
 
 // generateDescription creates a description from markdown content.
 func (p *DescriptionPlugin) generateDescription(content string) string {
 	// Get the first paragraph
-	firstParagraph := p.extractFirstParagraph(content)
-	if firstParagraph == "" {
-		return ""
+	text := p.stripMarkdown(p.extractFirstParagraph(content))
+	if text == "" {
+		// The opening block had no readable text (a lone image, an embed, an
+		// HTML block). Fall back to an excerpt: the first later paragraph
+		// with text, then image alt text, so pages do not ship an empty
+		// meta description.
+		text = p.fallbackExcerpt(content)
 	}
-
-	// Strip markdown formatting
-	text := p.stripMarkdown(firstParagraph)
 	if text == "" {
 		return ""
 	}
@@ -157,6 +161,32 @@ func (p *DescriptionPlugin) generateDescription(content string) string {
 	text = p.truncate(text, p.maxLength)
 
 	return text
+}
+
+// fallbackExcerpt returns the first readable paragraph after the opening
+// one, the alt text of the first described image, or the section headings.
+func (p *DescriptionPlugin) fallbackExcerpt(content string) string {
+	content = codeBlockRegex.ReplaceAllString(content, "")
+	for _, block := range descriptionBlockSplit.Split(content, -1) {
+		if text := p.stripMarkdown(p.extractFirstParagraph(block)); text != "" {
+			return text
+		}
+	}
+	for _, match := range markdownImageRegex.FindAllStringSubmatch(content, -1) {
+		if alt := strings.TrimSpace(multiSpaceRegex.ReplaceAllString(match[1], " ")); alt != "" {
+			return alt
+		}
+	}
+	// Code-first notes often have only headings around their snippets.
+	var headings []string
+	for _, line := range strings.Split(content, "\n") {
+		if trimmed := strings.TrimSpace(line); strings.HasPrefix(trimmed, "#") {
+			if text := p.stripMarkdown(strings.TrimLeft(trimmed, "# ")); text != "" {
+				headings = append(headings, text)
+			}
+		}
+	}
+	return strings.Join(headings, ". ")
 }
 
 // extractFirstParagraph extracts the first paragraph of content.

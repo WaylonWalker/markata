@@ -33,10 +33,38 @@ Native SVG is the default on native Go builds. Existing `client`, `cli` and
 `chromium` modes remain available as explicit choices. WASM workers continue to
 use `client` because native Go Mermaid is unavailable in their target.
 
-Unsupported diagram syntax returns an actionable error (never silently falls
-back to a browser); use `mode = "client"` or `mode = "chromium"` for diagrams
-that require the full Mermaid.js grammar. The Python API, CLI `render`, and
-site builder select `go` by default.
+The native renderer never falls back to a build-time browser. When it does
+not support a diagram type, or cannot lay out a diagram, only that diagram
+falls back, with a build warning that names the post and diagram type. If the
+bundled Mermaid.js 10.9.5 supports the type, Mermaid renders that diagram in
+the reader's browser, and the warning suggests `mode = "chromium"` for
+build-time SVG. Otherwise the diagram stays a code block.
+
+A diagram with a syntax error does not fall back: the build fails with an
+error that names the post, so a broken diagram is never published. The same
+applies to output the native sanitizer rejects. If a diagram uses syntax that
+Mermaid.js parses but go-mermaid does not yet (for example sequence
+`critical`/`option` blocks), set `mode = "client"` or `mode = "chromium"`.
+The Python API, CLI `render`, and site builder select `go` by default.
+
+Server-rendered diagrams carry `data-markata-mermaid-static`, so the client
+script of a fallback diagram never redraws them, even on a feed page that
+shows several posts.
+
+## Diagram type coverage
+
+Measured with go-mermaid v0.1.6 on small fixtures of each type
+(`TestNativeMermaid_DiagramTypeCoverage`):
+
+| Diagram type | Native `go` mode | Bundled Mermaid.js 10.9.5 (`client`, `chromium`) |
+|---|---|---|
+| flowchart / graph, sequence, class, state, ER, pie, mindmap, timeline, quadrant, requirement, journey | Native SVG | Supported |
+| gantt, gitGraph, sankey, xychart, block | Native SVG, simplified (fewer axis, label, and section details) | Supported |
+| C4 | Native SVG; the diagram title is not drawn | Supported |
+| kanban, packet, radar | Native SVG | Not supported |
+| architecture | Not supported: stays a code block | Not supported |
+| Type keywords go-mermaid does not know (for example `info`, `classDiagram-v2`) | Falls back to client-side Mermaid | Supported |
+| Syntax go-mermaid cannot parse (for example sequence `critical`/`option`) | Build error; use `mode = "client"` or `"chromium"` | Supported |
 
 In a site build, a diagram that fails to render counts as a content error in
 the build summary and names the file and line, for example
@@ -82,6 +110,31 @@ using its built-in metrics; it does not read Markata's bundled WOFF2 font faces
 for exact layout. Test decorative font packs for clipped or overlapping labels
 before relying on them. `sans-serif` is the conservative baseline.
 
+## Accessible diagrams
+
+Each rendered diagram is an image inside `<figure class="mermaid">`. Screen
+readers announce it by name, so give important diagrams a title:
+
+````markdown
+```mermaid title="Build pipeline"
+flowchart LR
+  Write --> Build --> Deploy
+```
+````
+
+The name comes from the first of these that is present:
+
+1. `accTitle: ...` inside the diagram (use `accDescr: ...` for a longer
+   description)
+2. The fence `title` (`title="..."` or `{title="..."}`)
+3. A Mermaid frontmatter `title:`
+4. The diagram type, such as "Flowchart" or "Sequence diagram"
+
+Without `accDescr`, Markata also adds a short description that lists the first
+labels in the diagram, such as "Includes Write, Build, Deploy." Markata gives
+the ids inside each SVG a per-diagram prefix, so several diagrams on one page
+do not share arrow-marker ids.
+
 ## Python/FastAPI pool
 
 ```python
@@ -109,7 +162,8 @@ In 0.15 the Python `render(...)` and `render_async(...)` APIs had no
 `mermaid_mode` option and always produced browser Mermaid. Native SVG is now the
 default, which changes two things an application may rely on:
 
-- Rendered diagrams are `<svg>` elements, not `<pre class="mermaid">` blocks,
+- Rendered diagrams are `<svg>` elements (in site builds, inside
+  `<figure class="mermaid">`), not `<pre class="mermaid">` blocks,
   so code that finds those blocks and runs `mermaid.initialize()` or
   `mermaid.run()` on them finds nothing.
 - No Mermaid.js asset is listed in `result.assets`. An application that renders

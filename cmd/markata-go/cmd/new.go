@@ -297,13 +297,17 @@ var newCmd = &cobra.Command{
 	Short: "Create a new content file",
 	Long: `Create a new markdown content file with frontmatter template.
 
-The command generates a new markdown file with:
-  - Title set from the argument (or prompted if not provided)
-  - Slug generated from the title
-  - Current date
-  - Draft status (configurable)
-  - Tags (optional)
-  - Template-specific frontmatter and placement
+The command writes <template directory>/<slugified-title>.md with:
+  - title from the argument (or prompted if not provided)
+  - date set to today
+  - published: true (published: false and draft: true with --draft)
+  - template set to the selected template
+  - tags from --tags (optional)
+  - any other frontmatter the template defines
+
+The file name is the slugified title, and the page URL comes from the file
+path, so no slug field is written. Each template has its own directory, for
+example post -> pages/post/, page -> pages/, docs -> docs/.
 
 Template System:
   Templates control the default frontmatter and output directory for new content.
@@ -314,7 +318,7 @@ Template System:
   2. As markdown files in the content-templates/ directory
 
 Example usage:
-  markata-go new "My First Post"                    # Create posts/my-first-post.md (default: post)
+  markata-go new "My First Post"                    # Create pages/post/my-first-post.md (default: post)
   markata-go new "About" --template page            # Create pages/about.md
   markata-go new "Getting Started" --template docs  # Create docs/getting-started.md
   markata-go new "Hello World" --dir blog           # Override directory: blog/hello-world.md

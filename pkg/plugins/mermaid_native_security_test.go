@@ -3,6 +3,7 @@
 package plugins
 
 import (
+	"html"
 	"strings"
 	"testing"
 
@@ -185,6 +186,33 @@ func TestRenderStandalone_NativeMermaidInjectionPayloads(t *testing.T) {
 				return
 			}
 			assertNativeMermaidDOMSafe(t, result.HTML, false)
+		})
+	}
+}
+
+// The accessibility pass (titles, descriptions, id prefixes) runs on the
+// sanitized SVG in processPost. It must not reintroduce unsafe markup, even
+// with a hostile fence title and hostile diagram labels.
+func TestNativeMermaid_AccessibilityPassKeepsSanitizedSVGSafe(t *testing.T) {
+	hostileTitle := html.EscapeString(`"><img src=x onerror=alert(1)><svg onload=alert(1) x="`)
+	for name, source := range nativeMermaidPayloads {
+		t.Run(name, func(t *testing.T) {
+			p := NewMermaidPlugin()
+			p.config.Mode = mermaidModeGo
+			p.config.Lightbox = false
+			p.renderer = newNativeMermaidRenderer(p.config, nil)
+			article := `<pre><code class="language-mermaid" data-title="` + hostileTitle + `">` +
+				html.EscapeString(source) + "</code></pre>\n"
+			post := &models.Post{Path: "a11y-security.md", ArticleHTML: article}
+			if err := p.processPost(post); err != nil {
+				// Refusing to render is safe; nothing reaches the page.
+				t.Logf("payload refused: %v", err)
+				return
+			}
+			assertNativeMermaidDOMSafe(t, post.ArticleHTML, false)
+			if strings.Contains(post.ArticleHTML, "<svg") && !strings.Contains(post.ArticleHTML, "aria-labelledby=") {
+				t.Fatalf("rendered SVG skipped the accessibility pass:\n%s", post.ArticleHTML)
+			}
 		})
 	}
 }

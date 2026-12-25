@@ -3,6 +3,7 @@ package visualizations
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/xml"
 	"errors"
@@ -18,15 +19,47 @@ const MaxSVGBytes = 4 << 20 // 4 MiB per diagram until real-engine output budget
 
 const svgNamespace = "http://www.w3.org/2000/svg"
 
+// SVGPolicy selects the validation rules for a static SVG asset.
+type SVGPolicy uint8
+
+const (
+	// SVGPolicyStrict rejects every image, external reference, and active
+	// content. It is the policy for all renderers unless stated otherwise.
+	SVGPolicyStrict SVGPolicy = iota
+	// SVGPolicyInlineRasterImages additionally allows <image> elements whose
+	// href is a bounded base64 PNG, JPEG, GIF, or WebP data URL with a
+	// matching file signature. Nested SVG and external URLs stay rejected.
+	// Only the native Excalidraw renderer uses it, for embedded image files.
+	SVGPolicyInlineRasterImages
+)
+
+// MaxInlineRasterImageBytes bounds one decoded inline raster image.
+const MaxInlineRasterImageBytes = 3 << 20
+
+// PolicyRenderer is implemented by renderers whose output needs a policy
+// other than SVGPolicyStrict.
+type PolicyRenderer interface {
+	SVGPolicy() SVGPolicy
+}
+
 // NewSVGAsset validates bounded SVG from a trusted backend renderer and
 // supplies intrinsic dimensions plus an immutable content-addressed path.
 // This is NOT a general-purpose sanitizer for untrusted SVG or a complete
 // offline browser-network audit.
 func NewSVGAsset(svg []byte) (Asset, error) {
+	return NewSVGAssetWithPolicy(svg, SVGPolicyStrict)
+}
+
+// NewSVGAssetWithPolicy validates SVG under an explicit policy. The asset
+// records the policy so Publish revalidates it with the same rules.
+func NewSVGAssetWithPolicy(svg []byte, policy SVGPolicy) (Asset, error) {
 	if len(svg) == 0 || len(svg) > MaxSVGBytes {
 		return Asset{}, fmt.Errorf("SVG must contain 1..%d bytes", MaxSVGBytes)
 	}
-	width, height, err := inspectSVG(svg)
+	if policy != SVGPolicyStrict && policy != SVGPolicyInlineRasterImages {
+		return Asset{}, fmt.Errorf("unknown SVG policy %d", policy)
+	}
+	width, height, err := inspectSVG(svg, policy)
 	if err != nil {
 		return Asset{}, err
 	}
@@ -38,10 +71,12 @@ func NewSVGAsset(svg []byte) (Asset, error) {
 		SVG:    append([]byte(nil), svg...),
 		Width:  width,
 		Height: height,
+		Policy: policy,
 	}, nil
 }
 
 type svgInspection struct {
+	policy   SVGPolicy
 	rootSeen bool
 	depth    int
 	inStyle  bool
@@ -49,9 +84,9 @@ type svgInspection struct {
 	height   int
 }
 
-func inspectSVG(data []byte) (width, height int, err error) {
+func inspectSVG(data []byte, policy SVGPolicy) (width, height int, err error) {
 	decoder := xml.NewDecoder(bytes.NewReader(data))
-	var state svgInspection
+	state := svgInspection{policy: policy}
 	for {
 		token, err := decoder.Token()
 		if errors.Is(err, io.EOF) {
@@ -111,7 +146,7 @@ func (state *svgInspection) start(item xml.StartElement) error {
 			return err
 		}
 	}
-	if err := validateSVGElement(item); err != nil {
+	if err := validateSVGElement(item, state.policy); err != nil {
 		return err
 	}
 	if strings.EqualFold(item.Name.Local, "style") {
@@ -121,9 +156,15 @@ func (state *svgInspection) start(item xml.StartElement) error {
 	return nil
 }
 
-func validateSVGElement(item xml.StartElement) error {
-	if forbiddenElement(item.Name.Local) {
+func validateSVGElement(item xml.StartElement, policy SVGPolicy) error {
+	inlineImage := policy == SVGPolicyInlineRasterImages && strings.EqualFold(item.Name.Local, "image")
+	if forbiddenElement(item.Name.Local) && !inlineImage {
 		return fmt.Errorf("SVG element %q is not allowed in static output", item.Name.Local)
+	}
+	if inlineImage {
+		if err := validateInlineRasterImage(item); err != nil {
+			return err
+		}
 	}
 	for _, attr := range item.Attr {
 		name := strings.ToLower(attr.Name.Local)
@@ -131,12 +172,60 @@ func validateSVGElement(item xml.StartElement) error {
 		if strings.HasPrefix(name, "on") || name == "base" || name == "src" {
 			return fmt.Errorf("SVG attribute %q is not allowed", name)
 		}
+		if name == "href" && inlineImage {
+			continue // validated by validateInlineRasterImage
+		}
 		if name == "href" && !strings.HasPrefix(value, "#") {
 			return errors.New("SVG href must point to a local fragment")
 		}
 		if cssAttribute(name) && unsafeCSS(value) {
 			return fmt.Errorf("SVG attribute %q contains external or active CSS", name)
 		}
+	}
+	return nil
+}
+
+var inlineRasterSignatures = map[string][]byte{
+	"image/png":  {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'},
+	"image/jpeg": {0xff, 0xd8, 0xff},
+	"image/gif":  []byte("GIF8"),
+	"image/webp": []byte("RIFF"),
+}
+
+// validateInlineRasterImage accepts exactly one href that is a canonical
+// base64 data URL of an allowed raster type whose bytes match the type.
+func validateInlineRasterImage(item xml.StartElement) error {
+	hrefs := 0
+	for _, attr := range item.Attr {
+		if !strings.EqualFold(attr.Name.Local, "href") {
+			continue
+		}
+		hrefs++
+		header, payload, ok := strings.Cut(attr.Value, ",")
+		if !ok || !strings.HasPrefix(header, "data:") || !strings.HasSuffix(header, ";base64") {
+			return errors.New("SVG image href must be a base64 data URL")
+		}
+		mime := strings.TrimSuffix(strings.TrimPrefix(header, "data:"), ";base64")
+		signature, allowed := inlineRasterSignatures[mime]
+		if !allowed {
+			return fmt.Errorf("SVG image type %q is not an allowed raster type", mime)
+		}
+		if base64.StdEncoding.DecodedLen(len(payload)) > MaxInlineRasterImageBytes+3 {
+			return errors.New("SVG image exceeds the inline raster size limit")
+		}
+		decoded, err := base64.StdEncoding.Strict().DecodeString(payload)
+		if err != nil {
+			return errors.New("SVG image data is not canonical base64")
+		}
+		if len(decoded) > MaxInlineRasterImageBytes {
+			return errors.New("SVG image exceeds the inline raster size limit")
+		}
+		if !bytes.HasPrefix(decoded, signature) || (mime == "image/webp" && (len(decoded) < 12 || string(decoded[8:12]) != "WEBP")) {
+			return fmt.Errorf("SVG image data does not match type %s", mime)
+		}
+	}
+	if hrefs != 1 {
+		return errors.New("SVG image needs exactly one data URL href")
 	}
 	return nil
 }

@@ -8,8 +8,8 @@
    The wildcard is needed because mermaid uses <foreignObject> with
    HTML content inside SVG, and browsers apply the default cursor to that HTML
    (e.g. text cursor over labels).  We force pointer on every SVG descendant. */
-pre.mermaid svg,
-pre.mermaid svg * {
+.mermaid svg,
+.mermaid svg * {
   cursor: pointer;
 }
 

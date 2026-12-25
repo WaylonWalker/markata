@@ -3,6 +3,7 @@
 package plugins
 
 import (
+	"html"
 	"strings"
 	"sync"
 	"testing"
@@ -230,10 +231,14 @@ func TestMermaidPlugin_RenderErrorIsContentDiagnostic(t *testing.T) {
 	m.SetConfig(&lifecycle.Config{Extra: map[string]interface{}{}})
 	path := "posts/broken.md"
 	m.ContentLedger().Discover([]string{path})
+	// An unknown diagram type falls back to client-side Mermaid with a
+	// warning, so use a syntax error go-mermaid cannot parse: it must still
+	// fail the build and reach the diagnostics ledger.
+	unparsed := "sequenceDiagram\n  critical Connect\n    A->>B: x\n  option Fail\n    A->>B: y\n  end"
 	post := &models.Post{
 		Path:        path,
-		Content:     "Intro\n\n```mermaid\nnot a diagram\n```\n",
-		ArticleHTML: `<pre><code class="language-mermaid">not a mermaid diagram` + "\n" + `A-&gt;B</code></pre>`,
+		Content:     "Intro\n\n```mermaid\n" + unparsed + "\n```\n",
+		ArticleHTML: `<pre><code class="language-mermaid">` + html.EscapeString(unparsed) + `</code></pre>`,
 	}
 	m.SetPosts([]*models.Post{post})
 	p := NewMermaidPlugin()

@@ -655,8 +655,13 @@ Behavior:
 
 - Reads values directly from the config file to preserve source-of-truth behavior.
 - Supports TOML, YAML, and JSON.
-- Uses tree-sitter parsing for TOML/YAML in CGO-enabled builds to locate byte ranges without reformatting.
-- CGO-disabled builds parse TOML/YAML via full decode.
+- Reads the key from the tool namespace (`[markata-go]`) first. When the key is
+  absent there but set at the top level of the file (a file written without
+  the namespace), it prints that top-level value and warns on stderr that
+  builds read only the namespace, so the value has no effect.
+- Index paths such as `feeds[0].title` address an array of tables.
+- Values are read from the decoded file, so comments (including a trailing
+  `# comment` after a value) never affect the result.
 - JSON output may be re-emitted for structured values.
 ["**/*.md"]
 ```
@@ -672,8 +677,35 @@ $ my-ssg config set glob.patterns '["posts/*.md", "pages/*.md"]'
 
 Behavior:
 
-- TOML/YAML are updated with byte-range edits to preserve formatting and comments in CGO-enabled builds.
-- CGO-disabled builds re-emit TOML/YAML with standard encoders.
+- Where the value goes: under the tool namespace. Only when the file has no
+  `[markata-go]` table at all and already sets the key at the top level is
+  that top-level value updated in place, with the same stderr warning as
+  `config get`. When the file has a `[markata-go]` table and a stray
+  top-level copy of the key, the value is written into the table and a
+  warning says the top-level line is ignored and can be removed. `config set`
+  never adds a second copy of a key in the same table.
+- `config set` never deletes or changes the kind of existing data. It fails
+  with an error that names the right path, and writes nothing, when the path
+  goes through a scalar (`title.sub`), through a list without an index
+  (`feeds.title` when `feeds` is a list of tables: use `feeds[0].title`),
+  uses an index outside the existing entries (new entries are added by hand),
+  or would replace a table or a list of tables with a scalar.
+- Edits are tried in this order, and each result must re-parse to the
+  original document with only the one value changed (integers and floats are
+  kept apart in TOML and YAML):
+  1. TOML and YAML keys under the namespace with a string, boolean, number,
+     or string-list value are edited line by line in every build (CGO or
+     not): only the value changes, and comments (including a trailing comment
+     on the same line), blank lines, and key order stay.
+  2. In CGO-enabled builds, other TOML and YAML edits (index paths, number
+     lists, inline tables) use tree-sitter byte-range edits.
+  3. Otherwise the whole file is re-encoded, which drops comments and key
+     order. When the file contains comments, this happens only with
+     `--reformat`; without it the command fails and suggests `--reformat`
+     (with `--backup`) or a hand edit. After re-encoding, a note on stderr says
+     the comments were not kept.
+- Floats are written with full precision and stay floats (`2.0`, not `2`).
+  JSON arrays given on the command line keep integers as integers.
 - JSON is re-emitted with stable indentation.
 - File permissions are preserved.
 ```
@@ -760,7 +792,7 @@ url = "https://example.com"      # Base URL for absolute links
 title = "My Site"                 # Site title
 description = "A great site"      # Site description
 author = "Jane Doe"               # Default author
-language = "en"                   # Site language for feeds and metadata
+language = "en"                   # Site language: feeds, <html lang> (config.lang, "_" → "-"), og:locale
 author_url = "https://example.com/about/"
 managing_editor = "editor@example.com (Jane Doe)"
 webmaster = "webmaster@example.com (Jane Doe)"
@@ -892,12 +924,16 @@ warning_threshold = 0
 
 CSS purge removes unused rules by scanning generated HTML and keeping only selectors
 that are actually present.
-CSS purge MUST preserve the default theme's `md-code-*` classes even when
-absent from generated HTML, because the code-copy enhancement adds them at
-browser runtime. The generated `code.css` MUST retain positioning and keyboard
-focus rules for `.md-code-copy` and `pre.md-code-enhanced`. This protection
+CSS purge MUST preserve the default theme's `md-code-*` and
+`code-block__copy*` classes even when absent from generated HTML, because the
+code-copy enhancement (`code-chrome.js`) adds them at browser runtime: it
+inserts a `button.code-block__copy` (and `code-block__copy--done` after a
+copy) into the server-rendered `.code-block__header`. The generated `code.css`
+MUST retain the layout and keyboard focus rules for `.code-block__copy`, plus
+the legacy `.md-code-copy` and `pre.md-code-enhanced` rules. This protection
 MUST NOT turn off purging for unrelated selectors. Sites overriding
-`preserve` should include `md-code-*` in their custom list.
+`preserve` should include `md-code-*` and `code-block__copy*` in their custom
+list.
 CSS purge MUST also preserve the `bleve-search*` classes even when they are
 absent from generated HTML, because `bleve-search.js` renders the search
 dropdown after page load. Sites overriding `preserve` MUST include
@@ -1094,7 +1130,8 @@ Special web files have an inverted structure to serve content at their expected 
 - HTML redirect at `/slug/index.txt/index.html` pointing to `/slug.txt`
 
 This enables standard web txt files to be served at their expected locations:
-- `/robots.txt` - Robot exclusion standard
+- `/robots.txt` - Robot exclusion standard (without one, the sitemap plugin
+  writes a permissive fallback that names the sitemap; see SPEC.md)
 - `/llms.txt` - AI/LLM guidance file  
 - `/humans.txt` - Human-readable site info
 - `/security.txt` - Security contact information

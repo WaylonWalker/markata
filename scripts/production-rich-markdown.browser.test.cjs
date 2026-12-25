@@ -24,14 +24,14 @@ function check(condition, message) {
 async function snapshot(page) {
   return page.evaluate(() => {
     const all = selector => [...document.querySelectorAll(selector)];
-    const diagrams = all('pre.mermaid');
-    const svgs = all('pre.mermaid svg');
+    const diagrams = all('.mermaid');
+    const svgs = all('.mermaid svg');
     const glossary = all('a.glossary-term').map(a => ({
       name:a.textContent.trim(), href:a.getAttribute('href'),
       preview:a.getAttribute('data-local-preview'),
     }));
     const text = document.querySelector('article')?.innerText || '';
-    const edge = document.querySelector('pre.mermaid svg path.flowchart-link');
+    const edge = document.querySelector('.mermaid svg path.flowchart-link');
     const resolveColor = input => {
       if (!input || input === 'none') return null;
       const probe = document.createElement('span');
@@ -50,11 +50,11 @@ async function snapshot(page) {
       theme:document.documentElement.dataset.theme,
       palette:document.documentElement.dataset.palette,
       diagrams:diagrams.length, rendered:svgs.length,
-      errors:all('pre.mermaid svg .error-icon, pre.mermaid svg .error-text').length,
-      arrows:all('pre.mermaid svg path[marker-end], pre.mermaid svg path[marker-start]').length,
-      clusters:all('pre.mermaid svg .cluster').length,
+      errors:all('.mermaid svg .error-icon, .mermaid svg .error-text').length,
+      arrows:all('.mermaid svg path[marker-end], .mermaid svg path[marker-start]').length,
+      clusters:all('.mermaid svg .cluster').length,
       glossary, emoji:['😂','🚀','👍','😀','🔥'].map(e=>text.includes(e)),
-      copyButtons:all('button.md-code-copy').length,
+      copyButtons:all('button.code-block__copy').length,
       nested:all('.sample-nested').length,
       tables:all('article table').length,
       edge:edge ? resolveColor(getComputedStyle(edge).stroke) : null,
@@ -78,10 +78,10 @@ async function main() {
     url.searchParams.set('rich-markdown-audit',String(Date.now()));
     const response = await page.goto(url.toString(),{waitUntil:'domcontentloaded',timeout:90000});
     check(response && response.status() === 200,'Public /sample/ returns HTTP 200');
-    await page.locator('pre.mermaid svg').first().waitFor({timeout:60000});
+    await page.locator('.mermaid svg').first().waitFor({timeout:60000});
     await page.waitForFunction(() => {
-      const source=document.querySelectorAll('pre.mermaid').length;
-      return source >= 12 && document.querySelectorAll('pre.mermaid svg').length === source;
+      const source=document.querySelectorAll('.mermaid').length;
+      return source >= 12 && document.querySelectorAll('.mermaid svg').length === source;
     },null,{timeout:90000});
 
     let state = await snapshot(page);
@@ -96,19 +96,19 @@ async function main() {
     check(state.nested>=1 && state.tables>=2,'Nested containers and semantic tables are present');
     check(state.copyButtons>=1,'Code-copy controls are present');
 
-    const button=page.locator('button.md-code-copy').first();
+    const button=page.locator('button.code-block__copy').first();
     await button.focus();
     report.copyGeometry=await page.evaluate(()=>{
-      const button=document.querySelector('button.md-code-copy');
-      const pre=button?.closest('pre');
+      // code-chrome.js puts the copy control in a header row above the code,
+      // inside the .code-block wrapper.
+      const button=document.querySelector('button.code-block__copy');
+      const block=button?.closest('.code-block');
       const box=button?.getBoundingClientRect();
-      const parent=pre?.getBoundingClientRect();
-      const style=button&&getComputedStyle(button);
+      const parent=block?.getBoundingClientRect();
       return {
-        position:style?.position, insetInlineEnd:style?.insetInlineEnd,
-        insetBlockStart:style?.insetBlockStart,
-        prePosition:pre&&getComputedStyle(pre).position,
-        preClass:pre?.className,
+        inHeader:Boolean(button?.closest('.code-block__header')),
+        beforeCode:Boolean(block?.querySelector('pre') && (button.compareDocumentPosition(block.querySelector('pre')) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        blockClass:block?.className,
         rect:box&&{top:box.top,right:box.right,left:box.left,bottom:box.bottom},
         parent:parent&&{top:parent.top,right:parent.right,left:parent.left,bottom:parent.bottom},
         codeCSSLinks:[...document.querySelectorAll('link[rel="stylesheet"]')].map(l=>l.href).filter(h=>/code\.|chroma\./.test(h)),
@@ -121,16 +121,16 @@ async function main() {
         const response=await fetch(link.href,{cache:'no-cache'});
         const css=await response.text();
         return {url:link.href,status:response.status,bytes:css.length,
-          hasCopySelector:css.includes('md-code-copy'),
-          hasPositionRule:css.includes('position: absolute')||css.includes('position:absolute'),
+          hasCopySelector:css.includes('code-block__copy'),
+          hasHeaderRule:css.includes('code-block__header'),
           finalCSS:css.slice(-1200)};
       }));
     });
     await page.screenshot({path:path.join(output,'code-copy-placement.png')});
-    check(report.codeCSS.some(asset => asset.status===200 && asset.hasCopySelector && asset.hasPositionRule),
-      'Published code stylesheet must retain code-copy positioning rules after CSS purge: '+JSON.stringify(report.codeCSS));
-    check(report.copyGeometry.position==='absolute',
-      'Copy button must be anchored above code, not flow after it: '+JSON.stringify(report.copyGeometry));
+    check(report.codeCSS.some(asset => asset.status===200 && asset.hasCopySelector && asset.hasHeaderRule),
+      'Published code stylesheet must retain code-copy header rules after CSS purge: '+JSON.stringify(report.codeCSS));
+    check(report.copyGeometry.inHeader && report.copyGeometry.beforeCode,
+      'Copy button must sit in the code block header above the code: '+JSON.stringify(report.copyGeometry));
     check(report.copyGeometry.rect.top<report.copyGeometry.parent.top+80 &&
       report.copyGeometry.rect.right>report.copyGeometry.parent.right-40,
       'Copy button must sit at the top-right of its code block: '+JSON.stringify(report.copyGeometry));
@@ -160,7 +160,7 @@ async function main() {
         },theme);
         await page.waitForFunction(() => {
           const root=document.documentElement;
-          const edge=document.querySelector('pre.mermaid svg path.flowchart-link');
+          const edge=document.querySelector('.mermaid svg path.flowchart-link');
           if (!edge) return false;
           const color=getComputedStyle(edge).stroke;
           return color!=='none' && color!=='' && getComputedStyle(root).getPropertyValue('--color-text').trim()!=='';
@@ -178,7 +178,7 @@ async function main() {
         await page.screenshot({
           path:path.join(output,`${width}-${theme.name}.png`),animations:'disabled',
         });
-        await page.locator('pre.mermaid svg').first().screenshot({
+        await page.locator('.mermaid svg').first().screenshot({
           path:path.join(output,`mermaid-${width}-${theme.name}.png`),
           animations:'disabled',
         });
@@ -186,7 +186,7 @@ async function main() {
     }
 
     await page.emulateMedia({media:'print'});
-    check((await page.locator('pre.mermaid svg').count())===12,'Print keeps Mermaid SVGs');
+    check((await page.locator('.mermaid svg').count())===12,'Print keeps Mermaid SVGs');
 
     noJS=await browser.newContext({
       viewport:{width:320,height:900},javaScriptEnabled:false,
@@ -196,7 +196,7 @@ async function main() {
     check(responseNoJS && responseNoJS.status()===200,'No-JS page responds successfully');
     check((await noPage.locator('article').innerText()).length>1200,
       'No-JS article remains readable');
-    check((await noPage.locator('pre.mermaid').count())>=12,
+    check((await noPage.locator('.mermaid').count())>=12,
       'No-JS Mermaid source is retained as readable text');
     check((await noPage.locator('article table').count())>=2,
       'No-JS semantic tables remain visible');

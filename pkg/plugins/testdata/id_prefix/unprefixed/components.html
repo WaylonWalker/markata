@@ -1,0 +1,167 @@
+<h1 id="every-id-generator">Every id generator</h1>
+<p>Links: <a href="#setup">setup</a>, <a href="#setup-1">repeat</a>, <a href="#custom-id">custom</a>,
+<a href="#story">stage</a>, <a href="#para-id">paragraph</a>, and <a href="#host-anchor">host page</a>.
+A note<sup id="fnref:1"><a href="#fn:1" class="footnote-ref" role="doc-noteref">1</a></sup> and a named note<sup id="fnref:2"><a href="#fn:2" class="footnote-ref" role="doc-noteref">2</a></sup>.</p>
+<h2 id="setup">Setup</h2>
+<h2 id="setup-1">Setup</h2>
+<h2 id="custom-id">Custom heading</h2>
+<p id="para-id">Paragraph with an id.
+</p>
+<div class="md-tabs" data-md-tabs data-style="boxed">
+<div class="md-tabs-nav" role="tablist" aria-label="Languages" hidden><button type="button" role="tab" id="md-tab-1-0-tab" aria-controls="md-tab-1-0-panel" aria-selected="true" tabindex="0">Tab 1</button><button type="button" role="tab" id="md-tab-1-1-tab" aria-controls="md-tab-1-1-panel" aria-selected="false" tabindex="-1">Tab 2</button></div><div class="md-tabs-panels"><section class="md-tab" role="tabpanel" id="md-tab-1-0-panel" aria-labelledby="md-tab-1-0-tab"><h3 class="md-tab-fallback-label">Tab 1</h3>
+<p>Python tab.</p>
+</section>
+<section class="md-tab" role="tabpanel" id="md-tab-1-1-panel" aria-labelledby="md-tab-1-1-tab"><h3 class="md-tab-fallback-label">Tab 2</h3>
+<p>Go tab.</p>
+</section>
+</div></div>
+<div class="md-tabs" data-md-tabs data-style="boxed">
+<div class="md-tabs-nav" role="tablist" aria-label="Tabs" hidden><button type="button" role="tab" id="md-tab-2-0-tab" aria-controls="md-tab-2-0-panel" aria-selected="true" tabindex="0">Tab 1</button><button type="button" role="tab" id="md-tab-2-1-tab" aria-controls="md-tab-2-1-panel" aria-selected="false" tabindex="-1">Tab 2</button></div><div class="md-tabs-panels"><section class="md-tab" role="tabpanel" id="md-tab-2-0-panel" aria-labelledby="md-tab-2-0-tab"><h3 class="md-tab-fallback-label">Tab 1</h3>
+<p>Second group, first tab.</p>
+</section>
+<section class="md-tab" role="tabpanel" id="md-tab-2-1-panel" aria-labelledby="md-tab-2-1-tab"><h3 class="md-tab-fallback-label">Tab 2</h3>
+<p>Second group, second tab.</p>
+</section>
+</div></div>
+<div id="described" class="note" aria-describedby="para-id" aria-labelledby="custom-id host-label">
+<p>A container that references ids by attribute.</p>
+</div>
+<div class="md-checklist">
+<ul>
+<li><input disabled="" type="checkbox" aria-label="Unchecked"> Unchecked</li>
+<li><input checked="" disabled="" type="checkbox" aria-label="Checked"> Checked</li>
+</ul>
+</div>
+<details class="admonition tip">
+<summary class="admonition-title">Collapsed details</summary>
+<p>Hidden body.</p>
+</details>
+<section id="story" class="md-scrolly">
+<div class="md-stage">
+<p><strong>1.0</strong></p>
+</div>
+<div class="md-step" data-value="1.4">
+<p>First step.</p>
+</div>
+<div class="md-step" data-value="1.0">
+<p>Second step.</p>
+</div>
+</section>
+<figure class="chartjs-figure"><figcaption id="chartjs-629fdcbed3-1-caption"><strong class="chartjs-figure-title">Titled chart</strong><p class="chartjs-figure-caption">With a caption that the canvas describes.</p></figcaption>
+<div class="chartjs-container">
+  <div class="chartjs-canvas"><canvas id="chartjs-629fdcbed3-1" hidden role="img" aria-label="Titled chart" aria-describedby="chartjs-629fdcbed3-1-caption"></canvas></div>
+  <div id="chartjs-629fdcbed3-1-data"><details class="chartjs-data" open><summary>Chart data</summary><table><caption>Chart data</caption><thead><tr><th scope="col">Label</th><th scope="col">x</th></tr></thead><tbody><tr><th scope="row">a</th><td>1</td></tr><tr><th scope="row">b</th><td>2</td></tr></tbody></table></details></div>
+</div></figure>
+<div class="chartjs-container">
+  <div class="chartjs-canvas"><canvas id="chartjs-629fdcbed3-2" hidden role="img" aria-label="Chart visualization; expand Chart data for exact values"></canvas></div>
+  <div id="chartjs-629fdcbed3-2-data"><details class="chartjs-data" open><summary>Chart data</summary><table><caption>Chart data</caption><thead><tr><th scope="col">Label</th><th scope="col">y</th></tr></thead><tbody><tr><th scope="row">a</th><td>3</td></tr><tr><th scope="row">b</th><td>4</td></tr></tbody></table></details></div>
+</div>
+<figure class="mermaid" data-markata-mermaid-static>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" width="82.67" height="170" viewBox="0 0 82.67 170" font-family="sans-serif" font-size="16" aria-labelledby="mmd-1eba6c28-1-title" aria-describedby="mmd-1eba6c28-1-desc">
+  <title id="mmd-1eba6c28-1-title">Flowchart</title>
+  <desc id="mmd-1eba6c28-1-desc">Includes A, B.</desc>
+  <defs><marker id="mmd-1eba6c28-1-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#333333"/></marker></defs>
+  <rect width="100%" height="100%" fill="#ffffff"/>
+  <g transform="translate(16,16)">
+    <path d="M25.34,44 L25.34,94" fill="none" stroke="#333333" stroke-width="1.5" marker-end="url(#mmd-1eba6c28-1-arrow)"/>
+    <rect x="0" y="0" width="50.67" height="44" fill="#ECECFF" stroke="#9370DB"/>
+    <text fill="#333333" text-anchor="middle"><tspan x="25.34" y="27.6">A</tspan></text>
+    <rect x="0" y="94" width="50.67" height="44" fill="#ECECFF" stroke="#9370DB"/>
+    <text fill="#333333" text-anchor="middle"><tspan x="25.34" y="121.6">B</tspan></text>
+  </g>
+</svg>
+</figure>
+<figure class="mermaid" data-markata-mermaid-static>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" width="185.1" height="76" viewBox="0 0 185.1 76" font-family="sans-serif" font-size="16" aria-labelledby="mmd-72b5fdba-2-title" aria-describedby="mmd-72b5fdba-2-desc">
+  <title id="mmd-72b5fdba-2-title">Flowchart</title>
+  <desc id="mmd-72b5fdba-2-desc">Includes C, D.</desc>
+  <defs><marker id="mmd-72b5fdba-2-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#333333"/></marker></defs>
+  <rect width="100%" height="100%" fill="#ffffff"/>
+  <g transform="translate(16,16)">
+    <path d="M51.55,22 L101.55,22" fill="none" stroke="#333333" stroke-width="1.5" marker-end="url(#mmd-72b5fdba-2-arrow)"/>
+    <rect x="0" y="0" width="51.55" height="44" fill="#ECECFF" stroke="#9370DB"/>
+    <text fill="#333333" text-anchor="middle"><tspan x="25.78" y="27.6">C</tspan></text>
+    <rect x="101.55" y="0" width="51.55" height="44" fill="#ECECFF" stroke="#9370DB"/>
+    <text fill="#333333" text-anchor="middle"><tspan x="127.33" y="27.6">D</tspan></text>
+  </g>
+</svg>
+</figure>
+<figure class="mermaid" data-markata-mermaid-static>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" width="192" height="130" viewBox="0 0 192 130" font-family="sans-serif" font-size="16" aria-labelledby="mmd-46d3f815-3-title" aria-describedby="mmd-46d3f815-3-desc">
+  <title id="mmd-46d3f815-3-title">Sequence diagram</title>
+  <desc id="mmd-46d3f815-3-desc">Includes A, B, hello.</desc>
+  <defs><marker id="mmd-46d3f815-3-seq-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#333333"/></marker></defs>
+  <rect width="100%" height="100%" fill="#ffffff"/>
+  <g transform="translate(16,16)">
+    <line x1="30" y1="32" x2="30" y2="98" stroke="#333333" stroke-dasharray="3,3"/>
+    <line x1="130" y1="32" x2="130" y2="98" stroke="#333333" stroke-dasharray="3,3"/>
+    <rect x="0" y="0" width="60" height="32" rx="3" fill="#ECECFF" stroke="#9370DB"/>
+    <text x="30" y="21.6" fill="#333333" text-anchor="middle">A</text>
+    <rect x="100" y="0" width="60" height="32" rx="3" fill="#ECECFF" stroke="#9370DB"/>
+    <text x="130" y="21.6" fill="#333333" text-anchor="middle">B</text>
+    <line x1="30" y1="62" x2="130" y2="62" stroke="#333333" marker-end="url(#mmd-46d3f815-3-seq-arrow)"/>
+    <text x="80" y="58" fill="#333333" text-anchor="middle">hello</text>
+  </g>
+</svg>
+</figure>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a</td>
+<td>1</td>
+</tr>
+</tbody>
+</table>
+<div class="footnotes" role="doc-endnotes">
+<hr>
+<ol>
+<li id="fn:1">
+<p>First footnote.&#160;<a href="#fnref:1" class="footnote-backref" role="doc-backlink">&#x21a9;&#xfe0e;</a></p>
+</li>
+<li id="fn:2">
+<p>Named footnote.&#160;<a href="#fnref:2" class="footnote-backref" role="doc-backlink">&#x21a9;&#xfe0e;</a></p>
+</li>
+</ol>
+</div>
+
+-- generated-1 --
+
+(function() {
+const initCharts = function() {
+  (function() {
+    const ctx = document.getElementById('chartjs-629fdcbed3-1');
+    if (!ctx || typeof Chart !== 'function') return;
+    ctx.hidden = false;
+    try {
+      new Chart(ctx, {"data":{"datasets":[{"data":[1,2],"label":"x"}],"labels":["a","b"]},"type":"bar"});
+      const data = document.querySelector('#chartjs-629fdcbed3-1-data > details');
+      if (data) data.open = false;
+    } catch (error) {
+      ctx.hidden = true;
+    }
+  })();
+  (function() {
+    const ctx = document.getElementById('chartjs-629fdcbed3-2');
+    if (!ctx || typeof Chart !== 'function') return;
+    ctx.hidden = false;
+    try {
+      new Chart(ctx, {"data":{"datasets":[{"data":[3,4],"label":"y"}],"labels":["a","b"]},"type":"line"});
+      const data = document.querySelector('#chartjs-629fdcbed3-2-data > details');
+      if (data) data.open = false;
+    } catch (error) {
+      ctx.hidden = true;
+    }
+  })();
+};
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initCharts, {once: true});
+} else {
+  initCharts();
+}
+})();

@@ -29,6 +29,8 @@
 
 `render` without `--json` emits the HTML fragment. `--inline-assets`, `--asset-base`, and `--unsafe` remain the existing options. The base standalone renderer does not load site configuration; the CLI can apply a selected workspace with `--workspace`. Unsafe HTML remains opt-in and the output is **not** a sanitizer for untrusted content.
 
+**Security:** without raw HTML, authored `data-*` names and container attributes follow allowlists so authors cannot drive a host page's framework (htmx, Knockout, Angular); `--safe-data-attrs` extends the data list. For Markdown written by other people, `--safe-attrs` limits authored attributes to `id`, `class`, `role`, `title`, `aria-*` and allowlisted `data-*` and limits link and image URLs to safe schemes, `--safe-id-prefix` prefixes authored IDs, and `--video-hosts` limits which hosts may play as `<video>`. Both are opt-in, leave default output unchanged, and are specified in [PYTHON_RENDERER.md](PYTHON_RENDERER.md#multi-user-safety-options). `--safe-attrs` with `--unsafe` is an error. Every adapter (CLI, stdio, Python sync/async/pool) MUST forward both options with identical semantics; an empty video host list allows no host and differs from an omitted one.
+
 ## Implemented: capability discovery (first slice)
 
 ```shell
@@ -43,6 +45,7 @@ This prints a JSON description without reading document stdin or rendering Markd
 - `formats`, `options`, `features`, `diagram_modes`, `asset_modes`: currently supported capabilities; values are conservative and deterministic.
 - `loads_site_config`: false until configuration is explicitly supported in standalone rendering.
 - `external_url_audit`: false until authored and generated resource references are fully audited.
+- `site_only_features`: Markdown features that need other site posts or site configuration. Standalone output renders their syntax as plain text instead of raw Markdown (see [PYTHON_RENDERER.md](PYTHON_RENDERER.md#feature-parity-with-the-site-build)). This is an additive field.
 
 The standalone renderer supports **native Go SVG Mermaid by default** (or explicit `client` mode) and client-mode Chart.js. Other Mermaid modes (`cli` and `chromium`) remain site-builder-only.
 
@@ -198,6 +201,74 @@ Conformance must cover all adapters, both asset modes, default-off/static
 behavior, safe errors, CSP, and same-root preview replacement. This
 specification does not change current capability fixtures or user docs;
 those ship with the implementing slices.
+
+## Specified extension: id prefix
+
+Hosts that put several render results on one page pass `id_prefix`. The
+normative behavior, validation and coverage are in
+[RENDER_ID_PREFIX.md](RENDER_ID_PREFIX.md).
+
+- The CLI (`--id-prefix`), stdio (`options.id_prefix`), Python sync, async and
+  pool renders, and `StandaloneOptions.IDPrefix` bind the same option.
+- Capabilities add `id_prefix` to `options`. Schema v1 and the result fields
+  do not change.
+- Without a prefix, output is byte-identical to a renderer without the option.
+- With a prefix, every generated id and every reference to it, including the
+  lookups in generated initialization scripts, carries the prefix.
+- Asset queries validate `id_prefix` like renders, so a host can send one
+  option set to both operations; it never changes assets.
+
+## Implemented: asset query
+
+```shell
+markata render --assets-only --features chartjs,mermaid --mermaid-mode client [--inline-assets] [--asset-base URL]
+```
+
+`--assets-only` returns the reusable assets for a feature set without reading
+stdin or rendering Markdown. Output is always one schema-v1 standalone result
+(`--json` is accepted and has no further effect): `html` is empty,
+`external_urls` is empty, `features` maps every capability feature to whether
+it was requested, and `assets`, `head_html` and `body_end_html` have their
+render meanings. The stdio transport exposes the same query as the `assets`
+operation.
+
+- `--features` is a comma-separated or repeated list. An empty list returns
+  the core theme styles that every render includes. `--features` without
+  `--assets-only` is an error.
+- Valid names are exactly the capability `features`. An unknown name fails
+  with a message that names it and lists every valid name, sorted.
+- `--asset-base`, `--inline-assets`, `--mermaid-mode`, `--kubernetes-labs`
+  and `--workspace` have their render meanings. `--appearance`,
+  `--capabilities` and `--stdio` cannot be combined with `--assets-only`.
+- Selection MUST use the same code as rendering. For every render result `r`
+  with the same options, the query for the features that are true in `r`
+  MUST equal `r.assets` without `generated-*` initializers, in the same order.
+  Initializers stay per document; hosts get them from each render.
+
+## Implemented: chart data disclosure option
+
+`--chart-table auto|open|closed` (stdio and Python `chart_table`) controls
+chart data fallbacks. The default is `auto`. A chart's own `data_display` key
+overrides it.
+`auto` (default) starts the table as the supplied site configuration's
+`data_display` says, or open without one, and collapses it once Chart.js has
+drawn the chart. `open` starts it open and keeps it open. `closed` starts it
+closed; it hides the data whenever scripts don't run.
+Invalid values fail the render before any output. Asset queries validate
+`chart_table` the same way, although it never changes their assets, so a host
+can send one option set to both operations. See
+[PYTHON_RENDERER.md](PYTHON_RENDERER.md#implemented-chart-data-disclosure).
+
+Capability discovery advertises `chart_table` in `options`, the supported
+`chart_table_modes`, and the `tabs`, `stl_model` and `3mf_model` features,
+which the base renderer already signalled but did not list. These are additive.
+Model features select model assets by name: either one adds the shared
+Three.js runtime (`three.min.js`, `OrbitControls.js`,
+`BufferGeometryUtils.js`), then `STLLoader.js` for `stl_model`, then
+`markata-3mf-package.js` before `3MFLoader.js` for `3mf_model`, then
+`js/md-3d-model.js`. `stl_model` stays true for the legacy
+`data-markata-stl-model` markup that older standalone consumers rely on; a
+document with only 3MF models reports `3mf_model` alone.
 
 ## Compatibility and verification gates
 

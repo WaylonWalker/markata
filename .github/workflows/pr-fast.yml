@@ -91,8 +91,12 @@ jobs:
         if: steps.scope.outputs.docs_only != 'true'
         run: python3 scripts/ci/pr_check.py --base HEAD^ --only-format
 
+      # On pull requests the three CI Linux race shards run the same tests
+      # and more, so PR Gate does not repeat the short suite. Pushes, merge
+      # groups and manual runs keep it. No later step uses this binary: the
+      # Go editor browser test builds its own.
       - name: Build CLI and run short Go suite
-        if: steps.scope.outputs.docs_only != 'true'
+        if: steps.scope.outputs.docs_only != 'true' && github.event_name != 'pull_request'
         env:
           MARKATA_CI_TIMINGS_DIR: ${{ runner.temp }}/markata-ci-timings
         run: python3 scripts/ci/pr_check.py --base HEAD^ --only-go
@@ -139,7 +143,7 @@ jobs:
           CLASSIFY_RESULT: ${{ steps.scope.outcome }}
           DOCS_ONLY: ${{ steps.scope.outputs.docs_only }}
           PYTHON_IMPACT: ${{ steps.scope.outputs.python }}
-          GO_RESULT: ${{ steps.scope.outputs.docs_only != 'true' && 'selected' || 'docs-only-exemption' }}
+          GO_RESULT: ${{ steps.scope.outputs.docs_only == 'true' && 'docs-only-exemption' || github.event_name == 'pull_request' && 'gofmt only; short suite covered by CI Linux race shards' || 'gofmt and short suite' }}
         run: |
           {
             echo "## Fast PR gate"

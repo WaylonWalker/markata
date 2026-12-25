@@ -15,7 +15,7 @@ func fontpackTestCacheKey(t *testing.T, content, defaultName string, names []str
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := fontpackCacheKey(coverage.Signature(), defaultName, names, picker, source)
+	key, err := fontpackCacheKey(coverage.Signature(), defaultName, names, names, picker, source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,13 +96,13 @@ func TestFontpackCacheKeyRejectsInvalidInputs(t *testing.T) {
 		{name: "default absent", def: "system", names: []string{"handwritten"}, source: source},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if _, err := fontpackCacheKey("", test.def, test.names, false, test.source); err == nil {
+			if _, err := fontpackCacheKey("", test.def, test.names, test.names, false, test.source); err == nil {
 				t.Fatal("invalid cache inputs accepted")
 			}
 		})
 	}
 	source.ContentDigest = ""
-	if _, err := fontpackCacheKey("", "system", []string{"system"}, false, source); err == nil {
+	if _, err := fontpackCacheKey("", "system", []string{"system"}, []string{"system"}, false, source); err == nil {
 		t.Fatal("bundled source without metadata digest accepted")
 	}
 	source.Builtin = false
@@ -110,7 +110,7 @@ func TestFontpackCacheKeyRejectsInvalidInputs(t *testing.T) {
 	role := pack.Roles["body"]
 	role.Weight = math.NaN()
 	pack.Roles["body"] = role
-	if _, err := fontpackCacheKey("", "system", []string{"system"}, false, source); err == nil {
+	if _, err := fontpackCacheKey("", "system", []string{"system"}, []string{"system"}, false, source); err == nil {
 		t.Fatal("unserializable catalog accepted as an empty successful cache key")
 	}
 }

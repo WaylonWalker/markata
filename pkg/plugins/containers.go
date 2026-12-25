@@ -162,6 +162,12 @@ type Container struct {
 	Depth    int
 	TabsID   int
 	TabIndex int
+	// attrPolicy limits written extra attributes when raw HTML is disabled.
+	// The author attribute transformer sets it; nil writes them as authored.
+	attrPolicy *authorAttributePolicy
+	// IDPrefix namespaces the md-tabs ids this container generates; see
+	// idPrefixTransformer.
+	IDPrefix string
 }
 
 // Kind returns the kind of this node.
@@ -431,7 +437,7 @@ func (r *containerHTMLRenderer) renderContainer(w util.BufWriter, source []byte,
 		return ast.WalkContinue, nil
 	}
 	if container.TabsID > 0 && slices.Contains(container.Classes, "md-tab") {
-		id := nativeTabID(container.TabsID, container.TabIndex)
+		id := container.IDPrefix + nativeTabID(container.TabsID, container.TabIndex)
 		if entering {
 			_, _ = w.WriteString(`<section class="md-tab" role="tabpanel" id="` + id + `-panel" aria-labelledby="` + id + `-tab"><h3 class="md-tab-fallback-label">` + escapeHTMLAttr(nativeTabLabel(container, container.TabIndex)) + "</h3>\n")
 		} else {
@@ -485,15 +491,25 @@ func (r *containerHTMLRenderer) writeContainerOpenTag(w util.BufWriter, tag stri
 	// Add other attributes in a stable order. Without raw HTML, an attribute
 	// block must not add what raw HTML would have provided.
 	keys := make([]string, 0, len(container.ExtraAttrs))
+	names := make(map[string]string, len(container.ExtraAttrs))
 	for key := range container.ExtraAttrs {
-		if r.Unsafe || safeContainerAttribute(key, container.ExtraAttrs[key]) {
+		if containerAttributeWritable(container, key, r.Unsafe) {
 			keys = append(keys, key)
+			names[key] = key
+			if container.attrPolicy != nil {
+				names[key] = strings.ToLower(key)
+			}
 		}
 	}
-	sort.Strings(keys)
+	sort.Slice(keys, func(i, j int) bool {
+		if names[keys[i]] != names[keys[j]] {
+			return names[keys[i]] < names[keys[j]]
+		}
+		return keys[i] < keys[j]
+	})
 	for _, key := range keys {
 		_, _ = w.WriteString(` `)
-		_, _ = w.WriteString(escapeHTMLAttr(key))
+		_, _ = w.WriteString(escapeHTMLAttr(names[key]))
 		_, _ = w.WriteString(`="`)
 		_, _ = w.WriteString(escapeHTMLAttr(container.ExtraAttrs[key]))
 		_, _ = w.WriteString(`"`)
@@ -557,7 +573,7 @@ func renderNativeTabsOpen(w util.BufWriter, group *Container) {
 		if !ok {
 			continue
 		}
-		id := nativeTabID(group.TabsID, i)
+		id := group.IDPrefix + nativeTabID(group.TabsID, i)
 		selected, focusable := BoolFalse, "-1"
 		if i == 0 {
 			selected, focusable = BoolTrue, "0"
@@ -705,6 +721,18 @@ func attributeNameSet(names string) map[string]bool {
 		set[name] = true
 	}
 	return set
+}
+
+// containerAttributeWritable reports whether an extra container attribute is
+// written. Without raw HTML the author attribute policy decides (an
+// allowlist; safe attribute mode is stricter). Site builds allow raw HTML and
+// write attributes as authored.
+func containerAttributeWritable(container *Container, key string, unsafeHTML bool) bool {
+	value := container.ExtraAttrs[key]
+	if container.attrPolicy != nil {
+		return container.attrPolicy.containerAllowed(container, key, value)
+	}
+	return unsafeHTML || safeContainerAttribute(key, value)
 }
 
 // safeContainerAttribute reports whether a container attribute may be written

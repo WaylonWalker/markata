@@ -358,6 +358,16 @@ func TestFinalCSSFingerprint_AfterRealMinifyAndPurgeColdWarm(t *testing.T) {
 	}
 }
 
+// fonts-all.css is requested by a script, so later stages must not rewrite it.
+func TestFontCatalogueStaysByteStable(t *testing.T) {
+	if !NewCSSMinifyPlugin().isExcluded("css/fonts-all.css") || !shouldSkipCSSFile("css/fonts-all.css", nil) {
+		t.Fatal("css/fonts-all.css must be skipped by minify and purge")
+	}
+	if shouldSkipCSSFile("vendor/fonts-all.css", nil) {
+		t.Fatal("unrelated fonts-all.css must still be purged")
+	}
+}
+
 // Regression for #2421: html.Tokenizer reads <noscript> content as raw text,
 // so stylesheet links inside it were never rewritten and kept a stale hash.
 func TestRewriteCSSLinkReferencesInsideNoscript(t *testing.T) {
