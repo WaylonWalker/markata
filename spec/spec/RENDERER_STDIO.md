@@ -49,8 +49,15 @@ Supported operations:
 
 Supported per-request `options`: `unsafe` (default false),
 `inline_assets` (default false), `asset_base` (default
-`/markata-assets`), `mermaid_mode`, `kubernetes_labs`, and `chart_table`.
-All options are isolated to their request.
+`/markata-assets`), `mermaid_mode`, `kubernetes_labs`, `chart_table`,
+`safe_attrs` (default false), `safe_data_attrs` (array of extra `data-*`
+names), `safe_id_prefix` (string; needs `safe_attrs`) and `video_hosts` (array
+of host entries; omitted or `null` keeps the default, `[]` allows no host). See
+[PYTHON_RENDERER.md](PYTHON_RENDERER.md#multi-user-safety-options) for the last
+four. Invalid `video_hosts` entries or `safe_data_attrs` names, an invalid or
+unpaired `safe_id_prefix`, and `safe_attrs` with `unsafe` return
+`render_failed`; a wrong JSON type returns `invalid_json`. All options are
+isolated to their request.
 
 ## Failure behavior and safety
 
@@ -106,6 +113,20 @@ engine; the 1 MiB input limit MUST NOT be applied as a response truncation
 rule. Hosts should prefer linked/cached assets for repeated renders.
 No protocol operation starts or disposes browser clusters; `dispose(root)`
 belongs to the consuming document's JavaScript lifecycle.
+
+## Specified extension: id prefix option
+
+The per-request option `id_prefix` namespaces one document's generated ids, as
+defined in [RENDER_ID_PREFIX.md](RENDER_ID_PREFIX.md):
+
+```json
+{"id":"note-42","op":"render","source":"## Setup\n","options":{"id_prefix":"note-42-"}}
+```
+
+The prefix is applied per render and MUST NOT be part of the warm renderer
+cache key, so requests with different prefixes share one configured parser
+and a prefix never leaks into a later request. An invalid prefix returns
+`render_failed` for that request; a non-string value returns `invalid_json`.
 
 ## Asset queries and chart data disclosure
 

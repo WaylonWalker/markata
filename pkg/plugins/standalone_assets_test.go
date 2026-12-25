@@ -62,6 +62,14 @@ func TestStandaloneAssets_MatchesRender(t *testing.T) {
 		"chartjs":    assetTestChart,
 		"mermaid":    assetTestMermaid,
 		"lab":        assetTestLab,
+		"csv":        "```csv\nname,count\nalpha,1\n```\n",
+		"graph":      "```contribution-graph\n{\"data\":[{\"date\":\"2024-01-01\",\"value\":3}]}\n```\n",
+		"video":      "![Demo](clip.mp4)\n",
+		"youtube":    "https://www.youtube.com/watch?v=dQw4w9WgXcQ\n",
+		"qr":         "::: wa-qr {value=\"https://markata.dev\"}\n:::\n",
+		"details":    "::: wa-details {summary=\"More\"}\nHidden.\n:::\n",
+		"alert":      "> [!NOTE]\n> Read this.\n",
+		"wikilink":   "See [[some-post]].\n",
 		"combined": "# Report\n\n!!! note\n    Hi\n\n" + assetTestChart + "\n" + assetTestMermaid +
 			"\n```python\nprint(1)\n```\n\n::: md-tabs\n\n:::: md-tab {label=\"A\"}\nA\n::::\n:::\n\n" +
 			"::: md-scrolly\n:::: md-step\nA\n::::\n:::\n",

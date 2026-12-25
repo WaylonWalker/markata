@@ -77,7 +77,7 @@ Filter this table to jump to any Markdown feature:
 | Core & GFM | Headings, lists, links, images, tables, searchable tables, task lists, autolinks | [Basic Markdown](#basic-markdown) · [Extended Markdown (GFM)](#extended-markdown-gfm) |
 | Typography & Blocks | Smart quotes, definition lists, CJK line breaks, figures, blockquote attribution | [Smart Quotes](#smart-quotes-typographer) · [Definition Lists](#definition-lists) · [Figures](#figures) · [Blockquote Attribution](#blockquote-attribution) |
 | Code & Attributes | Syntax highlighting, copy controls, unified diffs, terminal transcripts, display math, `{.class #id}` syntax | [Code Blocks](#code-blocks) · [Unified Diffs](#published-unified-diffs) · [Display Math](#native-display-mathematics) · [Attribute Syntax](#attribute-syntax) |
-| Callouts & Links | `!!!`/`???` admonitions, marginal asides, `[[wikilinks]]`, hover cards | [Admonitions](#admonitions) · [Wikilinks](#wikilinks) · [Hover Cards](#hover-cards) |
+| Callouts & Links | `!!!`/`???` admonitions, `> [!NOTE]` alerts, marginal asides, `[[wikilinks]]`, hover cards | [Admonitions](#admonitions) · [Wikilinks](#wikilinks) · [Hover Cards](#hover-cards) |
 | Navigation & Notes | Automatic TOC, heading anchor IDs, footnotes & inline footnotes | [Table of Contents](#table-of-contents-1) · [Heading Anchors](#heading-anchors) · [Footnotes](#footnotes) |
 | Media | GLightbox zoom, per-image/post/site toggles, galleries, keyboard & touch | [Image Zoom / Lightbox](#image-zoom-lightbox) |
 
@@ -1544,11 +1544,16 @@ A short paragraph
 | `{#id .class}` | ID and class | `id="id" class="class"` |
 | `{data-attr=value}` | Custom attribute | `data-attr="value"` |
 
+Site builds keep every custom attribute. Standalone renders (`markata render`,
+the Python renderer and the browser editor) keep only the `data-*` names that
+Markata components read; see
+[data attributes in standalone renders](/docs/guides/python-renderer/#data-attributes-in-standalone-renders).
+
 When raw HTML is off (standalone rendering, `markata-go render` and Python
 `markata.render()`), attribute blocks cannot set `href`, `src`, `srcset`,
-`ping` or `formaction`. Markata drops those names and keeps the rest of the
-block. Give a link or image its URL in the Markdown itself. Site builds allow
-raw HTML, so they keep these attributes.
+`ping` or `formaction`. Markata drops those names; the rest of the block
+follows the rules above. Give a link or image its URL in the Markdown itself.
+Site builds allow raw HTML, so they keep these attributes.
 
 ### Common Use Cases
 
@@ -1871,6 +1876,66 @@ Use `???` for collapsed (closed by default) or `???+` for expanded (open by defa
   Click to collapse.</p>
 </details>
 ```
+
+### GitHub-style Alerts
+
+You can also write admonitions with the alert syntax that GitHub and most
+chat interfaces render. Markata turns them into the matching admonition, with
+the same styling:
+
+**Input:**
+
+```markdown
+> [!NOTE]
+> Useful information that users should know.
+
+> [!TIP]
+> Helpful advice for doing things better.
+
+> [!IMPORTANT]
+> Key information users need to know.
+
+> [!WARNING] Back up first
+> Urgent info that needs immediate attention.
+
+> [!CAUTION]
+> Advises about risks or negative outcomes.
+```
+
+**Live examples:**
+
+> [!NOTE]
+> Useful information that users should know.
+
+> [!WARNING] Back up first
+> Urgent info that needs immediate attention.
+
+**Output:**
+
+```html
+<div class="admonition note" data-alert="note">
+  <p class="admonition-title">Note</p>
+  <p>Useful information that users should know.</p>
+</div>
+```
+
+Rules:
+
+- The five types are `NOTE`, `TIP`, `IMPORTANT`, `WARNING`, and `CAUTION`.
+  Upper or lower case both work.
+- The marker must be the first line of the quote. The default title is the
+  type name, for example `Note`.
+- Text after the marker replaces the title, as in Obsidian
+  (`> [!WARNING] Back up first`). GitHub ignores this text, so do not use it
+  if the file must also look correct on GitHub.
+- Lists, code blocks, and nested quotes inside the alert work as usual.
+- Other markers such as `> [!FOO]` stay normal blockquotes.
+- The `data-alert` attribute marks alerts if you want to style them apart from
+  `!!!` admonitions.
+- Alerts render the same way in `markata-go build`, `markata-go render`, and
+  the [Python renderer](/docs/guides/python-renderer/).
+
+Use `!!!` admonitions when you need other types, collapsible blocks, or asides.
 
 ### Nested Content in Admonitions
 

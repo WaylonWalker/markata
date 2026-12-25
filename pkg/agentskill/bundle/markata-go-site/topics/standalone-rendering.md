@@ -21,9 +21,17 @@ contract before building an integration. This command returns JSON without readi
 stdin. Its feature list does not describe the full site build or a workspace.
 For repeated independent renders in an integration, use `markata-go render --stdio`
 and send one JSON request per line. Provide a unique `id`, `op: "render"`, and
-`source`; set `unsafe`, `inline_assets`, and `asset_base` inside per-request
+`source`; set `unsafe`, `inline_assets`, `asset_base`, `safe_attrs`,
+`safe_data_attrs`, `safe_id_prefix`, and `video_hosts` inside per-request
 `options`. Read one JSON response per nonempty request line and stop with
 `op: "shutdown"`. This transport does not load a site workspace.
+
+When one page shows several separately rendered documents (notes, comments,
+cards), pass a distinct `id_prefix` to each render: `render(md, id_prefix="note-42-")`,
+`markata-go render --id-prefix note-42-`, or `"id_prefix"` in stdio `options`.
+Every generated id and every reference to it, including chart init scripts,
+gets the prefix, so do not rewrite ids in the HTML or scripts yourself. The
+prefix must start with an ASCII letter followed by letters, digits, `-` or `_`.
 
 To get the CSS and JavaScript for features without rendering, call
 `markata.assets(features=["chartjs", "mermaid"], inline=True, mermaid_mode="client")`
@@ -39,6 +47,52 @@ RSS and no-JS readers keep the data, and collapsed once the chart draws.
 `"open"` keeps them open; `"closed"` starts them closed and hides data when
 scripts don't run. Do not rewrite `<details class="chartjs-data">` in the
 output. `auto` follows a workspace's `[markata-go.chartjs] data_display`.
+
+### What renders outside a site build
+
+Standalone output matches the site build for pure Markdown transforms:
+`csv` and `contribution-graph` fences (the graph needs inline `data`),
+`![](clip.mp4)` video, `![[file.png]]` attachments (path kept as written),
+`::: wa-qr` (inline SVG) and `::: wa-details` (native `<details>`),
+`> [!NOTE]` alerts, admonitions, Mermaid, Chart.js, roads, and `md-*`
+containers. Rendering never uses the network: YouTube links and
+`![embed](url)` become offline link cards with the domain only.
+
+Wikilinks, `![[post]]` embeds, glossary terms, hashtags, mentions, hover
+cards, link avatars, image zoom, Jinja Markdown, and the table of contents need
+other posts or site configuration. They render as plain text, never raw syntax,
+and appear in `site_only_features` from `--capabilities`. When a document must
+also render through the Python wheel, prefer ordinary `[text](url)` links, and
+check `features["site_only_fallbacks"]` to find unresolved wikilinks.
+
+## Markdown from many authors
+
+Standalone renders without raw HTML keep only the `data-*` names Markata
+components read (`data-columns`, `data-gap`, `data-tone`, `data-label`,
+`data-value`, `data-highlight`, `data-show`, `data-mark`, `data-caption`,
+road and gauge attributes) and only documented component settings on
+containers. Other attributes, such as `data-state`, `hx-*` or `data-bind`, are
+removed; site builds keep them. Applications add names with
+`safe_data_attrs=[...]` (`--safe-data-attrs`); never add a front-end library's
+attributes.
+
+When an app shows one person's Markdown to other people (team notes, reports,
+feedback), render with `safe_attrs=True`, `safe_id_prefix="user-content-"`
+and `video_hosts=[...]` (`--safe-attrs`, `--safe-id-prefix`, `--video-hosts`
+on the CLI; same names as stdio options and on `RendererPool.render`).
+`safe_attrs` keeps only `id`, `class`, `role`, `title`, `aria-*` and those
+`data-*` names from attribute blocks, and only `http`, `https`, `mailto`,
+`tel` and relative link URLs. Markata components render the same; `style`,
+image `width`/`height`, link `target` and `wa-*` attributes are removed, so do
+not use them in shared notes. `safe_id_prefix` prefixes author and heading IDs
+and in-note links to them; with `id_prefix` too, `id_prefix` stays outside
+(`note-42-user-content-intro`). `video_hosts` plays video files only from listed
+`https` hosts (`host`, `host:port`, `.example.com` for subdomains, `'self'` for
+relative URLs); other videos become `md-video-link` links, and `[]` plays
+none. Do not combine `safe_attrs` with `unsafe`. Neither option is a full
+sanitizer: host scripts must not act on attributes inside rendered notes, and
+host utility CSS (for example Tailwind classes) still applies to author classes.
+See <https://markata.dev/docs/guides/python-renderer/#render-markdown-from-many-authors>.
 
 For application integrations, `markata.appearance()` provides the site's picker and
 asset catalog. Use `result.document(appearance=...)` for site article layout instead

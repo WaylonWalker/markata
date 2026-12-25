@@ -54,15 +54,16 @@ func (p *CSVFencePlugin) Priority(stage lifecycle.Stage) int {
 // Configure reads configuration options for the plugin from config.Extra.
 // Configuration is expected in config.Extra["csv_fence"] as a map.
 func (p *CSVFencePlugin) Configure(m *lifecycle.Manager) error {
-	config := m.Config()
-	if config.Extra == nil {
-		return nil
-	}
+	p.applyConfig(m.Config().Extra)
+	return nil
+}
 
+// applyConfig reads the csv_fence options from config extras.
+func (p *CSVFencePlugin) applyConfig(extra map[string]interface{}) {
 	// Look for csv_fence configuration
-	cfgRaw, ok := config.Extra["csv_fence"]
+	cfgRaw, ok := extra["csv_fence"]
 	if !ok {
-		return nil
+		return
 	}
 
 	// Handle map[string]interface{} configuration
@@ -80,8 +81,6 @@ func (p *CSVFencePlugin) Configure(m *lifecycle.Manager) error {
 			p.delimiter = rune(delimiter[0])
 		}
 	}
-
-	return nil
 }
 
 // csvBlockRegex matches <pre><code class="language-csv">...</code></pre> blocks.

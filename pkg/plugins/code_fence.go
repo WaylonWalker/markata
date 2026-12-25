@@ -38,19 +38,20 @@ var (
 )
 
 // pluginFenceLanguages are fence languages consumed by other plugins
-// (csv_fence, chartjs, mermaid) that match on goldmark's plain
+// (csv_fence, chartjs, mermaid, contribution_graph, math) that match on goldmark's plain
 // <pre><code class="language-x"> markup. Chroma has lexers for some of them
 // (csv), so they are routed around the highlighter entirely.
 var pluginFenceLanguages = map[string]bool{
-	"k8s-cluster":     true,
-	"k8s-view":        true,
-	"k8s-topology":    true,
-	"k8s-action":      true,
-	"k8s-traffic":     true,
-	"csv":             true,
-	"chartjs":         true,
-	"mermaid":         true,
-	mathFenceLanguage: true,
+	"k8s-cluster":        true,
+	"k8s-view":           true,
+	"k8s-topology":       true,
+	"k8s-action":         true,
+	"k8s-traffic":        true,
+	"csv":                true,
+	"chartjs":            true,
+	featureFenceMermaid:  true,
+	"contribution-graph": true,
+	mathFenceLanguage:    true,
 }
 
 // KindPluginFence is the AST node kind for fences handed to other plugins.
@@ -137,7 +138,7 @@ func (t *codeFenceTransformer) Transform(node *ast.Document, reader text.Reader,
 		}
 		info := strings.TrimSpace(string(fence.Info.Segment.Value(source)))
 		if lang := strings.ToLower(string(fence.Language(source))); pluginFenceLanguages[lang] || strings.HasPrefix(lang, "k8s-") {
-			if lang == "mermaid" {
+			if lang == featureFenceMermaid {
 				// Only the title is used: it names the rendered diagram.
 				applyCodeFenceInfo(fence, info)
 			}

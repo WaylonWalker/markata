@@ -93,7 +93,8 @@ func (r *StandaloneResult) addDiagramLibrary(feature, mermaidMode string) error 
 // Valid feature names are GetStandaloneCapabilities().Features. An unknown
 // name returns an error wrapping ErrUnknownStandaloneFeature that lists them.
 func StandaloneAssets(features []string, options StandaloneOptions) (*StandaloneResult, error) {
-	if err := validateStandaloneKubernetesLabs(options.KubernetesLabs); err != nil {
+	// id_prefix never changes assets either; it is validated like a render.
+	if err := validateStandaloneRenderOptions(options); err != nil {
 		return nil, err
 	}
 	// chart_table does not change assets, but hosts may share one option set

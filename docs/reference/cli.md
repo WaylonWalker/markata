@@ -2837,6 +2837,35 @@ sets the linked asset URL prefix (default `/markata-assets`). `--unsafe` permits
 raw authored HTML for trusted content. No site build or configuration is needed.
 See [Python and FastAPI rendering](/docs/guides/python-renderer/).
 
+For Markdown written by other people, add the safety options:
+
+```bash
+markata render --json --safe-attrs --safe-id-prefix user-content- \
+  --video-hosts "videos.example.com,.cdn.example.org,'self'" < note.md
+```
+
+| Flag | Effect |
+|---|---|
+| `--safe-attrs` | Keeps only `id`, `class`, `role`, `title`, `aria-*` and component `data-*` attributes from attribute blocks, and only `http`, `https`, `mailto`, `tel`, relative and safe `data:image` URLs in links and images. Cannot be combined with `--unsafe`. |
+| `--safe-data-attrs LIST` | Adds `data-*` names that authored attributes may use when raw HTML is off. Markata's component data attributes are always allowed; other `data-*` names are removed so authors cannot drive htmx, Knockout or Angular on your page. |
+| `--safe-id-prefix PREFIX` | With `--safe-attrs`, adds `PREFIX` to every authored and heading ID and to in-note links to them, for example `user-content-`. |
+| `--video-hosts LIST` | Plays video files only from these `https` hosts (`host`, `host:port`, `.example.com` for subdomains, `'self'` for relative URLs). Other videos become links. `--video-hosts=` plays none. |
+
+See [Render Markdown from many authors](/docs/guides/python-renderer/#render-markdown-from-many-authors)
+for the exact rules. With `--stdio`, pass `safe_attrs`, `safe_data_attrs`,
+`safe_id_prefix` and `video_hosts` as per-request options instead.
+
+Use `--id-prefix PREFIX` when several rendered fragments share one page. Every
+generated ID (headings, footnotes, tabs, charts, Mermaid diagrams, contribution
+graphs) and every reference to one, including chart initialization scripts,
+starts with `PREFIX`. The prefix must start with an ASCII letter followed by ASCII letters,
+digits, `-`, or `_`; other values fail. Without the flag, output is unchanged.
+
+```bash
+printf '## Setup\n' | markata-go render --id-prefix note-42-
+# <h2 id="note-42-setup">Setup</h2>
+```
+
 Use `markata-go render --kubernetes-labs off|static|interactive` (also available
 through `markata render`) to opt into experimental fixed Kubernetes labs.
 The default is `off`; `static` emits read-only lab HTML without scripts, and
@@ -2867,8 +2896,10 @@ Host applications serve these assets and insert the controls in their own layout
 
 `markata render --capabilities` emits the standalone renderer's versioned JSON
 contract without reading stdin. Check its `features`, `diagram_modes`, and
-`asset_modes` before selecting an integration path. The report describes the
-standalone renderer, not site-build plugins or a selected workspace. Do not
+`asset_modes` before selecting an integration path. `site_only_features` lists
+syntax, such as wikilinks, that renders as plain text outside a site build. The
+report describes the standalone renderer, not site-build plugins or a selected
+workspace. Do not
 combine this flag with `--appearance` or `--workspace`.
 
 ### Chart data tables
@@ -2906,7 +2937,8 @@ JSON request per line with `id`, `op`, and, for rendering, `source`. Each
 nonempty request receives one JSON response line. Use `op: "capabilities"` to
 inspect support, `op: "assets"` with a `features` list for an asset query,
 and `op: "shutdown"` to stop the process. Set render options
-per request in `options`, including `"kubernetes_labs":"interactive"`;
+per request in `options`, including `"kubernetes_labs":"interactive"` and
+`"id_prefix":"note-42-"`;
 the command rejects other render mode flags with `--stdio` (a host may pin
 site configuration using `--workspace`). The three lab modes share the existing
 eight-variant renderer cache bound. See the [stdio protocol](https://github.com/WaylonWalker/markata/blob/main/spec/spec/RENDERER_STDIO.md)

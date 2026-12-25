@@ -49,7 +49,7 @@ func TestContainerAttributes_SafeModeDropsBehaviorAndDangerousURLs(t *testing.T)
 			t.Errorf("safe render kept %q: %s", dropped, tag)
 		}
 	}
-	for _, kept := range []string{`id="note"`, `class="md-box wide"`, `data-tone="info"`, `aria-label="Note"`, `variant="brand"`, `label="Hi"`, `cite="https://example.com/source"`} {
+	for _, kept := range []string{`id="note"`, `class="md-box wide"`, `data-tone="info"`, `aria-label="Note"`, `variant="brand"`, `label="Hi"`} {
 		if !strings.Contains(tag, kept) {
 			t.Errorf("safe render dropped %s: %s", kept, tag)
 		}
@@ -65,13 +65,17 @@ func TestContainerAttributes_SafeModeNormalizesURLsLikeBrowsers(t *testing.T) {
 	}
 }
 
-func TestContainerAttributes_SafeModeKeepsSafeURLs(t *testing.T) {
-	source := "::: md-box {href=\"/docs/\" src=\"https://example.com/a.png\" poster=\"data:image/png;base64,AAAA\"}\nbody\n:::\n"
+func TestContainerAttributes_DefaultModeIsAnAllowlist(t *testing.T) {
+	// Without raw HTML, container attributes follow an allowlist: URL
+	// attributes, unknown names and framework directives are dropped.
+	source := "::: md-box {href=\"/docs/\" src=\"https://example.com/a.png\" poster=\"data:image/png;base64,AAAA\" cite=\"https://example.com\" " +
+		"hx-on-click=\"x\" hx-post=\"/delete\" x-init=\"x\" x-data=\"open\" :class=\"x\" v-on:click=\"x\" ng-click=\"x\" popover=\"auto\" is=\"x-evil\" tabindex=\"0\" hidden=\"\" " +
+		"data-hx-post=\"/delete\" data-hx-trigger=\"load\" data-bind=\"click: x\" data-ng-click=\"x\" data-method=\"delete\" data-x-init=\"x\" data-state=\"ready\" " +
+		"data-columns=\"3\" data-tone=\"info\" role=\"note\" title=\"T\" aria-label=\"L\" label=\"Tab\" variant=\"brand\"}\nbody\n:::\n"
 	tag := containerOpenTag(t, renderMarkdownModeForTest(t, source, false))
-	for _, kept := range []string{`href="/docs/"`, `src="https://example.com/a.png"`, `poster="data:image/png;base64,AAAA"`} {
-		if !strings.Contains(tag, kept) {
-			t.Errorf("safe render dropped safe URL %s: %s", kept, tag)
-		}
+	want := `<div class="md-box" aria-label="L" data-columns="3" data-tone="info" label="Tab" role="note" title="T" variant="brand">`
+	if tag != want {
+		t.Fatalf("default-mode container tag\n got: %s\nwant: %s", tag, want)
 	}
 }
 
@@ -86,12 +90,12 @@ func TestContainerAttributes_SiteBuildsKeepAuthoredAttributes(t *testing.T) {
 }
 
 func TestContainerAttributes_RenderInStableOrder(t *testing.T) {
-	source := "::: md-box {zeta=\"1\" alpha=\"2\" data-mid=\"3\" beta=\"4\"}\nbody\n:::\n"
+	source := "::: md-box {variant=\"1\" aria-b=\"2\" data-gap=\"3\" label=\"4\"}\nbody\n:::\n"
 	for _, unsafe := range []bool{false, true} {
 		want := ""
 		for i := 0; i < 20; i++ {
 			tag := containerOpenTag(t, renderMarkdownModeForTest(t, source, unsafe))
-			if !strings.Contains(tag, `alpha="2" beta="4" data-mid="3" zeta="1"`) {
+			if !strings.Contains(tag, `aria-b="2" data-gap="3" label="4" variant="1"`) {
 				t.Fatalf("attributes not sorted (unsafe=%v): %s", unsafe, tag)
 			}
 			if want == "" {
@@ -114,5 +118,63 @@ func TestRenderStandalone_DropsContainerEventHandlers(t *testing.T) {
 	}
 	if !strings.Contains(tag, `data-tone="info"`) {
 		t.Fatalf("standalone render dropped data attributes: %s", tag)
+	}
+}
+
+// TestContainerAttributes_WebAwesomeSettingsOnlyOnTheirComponent checks the
+// per-component settings kept without raw HTML: wa-qr keeps bounded size,
+// colors and error correction, wa-details keeps open, and no other
+// container carries them, so a site build cannot forward them to another
+// <wa-*> element (for example open on wa-tooltip).
+func TestContainerAttributes_WebAwesomeSettingsOnlyOnTheirComponent(t *testing.T) {
+	settings := `open="open" size="96" fill="#123" background="red" error-correction="H"`
+	for _, source := range []string{
+		"::: note {" + settings + "}\nx\n:::\n",
+		"::: md-box {" + settings + "}\nx\n:::\n",
+		"::: wa-tooltip {content=\"tip\" " + settings + "}\nx\n:::\n",
+	} {
+		html := renderMarkdownModeForTest(t, source, false)
+		for _, name := range []string{"open=", "size=", "fill=", "background=", "error-correction="} {
+			if strings.Contains(html, name) {
+				t.Errorf("%q kept %s:\n%s", source, name, html)
+			}
+		}
+	}
+
+	qr := renderMarkdownModeForTest(t, "::: wa-qr {value=\"https://markata.dev\" "+settings+"}\n:::\n", false)
+	for _, kept := range []string{`size="96"`, `fill="#123"`, `background="red"`, `error-correction="H"`, `value="https://markata.dev"`} {
+		if !strings.Contains(qr, kept) {
+			t.Errorf("wa-qr dropped %s:\n%s", kept, qr)
+		}
+	}
+	if strings.Contains(qr, "open=") {
+		t.Errorf("wa-qr kept the details setting open:\n%s", qr)
+	}
+	details := renderMarkdownModeForTest(t, "::: wa-details {summary=\"More\" "+settings+"}\nx\n:::\n", false)
+	if !strings.Contains(details, `open="open"`) || !strings.Contains(details, `summary="More"`) || strings.Contains(details, "size=") {
+		t.Errorf("wa-details must keep only its own settings:\n%s", details)
+	}
+
+	// Values outside the standalone renderer's bounds are dropped, so the
+	// component default applies on every path.
+	for _, bad := range []string{`size="9999"`, `size="8"`, `size="big"`, `fill="url(#x)"`, `background="javascript:x"`,
+		`fill="#12345678901"`, `error-correction="Z"`} {
+		html := renderMarkdownModeForTest(t, "::: wa-qr {value=\"x\" "+bad+"}\n:::\n", false)
+		name, _, _ := strings.Cut(bad, "=")
+		if strings.Contains(html, name+"=") {
+			t.Errorf("wa-qr kept out-of-bounds %s:\n%s", bad, html)
+		}
+	}
+
+	// The site path forwards kept settings to <wa-*> elements.
+	site := renderMarkdownModeForTest(t, "::: wa-qr {value=\"https://markata.dev\" size=\"96\" fill=\"#123\"}\n:::\n\n"+
+		"::: wa-tooltip {content=\"tip\" open=\"open\"}\nx\n:::\n", false)
+	changed := false
+	site = processWebAwesomeContainers(site, &changed, renderWebAwesomeContainer)
+	if !strings.Contains(site, `<wa-qr-code value="https://markata.dev" fill="#123" size="96">`) {
+		t.Errorf("site wa-qr lost its settings:\n%s", site)
+	}
+	if !strings.Contains(site, "<wa-tooltip") || strings.Contains(site, "open=") {
+		t.Errorf("site wa-tooltip must not be forced open:\n%s", site)
 	}
 }

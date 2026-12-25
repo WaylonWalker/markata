@@ -29,6 +29,8 @@
 
 `render` without `--json` emits the HTML fragment. `--inline-assets`, `--asset-base`, and `--unsafe` remain the existing options. The base standalone renderer does not load site configuration; the CLI can apply a selected workspace with `--workspace`. Unsafe HTML remains opt-in and the output is **not** a sanitizer for untrusted content.
 
+**Security:** without raw HTML, authored `data-*` names and container attributes follow allowlists so authors cannot drive a host page's framework (htmx, Knockout, Angular); `--safe-data-attrs` extends the data list. For Markdown written by other people, `--safe-attrs` limits authored attributes to `id`, `class`, `role`, `title`, `aria-*` and allowlisted `data-*` and limits link and image URLs to safe schemes, `--safe-id-prefix` prefixes authored IDs, and `--video-hosts` limits which hosts may play as `<video>`. Both are opt-in, leave default output unchanged, and are specified in [PYTHON_RENDERER.md](PYTHON_RENDERER.md#multi-user-safety-options). `--safe-attrs` with `--unsafe` is an error. Every adapter (CLI, stdio, Python sync/async/pool) MUST forward both options with identical semantics; an empty video host list allows no host and differs from an omitted one.
+
 ## Implemented: capability discovery (first slice)
 
 ```shell
@@ -43,6 +45,7 @@ This prints a JSON description without reading document stdin or rendering Markd
 - `formats`, `options`, `features`, `diagram_modes`, `asset_modes`: currently supported capabilities; values are conservative and deterministic.
 - `loads_site_config`: false until configuration is explicitly supported in standalone rendering.
 - `external_url_audit`: false until authored and generated resource references are fully audited.
+- `site_only_features`: Markdown features that need other site posts or site configuration. Standalone output renders their syntax as plain text instead of raw Markdown (see [PYTHON_RENDERER.md](PYTHON_RENDERER.md#feature-parity-with-the-site-build)). This is an additive field.
 
 The standalone renderer supports **native Go SVG Mermaid by default** (or explicit `client` mode) and client-mode Chart.js. Other Mermaid modes (`cli` and `chromium`) remain site-builder-only.
 
@@ -198,6 +201,22 @@ Conformance must cover all adapters, both asset modes, default-off/static
 behavior, safe errors, CSP, and same-root preview replacement. This
 specification does not change current capability fixtures or user docs;
 those ship with the implementing slices.
+
+## Specified extension: id prefix
+
+Hosts that put several render results on one page pass `id_prefix`. The
+normative behavior, validation and coverage are in
+[RENDER_ID_PREFIX.md](RENDER_ID_PREFIX.md).
+
+- The CLI (`--id-prefix`), stdio (`options.id_prefix`), Python sync, async and
+  pool renders, and `StandaloneOptions.IDPrefix` bind the same option.
+- Capabilities add `id_prefix` to `options`. Schema v1 and the result fields
+  do not change.
+- Without a prefix, output is byte-identical to a renderer without the option.
+- With a prefix, every generated id and every reference to it, including the
+  lookups in generated initialization scripts, carries the prefix.
+- Asset queries validate `id_prefix` like renders, so a host can send one
+  option set to both operations; it never changes assets.
 
 ## Implemented: asset query
 

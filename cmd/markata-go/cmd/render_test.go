@@ -162,6 +162,62 @@ func TestRenderCommand_StdioWorkspace(t *testing.T) {
 	}
 }
 
+func TestRenderCommand_SafeAttrsAndVideoHosts(t *testing.T) {
+	source := "# Title {onclick=x style=color:red .lead}\n\n![Good](https://videos.example.com/a.mp4)\n\n![Bad](https://evil.example/b.mp4)\n"
+	render := func(args ...string) (string, error) {
+		cmd := newRenderCommand()
+		cmd.SetIn(strings.NewReader(source))
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetArgs(args)
+		err := cmd.Execute()
+		return out.String(), err
+	}
+	html, err := render("--safe-attrs", "--video-hosts", "videos.example.com,.cdn.example.org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`<h1 class="lead"`, `<source src="https://videos.example.com/a.mp4"`, `<a class="md-video-link" href="https://evil.example/b.mp4">Bad</a>`} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("missing %s in:\n%s", want, html)
+		}
+	}
+	if strings.Contains(html, "color:red") {
+		t.Fatalf("safe attrs kept style:\n%s", html)
+	}
+	if html, err = render("--video-hosts="); err != nil || strings.Contains(html, "<video") {
+		t.Fatalf("empty --video-hosts must allow no host: %v\n%s", err, html)
+	}
+	if html, err = render(); err != nil || strings.Contains(html, "md-video-link") {
+		t.Fatalf("default output changed: %v\n%s", err, html)
+	}
+	if _, err = render("--safe-attrs", "--unsafe"); err == nil || !strings.Contains(err.Error(), "safe_attrs cannot be combined") {
+		t.Fatalf("expected conflict error, got %v", err)
+	}
+	if _, err = render("--video-hosts", "https://videos.example.com/"); err == nil || !strings.Contains(err.Error(), "invalid video host") {
+		t.Fatalf("expected host error, got %v", err)
+	}
+	html, err = render("--safe-attrs", "--safe-id-prefix", "user-content-", "--safe-data-attrs", "data-step-color")
+	if err != nil || !strings.Contains(html, `<h1 class="lead" id="user-content-title">`) {
+		t.Fatalf("--safe-id-prefix not applied: %v\n%s", err, html)
+	}
+	if _, err = render("--safe-id-prefix", "user-content-"); err == nil || !strings.Contains(err.Error(), "needs safe_attrs") {
+		t.Fatalf("expected prefix error, got %v", err)
+	}
+	if _, err = render("--safe-data-attrs", "data-markata-x"); err == nil || !strings.Contains(err.Error(), "invalid safe data attribute") {
+		t.Fatalf("expected data attribute error, got %v", err)
+	}
+	for _, flag := range []string{"--safe-attrs", "--video-hosts=videos.example.com", "--safe-data-attrs=data-x", "--safe-id-prefix=u-"} {
+		cmd := newRenderCommand()
+		cmd.SetIn(strings.NewReader(""))
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetArgs([]string{"--stdio", flag})
+		if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "per-request JSON options") {
+			t.Fatalf("--stdio with %s: expected conflict, got %v", flag, err)
+		}
+	}
+}
+
 func TestRenderCommand_AssetsOnly(t *testing.T) {
 	cmd := newRenderCommand()
 	cmd.SetIn(strings.NewReader("stdin must not be read"))

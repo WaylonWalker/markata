@@ -2,7 +2,7 @@
   "schema_version": 1,
   "renderer": "markata-standalone",
   "formats": ["html_fragment"],
-  "options": ["asset_base", "inline_assets", "unsafe", "mermaid_mode", "kubernetes_labs", "chart_table"],
+  "options": ["asset_base", "inline_assets", "unsafe", "mermaid_mode", "kubernetes_labs", "chart_table", "safe_attrs", "safe_data_attrs", "safe_id_prefix", "video_hosts", "id_prefix"],
   "features": [
     "3mf_model",
     "admonitions",
@@ -10,15 +10,24 @@
     "chartjs",
     "checklists",
     "code",
+    "contribution_graph",
+    "csv",
+    "details",
+    "embed_cards",
     "excalidraw",
     "figures",
+    "github_alerts",
     "kubernetes_labs",
     "mermaid",
+    "qr",
     "roads",
     "scrolly",
+    "site_only_fallbacks",
     "stl_model",
     "tables",
-    "tabs"
+    "tabs",
+    "video",
+    "youtube"
   ],
   "diagram_modes": {
     "chartjs": ["client"],
@@ -29,5 +38,17 @@
   "loads_site_config": false,
   "external_url_audit": false,
   "kubernetes_labs_modes": ["off", "static", "interactive"],
-  "chart_table_modes": ["auto", "open", "closed"]
+  "chart_table_modes": ["auto", "open", "closed"],
+  "site_only_features": [
+    "glossary",
+    "hashtags",
+    "hover_cards",
+    "image_zoom",
+    "internal_embeds",
+    "jinja_md",
+    "link_avatars",
+    "mentions",
+    "toc",
+    "wikilinks"
+  ]
 }

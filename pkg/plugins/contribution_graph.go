@@ -24,6 +24,7 @@ import (
 type ContributionGraphPlugin struct {
 	config    models.ContributionGraphConfig
 	assetURLs map[string]string
+	ids       elementIDs // standalone renders may namespace graph ids
 }
 
 // NewContributionGraphPlugin creates a new ContributionGraphPlugin with default settings.
@@ -158,7 +159,7 @@ func (p *ContributionGraphPlugin) processPost(m *lifecycle.Manager, post *models
 
 		// Generate a deterministic ID that is unique across posts on one page
 		graphIndex++
-		graphID := postScopedElementID("contribution-graph", post, graphIndex)
+		graphID := p.ids.postScoped("contribution-graph", post, graphIndex)
 
 		// Extract data and options from the config
 		options := graphConfig["options"]
@@ -172,6 +173,11 @@ func (p *ContributionGraphPlugin) processPost(m *lifecycle.Manager, post *models
 
 		data := graphConfig["data"]
 		if data == nil {
+			if m == nil {
+				// Standalone rendering has no site posts to count.
+				return fmt.Sprintf(`<div class="%s contribution-graph-error"><p>Contribution Graph Error: %s</p></div>`,
+					html.EscapeString(p.config.ContainerClass), "add a \"data\" array; post activity is only available in a site build")
+			}
 			data = p.buildContributionData(m, optionsMap)
 		}
 

@@ -25,6 +25,7 @@ const (
 type ChartJSPlugin struct {
 	scriptCollector func(string) // standalone rendering collects generated scripts as assets
 	config          models.ChartJSConfig
+	ids             elementIDs // standalone renders may namespace chart ids
 	// afterInit overrides what initialization does to a data disclosure
 	// without a per-chart data_display key. Standalone rendering sets it;
 	// site builds leave it empty to keep their legacy output byte-for-byte.
@@ -198,7 +199,7 @@ func (p *ChartJSPlugin) processPost(post *models.Post) error {
 		// Derive the ID from the post and the chart's position in it so
 		// output does not depend on concurrent render order.
 		chartIndex++
-		chartID := postScopedElementID("chartjs", post, chartIndex)
+		chartID := p.ids.postScoped("chartjs", post, chartIndex)
 
 		// Render a real data table (or the configuration for unusual charts)
 		// so the data remains available with JavaScript disabled or offline.

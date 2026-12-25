@@ -20,7 +20,7 @@ Render Markata Markdown directly from **Python and FastAPI** using the bundled G
 
 | Area | Topics covered | Jump to |
 |---|---|---|
-| Python & FastAPI API | Fragments and signals, serving assets separately, assets without rendering, chart data tables, scope and trusted content | [Fragments and signals](#fragments-and-signals) · [Serve assets separately](#serve-assets-separately) · [Get assets without rendering](#get-assets-without-rendering) · [Chart data tables](#chart-data-tables) · [Scope and trusted content](#scope-and-trusted-content) |
+| Python & FastAPI API | Fragments and signals, serving assets separately, several renders on one page, assets without rendering, chart data tables, scope and trusted content, site-only features, Markdown from many authors | [Fragments and signals](#fragments-and-signals) · [Serve assets separately](#serve-assets-separately) · [Several renders on one page](#several-renders-on-one-page) · [Get assets without rendering](#get-assets-without-rendering) · [Chart data tables](#chart-data-tables) · [Scope and trusted content](#scope-and-trusted-content) · [Site-only features](#site-only-features) · [Render Markdown from many authors](#render-markdown-from-many-authors) |
 | Protocol & Assets | CLI protocol, appearance controls, installation size and offline icons | [CLI protocol](#cli-protocol) · [Reuse the site's appearance controls](#reuse-the-site-s-appearance-controls) · [Installation size and offline icons](#installation-size-and-offline-icons) |
 
 :::
@@ -117,11 +117,57 @@ def index():
 ```
 
 For multiple pages, combine their bundled assets by ID and retain each page's
-ordered generated initialization scripts. Generated chart IDs are local to one
-render result: render all Markdown for a document together. Do not deduplicate
-generated scripts across unrelated results. If browser content is replaced after
-page load, the application must execute its initialization scripts; simply
-assigning `innerHTML` does not execute them.
+ordered generated initialization scripts. Without `id_prefix`, generated IDs
+are local to one render result, so either render all Markdown for a page
+together or give each result its own prefix (see
+[Several renders on one page](#several-renders-on-one-page)). Do not
+deduplicate generated scripts across unrelated results. If browser content is
+replaced after page load, the application must execute its initialization
+scripts; simply assigning `innerHTML` does not execute them.
+
+## Several renders on one page
+
+Use `id_prefix` when one page shows several separately rendered documents, such
+as a list of notes or comments. Each render numbers its own IDs, so two notes on
+one page would otherwise both contain `setup`, `fn:1`, `md-tab-1-0`, or the same
+chart ID, and the second chart would not draw.
+
+```python
+from markata import render
+
+notes = {41: "## Setup\n\nA footnote[^1].\n\n[^1]: Details.",
+         42: "## Setup\n\nAnother note[^1].\n\n[^1]: More details."}
+results = [render(source, id_prefix=f"note-{note_id}-") for note_id, source in notes.items()]
+
+html = "".join(result.html for result in results)
+# <h2 id="note-41-setup">, <a href="#note-41-fn:1">, <h2 id="note-42-setup">, ...
+```
+
+The prefix is added to every ID the renderer generates and to every reference
+to those IDs:
+
+- heading IDs, `{#id}` attributes, and container IDs such as `md-scrolly`
+  stages, and Markdown links such as `[Setup](#setup)` that point at them;
+- footnote IDs and their back-references;
+- `md-tabs` tab and panel IDs with their `aria-controls` and `aria-labelledby`;
+- chart canvas, data, and caption IDs, including the lookups in each chart's
+  generated initialization script;
+- the marker, title and description IDs inside server-rendered Mermaid
+  diagrams;
+- the title ID of a contribution graph and its `aria-labelledby`.
+
+A prefix must start with an ASCII letter and contain only ASCII letters, digits,
+`-`, and `_`. Include your own separator, as in `note-42-`. Any other value
+raises `ValueError` before the renderer starts. `id_prefix=None` (the default)
+leaves the output exactly as it was.
+
+A link to a fragment that the document does not define, such as
+`[Comments](#comments)`, keeps its authored target so it can still reach an
+element of your page. Raw HTML written with `unsafe=True` is not changed.
+
+`render_async()` and `RendererPool.render()` take the same `id_prefix`
+keyword. The pool sends it with each request, so one warm worker serves every
+prefix. From the command line, use `markata-go render --id-prefix note-42-`.
 
 ## Get assets without rendering
 
@@ -175,9 +221,12 @@ out the `generated-*` scripts. Those scripts start the charts and diagrams of
 one document, so get them from each `render()` result.
 
 Valid feature names are the `features` listed by `markata render --capabilities`:
-`admonitions`, `anchors`, `chartjs`, `checklists`, `code`, `figures`,
-`kubernetes_labs`, `mermaid`, `roads`, `scrolly`, `stl_model`, `3mf_model`, `tables`,
-`tabs`, and `excalidraw` when the build supports it. An unknown name raises
+`admonitions`, `anchors`, `chartjs`, `checklists`, `code`, `contribution_graph`,
+`csv`, `details`, `embed_cards`, `figures`, `github_alerts`, `kubernetes_labs`,
+`mermaid`, `qr`, `roads`, `scrolly`, `site_only_fallbacks`, `stl_model`,
+`3mf_model`, `tables`, `tabs`, `video`, `youtube`, and `excalidraw` when the
+build supports it. The [feature parity](#what-renders-the-same-as-a-site-build)
+features need no extra assets beyond the base styles. An unknown name raises
 `markata.RenderError`, and its message lists the valid names. A single string
 such as `assets("chartjs")` raises `TypeError`; pass a list.
 
@@ -369,10 +418,57 @@ CORS, so inline modules may be simpler. The host's own Go/WASM worker needs its
 separate worker/WASM CSP policy. These are lab requirements, not a guarantee
 about unrelated authored links, images, or other rendering features.
 
+### What renders the same as a site build
+
 Supported: Markata's Markdown extensions, syntax highlighting, containers,
-admonitions, Mermaid, Chart.js, roads, [scrollytelling](/docs/guides/scrollytelling/), sortable tables, and opt-in checklists. Rendering does not run a site build;
-site-dependent link resolution, embeds, image transforms, and other lifecycle
-plugins are outside this API.
+admonitions and [GitHub-style alerts](/docs/guides/markdown/#github-style-alerts) (`github_alerts`), Mermaid,
+Chart.js, roads, [scrollytelling](/docs/guides/scrollytelling/), sortable tables, and opt-in checklists. These site-build
+transforms also render the same way, with no extra CSS or JavaScript assets:
+
+::: md-table
+
+| Markdown | `features` key | Standalone output |
+|---|---|---|
+| ` ```csv ` fence | `csv` | A styled `csv-table` table |
+| ` ```contribution-graph ` fence | `contribution_graph` | Native SVG heatmap. You must supply `data`. |
+| `![Demo](clip.mp4)` | `video` | `<video controls preload="none">`. It loads only when the reader presses play. |
+| `![[images/diagram.png]]` | (image) | An image with the path as written, with no `/static/` prefix |
+| `::: wa-qr {value="https://…"}` | `qr` | An inline SVG QR code, with no Web Awesome runtime. A value that is too long shows a visible error. |
+| `::: wa-details {summary="…"}` | `details` | A native `<details>` element |
+| `https://youtu.be/…` alone in a paragraph | `youtube` | An offline link card, with no iframe |
+| `![embed](https://…)` | `embed_cards` | An offline link card that shows the domain. Inside other text, an inline link. |
+
+:::
+
+Standalone rendering never uses the network. Link cards show the domain, not
+the page title, because the renderer does not fetch Open Graph or oEmbed
+metadata. YouTube links show the same kind of card, so the page makes no
+request to YouTube until the reader follows the link.
+
+### Site-only features
+
+These features need other posts or the site configuration, so they work only
+in `markata-go build`. Standalone output shows them as readable text, never as
+raw syntax. `markata render --capabilities` lists them in `site_only_features`.
+
+::: md-table
+
+| Feature | Standalone output |
+|---|---|
+| Wikilinks `[[slug\|Label]]` | The label as plain text in `<span class="md-site-only" data-site-only="wikilink">` |
+| Post embeds `![[slug]]` | The label as plain text in `<span class="md-site-only" data-site-only="internal_embed">` |
+| Hashtags, `@mentions`, glossary terms | Plain text |
+| Hover cards, link avatars, image zoom | Ordinary links and images |
+| Jinja Markdown and the template table of contents | Not processed |
+
+:::
+
+`features["site_only_fallbacks"]` is true when a wikilink or post embed was
+shown as text. Use it to warn authors that links will not resolve. Syntax
+inside code is never changed. A site plugin that is disabled in a workspace
+configuration (for example `[markata-go.csv_fence] enabled = false`) is also
+skipped in standalone output. Rendering does not run a site build; image
+transforms and other lifecycle plugins are outside this API.
 
 Raw authored HTML is disabled by default. In that mode, container attribute
 blocks also drop event handlers, `style`, and script URLs (see
@@ -382,6 +478,186 @@ sanitizer**; sanitize untrusted
 content using your application's policy. Inline styles and scripts also require
 a compatible Content Security Policy. Applications with strict CSP should serve
 assets themselves and apply their own nonce/hash policy to initialization scripts.
+
+## Render Markdown from many authors
+
+When one person's Markdown is shown to other people (team notes, reports,
+feedback), turn on two options:
+
+- `safe_attrs=True` keeps only safe attributes from `{...}` attribute blocks.
+  Add `safe_id_prefix="user-content-"` so author IDs cannot replace yours.
+- `video_hosts=[...]` plays videos only from the hosts you trust.
+
+```python
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse
+from markata import RendererPool
+
+# Your video server, its CDN subdomains, and files on this app's own origin.
+VIDEO_HOSTS = ["videos.example.com", ".cdn.example.org", "'self'"]
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    async with RendererPool(workers=2) as pool:
+        app.state.renderer_pool = pool
+        yield
+
+app = FastAPI(lifespan=lifespan)
+
+
+@app.get("/notes/{note_id}", response_class=HTMLResponse)
+async def show_note(note_id: int, request: Request):
+    note = load_note(note_id)  # Markdown that any signed-in user can write
+    result = await request.app.state.renderer_pool.render(
+        note.markdown,
+        inline_assets=True,
+        safe_attrs=True,
+        safe_id_prefix="user-content-",
+        video_hosts=VIDEO_HOSTS,
+    )
+    return HTMLResponse(result.document(title=note.title))
+```
+
+The same options work with `render()` and `render_async()`, and on the command
+line as `--safe-attrs`, `--safe-id-prefix user-content-` and
+`--video-hosts videos.example.com,.cdn.example.org`.
+
+### What `safe_attrs=True` keeps
+
+Attribute blocks on containers, headings, paragraphs, images, links, list items
+and table cells keep only these attributes. Everything else is removed.
+
+| Attribute | Kept when |
+|---|---|
+| `id` | it is one plain token: letters, digits, `_`, `-`, `:` or `.` |
+| `class` | each class is a plain token; other classes are removed |
+| `role`, `title` | always (the value is escaped) |
+| `aria-*` | the name is lowercase words joined by `-` |
+| `data-*` | the name is a [component data attribute](#data-attributes-in-standalone-renders), or you listed it in `safe_data_attrs` |
+
+For example, this note:
+
+```markdown
+::: md-card {#plan .wide data-tone="info" onclick="steal()" style="position:fixed;inset:0"}
+[Open](javascript:steal()) the plan.
+:::
+```
+
+renders as:
+
+```html
+<div id="plan" class="md-card wide" data-tone="info">
+<p><a href="">Open</a> the plan.</p>
+</div>
+```
+
+Links can use `http`, `https`, `mailto`, `tel` or a relative URL. Images can
+use `http`, `https`, a relative URL or a `data:image/png`, `gif`, `jpeg` or
+`webp` URL. Other URLs, such as `javascript:` written as `JaVaScRiPt:`,
+`java&#9;script:` or `&#106;avascript:`, become an empty link or image.
+
+Markata components keep working: `md-tabs` labels, `md-scrolly` steps, grids,
+gauges, sparklines, roads and charts render the same as without the option.
+These attributes are removed, so do not rely on them in shared notes: `style`,
+image `width` and `height`, link `target`, `tabindex`, and Web Awesome
+attributes such as `label` or `variant` on `wa-*` containers.
+
+`safe_attrs=True` together with `unsafe=True` raises `ValueError`.
+
+### Data attributes in standalone renders
+
+Many front-end libraries run code from HTML attributes: htmx reads
+`data-hx-*` (`data-hx-on-click` runs script, and `data-hx-post` with
+`data-hx-trigger="load"` sends a signed-in request as soon as the note
+shows), Knockout reads `data-bind`, Angular reads `data-ng-*`, and Rails reads
+`data-method`. So standalone renders keep only the `data-*` attributes that
+Markata components read, with or without `safe_attrs`:
+
+`data-align`, `data-caption`, `data-columns`, `data-direction`,
+`data-duration-ms`, `data-exit-code`, `data-gap`, `data-highlight`,
+`data-hover-description`, `data-hover-title`, `data-id`, `data-label`,
+`data-mark`, `data-max`, `data-road`, `data-road-current`,
+`data-road-progress`, `data-road-progress-mode`, `data-road-spacing`,
+`data-show`, `data-size`, `data-style`, `data-title`, `data-tone`,
+`data-value`, `data-values`.
+
+If your theme reads other step data from `md-scrolly`, or your CSS styles
+another `data-*` name, list it:
+
+```python
+result = render(note, safe_attrs=True, safe_data_attrs=["data-step-color"])
+```
+
+Never list a library's own attributes, such as `data-hx-get` or `data-bind`.
+Names must be lowercase `data-*` names and cannot start with `data-markata-`.
+
+### Keep author IDs apart from page IDs
+
+A note can set an ID, and a heading gets an ID from its text. Without a
+prefix, `## Chart 1 {#chartjs-1}` takes the ID of Markata's first chart, and
+an ID such as `config` can hide a global variable that your page's script
+reads. Add a prefix to every ID the author controls:
+
+```python
+result = render(note, safe_attrs=True, safe_id_prefix="user-content-")
+```
+
+`# Intro` then renders as `<h1 id="user-content-intro">`, and links in the
+note such as `[back](#intro)` follow it. Links to IDs that the note does not
+define, such as `#comments` on your page, do not change.
+
+`safe_id_prefix` and [`id_prefix`](#several-renders-on-one-page) work
+together. With both, `id_prefix` stays outside, so every ID of one note still
+starts with it: `render(note, id_prefix="note-42-", safe_attrs=True,
+safe_id_prefix="user-content-")` renders `# Intro` as
+`<h1 id="note-42-user-content-intro">`.
+
+!!! warning "Rendered notes still share your page"
+    These options stop authors from running script or sending requests through
+    attributes, but a note still lives inside your page:
+
+    - Your page's JavaScript must not act on attributes or IDs inside a
+      rendered note. Attach handlers to your own markup only, and do not add a
+      library's attributes to `safe_data_attrs`.
+    - Authors can use any class. If your page loads utility CSS, such as
+      Tailwind's `fixed inset-0 z-50`, an author can cover the page with
+      their note. Scope that CSS to your own markup, or remove classes you do
+      not want before you insert the note.
+    - Use `safe_id_prefix` so author IDs cannot replace yours.
+
+### Choose the video hosts
+
+A Markdown image of a video file, such as `![Demo](https://videos.example.com/demo.mp4)`,
+becomes a `<video>` only when its host is in `video_hosts`. Any other video
+becomes a plain link to the file:
+
+```html
+<a class="md-video-link" href="https://other.example/demo.mp4">Demo</a>
+```
+
+| Entry | Plays videos from |
+|---|---|
+| `videos.example.com` | `https://videos.example.com/...` |
+| `videos.example.com:8443` | that host on port 8443 only |
+| `.cdn.example.org` | any subdomain, such as `https://eu.cdn.example.org/...` (not `cdn.example.org` itself) |
+| `'self'` | relative URLs on your own site, such as `/media/demo.mp4` |
+
+Only `https` URLs match a host. Markata compares hosts in lowercase after
+international domain names are converted, and it never plays a URL that hides
+another host, such as `https://videos.example.com@other.example/x.mp4`,
+`https://videos.example.com.other.example/x.mp4` or `//videos.example.com/x.mp4`.
+`video_hosts=[]` plays no video. Without `video_hosts`, video handling does not
+change. An entry with a scheme, path or wildcard is an error.
+
+YouTube links and embed cards render as plain link cards in standalone renders,
+so they never load a player and `video_hosts` does not change them.
+
+Neither option makes the output a full HTML sanitizer. Images and links can
+still point to any `http` or `https` host; use a Content Security Policy if you
+must stop readers' browsers from loading them.
 
 ## CLI protocol
 
@@ -393,8 +669,10 @@ printf '# Hello\n' | markata render --json --inline-assets
 
 Without `--json`, `markata render` emits just the HTML fragment. `--unsafe` enables
 raw HTML; `--asset-base /static/markdown` changes linked bundled asset URLs.
-`--chart-table auto|open|closed` matches `chart_table`. This command reads stdin
-without discovering a site configuration or writing files.
+`--chart-table auto|open|closed` matches `chart_table`. `--safe-attrs` and
+`--video-hosts HOST,HOST` match the Python options in
+[Render Markdown from many authors](#render-markdown-from-many-authors). This
+command reads stdin without discovering a site configuration or writing files.
 
 `markata.assets()` uses the asset query, which does not read stdin:
 

@@ -97,21 +97,30 @@ This produces a container with the classes `panel`, `wide`, and `accent`, the ID
 
 Site builds write attributes exactly as authored. When raw HTML is disabled, as
 in `markata render` without `--unsafe`, the Python and WASM renderers, and the
-editor preview, attributes that could run script or restyle the page are
-dropped:
+editor preview, a container keeps only these attributes:
 
-- event handlers such as `onclick`
-- `style` and `srcdoc`
-- form and URL-list attributes: `action`, `formaction`, `srcset`, `ping`,
-  `codebase`, `data`
-- `href`, `src`, `poster`, `cite` and `background` when the value is a
-  `javascript:`, `vbscript:`, `file:` or non-image `data:` URL
-- names with characters other than letters, digits and `-`, such as
-  `xlink:href`
+- its ID and classes
+- `role`, `title` and `aria-*` attributes
+- the `data-*` attributes that Markata components read, such as
+  `data-columns`, `data-tone`, `data-label` and `data-highlight` (see the
+  [full list](/docs/guides/python-renderer/#data-attributes-in-standalone-renders)), plus
+  any names the application adds with `safe_data_attrs`
+- component settings: `caption`, `content`, `label`, `navigation`,
+  `pagination`, `position`, `summary`, `text`, `value` and `variant`
+- on `wa-qr` only: `size` (32 to 1024), `fill` and `background` (a `#hex` or
+  named color) and `error-correction` (`L`, `M`, `Q` or `H`); on `wa-details`
+  only: `open`. Values outside these limits are removed, so the default applies.
 
-`data-*`, `aria-*`, `id`, classes and component attributes such as `label` or
-`variant` are kept. This is not a sanitizer: if you render Markdown from people
-you do not trust, still sanitize the HTML.
+Everything else is removed: event handlers such as `onclick`, `style`, URL
+attributes such as `href`, `tabindex`, `popover`, and attributes that
+front-end libraries act on, such as `hx-post` or `data-bind`. In the example
+above, `data-state` is removed too. This is not a sanitizer: if you render
+Markdown from people you do not trust, also use
+[the multi-author options](/docs/guides/python-renderer/#render-markdown-from-many-authors).
+
+With `safe_attrs`, containers lose all component settings. A `wa-qr` then
+needs its value as body text (`::: wa-qr {value="hi"}` shows a QR error), and
+a `wa-details` summary falls back to "Details".
 
 ## Native tabs (no Web Awesome required)
 
