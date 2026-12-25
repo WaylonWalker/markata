@@ -5,7 +5,9 @@ package plugins
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"log"
 	"regexp"
 	"strings"
 
@@ -224,4 +226,71 @@ func nativeMermaidPaletteCSS(svg []byte, palette *mermaidPaletteColors) []byte {
 	}
 	replacer := strings.NewReplacer(replacements...)
 	return []byte(nativeMermaidPaintAttr.ReplaceAllStringFunc(string(svg), replacer.Replace))
+}
+
+// mermaidDiagramType returns the diagram keyword of a Mermaid source: the
+// first word of the first line that is not blank, a comment, or frontmatter.
+func mermaidDiagramType(source string) string {
+	inFrontmatter := false
+	for i, raw := range strings.Split(source, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "---" && (i == 0 || inFrontmatter) {
+			inFrontmatter = !inFrontmatter
+			continue
+		}
+		if inFrontmatter || line == "" || strings.HasPrefix(line, "%%") {
+			continue
+		}
+		if fields := strings.Fields(line); len(fields) > 0 {
+			word := strings.TrimSuffix(fields[0], ":")
+			if len(word) > 40 {
+				word = word[:40]
+			}
+			return word
+		}
+	}
+	return "unknown"
+}
+
+// bundledMermaidJSSupports reports whether the Mermaid.js version bundled
+// for client and chromium modes knows the diagram type. Types added after
+// that version cannot be rendered by either mode.
+func bundledMermaidJSSupports(source string) bool {
+	switch strings.ToLower(mermaidDiagramType(source)) {
+	case "architecture", "architecture-beta", "kanban", "packet", "packet-beta",
+		"radar", "radar-beta", "treemap", "treemap-beta", "zenuml":
+		return false
+	}
+	return true
+}
+
+// warnMermaidUnrenderable reports a diagram that no bundled renderer can
+// draw. Suggesting chromium would not help: it uses the same Mermaid.js.
+func warnMermaidUnrenderable(postPath, source string, err error) {
+	log.Printf("[mermaid] warning: %s: neither the native Go renderer nor the bundled Mermaid.js %s "+
+		"(used by client and chromium modes) supports this %q diagram (%v); it is published as a code block.",
+		postPath, mermaidJSVersion, mermaidDiagramType(source), err)
+}
+
+// nativeMermaidFallsBackToClient reports whether a native render error is a
+// gap in go-mermaid (a diagram type or layout it does not implement yet)
+// rather than a problem with the diagram. Only gaps fall back to client-side
+// Mermaid. Parse errors, render errors, and sanitizer rejections stay build
+// errors, so a broken diagram is never published silently.
+func nativeMermaidFallsBackToClient(err error) bool {
+	return errors.Is(err, gomermaid.ErrUnsupported) || errors.Is(err, gomermaid.ErrLayout)
+}
+
+// warnNativeMermaidFallback reports a diagram that falls back to client-side
+// Mermaid, naming the post and diagram type and the opt-in build renderer.
+func warnNativeMermaidFallback(postPath, source string, err error) {
+	kind := mermaidDiagramType(source)
+	reason := "cannot lay out this diagram yet"
+	if errors.Is(err, gomermaid.ErrUnsupported) {
+		reason = "does not support this diagram type yet"
+	}
+	log.Printf("[mermaid] warning: %s: the native Go renderer %s (%q diagram: %v); "+
+		"it will render client-side in the reader's browser. To pre-render it at build time, opt in with "+
+		"[markata-go.mermaid] mode = \"chromium\" (needs Chrome or Chromium, for example the markata-browser-builder image).",
+		postPath, reason, kind, err)
 }

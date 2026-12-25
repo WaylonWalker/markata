@@ -102,3 +102,37 @@ func TestPublishAndFigure(t *testing.T) {
 		t.Fatal("missing alt accepted")
 	}
 }
+
+func TestInlineRasterImagePolicy(t *testing.T) {
+	png := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+	svgWith := func(image string) []byte {
+		return []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><defs><symbol id="s">` + image + `</symbol></defs><use href="#s" width="10" height="10"/></svg>`)
+	}
+	valid := svgWith(`<image href="data:image/png;base64,` + png + `" width="100%" height="100%"/>`)
+	if _, err := NewSVGAsset(valid); err == nil {
+		t.Fatal("strict policy accepted an <image>")
+	}
+	asset, err := NewSVGAssetWithPolicy(valid, SVGPolicyInlineRasterImages)
+	if err != nil {
+		t.Fatalf("inline raster policy rejected a PNG data URL: %v", err)
+	}
+	if _, err := Publish(t.TempDir(), asset); err != nil {
+		t.Fatalf("Publish() did not reuse the asset policy: %v", err)
+	}
+	rejected := map[string]string{
+		"remote":       `<image href="https://example.com/a.png"/>`,
+		"nested svg":   `<image href="data:image/svg+xml;base64,PHN2Zy8+"/>`,
+		"bad base64":   `<image href="data:image/png;base64,***"/>`,
+		"wrong bytes":  `<image href="data:image/png;base64,R0lGODlhAQABAAAAACw="/>`,
+		"two hrefs":    `<image href="data:image/png;base64,` + png + `" xlink:href="data:image/png;base64,` + png + `" xmlns:xlink="http://www.w3.org/1999/xlink"/>`,
+		"no href":      `<image width="1"/>`,
+		"event":        `<image href="data:image/png;base64,` + png + `" onload="alert(1)"/>`,
+		"script":       `<script>alert(1)</script>`,
+		"external use": `<use href="https://example.com/x.svg#a"/>`,
+	}
+	for name, image := range rejected {
+		if _, err := NewSVGAssetWithPolicy(svgWith(image), SVGPolicyInlineRasterImages); err == nil {
+			t.Errorf("%s: inline raster policy accepted %s", name, image)
+		}
+	}
+}

@@ -1,0 +1,9 @@
+roughjs
+Copyright (c) 2019 Preet Shihn
+
+pkg/excalidrawsvg contains a Go port of the parts of rough.js 4.6.6
+(https://github.com/rough-stuff/rough) that Excalidraw uses to draw
+hand-drawn shapes, and of its helper packages hachure-fill 0.5.2,
+points-on-curve 0.2.0, and points-on-path 0.2.1. All are released under the
+MIT License; the license texts are in LICENSE. The port is a translation of
+the algorithms, not a copy of the JavaScript files.

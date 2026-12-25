@@ -107,7 +107,11 @@ func newTestCachedExcalidrawRenderer(t *testing.T, mode string, darkMode bool) *
 
 func makeTestExcalidrawArtifact(t *testing.T, rendererVersion string) excalidrawSVGArtifact {
 	t.Helper()
-	svg := testExcalidrawSVG
+	return makeTestExcalidrawArtifactWithSVG(t, rendererVersion, testExcalidrawSVG)
+}
+
+func makeTestExcalidrawArtifactWithSVG(t *testing.T, rendererVersion, svg string) excalidrawSVGArtifact {
+	t.Helper()
 	canonical, err := canonicalExcalidrawScene(testExcalidrawTextScene)
 	if err != nil {
 		t.Fatal(err)

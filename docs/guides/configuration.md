@@ -1479,17 +1479,50 @@ In client mode, diagrams rerender when readers change the active theme or
 palette. Chromium mode uses the same palette colors in its static SVGs. CLI mode
 uses the Mermaid CLI theme and configuration.
 
+!!! note "Rendering is browser-free by default"
+    The default `go` mode renders Mermaid to SVG inside the Markata process. It
+    never starts or probes a browser, so the standard builder image is enough.
+    A browser is used only when you opt in with `mode = "chromium"` (use the
+    `markata-browser-builder` image) or `mode = "cli"` (mmdc drives a browser).
+
+When the `go` renderer does not support a diagram type, or cannot lay out a
+diagram, only that diagram falls back and the build continues:
+
+- If the bundled Mermaid.js 10.9.5 supports the diagram type, the diagram is
+  rendered by Mermaid in the reader's browser (client-side). The build logs a
+  warning with the post path and diagram type, and suggests `mode = "chromium"`
+  if you want that diagram as build-time SVG.
+- If Mermaid.js 10.9.5 does not support the type either (for example
+  `architecture-beta`), the diagram stays a code block and the warning says
+  so. Chromium mode would not help, because it uses the same Mermaid.js.
+
+A syntax error is not a fallback case. The build fails with an error that
+names the post, as in `chromium` mode. If a diagram uses syntax that only
+Mermaid.js parses (for example sequence `critical`/`option` blocks), set
+`mode = "client"` or `mode = "chromium"`.
+
+The native renderer draws flowchart, sequence, class, state, ER, gantt, pie,
+journey, gitGraph, mindmap, timeline, quadrant, sankey, xychart, block,
+requirement, C4, kanban, packet, and radar diagrams. See the
+[native Mermaid guide](/docs/guides/native-mermaid-svg/#diagram-type-coverage)
+for coverage details.
+
 ### Excalidraw Settings (`[markata-go.excalidraw]`)
 
 Excalidraw fences render to static SVG by default. The default `auto` mode
 reuses a fingerprinted SVG artifact generated when the Go workbench applies a
-scene. It never starts Chromium. A missing or stale artifact stops the build
-with an actionable error. Select `chromium` explicitly for compatibility
-rendering.
+scene. When no artifact matches, it renders the scene with the native Go
+renderer. Select `chromium` explicitly for the official exporter in a browser.
+
+!!! note "Rendering is browser-free by default"
+    The default `auto` mode and the `cached` and `native` modes never start or
+    probe a browser, so the standard builder image is enough. Only
+    `mode = "chromium"` uses a browser; run that mode with the
+    `markata-browser-builder` image.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `mode` | string | `"auto"` | `"auto"` or `"cached"` uses only a matching editor artifact; `"chromium"` explicitly runs Chrome or Chromium. |
+| `mode` | string | `"auto"` | `"auto"` uses a matching editor artifact, otherwise the native Go renderer. `"cached"` requires a matching artifact. `"native"` always renders in Go. `"chromium"` explicitly runs Chrome or Chromium. |
 | `enabled` | bool | `true` | Render Excalidraw fences as static SVG. Set to `false` to keep them as highlighted JSON code. |
 | `chromium.browser_path` | string | `""` | Path to Chrome or Chromium. Auto-detected when empty. |
 | `chromium.timeout` | int | `30` | Maximum seconds to wait for each SVG export. |
@@ -1509,10 +1542,12 @@ no_sandbox = false
 Applying a scene in the Go workbench stores its editable JSON and optional
 compressed SVG together in the Markdown fence. Markata checks the scene,
 bundled renderer and fonts, theme, and export options before using that SVG.
-Editing any of these inputs invalidates the artifact. Published pages load
-only the resulting static SVG, not the Excalidraw editor runtime. Static output
-supports shapes, lines, arrows, freehand strokes, and text. Embedded images,
-links, and web embeds return an error until the static renderer supports them.
+Editing any of these inputs invalidates the artifact, and `auto` then renders
+the scene natively. Published pages load only the resulting static SVG, not
+the Excalidraw editor runtime. Static output supports rectangles, diamonds,
+ellipses, lines, arrows and arrowheads, freehand strokes, text, frames, and
+embedded PNG, JPEG, GIF, or WebP images (`auto` and `native` modes). Links and
+web embeds return an error.
 
 #### CLI Mode Settings (`[markata-go.mermaid.cli]`)
 

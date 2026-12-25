@@ -20,8 +20,6 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-const maxExcalidrawSceneBytes = 4 << 20
-
 type chromiumExcalidrawRenderer struct {
 	config   models.ExcalidrawConfig
 	darkMode bool
@@ -37,14 +35,20 @@ type chromiumExcalidrawRenderer struct {
 	renderGate     chan struct{}
 }
 
+// newExcalidrawRenderer selects the renderer for a mode. Only an explicit
+// mode = "chromium" can start a browser; every other mode is pure Go.
 func newExcalidrawRenderer(config models.ExcalidrawConfig, darkMode bool) (excalidrawSVGRenderer, error) {
 	switch config.Mode {
-	case excalidrawModeAuto, excalidrawModeCached:
+	case excalidrawModeAuto:
+		return newAutoExcalidrawRenderer(darkMode)
+	case excalidrawModeCached:
 		return newCachedExcalidrawRenderer(config.Mode, darkMode)
+	case excalidrawModeNative:
+		return newNativeExcalidrawRenderer(darkMode)
 	case excalidrawModeChromium:
 		return newChromiumExcalidrawRenderer(config, darkMode)
 	default:
-		return nil, fmt.Errorf("unsupported Excalidraw mode %q (supported: auto, cached, chromium)", config.Mode)
+		return nil, fmt.Errorf("unsupported Excalidraw mode %q (supported: auto, cached, native, chromium)", config.Mode)
 	}
 }
 
@@ -157,6 +161,7 @@ func (r *chromiumExcalidrawRenderer) ensureBrowser(ctx context.Context) error {
 		return errors.New("browser Chrome or Chromium became unavailable before SVG rendering")
 	}
 
+	noteBrowserLaunch("excalidraw chromium renderer")
 	allocatorOptions := append([]chromedp.ExecAllocatorOption(nil), chromedp.DefaultExecAllocatorOptions[:]...)
 	allocatorOptions = append(allocatorOptions,
 		chromedp.ExecPath(filepath.Clean(info.BinaryPath)),
@@ -219,5 +224,5 @@ func (r *chromiumExcalidrawRenderer) Close() error {
 }
 
 func availableExcalidrawModes() []string {
-	return []string{excalidrawModeAuto, excalidrawModeCached, excalidrawModeChromium}
+	return []string{excalidrawModeAuto, excalidrawModeCached, excalidrawModeNative, excalidrawModeChromium}
 }

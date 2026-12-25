@@ -1,0 +1,64 @@
+{
+ "appState": {
+  "gridSize": null,
+  "viewBackgroundColor": "#ffffff"
+ },
+ "elements": [
+  {
+   "angle": 0,
+   "backgroundColor": "transparent",
+   "boundElements": null,
+   "endArrowhead": null,
+   "endBinding": null,
+   "fillStyle": "solid",
+   "frameId": null,
+   "groupIds": [],
+   "height": 90,
+   "id": "line-170",
+   "isDeleted": false,
+   "lastCommittedPoint": null,
+   "link": null,
+   "locked": false,
+   "opacity": 100,
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     60,
+     80
+    ],
+    [
+     140,
+     -10
+    ],
+    [
+     220,
+     60
+    ]
+   ],
+   "roughness": 1,
+   "roundness": {
+    "type": 2
+   },
+   "seed": 170,
+   "startArrowhead": null,
+   "startBinding": null,
+   "strokeColor": "#e03131",
+   "strokeStyle": "solid",
+   "strokeWidth": 4,
+   "type": "line",
+   "updated": 1,
+   "version": 1,
+   "versionNonce": 1,
+   "width": 220,
+   "x": 0,
+   "y": 0
+  }
+ ],
+ "files": {},
+ "source": "markata-test",
+ "type": "excalidraw",
+ "version": 2
+}

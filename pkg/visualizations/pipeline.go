@@ -40,6 +40,8 @@ type Asset struct {
 	SVG    []byte
 	Width  int
 	Height int
+	// Policy is the validation policy the SVG passed; Publish reuses it.
+	Policy SVGPolicy
 }
 
 // Keep the per-process cache bounded; published SVGs remain content-addressed.
@@ -101,7 +103,11 @@ func (p *Pipeline) Compile(ctx context.Context, engine Renderer, req Request) (A
 	data, err := engine.RenderSVG(ctx, req)
 	var asset Asset
 	if err == nil {
-		asset, err = NewSVGAsset(data)
+		policy := SVGPolicyStrict
+		if withPolicy, ok := engine.(PolicyRenderer); ok {
+			policy = withPolicy.SVGPolicy()
+		}
+		asset, err = NewSVGAssetWithPolicy(data, policy)
 		if err != nil {
 			err = fmt.Errorf("%s SVG: %w", engine.ID(), err)
 		}

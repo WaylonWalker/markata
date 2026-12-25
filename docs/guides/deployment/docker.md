@@ -34,6 +34,16 @@ same tags:
 - **Builder**: the standard browser-free builder with `/bin/sh`, `aws`, `openssl`, core utilities, `rsync`, image encoders (`avifenc`, `cwebp`), standalone Pagefind and Tailwind CLI, a bundled offline asset cache, and bundled Mermaid JS for offline `client` mode. Native Mermaid SVG needs no Node.js or Chromium.
 - **Browser builder**: the builder plus Chromium, for sites explicitly configured with Mermaid or Excalidraw `mode = "chromium"`. The default Mermaid (`go`) and Excalidraw (`auto`) modes need no browser.
 
+!!! note "Rendering is browser-free by default"
+    Use the lighter `markata-builder` image unless your site opts in to
+    `mode = "chromium"`. By default Mermaid renders with the native Go
+    renderer, and Excalidraw reuses an editor-exported SVG or renders natively
+    in Go. A Mermaid diagram that the native renderer cannot draw falls back
+    to client-side Mermaid in the reader's browser, with a build warning; it
+    never starts a browser at build time. Choose `markata-browser-builder`
+    together with `mode = "chromium"` only when you want the heavier,
+    browser-based render for fidelity.
+
 !!! warning "Migration: the builder image no longer includes Chromium"
     Earlier `markata-go-builder` images shipped Chromium. If your site sets
     `mode = "chromium"` for Mermaid or Excalidraw, a build with the standard
