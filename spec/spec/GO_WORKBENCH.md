@@ -41,8 +41,12 @@ Reloading the editor applies changes to authored scripts.
 The preview uses the shared standalone appearance assets and ordered renderer
 assets. The handler permits raw authored HTML for local trusted editing. The
 browser isolates preview scripts in an opaque-origin iframe sandbox. All assets
-are served locally. In hosted mode, the initial document MUST carry its
-appearance styles and the selected font files into the opaque-origin frame;
+are served locally. In local mode, the preview's font stylesheet MUST reference
+the versioned font files (`/appearance/assets/fonts/<file>?v=<hash>`) instead
+of inlining them; those responses allow any origin so the opaque-origin frame
+can load them, and they are cached as immutable. In hosted mode, the initial
+document MUST carry its appearance styles and the selected font files into the
+opaque-origin frame;
 preview rendering MUST NOT rely on authenticated subresource requests from that
 frame. Later font-pack changes MUST use an authenticated request from the parent
 workbench and update the isolated frame without granting it same-origin access.
@@ -51,6 +55,62 @@ the authentication boundary. Authored images and links may access external
 networks.
 `GET /favicon.ico` serves the bundled Markata favicon so browsers do not report
 a missing icon for the workbench origin.
+
+## Transport
+
+- **Compression.** Text responses (HTML, CSS, JavaScript, JSON, SVG, plain
+  text) MUST be gzip-encoded when the request's `Accept-Encoding` accepts gzip,
+  and MUST carry `Vary: Accept-Encoding` whether or not they are compressed.
+  Binary responses (fonts, images, WASM, models) and `/lsp` are not
+  re-encoded; the precompressed WASM bundle keeps its own encoding. Static
+  assets are compressed once per content hash. Range requests, `HEAD`, and
+  bodies under 1 KiB are served without content coding. Brotli is not offered:
+  the Go standard library has no encoder and the workbench takes no new
+  dependency for it.
+- **Caching.** The editor page references `/editor/` and `/appearance/`
+  assets with a `?v=<first 16 hex of SHA-256>` content version. A request
+  whose `v` matches the served bytes MUST return
+  `Cache-Control: public, max-age=31536000, immutable`. Unversioned requests
+  and mismatched versions MUST return `Cache-Control: no-cache` with an ETag.
+  The editor page is `no-store`; render, workspace and preview-font responses
+  stay `no-store`. Hosted mode keeps `private, no-store` on every response.
+- **Embedded files.** Only assets the workbench serves are embedded: editor
+  JavaScript and CSS, `index.html`, the favicon, licenses, the command palette
+  example, CodeMirror, the diff bundle and `wasm/`. Node tests (`*.test.*`),
+  browser test harnesses, READMEs and the unmounted offline proof-of-concept
+  modules (`offline-*.mjs`) stay in the source tree for their own CI and MUST
+  return 404.
+- **Non-blocking load.** Scripts in the editor `<head>` MUST be `defer` (the
+  inline configuration script excepted). Deferred scripts keep document order,
+  so CodeMirror and its addons still run before the deferred editor scripts.
+- **One request per purpose on load.** Opening the editor MUST issue at most
+  one `POST /render` with `include_document: true`, at most one
+  `GET /workspace/publish/review` for the opened post, and no
+  `GET /preview-fonts.css` unless the font pack changes after the initial
+  document was requested. The site index becoming ready re-renders the preview
+  only when the source contains wikilinks (`[[`) or embeds (`![embed](`).
+
+## First run and status
+
+- **First file.** Without a remembered file for the workspace, the editor
+  opens the most recently modified Markdown source. `GET /workspace` file
+  entries include `modified` (RFC 3339, UTC) for this. Without modification
+  times it opens `index.md` or `README.md`, then the first Markdown path.
+- **Preview header.** The header above the preview shows the frontmatter
+  title, date, `Draft` or `Public` (from `draft` and `published`) and tags. It
+  MUST parse frontmatter with the server's YAML parser
+  (`POST /workspace/frontmatter/inspect`) so flow lists such as `tags: [a, b]`
+  read as values. Body edits do not re-request it; frontmatter edits are
+  debounced. In the preview-only layout the header MUST NOT cover the
+  preview's first heading.
+- **Status line.** `#saved` reports where the text is saved: `Saving to site…`
+  and `Saved to site` for site files, `Draft saved on this device` only for
+  scratch drafts and browser-only editors. The publish status beside it
+  reports Git state for the opened post: a publish outcome (for example
+  `Sent to site`) until the text or post changes, then `Unpublished changes`
+  or `No unpublished changes` from the review snapshot (a hosted post whose
+  last sent source matches counts as published), or `Origin sync paused` when
+  hosted origin sync lists the post among its blocked paths.
 
 The Go workbench serves its Excalidraw editor and fonts from the embedded local
 asset set. The upstream editor requests font files below an additional `fonts/`

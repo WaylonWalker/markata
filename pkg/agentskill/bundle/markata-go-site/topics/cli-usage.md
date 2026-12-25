@@ -177,7 +177,7 @@ Set `MARKATA_GO_SITE_DIR` in an alias or wrapper when repeatedly using one site.
 - The Go and FastAPI browser editor examples use the existing LSP through a same-origin `/lsp` WebSocket.
   Go uses `markata-go editor --workspace`; FastAPI uses `MARKATA_LSP_WORKSPACE`.
   FastAPI uses `markata-go lsp --browser-workspace` behind its stdio bridge.
-  The Go and Python editors open files discovered by Markata glob rules. The Go editor keeps browser recovery and autosaves eligible site files; the FastAPI demo keeps edits in browser drafts.
+  The Go and Python editors open files discovered by Markata glob rules. The Go editor keeps browser recovery and autosaves eligible site files, and on first run opens the most recently modified post; the FastAPI demo keeps edits in browser drafts.
   The editors complete command-catalog containers and attributes, plus Mermaid
   diagram types and directions. Press Ctrl+Space to show completions.
   See <https://markata.dev/docs/guides/go-workbench/> and <https://markata.dev/docs/guides/fastapi-editor/>.

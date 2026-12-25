@@ -22,9 +22,6 @@ permissions:
   packages: write
   id-token: write  # For cosign signing
 
-env:
-  GO_VERSION: "1.27"
-
 jobs:
   # Run tests before releasing
   test:
@@ -40,7 +37,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
           cache: true
 
       - name: Run tests
@@ -62,7 +59,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
           cache: true
       - name: Run full native platform tests
         run: go test -v ./...
@@ -80,7 +77,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
           cache: true
 
       - name: Install cosign

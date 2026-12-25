@@ -7,7 +7,8 @@
 # The builder stage runs on the build machine's own platform and
 # cross-compiles for TARGETOS/TARGETARCH, so multi-platform builds use the
 # native Go toolchain instead of an emulated one.
-FROM --platform=$BUILDPLATFORM golang:1.27.3-alpine AS builder
+# Keep this patch release equal to the toolchain line in go.mod.
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS builder
 
 # Install ca-certificates for HTTPS support in final image
 RUN apk add --no-cache ca-certificates gzip

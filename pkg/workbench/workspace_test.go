@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -208,8 +209,13 @@ func TestWorkspaceSiteAppearance(t *testing.T) {
 	if strings.Contains(*rendered.Document, `href="/appearance/css/`) {
 		t.Fatal("preview document still depends on authenticated appearance stylesheet requests")
 	}
-	if !strings.Contains(*rendered.Document, "data:font/woff2;base64,") {
-		t.Fatal("selected preview font files are not embedded")
+	// Local previews reference versioned, immutable font files instead of
+	// inlining them; the opaque-origin frame may fetch them (CORS *).
+	if strings.Contains(*rendered.Document, "data:font/woff2;base64,") {
+		t.Fatal("local preview document inlines font files")
+	}
+	if !regexp.MustCompile(`/appearance/assets/fonts/[^"')\s]+\.woff2\?v=[0-9a-f]{16}`).MatchString(*rendered.Document) {
+		t.Fatal("local preview document does not reference versioned font files")
 	}
 	for _, pack := range []string{"handwritten", "system"} {
 		fontRequest := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "http://127.0.0.1/preview-fonts.css?fontpack="+pack, http.NoBody)
@@ -218,10 +224,21 @@ func TestWorkspaceSiteAppearance(t *testing.T) {
 		if fontResponse.Code != http.StatusOK || !strings.Contains(fontResponse.Header().Get("Content-Type"), "text/css") {
 			t.Fatalf("preview font pack %s response = %d %q %s", pack, fontResponse.Code, fontResponse.Header().Get("Content-Type"), fontResponse.Body.String())
 		}
-		if pack == "handwritten" && !strings.Contains(fontResponse.Body.String(), "data:font/woff2;base64,") {
-			t.Fatal("selected preview font pack has no embedded font files")
+		if strings.Contains(fontResponse.Body.String(), "data:font/woff2;base64,") {
+			t.Fatalf("local preview font pack %s inlines font files", pack)
 		}
 	}
+	// Hosted frames cannot make authenticated subresource requests, so the
+	// selected pack's font files are still carried inline.
+	handler.hostedAuth = &hostedAuth{}
+	hostedFonts, ok := handler.previewFontCSS("handwritten")
+	if !ok || !strings.Contains(string(hostedFonts), "data:font/woff2;base64,") {
+		t.Fatal("hosted preview font pack has no embedded font files")
+	}
+	if regexp.MustCompile(`data:font/woff2;base64,[A-Za-z0-9+/=]+\?v=`).Match(hostedFonts) {
+		t.Fatal("hosted font data URL keeps a version query")
+	}
+	handler.hostedAuth = nil
 	if handler.siteConfig == nil || !handler.siteConfig.MarkdownConfig.Highlight.LineNumbers {
 		t.Fatal("site renderer config not loaded")
 	}

@@ -28,6 +28,9 @@ type File struct {
 	Image  string   `json:"image,omitempty"`
 	Date   string   `json:"date,omitempty"`
 	Status string   `json:"status,omitempty"`
+	// Modified is the source file's modification time (RFC 3339, UTC). The
+	// editor uses it to open the most recently edited post on first run.
+	Modified string `json:"modified,omitempty"`
 }
 
 // fileDate formats a post's publication date as YYYY-MM-DD.

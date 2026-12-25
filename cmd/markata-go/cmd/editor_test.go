@@ -147,3 +147,12 @@ func TestEditorCommand_RejectsNonLoopbackBeforeStarting(t *testing.T) {
 		t.Fatalf("runEditorCommand() error = %v, want loopback restriction", err)
 	}
 }
+
+func TestEditorCommand_HelpDescribesAutosave(t *testing.T) {
+	if strings.Contains(editorCmd.Long, "Download .md") || strings.Contains(editorCmd.Long, "stay in memory") {
+		t.Fatalf("editor help still describes in-memory drafts: %q", editorCmd.Long)
+	}
+	if !strings.Contains(editorCmd.Long, "autosave to the workspace") {
+		t.Fatalf("editor help does not describe site autosave: %q", editorCmd.Long)
+	}
+}
