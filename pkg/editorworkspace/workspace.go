@@ -53,6 +53,28 @@ func fileStatus(post *models.Post) string {
 	}
 }
 
+// Publication statuses reported by File.PublicationStatus.
+const (
+	StatusDraft     = "draft"
+	StatusPublished = "published"
+	StatusScheduled = "scheduled"
+)
+
+// PublicationStatus classifies the file for content lists. A published,
+// non-draft file dated after today (YYYY-MM-DD) is scheduled: the build hides
+// it until its date. Other published files are published; everything else,
+// including files without a published field, is a draft. The result depends on
+// today, so callers derive it per request instead of caching it.
+func (f File) PublicationStatus(today string) string {
+	if f.Status != StatusPublished {
+		return StatusDraft
+	}
+	if f.Date != "" && f.Date > today {
+		return StatusScheduled
+	}
+	return StatusPublished
+}
+
 // Workspace confines discovery and reads to one directory.
 type Workspace struct{ root string }
 

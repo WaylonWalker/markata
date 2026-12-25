@@ -322,6 +322,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case isWorkspaceRoute(r.URL.Path, r.Method):
 		h.serveWorkspace(w, r)
+	case isCMSRoute(r.URL.Path): // CMS list, spec/spec/EDITOR_CMS.md
+		h.serveCMSRoute(w, r)
+	case strings.HasPrefix(r.URL.Path, editDeepLinkPrefix): // interim /edit/<path> handoff (EDITOR_CMS.md)
+		h.serveEditDeepLink(w, r)
 	case r.URL.Path == "/lsp":
 		h.language.ServeHTTP(w, r)
 	case r.URL.Path == "/preview-fonts.css":
@@ -1086,18 +1090,25 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// localWorkspaceAccess reports whether r may read or change workspace content.
+// Hosted requests were already authorized; local ones need a loopback peer and
+// a loopback Host.
+func (h *Handler) localWorkspaceAccess(r *http.Request) bool {
+	if h.hostedAuth != nil {
+		return true
+	}
+	peer, _, peerErr := net.SplitHostPort(r.RemoteAddr)
+	if peerErr != nil || net.ParseIP(peer) == nil || !net.ParseIP(peer).IsLoopback() {
+		return false
+	}
+	host, hostErr := url.Parse("//" + r.Host)
+	return hostErr == nil && host.User == nil && host.Path == "" && (host.Hostname() == "localhost" || (net.ParseIP(host.Hostname()) != nil && net.ParseIP(host.Hostname()).IsLoopback()))
+}
+
 func (h *Handler) serveWorkspace(w http.ResponseWriter, r *http.Request) {
-	if h.hostedAuth == nil {
-		peer, _, peerErr := net.SplitHostPort(r.RemoteAddr)
-		if peerErr != nil || net.ParseIP(peer) == nil || !net.ParseIP(peer).IsLoopback() {
-			http.Error(w, "local workspace access required", http.StatusForbidden)
-			return
-		}
-		host, hostErr := url.Parse("//" + r.Host)
-		if hostErr != nil || host.User != nil || host.Path != "" || (host.Hostname() != "localhost" && (net.ParseIP(host.Hostname()) == nil || !net.ParseIP(host.Hostname()).IsLoopback())) {
-			http.Error(w, "local workspace access required", http.StatusForbidden)
-			return
-		}
+	if !h.localWorkspaceAccess(r) {
+		http.Error(w, "local workspace access required", http.StatusForbidden)
+		return
 	}
 	if r.URL.Path == "/workspace/image" {
 		name := r.URL.Query().Get("path")

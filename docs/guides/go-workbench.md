@@ -32,6 +32,7 @@ markata editor --workspace ./docs
 ```
 
 Open the local URL printed by the command. Edit Markdown on the left and view the preview on the right.
+To browse and filter posts by feed, status, tag or date, open `/cms` or select **CMS** in the header; see [Editor CMS view](/docs/guides/editor-cms/).
 Press Ctrl+C to stop the server. The default address is `127.0.0.1:8766`.
 For a checkout build, run `go run ./cmd/markata-go editor --workspace ./docs`.
 

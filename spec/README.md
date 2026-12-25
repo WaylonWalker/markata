@@ -72,6 +72,7 @@ The docs explain *why* and *usage* - user-friendly guides, examples, tutorials.
 | [EDITORIAL_AUTHORING.md](./spec/EDITORIAL_AUTHORING.md) | Isolated attributed commits for humans and agents |
 | [EXCALIDRAW.md](./spec/EXCALIDRAW.md) | Excalidraw scene format and workbench authoring behavior |
 | [EDITOR_WORKSPACE.md](./spec/EDITOR_WORKSPACE.md) | Editor workspace, local access, hosted ForwardAuth boundary, and mutations |
+| [EDITOR_CMS.md](./spec/EDITOR_CMS.md) | Server-rendered `/cms` content list, status filters, draft creation, and editor handoff |
 | [EDITOR_COMMAND_PALETTE.md](./spec/EDITOR_COMMAND_PALETTE.md) | Shared Markdown commands and contextual writing prompts |
 | [PROSE.md](./spec/PROSE.md) | Project prose preferences and accepted spelling words |
 | [EXCALIDRAW_RENDERING.md](./spec/EXCALIDRAW_RENDERING.md) | Browserless static rendering contract and renderer comparison |

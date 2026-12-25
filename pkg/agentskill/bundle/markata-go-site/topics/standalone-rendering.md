@@ -51,6 +51,13 @@ This trusted local editor enables authored HTML inside a sandboxed preview.
 It does not load a site's configuration or run its full build lifecycle.
 See <https://markata.dev/docs/guides/go-workbench/> for the HTTP contract and embedding example.
 
+`markata editor` also serves a light CMS list at `/cms` (no flag): filter posts
+by feed, status (`draft`, `published`, `scheduled` = published with a future
+`date`), tag, `from`/`to` date and `q` text as URL parameters, and create a draft
+with **+ New**. **Open in editor** links `/edit/<path>`. To show an author one
+filtered list, give them a URL such as `/cms?status=scheduled`.
+See <https://markata.dev/docs/guides/editor-cms/>.
+
 The Go workbench follows the Python preview protocol: request the full document
 once, then set `include_document: false` and update the existing sandboxed frame
 with `html`, `feature_head_html`, and `body_end_html`. Keep shared appearance

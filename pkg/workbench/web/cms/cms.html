@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="same-origin">
+<title>{{if .Detail}}{{if .Detail.Found}}{{.Detail.Post.Title}} · {{end}}{{end}}CMS · {{.SiteTitle}}</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="{{.CSS}}">
+</head>
+<body class="cms{{if .Detail}} has-detail{{end}}">
+<a class="skip" href="#cms-results">Skip to posts</a>
+<header class="cms-top">
+  <a class="cms-site" href="{{.Base}}cms"><span class="cms-mark" aria-hidden="true">M</span><span class="cms-site-name">{{.SiteTitle}}</span></a>
+  <nav class="view-switch" aria-label="Switch view"><a href="{{.Base}}./">Editor</a><a href="{{.Base}}cms" aria-current="page">CMS</a></nav>
+  <details class="cms-new"{{if .New.Open}} open{{end}}>
+    <summary><span aria-hidden="true">+</span> New</summary>
+    <form class="cms-new-form" method="post" action="{{.Base}}cms/new">
+      <h2>New draft</h2>
+      {{if .New.Error}}<p class="cms-error" role="alert">{{.New.Error}}</p>{{end}}
+      <label for="cms-new-title">Title</label>
+      <input id="cms-new-title" name="title" type="text" required maxlength="200" autocomplete="off" value="{{.New.Title}}">
+      <label for="cms-new-type">Type</label>
+      <select id="cms-new-type" name="type">{{range .New.Starters}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+      <label for="cms-new-folder">Folder <span class="cms-hint">blank uses the type's folder</span></label>
+      <input id="cms-new-folder" name="folder" type="text" list="cms-folders" maxlength="200" autocomplete="off" value="{{.New.Folder}}" placeholder="for example posts">
+      <datalist id="cms-folders">{{range .New.Folders}}<option value="{{.}}"></option>{{end}}</datalist>
+      <button type="submit" class="cms-primary">Create draft</button>
+    </form>
+  </details>
+</header>
+{{if .Notice}}<p class="cms-notice" role="status">{{.Notice}}</p>{{end}}
+<div class="cms-layout">
+  <nav class="cms-feeds" aria-label="Feeds" data-region="feeds">
+    <h2 class="cms-label">Feeds</h2>
+    <ul>{{range .Feeds}}<li><a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}><span>{{.Label}}</span><span class="cms-count">{{.Count}}</span></a></li>{{end}}</ul>
+  </nav>
+  <section class="cms-list" aria-labelledby="cms-list-heading">
+    <nav class="cms-status" aria-label="Status" data-region="status">{{range .Statuses}}<a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}} <span class="cms-count">{{.Count}}</span></a>{{end}}</nav>
+    <form class="cms-filters" method="get" action="{{.Base}}cms" role="search" aria-label="Filter posts">
+      <input type="hidden" name="status" value="{{.Filters.Status}}">
+      <label class="cms-search"><span class="visually-hidden">Search</span><input type="search" name="q" value="{{.Filters.Q}}" placeholder="Search titles, paths, tags" maxlength="200"></label>
+      <label class="cms-feed-select"><span class="visually-hidden">Feed</span><select name="feed"><option value="">All posts</option>{{range .FeedOptions}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+      <label><span class="visually-hidden">Tag</span><select name="tag"><option value="">Any tag</option>{{range .Tags}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+      <label class="cms-date"><span>From</span><input type="date" name="from" value="{{.Filters.From}}"></label>
+      <label class="cms-date"><span>To</span><input type="date" name="to" value="{{.Filters.To}}"></label>
+      <span class="cms-filter-actions"><button type="submit" class="cms-apply">Apply</button><a href="{{.Base}}cms">Reset</a></span>
+    </form>
+    <div id="cms-results" class="cms-results" data-region="results" tabindex="-1">
+      <h2 id="cms-list-heading" class="cms-label">{{.Heading}} <span class="cms-count">{{.Total}}</span></h2>
+      {{if .Posts}}<ol class="cms-posts">{{range .Posts}}
+        <li class="cms-post{{if .Selected}} is-selected{{end}}">
+          <a class="cms-post-link" href="{{.SelectURL}}"{{if .Selected}} aria-current="true"{{end}}>
+            <span class="cms-post-title">{{.Title}}</span>
+            <span class="cms-post-meta"><span class="cms-badge is-{{.Status}}">{{.StatusLabel}}</span>{{if .Date}}<time datetime="{{.Date}}">{{.DateLabel}}</time>{{end}}{{if .Tags}}<span class="cms-tags">{{range $i, $t := .Tags}}{{if $i}}, {{end}}{{$t}}{{end}}</span>{{end}}</span>
+          </a>
+          <a class="cms-post-edit" href="{{.EditURL}}">Open in editor</a>
+        </li>{{end}}
+      </ol>{{else}}<p class="cms-empty">No posts match these filters. <a href="{{.Base}}cms">Show all posts</a></p>{{end}}
+      {{if or .PrevURL .NextURL}}<nav class="cms-pages" aria-label="Pages">{{if .PrevURL}}<a href="{{.PrevURL}}" rel="prev">Newer</a>{{end}}<span>Page {{.Page}} of {{.Pages}}</span>{{if .NextURL}}<a href="{{.NextURL}}" rel="next">Older</a>{{end}}</nav>{{end}}
+    </div>
+  </section>
+  <aside class="cms-detail" aria-label="Post details" data-region="detail">
+    {{with .Detail}}
+    <a class="cms-back" href="{{.BackURL}}">Back to list</a>
+    {{if .Found}}
+    <h2 class="cms-detail-title">{{.Post.Title}}</h2>
+    <p class="cms-detail-path"><code>{{.Post.Path}}</code></p>
+    <p class="cms-detail-actions"><a class="cms-primary" href="{{.Post.EditURL}}">Open in editor</a></p>
+    <dl class="cms-summary">
+      <div><dt>Status</dt><dd><span class="cms-badge is-{{.Post.Status}}">{{.Post.StatusLabel}}</span></dd></div>
+      <div><dt>Date</dt><dd>{{if .Post.Date}}<time datetime="{{.Post.Date}}">{{.Post.DateLabel}}</time>{{else}}None{{end}}</dd></div>
+      <div><dt>Tags</dt><dd>{{if .Post.Tags}}<ul class="cms-chips">{{range .Post.Tags}}<li>{{.}}</li>{{end}}</ul>{{else}}None{{end}}</dd></div>
+      <div><dt>Feeds</dt><dd>{{if .Feeds}}{{range $i, $f := .Feeds}}{{if $i}}, {{end}}{{$f}}{{end}}{{else}}None{{end}}</dd></div>
+    </dl>
+    {{if .Image}}<img class="cms-cover" src="{{.Image}}" alt="" loading="lazy" referrerpolicy="no-referrer">{{end}}
+    <h3 class="cms-label">Frontmatter</h3>
+    {{if .FieldsError}}<p class="cms-error">{{.FieldsError}}</p>{{else if .Fields}}
+    <dl class="cms-fields">{{range .Fields}}<div><dt>{{.Name}}</dt><dd>{{if .List}}<ul class="cms-chips">{{range .List}}<li>{{.}}</li>{{end}}</ul>{{else}}{{.Value}}{{end}}</dd></div>{{end}}</dl>
+    {{else}}<p class="cms-muted">No frontmatter.</p>{{end}}
+    {{else}}
+    <h2 class="cms-detail-title">Post not found</h2>
+    <p class="cms-muted">{{.Requested}} is not in this site's content.</p>
+    {{end}}
+    {{else}}
+    <p class="cms-muted cms-detail-empty">Select a post to see its details.</p>
+    {{end}}
+  </aside>
+</div>
+<script>{{.Script}}</script>
+</body>
+</html>

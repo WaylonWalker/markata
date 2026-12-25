@@ -4,7 +4,8 @@ The standalone Go workbench provides an embeddable `http.Handler` and a loopback
 HTTP demo. Rendering calls `plugins.RenderStandalone` directly in process;
 there is no Python subprocess, WASM runtime, site build, or rendering network call.
 
-`GET /` serves the editor. `POST /render` accepts JSON containing `markdown` and
+`GET /` serves the editor. `GET /cms` serves the server-rendered CMS content
+list from the same handler; see [EDITOR_CMS.md](./EDITOR_CMS.md). `POST /render` accepts JSON containing `markdown` and
 optional appearance attributes. Source is limited to 200,000 UTF-8 bytes; the
 whole request is limited to 1 MiB. Invalid JSON and appearance options return
 400; oversized requests return 413. Render failures return 422. Only one render
@@ -75,7 +76,8 @@ a missing icon for the workbench origin.
   The editor page is `no-store`; render, workspace and preview-font responses
   stay `no-store`. Hosted mode keeps `private, no-store` on every response.
 - **Embedded files.** Only assets the workbench serves are embedded: editor
-  JavaScript and CSS, `index.html`, the favicon, licenses, the command palette
+  JavaScript and CSS, `index.html`, the CMS page template, stylesheet and script
+  (`cms/`), the favicon, licenses, the command palette
   example, CodeMirror, the diff bundle and `wasm/`. Node tests (`*.test.*`),
   browser test harnesses, READMEs and the unmounted offline proof-of-concept
   modules (`offline-*.mjs`) stay in the source tree for their own CI and MUST

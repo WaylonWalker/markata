@@ -120,6 +120,35 @@ body > header h1 {
   white-space: nowrap;
 }
 
+/* Editor | CMS view switch (spec/spec/EDITOR_CMS.md). */
+.view-switch {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border: 1px solid var(--cms-hairline);
+  border-radius: 8px;
+}
+
+.view-switch a {
+  padding: 3px 9px;
+  border-radius: 6px;
+  color: var(--cms-muted);
+  font: 550 12px/1.4 var(--cms-ui-font);
+  text-decoration: none;
+}
+
+.view-switch a[aria-current="page"] {
+  background: var(--cms-hover);
+  color: var(--cms-ink);
+}
+
+/* Phones keep the document title readable: show only the CMS link. */
+@media (max-width: 768px) {
+  .view-switch a[aria-current="page"] {
+    display: none;
+  }
+}
+
 .cms-header-sep {
   width: 1px;
   height: 16px;
