@@ -37,6 +37,9 @@ type Options struct {
 	SafeDataAttrs []string `json:"safe_data_attrs,omitempty"`
 	// VideoHosts restricts video hosts when present; [] allows none.
 	VideoHosts []string `json:"video_hosts,omitempty"`
+	// IDPrefix namespaces one document's generated ids. It is applied per
+	// request and is not part of the warm parser cache key (see key).
+	IDPrefix string `json:"id_prefix,omitempty"`
 }
 
 // standalone maps request options onto renderer options.
@@ -47,11 +50,15 @@ func (o Options) standalone(config *models.Config) plugins.StandaloneOptions {
 		KubernetesLabs: o.KubernetesLabs, ChartTable: o.ChartTable,
 		SafeAttrs: o.SafeAttrs, VideoHosts: o.VideoHosts,
 		SafeDataAttrs: o.SafeDataAttrs, SafeIDPrefix: o.SafeIDPrefix,
+		IDPrefix: o.IDPrefix,
 	}
 }
 
-// key identifies renderers with identical options. Options holds a slice, so
-// it cannot be a map key itself; nil and empty VideoHosts stay distinct.
+// key identifies renderers with identical parser options. Options holds a
+// slice, so it cannot be a map key itself; nil and empty VideoHosts stay
+// distinct. IDPrefix is left out: it is applied per render
+// (RenderWithIDPrefix), so documents with different prefixes share a warm
+// renderer.
 func (o Options) key() string {
 	hosts := "-"
 	if o.VideoHosts != nil {
@@ -153,10 +160,13 @@ func (s *session) handle(req Request) Response {
 		if len(s.renderers) >= 8 {
 			s.renderers = make(map[string]*plugins.StandaloneRenderer)
 		}
-		renderer = plugins.NewStandaloneRenderer(req.Options.standalone(s.base.Config))
+		// The cached renderer carries no prefix; each render passes its own.
+		shared := req.Options
+		shared.IDPrefix = ""
+		renderer = plugins.NewStandaloneRenderer(shared.standalone(s.base.Config))
 		s.renderers[key] = renderer
 	}
-	result, err := renderer.Render(req.Source)
+	result, err := renderer.RenderWithIDPrefix(req.Source, req.Options.IDPrefix)
 	if err != nil {
 		return failure(req.ID, "render_failed", err.Error())
 	}

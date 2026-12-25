@@ -1,0 +1,79 @@
+<hr>
+<h2 id="title-scrollytelling-description-md-scrolly-sticky-stage-with-steps-in-both-fence-nesting-orders-a-decorative-stage-and-a-sticky-section-head-slug-scrollytelling-date-2026-12-24-published-true">title: &ldquo;Scrollytelling&rdquo;
+description: &ldquo;md-scrolly sticky stage with steps in both fence nesting orders, a decorative stage, and a sticky section head&rdquo;
+slug: &ldquo;scrollytelling&rdquo;
+date: 2026-12-24
+published: true</h2>
+<h1 id="scrollytelling">Scrollytelling</h1>
+<p>Every case has an <code>id</code> so tests can check its shape. The output contract is
+in <code>spec/spec/SCROLLYTELLING.md</code>.</p>
+<h2 id="chart-stage-outer-fence-longer">Chart stage, outer fence longer</h2>
+<section id="chart-stage" class="md-scrolly">
+<div class="md-stage">
+<figure class="chartjs-figure"><figcaption id="chartjs-50580ef8ad-1-caption"><strong class="chartjs-figure-title">Failures per 1,000 runs, 2027</strong></figcaption>
+<div class="chartjs-container">
+  <div class="chartjs-canvas"><canvas id="chartjs-50580ef8ad-1" hidden role="img" aria-label="Failures per 1,000 runs, 2027" aria-describedby="chartjs-50580ef8ad-1-caption"></canvas></div>
+  <div id="chartjs-50580ef8ad-1-data"><details class="chartjs-data" open><summary>Chart data</summary><table><caption>Chart data</caption><thead><tr><th scope="col">Label</th><th scope="col">Failures per 1,000 runs</th></tr></thead><tbody><tr><th scope="row">Q1</th><td>1.4</td></tr><tr><th scope="row">Q2</th><td>1.2</td></tr><tr><th scope="row">Q3</th><td>1</td></tr><tr><th scope="row">Q4</th><td>0.9</td></tr></tbody></table></details></div>
+</div></figure>
+</div>
+<div class="md-step" data-highlight="Q1">
+<p><strong>Q1 2027.</strong> 1.4 failures per 1,000 runs.</p>
+</div>
+<div class="md-step" data-highlight="Q3" data-value="1.0">
+<p><strong>Q3.</strong> The ceiling drops to 1.0.</p>
+</div>
+</section>
+<h2 id="decorative-stage-outer-fence-shorter">Decorative stage, outer fence shorter</h2>
+<section id="decorative-stage" class="md-scrolly">
+<div class="md-stage decorative" aria-hidden="true">
+<p><strong>1.0</strong></p>
+</div>
+<div class="md-step" data-value="1.4">
+<p>We start at 1.4 failures per 1,000 runs.</p>
+</div>
+<div class="md-step" data-value="1.0">
+<p>We end the year at 1.0.</p>
+</div>
+</section>
+<h2 id="sticky-section">Sticky section</h2>
+<section id="sticky-section" class="md-section sticky">
+<div class="md-section-head">
+<h2 id="02-the-ceiling-drops"><span class="md-section-kicker">02</span>
+The ceiling drops</h2>
+<p>The head title sticks while this section is on screen.</p>
+</div>
+<div class="md-section-body">
+<section id="nested-scrolly" class="md-scrolly">
+<div class="md-step">
+<p>Steps without a stage still activate.</p>
+</div>
+<div class="md-step">
+<p>The last step is active at the bottom of the page.</p>
+</div>
+</section>
+</div>
+</section>
+
+-- generated-1 --
+
+(function() {
+const initCharts = function() {
+  (function() {
+    const ctx = document.getElementById('chartjs-50580ef8ad-1');
+    if (!ctx || typeof Chart !== 'function') return;
+    ctx.hidden = false;
+    try {
+      new Chart(ctx, {"data":{"datasets":[{"data":[1.4,1.2,1,0.9],"label":"Failures per 1,000 runs"}],"labels":["Q1","Q2","Q3","Q4"]},"type":"line"});
+      const data = document.querySelector('#chartjs-50580ef8ad-1-data > details');
+      if (data) data.open = false;
+    } catch (error) {
+      ctx.hidden = true;
+    }
+  })();
+};
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initCharts, {once: true});
+} else {
+  initCharts();
+}
+})();

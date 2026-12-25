@@ -325,6 +325,16 @@ allowlist.
   integrations use today, so it is a breaking change reserved for a major
   release.
 
+## Specified extension: id prefix
+
+`markata.render`, `markata.render_async`, and `RendererPool.render` accept
+`id_prefix: str | None = None`, defined in
+[RENDER_ID_PREFIX.md](RENDER_ID_PREFIX.md). `None` adds no prefix and leaves
+the argv and pool options unchanged. Python validates the prefix
+(`^[A-Za-z][A-Za-z0-9_-]*$`) and raises `ValueError` before it starts a
+process. Subprocess renders forward it as `--id-prefix`; pool renders send it
+as the per-request `options.id_prefix`, so one warm worker serves every prefix.
+
 ## Editor feature parity
 
 The Python, Go, and WASM demos share the Go workbench's system typography,

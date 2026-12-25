@@ -332,6 +332,18 @@ def _safety_args(options: dict[str, Any]) -> list[str]:
     return args
 
 
+_ID_PREFIX = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
+
+
+def _id_prefix_args(id_prefix: str | None) -> list[str]:
+    """Validate an id prefix and return its renderer argv; None adds no prefix."""
+    if id_prefix is None:
+        return []
+    if not isinstance(id_prefix, str) or not _ID_PREFIX.fullmatch(id_prefix):
+        raise ValueError("id_prefix must start with an ASCII letter and contain only ASCII letters, digits, '-' and '_'")
+    return ["--id-prefix", id_prefix]
+
+
 def _validate_chart_table(mode: str) -> None:
     if mode not in ("auto", "open", "closed"):
         raise ValueError("chart_table must be auto, open, or closed")
@@ -368,6 +380,7 @@ def render(markdown: str, *, inline_assets: bool = False,
            asset_base: str = "/markata-assets", unsafe: bool = False,
            mermaid_mode: str = "go", kubernetes_labs: str = "off",
            chart_table: str = "auto",
+           id_prefix: str | None = None,
            timeout: float = 30, workspace: str | None = None,
            safe_attrs: bool = False,
            video_hosts: Iterable[str] | None = None,
@@ -388,11 +401,14 @@ def render(markdown: str, *, inline_assets: bool = False,
     schemes) and video_hosts=[...] (only these hosts play as <video>; other
     videos become links; [] allows none). safe_data_attrs=[...] allows more
     data-* names; safe_id_prefix="user-content-" prefixes authored IDs.
+    id_prefix (e.g. "note-42-") prefixes every generated id and reference so
+    several renders can share one page.
     """
     safety = _validate_safety(unsafe, safe_attrs, video_hosts, safe_data_attrs, safe_id_prefix)
+    prefix_args = _id_prefix_args(id_prefix)
     command = _render_command(inline_assets, asset_base, unsafe, mermaid_mode,
                               kubernetes_labs, chart_table, workspace)
-    command += _safety_args(safety)
+    command += _safety_args(safety) + prefix_args
     try:
         process = subprocess.run(command, input=markdown.encode("utf-8"),
                                  capture_output=True, timeout=timeout, check=False)
@@ -405,6 +421,7 @@ async def render_async(markdown: str, *, inline_assets: bool = False,
                        asset_base: str = "/markata-assets", unsafe: bool = False,
                        mermaid_mode: str = "go", kubernetes_labs: str = "off",
                        chart_table: str = "auto",
+                       id_prefix: str | None = None,
                        timeout: float = 30, workspace: str | None = None,
                        safe_attrs: bool = False,
                        video_hosts: Iterable[str] | None = None,
@@ -412,12 +429,14 @@ async def render_async(markdown: str, *, inline_assets: bool = False,
                        safe_id_prefix: str | None = None) -> RenderResult:
     """Render without blocking an ASGI event loop; reap the process on cancellation.
 
-    Options match render(), including chart_table and the safety options.
+    Options match render(), including chart_table, id_prefix and the safety
+    options.
     """
     safety = _validate_safety(unsafe, safe_attrs, video_hosts, safe_data_attrs, safe_id_prefix)
+    prefix_args = _id_prefix_args(id_prefix)
     command = _render_command(inline_assets, asset_base, unsafe, mermaid_mode,
                               kubernetes_labs, chart_table, workspace)
-    command += _safety_args(safety)
+    command += _safety_args(safety) + prefix_args
     try:
         process = await asyncio.create_subprocess_exec(
             *command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,

@@ -10,8 +10,9 @@ import json
 from dataclasses import dataclass
 from typing import Iterable, Sequence
 
-from .rendering import (RenderError, RenderResult, _command, _feature_names, _result,
-                        _validate_chart_table, _validate_kubernetes_labs, _validate_safety)
+from .rendering import (RenderError, RenderResult, _command, _feature_names, _id_prefix_args,
+                        _result, _validate_chart_table, _validate_kubernetes_labs,
+                        _validate_safety)
 
 _MAX_SOURCE_BYTES = 200_000
 _MAX_RESPONSE_BYTES = 16 * 1024 * 1024
@@ -132,19 +133,21 @@ class RendererPool:
     async def render(self, markdown: str, *, inline_assets: bool = False,
                      asset_base: str = "/markata-assets", unsafe: bool = False,
                      mermaid_mode: str = "go", kubernetes_labs: str = "off",
-                     chart_table: str = "auto", timeout: float = 30,
+                     chart_table: str = "auto", id_prefix: str | None = None,
+                     timeout: float = 30,
                      safe_attrs: bool = False,
                      video_hosts: Iterable[str] | None = None,
                      safe_data_attrs: Iterable[str] | None = None,
                      safe_id_prefix: str | None = None) -> RenderResult:
         """Render on a warm worker; cancellation/timeout replaces that worker.
 
-        safe_attrs, video_hosts, safe_data_attrs and safe_id_prefix match
-        markata.render().
+        id_prefix, safe_attrs, video_hosts, safe_data_attrs and safe_id_prefix
+        match markata.render().
         """
         self._check_ready(timeout, mermaid_mode, kubernetes_labs)
         _validate_chart_table(chart_table)
         safety = _validate_safety(unsafe, safe_attrs, video_hosts, safe_data_attrs, safe_id_prefix)
+        id_options = {"id_prefix": id_prefix} if _id_prefix_args(id_prefix) else {}
         if not isinstance(markdown, str):
             raise TypeError("markdown must be a string")
         if len(markdown.encode("utf-8")) > _MAX_SOURCE_BYTES:
@@ -154,7 +157,7 @@ class RendererPool:
             options={"inline_assets": inline_assets, "asset_base": asset_base,
                      "unsafe": unsafe, "mermaid_mode": mermaid_mode,
                      "kubernetes_labs": kubernetes_labs, "chart_table": chart_table,
-                     **safety},
+                     **safety, **id_options},
         )
 
     async def assets(self, features: Iterable[str] = (), *, inline: bool = False,

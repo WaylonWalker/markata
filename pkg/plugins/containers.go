@@ -165,6 +165,9 @@ type Container struct {
 	// attrPolicy limits written extra attributes when raw HTML is disabled.
 	// The author attribute transformer sets it; nil writes them as authored.
 	attrPolicy *authorAttributePolicy
+	// IDPrefix namespaces the md-tabs ids this container generates; see
+	// idPrefixTransformer.
+	IDPrefix string
 }
 
 // Kind returns the kind of this node.
@@ -434,7 +437,7 @@ func (r *containerHTMLRenderer) renderContainer(w util.BufWriter, source []byte,
 		return ast.WalkContinue, nil
 	}
 	if container.TabsID > 0 && slices.Contains(container.Classes, "md-tab") {
-		id := nativeTabID(container.TabsID, container.TabIndex)
+		id := container.IDPrefix + nativeTabID(container.TabsID, container.TabIndex)
 		if entering {
 			_, _ = w.WriteString(`<section class="md-tab" role="tabpanel" id="` + id + `-panel" aria-labelledby="` + id + `-tab"><h3 class="md-tab-fallback-label">` + escapeHTMLAttr(nativeTabLabel(container, container.TabIndex)) + "</h3>\n")
 		} else {
@@ -570,7 +573,7 @@ func renderNativeTabsOpen(w util.BufWriter, group *Container) {
 		if !ok {
 			continue
 		}
-		id := nativeTabID(group.TabsID, i)
+		id := group.IDPrefix + nativeTabID(group.TabsID, i)
 		selected, focusable := BoolFalse, "-1"
 		if i == 0 {
 			selected, focusable = BoolTrue, "0"

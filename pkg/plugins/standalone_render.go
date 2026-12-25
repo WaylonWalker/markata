@@ -55,6 +55,10 @@ type StandaloneOptions struct {
 	// allows none. Entries are "host", "host:port", ".example.com" for
 	// subdomains, or VideoHostSelf for relative URLs. nil keeps the default.
 	VideoHosts []string
+	// IDPrefix namespaces every id the render generates and every reference
+	// to one, so several documents can share a page. Empty adds no prefix.
+	// See ValidateIDPrefix and spec/spec/RENDER_ID_PREFIX.md.
+	IDPrefix string
 }
 
 const (
@@ -88,6 +92,7 @@ type StandaloneResult struct {
 	BodyEndHTML      string          `json:"body_end_html"`
 	omitAssetContent bool
 	inlineAssets     bool
+	ids              elementIDs
 }
 
 // RenderStandalone uses the site's Markdown, Mermaid, and Chart.js renderers.
@@ -166,11 +171,19 @@ var errSafeAttrsWithUnsafe = errors.New("safe_attrs cannot be combined with unsa
 
 // Render renders one independent document with fresh IDs and feature signals.
 func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, error) {
+	return renderer.RenderWithIDPrefix(source, renderer.options.IDPrefix)
+}
+
+// RenderWithIDPrefix renders one document whose generated ids all start with
+// prefix, overriding the renderer's IDPrefix option. Persistent hosts use it
+// to vary the prefix per document without configuring another parser.
+func (renderer *StandaloneRenderer) RenderWithIDPrefix(source, prefix string) (*StandaloneResult, error) {
 	p, options := renderer.parser, renderer.options
 	if renderer.optionsErr != nil {
 		return nil, renderer.optionsErr
 	}
-	if err := validateStandaloneKubernetesLabs(options.KubernetesLabs); err != nil {
+	options.IDPrefix = prefix
+	if err := validateStandaloneRenderOptions(options); err != nil {
 		return nil, err
 	}
 	chartTable, err := standaloneChartDataDisplay(options)
@@ -179,7 +192,7 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 	}
 	source = prepareStandaloneSource(source, options.Config)
 	post := &models.Post{Content: source, Extra: map[string]interface{}{}}
-	article, err := p.renderArticleHTML(source)
+	article, err := p.renderArticleHTML(source, idPrefixParseOption(prefix)...)
 	if err != nil {
 		return nil, fmt.Errorf("render markdown: %w", err)
 	}
@@ -197,6 +210,7 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 		post.ArticleHTML = replaceModelImages(post.ArticleHTML, modelOptions)
 	}
 	r := &StandaloneResult{omitAssetContent: options.OmitAssetContent, inlineAssets: options.InlineAssets, SchemaVersion: StandaloneSchemaVersion, Features: map[string]bool{featureFenceMermaid: false, featureFenceChartJS: false, excalidrawName: false, standaloneFeatureSTLModel: false, standaloneFeature3MFModel: false}, Assets: []RenderAsset{}, ExternalURLs: []string{}}
+	r.ids = elementIDs{prefix: prefix}
 	r.applyStandaloneTransforms(post, options.Config)
 	if err := r.renderDiagrams(post, options, chartTable); err != nil {
 		return nil, err
@@ -255,6 +269,14 @@ func (r *StandaloneResult) writeTags(options StandaloneOptions) {
 	}
 }
 
+// validateStandaloneRenderOptions rejects per-render options before any work.
+func validateStandaloneRenderOptions(options StandaloneOptions) error {
+	if err := ValidateIDPrefix(options.IDPrefix); err != nil {
+		return err
+	}
+	return validateStandaloneKubernetesLabs(options.KubernetesLabs)
+}
+
 func validateStandaloneKubernetesLabs(mode string) error {
 	if mode != "" && mode != labModeOff && mode != labModeStatic && mode != labModeInteractive {
 		return fmt.Errorf("unsupported standalone Kubernetes labs mode %q", mode)
@@ -299,6 +321,7 @@ func (r *StandaloneResult) renderDiagrams(post *models.Post, options StandaloneO
 	mermaid := NewMermaidPlugin()
 	mermaid.config.Lightbox = false
 	mermaid.escapeClientSource = true
+	mermaid.ids = r.ids
 	mode, err := standaloneMermaidMode(options)
 	if err != nil {
 		return err
@@ -337,6 +360,7 @@ func (r *StandaloneResult) renderDiagrams(post *models.Post, options StandaloneO
 		r.collectScripts(mermaidScript)
 	}
 	chart := NewChartJSPlugin()
+	chart.ids = r.ids
 	chart.config.DataDisplay, chart.afterInit = chartTable.display, chartTable.afterInit
 	var libraryErr error
 	chart.scriptCollector = func(fragment string) {

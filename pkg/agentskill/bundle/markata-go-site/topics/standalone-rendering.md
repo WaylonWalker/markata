@@ -26,6 +26,13 @@ and send one JSON request per line. Provide a unique `id`, `op: "render"`, and
 `options`. Read one JSON response per nonempty request line and stop with
 `op: "shutdown"`. This transport does not load a site workspace.
 
+When one page shows several separately rendered documents (notes, comments,
+cards), pass a distinct `id_prefix` to each render: `render(md, id_prefix="note-42-")`,
+`markata-go render --id-prefix note-42-`, or `"id_prefix"` in stdio `options`.
+Every generated id and every reference to it, including chart init scripts,
+gets the prefix, so do not rewrite ids in the HTML or scripts yourself. The
+prefix must start with an ASCII letter followed by letters, digits, `-` or `_`.
+
 To get the CSS and JavaScript for features without rendering, call
 `markata.assets(features=["chartjs", "mermaid"], inline=True, mermaid_mode="client")`
 (or `markata-go render --assets-only --features chartjs,mermaid`, or the stdio

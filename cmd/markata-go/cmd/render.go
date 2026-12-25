@@ -113,6 +113,7 @@ func newRenderCommand() *cobra.Command {
 	cmd.Flags().StringSliceVar(&options.SafeDataAttrs, "safe-data-attrs", nil, "Comma-separated extra data-* attribute names authors may write when raw HTML is off (component data attributes are always allowed)")
 	cmd.Flags().StringVar(&options.SafeIDPrefix, "safe-id-prefix", "", "With --safe-attrs, prefix authored and heading IDs (for example user-content-) so they cannot clobber page IDs")
 	cmd.Flags().StringSliceVar(&options.VideoHosts, "video-hosts", nil, "Comma-separated hosts whose video URLs may play (host, host:port, .example.com for subdomains, 'self' for relative URLs); other videos become links. Empty allows none")
+	cmd.Flags().StringVar(&options.IDPrefix, "id-prefix", "", "Prefix every generated id and reference, e.g. note-42- (letter, then letters, digits, - or _)")
 	cmd.Flags().StringVar(&options.ChartTable, "chart-table", "auto", "Chart data table: auto (open until the chart draws), open, or closed (hidden without JS)")
 	cmd.Flags().BoolVar(&assetsOnly, "assets-only", false, "Return the reusable assets for --features as JSON without reading stdin")
 	cmd.Flags().StringSliceVar(&features, "features", nil, "Standalone features for --assets-only, comma separated (see --capabilities)")
@@ -131,7 +132,8 @@ func stdioHasConflictingFlags(cmd *cobra.Command, appearance, capabilities, json
 		cmd.Flags().Changed("safe-attrs") ||
 		cmd.Flags().Changed("safe-data-attrs") ||
 		cmd.Flags().Changed("safe-id-prefix") ||
-		cmd.Flags().Changed("video-hosts")
+		cmd.Flags().Changed("video-hosts") ||
+		cmd.Flags().Changed("id-prefix")
 }
 
 func init() { rootCmd.AddCommand(newRenderCommand()) }
