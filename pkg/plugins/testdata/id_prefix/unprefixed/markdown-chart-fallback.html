@@ -77,7 +77,7 @@ const initCharts = function() {
     ctx.hidden = false;
     try {
       new Chart(ctx, {"data":{"datasets":[{"data":[8,12],"label":"Items"}],"labels":["Docs","Tests"]},"type":"bar"});
-      const data = document.getElementById('chartjs-ac298ee060-4-data');
+      const data = document.querySelector('#chartjs-ac298ee060-4-data > details');
       if (data) data.open = false;
     } catch (error) {
       ctx.hidden = true;

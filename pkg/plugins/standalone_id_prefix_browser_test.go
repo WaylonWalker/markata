@@ -143,9 +143,10 @@ func TestRenderStandalone_IDPrefixScriptsRunTogether_Browser(t *testing.T) {
 	if prefixed.Canvases != 4 || prefixed.Charts != 4 || prefixed.VisibleCharts != 4 {
 		t.Errorf("every chart on the prefixed page must initialize: %+v", prefixed)
 	}
-	// Only titled charts close their table (legacy charts keep it open), so
-	// each note's titled chart must close its own table, not its twin's.
-	if prefixed.ClosedTables != 2 {
+	// Standalone chart_table "auto" collapses every chart's data table once
+	// the chart draws, so each init script must close its own table, not its
+	// twin's: a collision would leave one table open and close another twice.
+	if prefixed.ClosedTables != 4 {
 		t.Errorf("each titled chart's init script must close its own data table: %+v", prefixed)
 	}
 	if prefixed.TabGroups != 4 || prefixed.ReadyTabGroups != 4 || !prefixed.LabelsResolve || !prefixed.Isolated {
