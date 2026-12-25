@@ -10,6 +10,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -29,25 +31,53 @@ import (
 // OEmbedResponse represents the JSON oEmbed response fields we care about.
 // See: https://oembed.com
 type OEmbedResponse struct {
-	Type            string `json:"type"`
-	Version         string `json:"version"`
-	Title           string `json:"title"`
-	URL             string `json:"url"`
-	AuthorName      string `json:"author_name"`
-	AuthorURL       string `json:"author_url"`
-	ProviderName    string `json:"provider_name"`
-	ProviderURL     string `json:"provider_url"`
-	ThumbnailURL    string `json:"thumbnail_url"`
-	ThumbnailWidth  int    `json:"thumbnail_width"`
-	ThumbnailHeight int    `json:"thumbnail_height"`
-	HTML            string `json:"html"`
-	Width           string `json:"width"`
-	Height          string `json:"height"`
-	CacheAge        int    `json:"cache_age"`
+	Type            string          `json:"type"`
+	Version         string          `json:"version"`
+	Title           string          `json:"title"`
+	URL             string          `json:"url"`
+	AuthorName      string          `json:"author_name"`
+	AuthorURL       string          `json:"author_url"`
+	ProviderName    string          `json:"provider_name"`
+	ProviderURL     string          `json:"provider_url"`
+	ThumbnailURL    string          `json:"thumbnail_url"`
+	ThumbnailWidth  int             `json:"thumbnail_width"`
+	ThumbnailHeight int             `json:"thumbnail_height"`
+	HTML            string          `json:"html"`
+	Width           oembedDimension `json:"width"`
+	Height          oembedDimension `json:"height"`
+	CacheAge        int             `json:"cache_age"`
 
 	// Extra holds provider-specific metadata for rendering.
 	// This field is not part of the oEmbed spec and is not serialized.
 	Extra map[string]string `json:"-"`
+}
+
+// oembedDimension is an oEmbed width or height. The oEmbed spec defines
+// these as integers, and providers such as YouTube send numbers, while
+// others send strings ("100%"). Both decode to the same text; null stays
+// empty.
+type oembedDimension string
+
+// UnmarshalJSON accepts a JSON number, string, or null.
+func (d *oembedDimension) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	switch {
+	case bytes.Equal(trimmed, []byte("null")):
+		*d = ""
+	case len(trimmed) > 0 && trimmed[0] == '"':
+		var value string
+		if err := json.Unmarshal(trimmed, &value); err != nil {
+			return err
+		}
+		*d = oembedDimension(value)
+	default:
+		var number json.Number
+		if err := json.Unmarshal(trimmed, &number); err != nil {
+			return err
+		}
+		*d = oembedDimension(number.String())
+	}
+	return nil
 }
 
 // oembedProviderJSON represents a provider from providers.json
@@ -73,6 +103,9 @@ type oembedProvider struct {
 	CustomFetch      func(resolver *oembedResolver, rawURL string) (*OEmbedResponse, error)
 	// IsCustom indicates this is a hardcoded provider that should be tried before providers.json
 	IsCustom bool
+	// schemePatterns holds the compiled wildcard schemes from providers.json,
+	// index-aligned with URLPrefixes (nil for plain prefixes).
+	schemePatterns []*regexp.Regexp
 }
 
 // oembedResolver resolves oEmbed data for URLs.
@@ -83,17 +116,28 @@ type oembedResolver struct {
 	jsonProviders   []oembedProvider
 	jsonProvidersMu sync.RWMutex
 	jsonFetchedAt   time.Time
+	jsonLoaded      bool  // a load was attempted for jsonLoadedURL
+	jsonErr         error // result of the last load attempt
+	jsonLoadedURL   string
 	markdown        goldmark.Markdown
 	htmlFetcher     func(rawURL string) (string, error)
+	retry           remoteRetryPolicy
 }
 
-const jsonProvidersCacheDuration = 24 * time.Hour
+// defaultProvidersCacheTTLSeconds is how long a downloaded providers.json
+// stays fresh in the embeds cache directory (7 days).
+const defaultProvidersCacheTTLSeconds = 7 * 24 * 60 * 60
+
+// oembedProvidersCacheFile is the providers.json cache file name inside the
+// embeds cache_dir.
+const oembedProvidersCacheFile = "oembed-providers.json"
 
 func newOEmbedResolver(config models.EmbedsConfig, client *http.Client) *oembedResolver {
 	return &oembedResolver{
 		client:    client,
 		config:    config,
 		providers: defaultOEmbedProviders(),
+		retry:     defaultRemoteRetryPolicy,
 	}
 }
 
@@ -102,6 +146,7 @@ func newOEmbedResolverWithProviders(config models.EmbedsConfig, client *http.Cli
 		client:    client,
 		config:    config,
 		providers: providers,
+		retry:     defaultRemoteRetryPolicy,
 	}
 }
 
@@ -230,45 +275,177 @@ func renderGistMarkdownEmbedHTML(gistURL, filename, language, codeHTML string) s
 	return sb.String()
 }
 
-// fetchProvidersJSON fetches and parses the providers.json file.
-// This is called lazily on first resolve attempt.
+// fetchProvidersJSON makes the providers.json list available. It is called
+// lazily on the first resolve and is safe for concurrent use: one caller
+// loads the list while the others wait for the result.
+//
+// The list is read from the embeds cache directory when the cached copy is
+// younger than providers_cache_ttl. Otherwise it is downloaded and cached.
+// When the download fails, an expired cached copy is used instead, so
+// offline builds keep working. A failure without any cached copy is
+// remembered for negative_cache_ttl, so the build does not retry the
+// download for every embed.
 func (r *oembedResolver) fetchProvidersJSON() error {
 	providersURL := r.config.OEmbedProvidersURL
 	if providersURL == "" {
 		return nil // Disabled by user
 	}
 
-	// Check if we already have cached providers
 	r.jsonProvidersMu.RLock()
-	if len(r.jsonProviders) > 0 && time.Since(r.jsonFetchedAt) < jsonProvidersCacheDuration {
-		r.jsonProvidersMu.RUnlock()
+	done, err := r.providersLoadCurrent(providersURL)
+	r.jsonProvidersMu.RUnlock()
+	if done {
+		return err
+	}
+
+	r.jsonProvidersMu.Lock()
+	defer r.jsonProvidersMu.Unlock()
+	if done, err := r.providersLoadCurrent(providersURL); done {
+		return err
+	}
+
+	cached, cachedAt, haveCache := r.readProvidersCache(providersURL)
+	if haveCache && time.Since(cachedAt) < r.providersCacheTTL() {
+		r.setJSONProviders(providersURL, cached, cachedAt, nil)
 		return nil
 	}
-	r.jsonProvidersMu.RUnlock()
 
-	// Fetch providers.json
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, providersURL, http.NoBody)
-	if err != nil {
-		return fmt.Errorf("failed to create request for providers.json: %w", err)
+	fetched, fetchErr := r.downloadProvidersJSON(providersURL)
+	switch {
+	case fetchErr == nil:
+		r.writeProvidersCache(providersURL, fetched)
+		r.setJSONProviders(providersURL, fetched, time.Now(), nil)
+		return nil
+	case haveCache:
+		// Stale-if-error: keep the expired list, and try again after the
+		// negative cache TTL rather than on every resolve.
+		r.setJSONProviders(providersURL, cached, time.Now().Add(-r.providersCacheTTL()+r.negativeCacheTTL()), nil)
+		return nil
+	default:
+		r.setJSONProviders(providersURL, nil, time.Now().Add(-r.providersCacheTTL()+r.negativeCacheTTL()), fetchErr)
+		return fetchErr
 	}
-	req.Header.Set("User-Agent", "markata-go/1.0 (+https://github.com/WaylonWalker/markata)")
+}
 
-	resp, err := r.client.Do(req)
+// providersLoadCurrent reports whether a load result for providersURL is
+// still current, and that result. Callers must hold jsonProvidersMu.
+func (r *oembedResolver) providersLoadCurrent(providersURL string) (bool, error) {
+	if !r.jsonLoaded || r.jsonLoadedURL != providersURL {
+		return false, nil
+	}
+	if time.Since(r.jsonFetchedAt) >= r.providersCacheTTL() {
+		return false, nil
+	}
+	return true, r.jsonErr
+}
+
+// setJSONProviders stores a load result. Callers must hold jsonProvidersMu.
+func (r *oembedResolver) setJSONProviders(providersURL string, list []oembedProviderJSON, at time.Time, err error) {
+	r.jsonProviders = convertJSONProviders(list)
+	r.jsonFetchedAt = at
+	r.jsonLoaded = true
+	r.jsonLoadedURL = providersURL
+	r.jsonErr = err
+}
+
+func (r *oembedResolver) providersCacheTTL() time.Duration {
+	if r.config.ProvidersCacheTTL > 0 {
+		return time.Duration(r.config.ProvidersCacheTTL) * time.Second
+	}
+	return defaultProvidersCacheTTLSeconds * time.Second
+}
+
+func (r *oembedResolver) negativeCacheTTL() time.Duration {
+	if r.config.NegativeCacheTTL > 0 {
+		return time.Duration(r.config.NegativeCacheTTL) * time.Second
+	}
+	return defaultNegativeCacheTTLSeconds * time.Second
+}
+
+// cachedProvidersFile is the on-disk providers.json cache format.
+type cachedProvidersFile struct {
+	URL       string               `json:"url"`
+	FetchedAt int64                `json:"fetched_at"`
+	Providers []oembedProviderJSON `json:"providers"`
+}
+
+func (r *oembedResolver) providersCachePath() string {
+	if r.config.CacheDir == "" {
+		return ""
+	}
+	return filepath.Join(r.config.CacheDir, oembedProvidersCacheFile)
+}
+
+func (r *oembedResolver) readProvidersCache(providersURL string) ([]oembedProviderJSON, time.Time, bool) {
+	path := r.providersCachePath()
+	if path == "" {
+		return nil, time.Time{}, false
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("failed to fetch providers.json: %w", err)
+		return nil, time.Time{}, false
+	}
+	var cached cachedProvidersFile
+	if err := json.Unmarshal(data, &cached); err != nil || cached.URL != providersURL || len(cached.Providers) == 0 {
+		return nil, time.Time{}, false
+	}
+	return cached.Providers, time.Unix(cached.FetchedAt, 0), true
+}
+
+// writeProvidersCache stores the list with a write-then-rename so a reader
+// never sees a partial file. Failures are ignored: the cache is best effort.
+func (r *oembedResolver) writeProvidersCache(providersURL string, list []oembedProviderJSON) {
+	path := r.providersCachePath()
+	if path == "" {
+		return
+	}
+	data, err := json.Marshal(cachedProvidersFile{URL: providersURL, FetchedAt: time.Now().Unix(), Providers: list})
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), oembedProvidersCacheFile+".*.tmp")
+	if err != nil {
+		return
+	}
+	tmpName := tmp.Name()
+	_, writeErr := tmp.Write(data)
+	closeErr := tmp.Close()
+	if writeErr != nil || closeErr != nil {
+		_ = os.Remove(tmpName)
+		return
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		_ = os.Remove(tmpName)
+	}
+}
+
+func (r *oembedResolver) downloadProvidersJSON(providersURL string) ([]oembedProviderJSON, error) {
+	resp, err := doRemoteGET(r.client, providersURL, map[string]string{headerAccept: "application/json"}, r.retry)
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch providers.json: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("providers.json returned status %s", resp.Status)
+		return nil, fmt.Errorf("providers.json: %w", &remoteStatusError{Status: resp.StatusCode})
 	}
 
 	var jsonProviders []oembedProviderJSON
 	if err := json.NewDecoder(resp.Body).Decode(&jsonProviders); err != nil {
-		return fmt.Errorf("failed to parse providers.json: %w", err)
+		return nil, fmt.Errorf("failed to parse providers.json: %w", err)
 	}
+	if len(jsonProviders) == 0 {
+		return nil, fmt.Errorf("providers.json is empty")
+	}
+	return jsonProviders, nil
+}
 
-	// Convert to internal format
+// convertJSONProviders converts providers.json entries to resolver providers
+// and compiles wildcard schemes once, instead of on every match.
+func convertJSONProviders(jsonProviders []oembedProviderJSON) []oembedProvider {
 	providers := make([]oembedProvider, 0, len(jsonProviders))
 	for _, jp := range jsonProviders {
 		for _, ep := range jp.Endpoints {
@@ -280,6 +457,15 @@ func (r *oembedResolver) fetchProvidersJSON() error {
 				URLPrefixes:      ep.Schemes,
 				Endpoint:         ep.URL,
 				SupportsDiscover: ep.Discovery,
+				schemePatterns:   make([]*regexp.Regexp, len(ep.Schemes)),
+			}
+			for i, scheme := range ep.Schemes {
+				if !strings.Contains(scheme, "*") {
+					continue
+				}
+				if pattern, err := regexp.Compile(strings.ReplaceAll(scheme, "*", ".*")); err == nil {
+					provider.schemePatterns[i] = pattern
+				}
 			}
 			// Check if format=json is required
 			for _, f := range ep.Formats {
@@ -291,13 +477,7 @@ func (r *oembedResolver) fetchProvidersJSON() error {
 			providers = append(providers, provider)
 		}
 	}
-
-	r.jsonProvidersMu.Lock()
-	r.jsonProviders = providers
-	r.jsonFetchedAt = time.Now()
-	r.jsonProvidersMu.Unlock()
-
-	return nil
+	return providers
 }
 
 func (r *oembedResolver) Resolve(rawURL string) (*OEmbedResponse, bool, error) {
@@ -416,15 +596,12 @@ func (r *oembedResolver) matchJSONProvider(rawURL string) *oembedProvider {
 	r.jsonProvidersMu.RLock()
 	defer r.jsonProvidersMu.RUnlock()
 
-	for _, provider := range r.jsonProviders {
-		for _, prefix := range provider.URLPrefixes {
+	for i := range r.jsonProviders {
+		provider := r.jsonProviders[i]
+		for j, prefix := range provider.URLPrefixes {
 			// Support wildcards in schemes
-			if strings.Contains(prefix, "*") {
-				pattern := strings.ReplaceAll(prefix, "*", ".*")
-				matched, err := regexp.MatchString(pattern, rawURL)
-				if err == nil && matched {
-					return &provider
-				}
+			if j < len(provider.schemePatterns) && provider.schemePatterns[j] != nil && provider.schemePatterns[j].MatchString(rawURL) {
+				return &provider
 			}
 			if strings.HasPrefix(rawURL, prefix) {
 				return &provider
@@ -486,22 +663,14 @@ func (r *oembedResolver) buildEndpoint(provider *oembedProvider, rawURL string) 
 }
 
 func (r *oembedResolver) fetchOEmbedResponse(endpoint string) (*OEmbedResponse, error) {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, endpoint, http.NoBody)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Set("User-Agent", "markata-go/1.0 (+https://github.com/WaylonWalker/markata)")
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := r.client.Do(req)
+	resp, err := doRemoteGET(r.client, endpoint, map[string]string{headerAccept: "application/json"}, r.retry)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("oembed request failed: %s", resp.Status)
+		return nil, fmt.Errorf("oembed request failed: %w", &remoteStatusError{Status: resp.StatusCode})
 	}
 
 	var payload OEmbedResponse
@@ -548,21 +717,14 @@ func (r *oembedResolver) fetchPageHTML(rawURL string) (string, error) {
 		return r.htmlFetcher(rawURL)
 	}
 
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, rawURL, http.NoBody)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("User-Agent", "markata-go/1.0 (+https://github.com/WaylonWalker/markata)")
-	req.Header.Set("Accept", "text/html,application/xhtml+xml")
-
-	resp, err := r.client.Do(req)
+	resp, err := doRemoteGET(r.client, rawURL, map[string]string{headerAccept: "text/html,application/xhtml+xml"}, r.retry)
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("oembed discovery failed: %s", resp.Status)
+		return "", fmt.Errorf("oembed discovery failed: %w", &remoteStatusError{Status: resp.StatusCode})
 	}
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 512*1024))

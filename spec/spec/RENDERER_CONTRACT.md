@@ -200,6 +200,58 @@ behavior, safe errors, CSP, and same-root preview replacement. This
 specification does not change current capability fixtures or user docs;
 those ship with the implementing slices.
 
+## Implemented: asset query
+
+```shell
+markata render --assets-only --features chartjs,mermaid --mermaid-mode client [--inline-assets] [--asset-base URL]
+```
+
+`--assets-only` returns the reusable assets for a feature set without reading
+stdin or rendering Markdown. Output is always one schema-v1 standalone result
+(`--json` is accepted and has no further effect): `html` is empty,
+`external_urls` is empty, `features` maps every capability feature to whether
+it was requested, and `assets`, `head_html` and `body_end_html` have their
+render meanings. The stdio transport exposes the same query as the `assets`
+operation.
+
+- `--features` is a comma-separated or repeated list. An empty list returns
+  the core theme styles that every render includes. `--features` without
+  `--assets-only` is an error.
+- Valid names are exactly the capability `features`. An unknown name fails
+  with a message that names it and lists every valid name, sorted.
+- `--asset-base`, `--inline-assets`, `--mermaid-mode`, `--kubernetes-labs`
+  and `--workspace` have their render meanings. `--appearance`,
+  `--capabilities` and `--stdio` cannot be combined with `--assets-only`.
+- Selection MUST use the same code as rendering. For every render result `r`
+  with the same options, the query for the features that are true in `r`
+  MUST equal `r.assets` without `generated-*` initializers, in the same order.
+  Initializers stay per document; hosts get them from each render.
+
+## Implemented: chart data disclosure option
+
+`--chart-table auto|open|closed` (stdio and Python `chart_table`) controls
+chart data fallbacks. The default is `auto`. A chart's own `data_display` key
+overrides it.
+`auto` (default) starts the table as the supplied site configuration's
+`data_display` says, or open without one, and collapses it once Chart.js has
+drawn the chart. `open` starts it open and keeps it open. `closed` starts it
+closed; it hides the data whenever scripts don't run.
+Invalid values fail the render before any output. Asset queries validate
+`chart_table` the same way, although it never changes their assets, so a host
+can send one option set to both operations. See
+[PYTHON_RENDERER.md](PYTHON_RENDERER.md#implemented-chart-data-disclosure).
+
+Capability discovery advertises `chart_table` in `options`, the supported
+`chart_table_modes`, and the `tabs`, `stl_model` and `3mf_model` features,
+which the base renderer already signalled but did not list. These are additive.
+Model features select model assets by name: either one adds the shared
+Three.js runtime (`three.min.js`, `OrbitControls.js`,
+`BufferGeometryUtils.js`), then `STLLoader.js` for `stl_model`, then
+`markata-3mf-package.js` before `3MFLoader.js` for `3mf_model`, then
+`js/md-3d-model.js`. `stl_model` stays true for the legacy
+`data-markata-stl-model` markup that older standalone consumers rely on; a
+document with only 3MF models reports `3mf_model` alone.
+
 ## Compatibility and verification gates
 
 - Run the capability fixture and standalone render tests when changing capabilities or the result schema.

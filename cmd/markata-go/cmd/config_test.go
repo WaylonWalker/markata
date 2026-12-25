@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -29,6 +30,8 @@ func TestParseValue(t *testing.T) {
 		{"int negative", "-5", -5},
 		{"float", "3.14", 3.14},
 		{"json array", `["a", "b", "c"]`, []interface{}{"a", "b", "c"}},
+		{"json integer array", `[1, 2]`, []interface{}{int64(1), int64(2)}},
+		{"json mixed number array", `[1, 2.5]`, []interface{}{int64(1), 2.5}},
 		{"json object", `{"key": "value"}`, map[string]interface{}{"key": "value"}},
 		{"string that looks like number", "007", 7}, // Note: leading zeros are parsed as int
 		{"url", "https://example.com", "https://example.com"},
@@ -46,7 +49,7 @@ func TestParseValue(t *testing.T) {
 					t.Errorf("parseValue(%q) = %T, want []interface{}", tt.input, got)
 					return
 				}
-				if len(gotSlice) != len(expected) {
+				if !reflect.DeepEqual(gotSlice, expected) {
 					t.Errorf("parseValue(%q) = %v, want %v", tt.input, got, tt.expected)
 				}
 			case map[string]interface{}:
@@ -181,7 +184,7 @@ concurrency = 2
 			format:        formatYAML,
 			key:           "title",
 			value:         "New Title",
-			checkContains: "title: New Title",
+			checkContains: `title: "New Title"`,
 		},
 		{
 			name:           "set json bool",
@@ -521,5 +524,80 @@ use_gitignore = false
 func TestExitCodeForError_UsageErrorReturnsTwo(t *testing.T) {
 	if got := ExitCodeForError(errors.New("accepts 1 arg(s), received 0")); got != exitCodeUsage {
 		t.Fatalf("ExitCodeForError() = %d, want %d", got, exitCodeUsage)
+	}
+}
+
+// runConfigCommandForTest runs fn with cfgFile set to path and returns what
+// the command wrote to stdout and stderr.
+func runConfigCommandForTest(t *testing.T, path string, fn func() error) (stdout, stderr string, err error) {
+	t.Helper()
+	previousCfg, previousCmd := cfgFile, currentCmd
+	t.Cleanup(func() { cfgFile, currentCmd = previousCfg, previousCmd })
+	var out, errOut strings.Builder
+	command := &cobra.Command{}
+	command.SetOut(&out)
+	command.SetErr(&errOut)
+	cfgFile, currentCmd = path, command
+	err = fn()
+	return out.String(), errOut.String(), err
+}
+
+func TestConfigSet_InitTemplateChangesOnlyTheValue(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "markata-go.toml")
+	if err := os.WriteFile(path, []byte(defaultConfigTOML), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	if _, _, err := runConfigCommandForTest(t, path, func() error {
+		return runConfigSetCommand(nil, []string{"title", "New Title"})
+	}); err != nil {
+		t.Fatalf("config set: %v", err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read config: %v", err)
+	}
+	want := strings.Replace(defaultConfigTOML, `title = "My Site"`, `title = "New Title"`, 1)
+	if string(got) != want {
+		t.Fatalf("config set changed more than the title:\n%s", got)
+	}
+
+	stdout, _, err := runConfigCommandForTest(t, path, func() error {
+		return runConfigGetCommand(nil, []string{"title"})
+	})
+	if err != nil || strings.TrimSpace(stdout) != "New Title" {
+		t.Fatalf("config get title = %q, %v; want New Title", stdout, err)
+	}
+}
+
+func TestConfigGetSet_TopLevelKeyWarns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "markata-go.toml")
+	if err := os.WriteFile(path, []byte("title = \"Top\"\n"), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	stdout, stderr, err := runConfigCommandForTest(t, path, func() error {
+		return runConfigGetCommand(nil, []string{"title"})
+	})
+	if err != nil || strings.TrimSpace(stdout) != "Top" {
+		t.Fatalf("config get title = %q, %v; want Top", stdout, err)
+	}
+	if !strings.Contains(stderr, "outside the [markata-go] table") {
+		t.Fatalf("config get did not warn about the top-level key:\n%s", stderr)
+	}
+
+	_, stderr, err = runConfigCommandForTest(t, path, func() error {
+		return runConfigSetCommand(nil, []string{"title", "New"})
+	})
+	if err != nil {
+		t.Fatalf("config set: %v", err)
+	}
+	if !strings.Contains(stderr, "has no effect") {
+		t.Fatalf("config set did not warn about the top-level key:\n%s", stderr)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read config: %v", err)
+	}
+	if !strings.Contains(string(got), `title = "New"`) || strings.Contains(string(got), "markata-go") {
+		t.Fatalf("config set did not update the top-level title in place:\n%s", got)
 	}
 }

@@ -72,9 +72,9 @@ steps:
   - uses: actions/setup-go@v5
     with:
       go-version: '1.27'
-  - run: go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest
-  - run: markata-go config validate
-  - run: markata-go build --clean
+  - run: go install github.com/WaylonWalker/markata/cmd/markata@latest
+  - run: markata config validate
+  - run: markata build --clean
     env:
       MARKATA_GO_URL: https://example.com
 ```
@@ -87,6 +87,10 @@ steps:
 - Cloudflare Pages
 - AWS S3 or another static bucket
 - self-hosted nginx, Caddy, or Docker-based static hosting
+
+Publish the build's `output/` directory (the default `output_dir`); pass `-o public` only where the host requires `public/`, such as GitLab Pages.
+
+The minimal `ghcr.io/waylonwalker/markata` image runs as uid 65532. On a mounted site, run it with `docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/site ghcr.io/waylonwalker/markata:<version> build`; without `--user` it fails with `mkdir /site/output: permission denied`. The image has a writable `/tmp` and `XDG_CACHE_HOME=/tmp/.cache` for the Pagefind auto-installer. The builder images run as root, so pass `--user` to them too to keep files owned by the host user.
 
 ## Provider Patterns
 

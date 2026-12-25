@@ -451,7 +451,7 @@ func bakeQuote(value string) string {
 		case '\r':
 			b.WriteString(`\r`)
 		default:
-			if r < 0x20 {
+			if r < 0x20 || r == 0x7F {
 				fmt.Fprintf(&b, `\u%04X`, r)
 				continue
 			}
