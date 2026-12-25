@@ -12,6 +12,10 @@ readers, and links to the original source and downloadable release.
 
 ## Recent releases
 
+- [v0.18.0 — Browser-Free Builds and a Faster Editor](/docs/releases/v0-18-0/)
+  — native Excalidraw rendering so builds need no browser, warm builds with
+  about 3x less CPU, a faster editor with per-file URLs and a light `/cms`
+  view, and multi-author safety in the Python renderer.
 - [v0.17.1 — Security Fixes for Mermaid and Admonitions](/docs/releases/v0-17-1/)
   — fixes XSS through native Mermaid style values and unescaped admonition
   titles. Upgrade now.
