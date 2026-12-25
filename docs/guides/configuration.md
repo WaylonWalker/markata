@@ -397,8 +397,11 @@ patterns = ["pages/**/*.md", "posts/**/*.md"]
 [markata-go.markdown]
 extensions = ["tables"]
 
+# Feeds are an array of tables: one [[markata-go.feeds]] block per feed
 [[markata-go.feeds]]
-slug = "blog"  # Feed-specific config
+slug = "blog"
+title = "Blog"
+filter = "published == true"
 ```
 
 ## Configuration Options Reference
@@ -2796,7 +2799,9 @@ markata-go config set url "https://example.com"
 markata-go config set glob.patterns '["posts/**/*.md", "pages/**/*.md"]'
 ```
 
-`config set` preserves file permissions for TOML, YAML, and JSON files. In CGO-enabled builds, TOML/YAML edits use tree-sitter byte ranges so existing comments, ordering, and formatting stay intact.
+`config set` preserves file permissions for TOML, YAML, and JSON files. Setting a string, boolean, number, or list of strings changes only that value, so comments, blank lines, and key order stay intact. It refuses paths that would delete or retype settings, such as `feeds.title` when `feeds` is a list (use `feeds[0].title`). If a change can only be made by rewriting a commented file, it stops and suggests `--reformat`.
+
+Settings live under `[markata-go]`. `config get` also finds a key written at the top level of the file and warns that builds ignore it. `config set` writes into `[markata-go]` when the file has that table, and updates a top-level key in place only in a file with no `[markata-go]` table.
 
 ### `config validate`
 

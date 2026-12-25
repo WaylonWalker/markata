@@ -53,7 +53,7 @@ The basic CI/CD workflow for markata-go is:
 
 1. **Install markata-go** - Download the binary from GitHub releases
 2. **Build the site** - Run `markata-go build --clean`
-3. **Deploy** - Upload the `public/` directory to your hosting platform
+3. **Deploy** - Upload the `output/` directory to your hosting platform
 
 ### Installing markata-go in CI
 
@@ -67,22 +67,23 @@ docker run --rm \
   sh -c 'markata-go build --clean'
 ```
 
-If you prefer installing a binary directly, download the pre-built release:
+If you prefer installing a binary directly, use the install script. It picks
+the right release archive for your OS and architecture and installs `markata`
+(plus the `markata-go` alias):
 
 ```bash
-# Download latest release (Linux x86_64)
-MARKATA_VERSION="v0.1.0"
-wget -qO- "https://github.com/WaylonWalker/markata-go/releases/download/${MARKATA_VERSION}/markata-go_${MARKATA_VERSION#v}_linux_x86_64.tar.gz" | tar xz
+# Pin a release for reproducible builds; omit MARKATA_VERSION for the latest
+curl -fsSL https://markata.dev/install.sh | MARKATA_VERSION=v0.16.1 MARKATA_INSTALL_DIR="$HOME/.local/bin" bash
 
 # Run the build
-./markata-go build --clean
+"$HOME/.local/bin/markata" build --clean
 ```
 
 Alternatively, if Go is available in your CI environment:
 
 ```bash
-go install github.com/WaylonWalker/markata/cmd/markata-go@latest
-markata-go build --clean
+go install github.com/WaylonWalker/markata/cmd/markata@latest
+markata build --clean
 ```
 
 ### Setting the Site URL
@@ -106,13 +107,13 @@ markata-go generates static files that can be deployed anywhere. Common targets 
 | **Netlify** | CDN with deploy previews | [[docs/guides/ci-cd/github-actions#netlify|GitHub Actions]] |
 | **Cloudflare Pages** | Fast global CDN | [[docs/guides/ci-cd/github-actions#cloudflare-pages|GitHub Actions]] |
 | **AWS S3** | Scalable object storage | [[docs/guides/ci-cd/github-actions#aws-s3|GitHub Actions]] |
-| **Self-hosted** | Your own server | [[docs/guides/deployment-guide|Deployment Guide]] |
+| **Self-hosted** | Your own server | [Self-Hosting Guide](/docs/guides/self-hosting/) |
 
 ## Key Concepts
 
 ### Build Artifacts
 
-After running `markata-go build`, the `public/` directory contains your complete static site. This directory should be:
+After running `markata-go build`, the `output/` directory (the default `output_dir`) contains your complete static site. This directory should be:
 
 - **Uploaded as an artifact** between CI jobs (if using separate build/deploy jobs)
 - **Deployed to your hosting platform** (GitHub Pages, Netlify, etc.)
@@ -238,5 +239,5 @@ markata-go config show --sources
 
 - [[docs/guides/ci-cd/github-actions|GitHub Actions Guide]] - Complete GitHub Actions workflows
 - [[docs/guides/ci-cd/gitlab-ci|GitLab CI Guide]] - GitLab CI/CD pipelines
-- [[docs/guides/deployment-guide|Deployment Guide]] - Manual deployment options
+- [Deployment Guide](/docs/guides/deployment/) - Manual deployment options
 - [[docs/troubleshooting|Troubleshooting]] - Common issues and solutions

@@ -42,12 +42,12 @@ The free tier offers unlimited bandwidth, making it ideal for high-traffic sites
 |---------|-------|
 | Framework preset | None |
 | Build command | See below |
-| Build output directory | `public` |
+| Build output directory | `output` |
 | Root directory | (leave empty) |
 
 **Build Command:**
 ```bash
-curl -sSL https://go.dev/dl/go1.22.0.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata/cmd/markata-go@latest && ~/go/bin/markata-go build --clean
+curl -sSL https://go.dev/dl/go1.27.3.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata/cmd/markata@latest && ~/go/bin/markata build --clean
 ```
 
 ### Step 3: Set Environment Variables
@@ -82,14 +82,14 @@ MARKATA_GO_URL=https://example.com markata-go build --clean
 wrangler pages project create my-site
 
 # Deploy
-wrangler pages deploy public --project-name=my-site
+wrangler pages deploy output --project-name=my-site
 ```
 
 For subsequent deployments:
 
 ```bash
 markata-go build --clean
-wrangler pages deploy public --project-name=my-site
+wrangler pages deploy output --project-name=my-site
 ```
 
 ## Custom Domain Setup
@@ -243,7 +243,7 @@ export async function onRequest(context) {
 The build environment doesn't have Go pre-installed. Use the build command that installs Go:
 
 ```bash
-curl -sSL https://go.dev/dl/go1.22.0.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata/cmd/markata-go@latest && ~/go/bin/markata-go build --clean
+curl -sSL https://go.dev/dl/go1.27.3.linux-amd64.tar.gz | tar -xzf - && ./go/bin/go install github.com/WaylonWalker/markata/cmd/markata@latest && ~/go/bin/markata build --clean
 ```
 
 ### Build Timeout
@@ -254,7 +254,7 @@ Free tier builds timeout after 20 minutes. Optimize by:
 2. Pre-building locally and deploying:
    ```bash
    markata-go build --clean
-   wrangler pages deploy public
+   wrangler pages deploy output
    ```
 
 ### 404 on Subpages
@@ -267,7 +267,7 @@ Verify `_headers` file is in your output directory:
 
 ```bash
 markata-go build --clean
-cat public/_headers
+cat output/_headers
 ```
 
 ### Custom Domain Not Working

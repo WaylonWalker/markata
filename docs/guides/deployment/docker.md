@@ -52,10 +52,34 @@ same tags:
     `markata-go-browser-builder` alias), or change to the native `go` Mermaid
     mode, which needs no browser.
 
+### Run the Minimal Image on a Mounted Site
+
+The minimal runtime image runs as uid `65532`, not as you. Pass your own user
+and group so the build can write `output/` and `.markata/` into the mounted
+site directory:
+
+```bash
+docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  -v "$PWD":/site \
+  ghcr.io/waylonwalker/markata:<version> build --clean
+```
+
+Without `--user`, the build fails with `mkdir /site/output: permission denied`.
+
+The image provides a writable `/tmp` (mode `1777`) and sets
+`XDG_CACHE_HOME=/tmp/.cache`, so the Pagefind auto-installer can download its
+binary for any uid. The download is repeated in each new container; mount a
+cache directory and set `-e XDG_CACHE_HOME=/cache` to keep it between runs.
+
+The builder images below run as root. Pass `--user "$(id -u):$(id -g)"` to
+them as well, so the generated files stay owned by you.
+
 ### Builder Image Quick Start
 
 ```bash
 docker run --rm \
+  --user "$(id -u):$(id -g)" \
   -v "$PWD":/site \
   -w /site \
   ghcr.io/waylonwalker/markata-go-builder:latest \
@@ -70,7 +94,7 @@ docker run --rm \
   -v /webroot:/webroot \
   -w /site \
   ghcr.io/waylonwalker/markata-go-builder:latest \
-  sh -c 'set -eu; ts=$(date -u +%Y%m%d%H%M%S); markata-go build --clean; rsync -a --delete public/ /webroot/releases/$ts/; ln -sfn releases/$ts /webroot/current'
+  sh -c 'set -eu; ts=$(date -u +%Y%m%d%H%M%S); markata-go build --clean; rsync -a --delete output/ /webroot/releases/$ts/; ln -sfn releases/$ts /webroot/current'
 ```
 
 ### Chromium Mermaid Rendering in Containers
@@ -120,7 +144,7 @@ Create `Dockerfile` in your project root:
 FROM nginx:alpine
 
 # Copy built site to nginx
-COPY public/ /usr/share/nginx/html/
+COPY output/ /usr/share/nginx/html/
 
 # Custom nginx config for clean URLs
 COPY nginx.conf /etc/nginx/conf.d/default.conf
@@ -196,13 +220,13 @@ Build the site inside Docker for fully reproducible builds.
 
 ```dockerfile
 # Stage 1: Build the site
-FROM golang:1.22-alpine AS builder
+FROM golang:1.27-alpine AS builder
 
 # Install git (needed for go install)
 RUN apk add --no-cache git
 
 # Install markata-go
-RUN go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+RUN go install github.com/WaylonWalker/markata/cmd/markata@latest
 
 # Set working directory
 WORKDIR /site
@@ -212,13 +236,13 @@ COPY . .
 
 # Build the site
 ENV MARKATA_GO_URL=https://example.com
-RUN markata-go build --clean
+RUN markata build --clean
 
 # Stage 2: Serve with nginx
 FROM nginx:alpine
 
 # Copy built site from builder stage
-COPY --from=builder /site/public/ /usr/share/nginx/html/
+COPY --from=builder /site/output/ /usr/share/nginx/html/
 
 # Custom nginx configuration
 COPY nginx.conf /etc/nginx/conf.d/default.conf
@@ -296,7 +320,7 @@ version: '3.8'
 
 services:
   dev:
-    image: golang:1.22-alpine
+    image: golang:1.27-alpine
     working_dir: /site
     volumes:
       - .:/site
@@ -306,8 +330,8 @@ services:
     command: |
       sh -c '
         apk add --no-cache git
-        go install github.com/WaylonWalker/markata/cmd/markata-go@latest
-        markata-go serve
+        go install github.com/WaylonWalker/markata/cmd/markata@latest
+        markata serve
       '
     environment:
       - MARKATA_GO_URL=http://localhost:8080
@@ -432,7 +456,7 @@ services:
       - "443:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile
-      - ./public:/srv
+      - ./output:/srv
       - caddy_data:/data
       - caddy_config:/config
     restart: unless-stopped
@@ -696,7 +720,7 @@ FROM nginx:alpine
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
 # Copy files
-COPY --chown=appuser:appgroup public/ /usr/share/nginx/html/
+COPY --chown=appuser:appgroup output/ /usr/share/nginx/html/
 
 # Switch to non-root user (for processes that don't need root)
 # Note: nginx master process needs root for port 80
