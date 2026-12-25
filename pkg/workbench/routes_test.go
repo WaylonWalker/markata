@@ -1,9 +1,11 @@
 package workbench
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -11,7 +13,7 @@ import (
 )
 
 // routeWorkspace lists fixed sources and records every access, so tests can
-// prove the page routes never read files and skip the index for unsafe paths.
+// prove the page routes never read files or consult the source index.
 type routeWorkspace struct {
 	workspaceSource
 	paths     []string
@@ -143,37 +145,53 @@ func TestEditorRoutes_EditUnsafePathsReturnNotFoundWithoutWorkspaceAccess(t *tes
 	}
 }
 
-func TestEditorRoutes_EditUnknownPathsRedirectToEdit(t *testing.T) {
+func TestEditorRoutes_EditDoesNotRevealWhichFilesExist(t *testing.T) {
 	h, workspace := newRouteHandler(t)
-	for _, tc := range []struct {
-		target, location string
-		configure        func(*http.Request)
-	}{
-		{"/edit/", "/edit", nil},
-		{"/edit/posts/missing.md", "/edit", nil},
-		{"/edit/go.mod", "/edit", nil},
-		{"/edit/posts/missing.md?share_id=abc&flow=daily", "/edit?share_id=abc&flow=daily", nil},
-		// A non-loopback peer cannot read the workspace, so every path looks
-		// unknown and the route does not reveal which files exist.
-		{"/edit/posts/hello.md", "/edit", func(r *http.Request) { r.RemoteAddr = "192.0.2.10:50000" }},
-		{"/edit/posts/hello.md", "/edit", func(r *http.Request) { r.Host = "editor.example.com" }},
-	} {
-		t.Run(tc.target, func(t *testing.T) {
-			var configure []func(*http.Request)
-			if tc.configure != nil {
-				configure = append(configure, tc.configure)
+	// A cross-site page can fetch these in no-cors mode and tell a 200 from
+	// a redirect. Every safe path must get the same answer, byte for byte;
+	// the editor itself falls back to the first-run file for unknown paths.
+	nonLoopback := func(r *http.Request) { r.RemoteAddr = "192.0.2.10:50000" }
+	gzipped := func(r *http.Request) { r.Header.Set("Accept-Encoding", "gzip") }
+	for _, configure := range [][]func(*http.Request){nil, {gzipped}, {nonLoopback}} {
+		reference := getRoute(h, "/edit/posts/hello.md", configure...)
+		if reference.Code != http.StatusOK || len(reference.Body.Bytes()) == 0 {
+			t.Fatalf("existing file = %d", reference.Code)
+		}
+		if configure == nil {
+			assertEditorPage(t, reference)
+		}
+		for _, target := range []string{"/edit/posts/missing.md", "/edit/drafts/secret.md", "/edit/go.mod", "/edit/posts/My%20Post%20%231.md"} {
+			response := getRoute(h, target, configure...)
+			if response.Code != reference.Code || !bytes.Equal(response.Body.Bytes(), reference.Body.Bytes()) ||
+				!reflect.DeepEqual(response.Header(), reference.Header()) {
+				t.Fatalf("%s differs from an existing file: %d %v", target, response.Code, response.Header())
 			}
-			response := getRoute(h, tc.target, configure...)
-			if response.Code != http.StatusFound || response.Header().Get("Location") != tc.location {
-				t.Fatalf("got %d Location %q, want 302 %q", response.Code, response.Header().Get("Location"), tc.location)
-			}
-			if response.Header().Get("Cache-Control") != "no-store" {
-				t.Fatalf("redirect Cache-Control = %q", response.Header().Get("Cache-Control"))
-			}
-		})
+		}
 	}
-	if len(workspace.reads) != 0 {
-		t.Fatalf("unknown paths read workspace files: %v", workspace.reads)
+	if workspace.pathCalls != 0 || len(workspace.reads) != 0 {
+		t.Fatalf("page routes touched the workspace: %d index reads, files %v", workspace.pathCalls, workspace.reads)
+	}
+	// /edit/ names no file at all; it redirects to /edit with its query.
+	for target, location := range map[string]string{"/edit/": "/edit", "/edit/?share_id=abc": "/edit?share_id=abc"} {
+		response := getRoute(h, target)
+		if response.Code != http.StatusFound || response.Header().Get("Location") != location {
+			t.Fatalf("%s = %d Location %q, want 302 %q", target, response.Code, response.Header().Get("Location"), location)
+		}
+	}
+}
+
+// The browser mirrors these rules in tools/site-tree/editor-route.js
+// (routablePath); keep the two tables in step.
+func TestEditorRoutes_EditRouteSourceRules(t *testing.T) {
+	for name, want := range map[string]bool{
+		"posts/hello.md": true, "a..b.md": true, "notes/v1.2..3.md": true, "café.md": true, "ab:c.md": true, "posts/x:y.md": true,
+		"": false, "/abs.md": false, `a\b.md`: false, "c:notes.md": false, "C:/x.md": false, "a:b.md": false,
+		"a/../b.md": false, "../x.md": false, "./x.md": false, "a//b.md": false, "a/": false,
+		"tab\tname.md": false, "bell\u0007.md": false, "del\u007f.md": false, strings.Repeat("x", 4097): false,
+	} {
+		if got := editRouteSource(name); got != want {
+			t.Errorf("editRouteSource(%q) = %v, want %v", name, got, want)
+		}
 	}
 }
 
@@ -259,7 +277,7 @@ func TestEditorRoutes_EditHostedModeAuthenticatesBeforeRouting(t *testing.T) {
 	if !strings.Contains(cookie, "markata_editor_view=edit") || !strings.Contains(cookie, "Secure") {
 		t.Fatalf("hosted view cookie = %q", cookie)
 	}
-	if response := hosted("/edit/posts/missing.md", true); response.Code != http.StatusFound || response.Header().Get("Location") != "/edit" {
+	if response := hosted("/edit/posts/missing.md", true); response.Code != http.StatusOK {
 		t.Fatalf("hosted unknown path = %d Location %q", response.Code, response.Header().Get("Location"))
 	}
 	if response := hosted("/edit/../go.mod", true); response.Code != http.StatusNotFound {

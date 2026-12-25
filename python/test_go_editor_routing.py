@@ -24,6 +24,7 @@ from urllib.parse import quote
 from playwright.sync_api import expect, sync_playwright
 
 SECRET = "outside-the-workspace-secret"
+UNROUTABLE = "c:notes.md"
 
 
 @unittest.skipUnless(os.environ.get("MARKATA_GO_EDITOR_BINARY"), "Set MARKATA_GO_EDITOR_BINARY to a built markata-go executable")
@@ -36,15 +37,17 @@ class GoEditorRoutingTest(unittest.TestCase):
         posts = cls.site / "posts"
         posts.mkdir(parents=True)
         (cls.site / "markata-go.toml").write_text(
-            '[markata-go.glob]\npatterns = ["posts/**/*.md"]\n', encoding="utf-8")
+            '[markata-go.glob]\npatterns = ["posts/**/*.md", "*.md"]\n', encoding="utf-8")
         for name, title in (("alpha.md", "Alpha post"), ("beta.md", "Beta post"),
                             ("My Post #1.md", "Escaped name"), ("guides/deep.md", "Nested guide")):
             path = posts / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(f"---\ntitle: {title}\n---\n\n# {title} heading\n\nBody of {name}.\n", encoding="utf-8")
+        # A real Linux file name that /edit/<path> cannot carry (drive-letter prefix).
+        (cls.site / UNROUTABLE).write_text("---\ntitle: Unroutable\n---\n\n# Unroutable heading\n", encoding="utf-8")
         (posts / "newest.md").write_text("---\ntitle: Newest post\n---\n\n# Newest post heading\n", encoding="utf-8")
         old = time.time() - 30 * 86400
-        for path in posts.rglob("*.md"):
+        for path in [*posts.rglob("*.md"), cls.site / UNROUTABLE]:
             if path.name != "newest.md":
                 os.utime(path, (old, old))
         for args in (["init", "-q", "-b", "main"], ["add", "-A"],
@@ -110,15 +113,23 @@ class GoEditorRoutingTest(unittest.TestCase):
         page.wait_for_function("() => window.MarkataSiteTree?.isReady?.()", timeout=30000)
         expect(page).to_have_url(self.url + self.edit_url(path))
 
-    def raw_get(self, target):
+    def raw_get(self, target, full=False):
         """Send a request target exactly as written; browsers normalize '..'."""
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         try:
             connection.request("GET", target)
             response = connection.getresponse()
-            return response.status, response.getheader("Location"), response.read().decode("utf-8", "replace")
+            body = response.read()
+            if full:
+                headers = sorted((name.lower(), value) for name, value in response.getheaders() if name.lower() != "date")
+                return response.status, headers, body
+            return response.status, response.getheader("Location"), body.decode("utf-8", "replace")
         finally:
             connection.close()
+
+    @staticmethod
+    def editor_text(page):
+        return page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getValue()")
 
     def test_deep_link_opens_file_and_reload_keeps_it(self):
         page = self.new_page()
@@ -206,14 +217,19 @@ class GoEditorRoutingTest(unittest.TestCase):
 
     def test_unknown_and_unsafe_paths_fail_safely(self):
         page = self.new_page()
-        # A safe path that is not a workspace source lands on /edit.
+        # A safe path that is not a workspace source opens the newest post,
+        # which then owns the address.
         page.goto(self.url + "edit/posts/missing.md")
         self.assert_open(page, "posts/newest.md")
         page.goto(self.url + "edit/markata-go.toml")
         self.assert_open(page, "posts/newest.md")
 
-        status, location, _ = self.raw_get("/edit/posts/missing.md?share_id=abc")
-        self.assertEqual((status, location), (302, "/edit?share_id=abc"))
+        # The server answers existing and missing files identically, so a
+        # cross-site no-cors fetch cannot tell which files exist.
+        existing = self.raw_get("/edit/posts/alpha.md?share_id=abc", full=True)
+        self.assertEqual(existing[0], 200)
+        for target in ("/edit/posts/missing.md?share_id=abc", "/edit/drafts/secret.md?share_id=abc"):
+            self.assertEqual(self.raw_get(target, full=True), existing, target)
         for target in ("/edit/../secret.md", "/edit/%2e%2e/secret.md", "/edit/posts/..%2F..%2Fsecret.md",
                        "/edit//etc/passwd", "/edit/%2Fetc%2Fpasswd", "/edit/C:/Windows/win.ini",
                        "/edit/posts%5C..%5C..%5Csecret.md", "/edit/posts/alpha%00.md"):
@@ -225,6 +241,76 @@ class GoEditorRoutingTest(unittest.TestCase):
         status, _, body = self.raw_get("/workspace/file?path=" + quote("../secret.md"))
         self.assertEqual(status, 404)
         self.assertNotIn(SECRET, body)
+
+
+    def test_unroutable_file_keeps_history_without_a_broken_link(self):
+        page = self.new_page()
+        page.goto(self.url + self.edit_url("posts/alpha.md"))
+        self.assert_open(page, "posts/alpha.md")
+        start = page.evaluate("() => history.length")
+        page.evaluate("(p) => window.MarkataSiteTree.openFile(p)", UNROUTABLE)
+        expect(page.locator("#active-file")).to_have_text(UNROUTABLE)
+        # Never /edit/c%3Anotes.md: the server would answer 404 on reload.
+        expect(page).to_have_url(self.url + "edit")
+        self.assertEqual(page.evaluate("() => history.length"), start + 1)
+        page.reload()
+        expect(page.locator("#active-file")).to_have_text(UNROUTABLE, timeout=30000)
+        expect(page).to_have_url(self.url + "edit")
+        page.go_back()
+        self.assert_open(page, "posts/alpha.md")
+        page.go_forward()
+        expect(page.locator("#active-file")).to_have_text(UNROUTABLE, timeout=30000)
+        expect(page).to_have_url(self.url + "edit")
+        self.assertIn("Unroutable heading", self.editor_text(page))
+        # A fresh visit to /edit still opens the newest post.
+        fresh = self.new_page()
+        fresh.goto(self.url + "edit")
+        self.assert_open(fresh, "posts/newest.md")
+
+    def test_new_entries_do_not_carry_visit_parameters(self):
+        page = self.new_page()
+        page.goto(self.url + self.edit_url("posts/alpha.md") + "?ref=mail")
+        expect(page.locator("#active-file")).to_have_text("posts/alpha.md", timeout=30000)
+        page.wait_for_function("() => window.MarkataSiteTree?.isReady?.()", timeout=30000)
+        expect(page).to_have_url(self.url + self.edit_url("posts/alpha.md") + "?ref=mail")
+        page.evaluate("(p) => window.MarkataSiteTree.openFile(p)", "posts/beta.md")
+        # share_id, flow and other visit parameters stay on their own entry.
+        self.assert_open(page, "posts/beta.md")
+        page.go_back()
+        expect(page).to_have_url(self.url + self.edit_url("posts/alpha.md") + "?ref=mail")
+        expect(page.locator("#active-file")).to_have_text("posts/alpha.md")
+
+    def test_click_during_back_keeps_the_back_entry(self):
+        page = self.new_page()
+        page.goto(self.url + self.edit_url("posts/alpha.md"))
+        self.assert_open(page, "posts/alpha.md")
+        page.evaluate("(p) => window.MarkataSiteTree.openFile(p)", "posts/beta.md")
+        self.assert_open(page, "posts/beta.md")
+        held = {}
+        def hold(route):
+            held[route.request.url] = route
+        page.route("**/workspace/file?path=*", hold)
+        # Back starts loading alpha; before it lands, the author opens deep.md.
+        page.evaluate("() => history.back()")
+        page.wait_for_function("() => location.pathname.endsWith('/alpha.md')")
+        page.evaluate("(p) => { window.MarkataSiteTree.openFile(p); }", "posts/guides/deep.md")
+        for _ in range(100):
+            if len(held) == 2:
+                break
+            page.wait_for_timeout(50)
+        self.assertEqual(len(held), 2, list(held))
+        alpha = next(route for url, route in held.items() if "alpha.md" in url)
+        deep = next(route for url, route in held.items() if "deep.md" in url)
+        # Alpha's load finishes first but is superseded: it must not rewrite
+        # the Back entry to the file that was open before (beta).
+        alpha.continue_()
+        page.wait_for_timeout(500)
+        self.assertTrue(page.evaluate("() => location.pathname.endsWith('/alpha.md')"), page.url)
+        deep.continue_()
+        page.unroute("**/workspace/file?path=*")
+        self.assert_open(page, "posts/guides/deep.md")
+        page.go_back()
+        self.assert_open(page, "posts/alpha.md")
 
 
 if __name__ == "__main__":

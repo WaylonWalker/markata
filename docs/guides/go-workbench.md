@@ -60,10 +60,17 @@ send a link to it:
   browser draft, as they do for any file switch.
 - Reloading the page reopens the same file.
 - An address for a file that is not in the workspace (for example, a deleted
-  post) goes to `/edit`. An address that tries to leave the workspace, such as
-  `/edit/../secret.md` or `/edit//etc/passwd`, returns `404 Not Found`. The
-  editor never reads a file for an address; it opens sources only through the
-  workspace API.
+  post) opens the most recently modified post instead, and the address changes
+  to that post. The server answers every such address exactly as it answers
+  one for a real file, so other web pages cannot probe which files exist.
+- An address that tries to leave the workspace, such as `/edit/../secret.md`
+  or `/edit//etc/passwd`, returns `404 Not Found`. The editor never reads a
+  file for an address; it opens sources only through the workspace API.
+- A file whose name cannot be an address (for example `c:notes.md` or a name
+  with a backslash) shows `/edit` in the address bar. Back, Forward and reload
+  still reopen it.
+- Share and shortcut parameters such as `?share_id=` stay on the page that
+  received them. Opening another file does not carry them along.
 - `/` remembers the last view in a `markata_editor_view` cookie: the editor
   (at the file you had open last) or the [CMS view](/docs/guides/editor-cms/)
   at `/cms`. Without a remembered view, a phone opens `/cms` and a larger
