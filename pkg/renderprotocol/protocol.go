@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/WaylonWalker/markata/pkg/models"
@@ -54,18 +55,31 @@ func (o Options) standalone(config *models.Config) plugins.StandaloneOptions {
 	}
 }
 
-// key identifies renderers with identical parser options. Options holds a
-// slice, so it cannot be a map key itself; nil and empty VideoHosts stay
-// distinct. IDPrefix is left out: it is applied per render
-// (RenderWithIDPrefix), so documents with different prefixes share a warm
-// renderer.
+// key identifies renderers with identical parser options. Options holds
+// slices, so it cannot be a map key itself. Every string is quoted and each
+// list is encoded entry by entry (keyList), so no two distinct option sets
+// share a key, and nil and empty VideoHosts stay distinct. IDPrefix is left
+// out: it is applied per render (RenderWithIDPrefix), so documents with
+// different prefixes share a warm renderer.
 func (o Options) key() string {
-	hosts := "-"
-	if o.VideoHosts != nil {
-		hosts = strings.Join(o.VideoHosts, "\x00") + "\x00"
+	return fmt.Sprintf("%t %t %q %q %q %q %t %s %s %q", o.Unsafe, o.InlineAssets, o.AssetBase,
+		o.MermaidMode, o.KubernetesLabs, o.ChartTable, o.SafeAttrs, keyList(o.VideoHosts),
+		keyList(o.SafeDataAttrs), o.SafeIDPrefix)
+}
+
+// keyList encodes a list for key: "nil", or each entry quoted inside [ ].
+func keyList(values []string) string {
+	if values == nil {
+		return "nil"
 	}
-	return fmt.Sprintf("%t\x00%t\x00%q\x00%q\x00%q\x00%q\x00%t\x00%q\x00%q\x00%q", o.Unsafe, o.InlineAssets, o.AssetBase,
-		o.MermaidMode, o.KubernetesLabs, o.ChartTable, o.SafeAttrs, hosts, strings.Join(o.SafeDataAttrs, ","), o.SafeIDPrefix)
+	var b strings.Builder
+	b.WriteByte('[')
+	for _, value := range values {
+		b.WriteString(strconv.Quote(value))
+		b.WriteByte(' ')
+	}
+	b.WriteByte(']')
+	return b.String()
 }
 
 // Request is the v1 request envelope shared by future protocol adapters.

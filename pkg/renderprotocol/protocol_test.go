@@ -359,3 +359,38 @@ func TestServe_ChartTableOption(t *testing.T) {
 		t.Fatalf("invalid chart_table must fail the request: %+v", bad)
 	}
 }
+
+// TestOptionsKey_ListsAreUnambiguous checks that list options cannot collide
+// in the session key: a session must never reuse a renderer built from other
+// (valid) options for a request that a one-shot render rejects.
+func TestOptionsKey_ListsAreUnambiguous(t *testing.T) {
+	for _, pair := range [][2]Options{
+		{{VideoHosts: []string{"a", "b"}}, {VideoHosts: []string{"a\x00b"}}},
+		{{VideoHosts: []string{"a"}}, {VideoHosts: []string{"a\x00"}}},
+		{{VideoHosts: nil}, {VideoHosts: []string{}}},
+		{{SafeDataAttrs: []string{"data-x", "data-y"}}, {SafeDataAttrs: []string{"data-x,data-y"}}},
+		{{SafeDataAttrs: []string{"data-x"}, SafeIDPrefix: "u"}, {SafeDataAttrs: []string{"data-x\" \"u"}}},
+		{{AssetBase: "a", MermaidMode: "b"}, {AssetBase: "a\x00b"}},
+	} {
+		if pair[0].key() == pair[1].key() {
+			t.Errorf("options %+v and %+v share key %q", pair[0], pair[1], pair[0].key())
+		}
+	}
+
+	for _, tc := range []struct{ valid, colliding Options }{
+		{Options{VideoHosts: []string{"videos.example.com", "other.example"}},
+			Options{VideoHosts: []string{"videos.example.com\x00other.example"}}},
+		{Options{SafeDataAttrs: []string{"data-x", "data-y"}},
+			Options{SafeDataAttrs: []string{"data-x,data-y"}}},
+	} {
+		state := &session{}
+		if got := state.handle(Request{ID: "valid", Op: "render", Source: "x", Options: tc.valid}); !got.OK {
+			t.Fatalf("valid options %+v: %+v", tc.valid, got)
+		}
+		req := Request{ID: "colliding", Op: "render", Source: "x", Options: tc.colliding}
+		got, oneShot := state.handle(req), Handle(req)
+		if oneShot.OK || got.OK || !reflect.DeepEqual(got, oneShot) {
+			t.Fatalf("options %+v must fail in a session as in a one-shot render: session=%+v one-shot=%+v", tc.colliding, got, oneShot)
+		}
+	}
+}
