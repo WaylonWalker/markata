@@ -249,13 +249,7 @@ type authorAttributeTransformer struct {
 // Transform implements parser.ASTTransformer.
 func (t *authorAttributeTransformer) Transform(doc *ast.Document, reader text.Reader, pc parser.Context) {
 	source := reader.Source()
-	policy := t.policy
-	if renderPrefix, ok := pc.Get(idPrefixContextKey).(string); ok && renderPrefix != "" && policy.idPrefix != "" {
-		// Copy: the configured policy is shared by every render of a renderer.
-		scoped := *policy
-		scoped.renderPrefix = renderPrefix
-		policy = &scoped
-	}
+	policy := t.policy.forParse(pc)
 	var unsafeAutoLinks []*ast.AutoLink
 	ids := map[string]string{}
 	//nolint:errcheck // the walker never returns an error
@@ -297,6 +291,19 @@ func (t *authorAttributeTransformer) Transform(doc *ast.Document, reader text.Re
 	if policy.idPrefix != "" && len(ids) > 0 {
 		rewriteAuthorIDReferences(doc, ids)
 	}
+}
+
+// forParse returns the policy for one parse. When the parse has a per-render
+// id prefix and the policy prefixes author IDs, it returns a copy that knows
+// the render prefix: the configured policy is shared by every render.
+func (p *authorAttributePolicy) forParse(pc parser.Context) *authorAttributePolicy {
+	renderPrefix, ok := pc.Get(idPrefixContextKey).(string)
+	if !ok || renderPrefix == "" || p.idPrefix == "" {
+		return p
+	}
+	scoped := *p
+	scoped.renderPrefix = renderPrefix
+	return &scoped
 }
 
 // filterNodeAttributes keeps only allowed AST attributes on n. IDs it keeps

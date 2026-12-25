@@ -49,7 +49,7 @@ var pluginFenceLanguages = map[string]bool{
 	"k8s-traffic":        true,
 	"csv":                true,
 	"chartjs":            true,
-	"mermaid":            true,
+	featureFenceMermaid:  true,
 	"contribution-graph": true,
 	mathFenceLanguage:    true,
 }
@@ -138,7 +138,7 @@ func (t *codeFenceTransformer) Transform(node *ast.Document, reader text.Reader,
 		}
 		info := strings.TrimSpace(string(fence.Info.Segment.Value(source)))
 		if lang := strings.ToLower(string(fence.Language(source))); pluginFenceLanguages[lang] || strings.HasPrefix(lang, "k8s-") {
-			if lang == "mermaid" {
+			if lang == featureFenceMermaid {
 				// Only the title is used: it names the rendered diagram.
 				applyCodeFenceInfo(fence, info)
 			}
