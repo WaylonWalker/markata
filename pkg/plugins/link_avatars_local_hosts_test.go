@@ -56,7 +56,7 @@ func TestLinkAvatars_Render_LocalModeSkipsLocalOnlyHosts(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		requests.Add(1)
 		w.Header().Set("Content-Type", "image/png")
-		if _, err := w.Write([]byte("fake-png")); err != nil {
+		if _, err := w.Write([]byte(testPNGIcon)); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 	}))
@@ -73,10 +73,12 @@ func TestLinkAvatars_Render_LocalModeSkipsLocalOnlyHosts(t *testing.T) {
 		Extra: map[string]interface{}{
 			"models_config": &models.Config{URL: "https://mysite.test"},
 			"link_avatars": map[string]any{
-				"enabled":  true,
-				"mode":     "local",
-				"service":  "custom",
-				"template": server.URL + "/favicon/{host}.png",
+				"enabled":             true,
+				"mode":                "local",
+				"cache_dir":           t.TempDir(),
+				"allow_private_hosts": true, // httptest serves on 127.0.0.1
+				"service":             "custom",
+				"template":            server.URL + "/favicon/{host}.png",
 			},
 		},
 	})

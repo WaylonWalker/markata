@@ -500,6 +500,12 @@ Controls internal and external embed behavior, including oEmbed resolution and O
 | `resolution_strategy` | string | `"oembed_first"` | `oembed_first`, `og_first`, `oembed_only` |
 | `cache_dir` | string | `".cache/embeds"` | Cache directory for metadata |
 | `cache_ttl` | int | `604800` | Cache TTL (seconds) |
+| `negative_cache_ttl` | int | `86400` | Seconds a permanent lookup failure (4xx) is remembered before it is tried again |
+| `transient_negative_cache_ttl` | int | `3600` | Seconds a transient lookup failure (timeout, 429, 5xx) is remembered |
+| `allow_private_hosts` | bool | `false` | Allow metadata fetches to loopback, private, and link-local addresses (intranet embeds) |
+| `providers_cache_ttl` | int | `604800` | Seconds the downloaded `providers.json` stays fresh in `cache_dir` |
+| `fetch_concurrency` | int | `32` | Maximum metadata lookups in flight |
+| `fetch_per_host` | int | `8` | Maximum concurrent lookups for URLs on one host |
 | `timeout` | int | `10` | HTTP timeout (seconds) |
 | `fallback_title` | string | `"External Link"` | Title when metadata unavailable |
 | `show_image` | bool | `true` | Show images for external embeds |
@@ -518,6 +524,11 @@ oembed_providers_url = "https://oembed.com/providers.json"
 resolution_strategy = "oembed_first"
 cache_dir = ".cache/embeds"
 cache_ttl = 604800
+negative_cache_ttl = 86400
+transient_negative_cache_ttl = 3600
+providers_cache_ttl = 604800
+fetch_concurrency = 32
+fetch_per_host = 8
 timeout = 10
 fallback_title = "External Link"
 show_image = true
@@ -1947,8 +1958,8 @@ Add favicon icons next to external links.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `enabled` | bool | `false` | Enable link avatars |
-| `mode` | string | `"js"` | `"js"`, `"local"`, or `"hosted"` |
+| `enabled` | bool | `true` | Enable link avatars |
+| `mode` | string | `"local"` | `"local"` (build downloads and serves icons), `"hosted"`, or `"js"` (readers' browsers fetch icons) |
 | `selector` | string | `"a[href^='http']"` | CSS selector for links to enhance |
 | `service` | string | `"duckduckgo"` | Favicon service (`duckduckgo`, `google`, `custom`) |
 | `template` | string | `""` | Custom service template (used when `service = "custom"`) |
@@ -1960,6 +1971,15 @@ Add favicon icons next to external links.
 | `ignore_classes` | string[] | `[]` | CSS classes to skip |
 | `ignore_ids` | string[] | `[]` | Element IDs to skip |
 | `hosted_base_url` | string | `""` | Base URL for hosted mode assets |
+| `cache_dir` | string | `".cache/link-avatars"` | Icon cache kept between builds (local/hosted modes) |
+| `cache_ttl` | int | `2592000` | Seconds a downloaded icon is reused (30 days) |
+| `negative_cache_ttl` | int | `86400` | Seconds a permanent icon download failure (4xx) is remembered |
+| `transient_negative_cache_ttl` | int | `3600` | Seconds a transient icon download failure (timeout, 429, 5xx) is remembered |
+| `allow_private_hosts` | bool | `false` | Allow icon downloads from loopback, private, and link-local addresses |
+| `fetch_concurrency` | int | `16` | Maximum icon downloads in flight |
+| `fetch_per_host` | int | `8` | Maximum concurrent downloads from one favicon service host. All downloads go to one service host, so this also caps `fetch_concurrency` |
+
+The default `local` mode keeps readers' browsers from contacting the favicon service: only the build does, once per linked site. Builds without network access finish quickly and render links without missing icons. Set `mode = "js"` to fetch icons in the reader's browser instead, for example when your builds never have network access. See [Link Avatars](./link-avatars.md#why-local-is-the-default).
 
 ```toml
 [markata-go.link_avatars]
