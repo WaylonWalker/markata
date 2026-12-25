@@ -85,7 +85,8 @@ on the CLI; same names as stdio options and on `RendererPool.render`).
 `tel` and relative link URLs. Markata components render the same; `style`,
 image `width`/`height`, link `target` and `wa-*` attributes are removed, so do
 not use them in shared notes. `safe_id_prefix` prefixes author and heading IDs
-and in-note links to them. `video_hosts` plays video files only from listed
+and in-note links to them; with `id_prefix` too, `id_prefix` stays outside
+(`note-42-user-content-intro`). `video_hosts` plays video files only from listed
 `https` hosts (`host`, `host:port`, `.example.com` for subdomains, `'self'` for
 relative URLs); other videos become `md-video-link` links, and `[]` plays
 none. Do not combine `safe_attrs` with `unsafe`. Neither option is a full
