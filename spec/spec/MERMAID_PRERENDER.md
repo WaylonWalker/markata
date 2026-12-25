@@ -251,7 +251,8 @@ post-processing MUST change this revision, so SVG cached by an earlier
 version is rendered again. The build cache format version (`CacheVersion`
 4) also changed in v0.17.1, so full pages cached with unsanitized SVG are
 rebuilt once. `CacheVersion` 5 rebuilds pages once more so every
-server-rendered block carries `data-markata-mermaid-static`.
+server-rendered block carries `data-markata-mermaid-static`. `CacheVersion` 6 rebuilds them once more because native SVG is now
+wrapped in `<figure>` instead of `<pre>`.
 
 Before v0.17.1 (v0.16.0 through v0.17.0), an author could break out of the
 SVG through a `style` or `classDef` value, for example
