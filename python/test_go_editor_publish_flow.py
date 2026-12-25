@@ -985,8 +985,9 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         self.addCleanup(context.close)
         page = context.new_page()
         page.goto(self.url)
-        navigations = []
-        page.on("framenavigated", lambda frame: navigations.append(frame.url) if frame == page.main_frame else None)
+        # Opening files changes the address with history.pushState; only a
+        # reload would drop this marker.
+        page.evaluate("window.__markataSameDocument = true")
         page.evaluate("window.MarkataSiteTree.import('# Scratch kept across creation\\n')")
         page.wait_for_function(
             "() => Boolean(window.MarkataShortcuts?.all?.().some(c => c.id === 'workbench.newPost'))"
@@ -1006,7 +1007,8 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         self.addCleanup(lambda: post.unlink(missing_ok=True))
         page.locator("#create-submit").click()
         expect(page.locator("#active-file")).to_contain_text(destination, timeout=10000)
-        self.assertEqual(navigations, [], "creating a post must not reload the editor")
+        self.assertTrue(page.evaluate("window.__markataSameDocument === true"), "creating a post must not reload the editor")
+        expect(page).to_have_url(self.url + "edit/" + destination)
         self.assertIn('title: "A ping with a real title"', post.read_text(encoding="utf-8"))
         page.evaluate("window.MarkataFrontmatter.open()")
         expect(page.locator("#fm-summary-title")).to_have_text("A ping with a real title")
@@ -1813,7 +1815,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         expect(dialog.locator("#cms-qn-photo-list img")).to_have_count(0)
         expect(page.locator(".cms-toast-message")).to_contain_text("Open the editor once")
         # Only an opaque share ID is in the URL, never the shared text.
-        self.assertRegex(page.url, r"/\?share_id=[0-9a-f-]+$")
+        self.assertRegex(page.url, r"^[^?]*/edit/[^?]+\?share_id=[0-9a-f-]+$")
         self.assertFalse(list(self.site.rglob("no-worker-yet*")))
         dialog.locator("#cms-qn-discard-share").click()
         self.assertEqual(errors, [])

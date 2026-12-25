@@ -4,7 +4,8 @@ The standalone Go workbench provides an embeddable `http.Handler` and a loopback
 HTTP demo. Rendering calls `plugins.RenderStandalone` directly in process;
 there is no Python subprocess, WASM runtime, site build, or rendering network call.
 
-`GET /` serves the editor. `POST /render` accepts JSON containing `markdown` and
+`GET /`, `GET /edit` and `GET /edit/<path>` serve the editor (see
+"Routes"). `POST /render` accepts JSON containing `markdown` and
 optional appearance attributes. Source is limited to 200,000 UTF-8 bytes; the
 whole request is limited to 1 MiB. Invalid JSON and appearance options return
 400; oversized requests return 413. Render failures return 422. Only one render
@@ -90,9 +91,79 @@ a missing icon for the workbench origin.
   document was requested. The site index becoming ready re-renders the preview
   only when the source contains wikilinks (`[[`) or embeds (`![embed](`).
 
+## Routes
+
+The handler MUST be mounted at the root of an origin. Hosted mode has no path
+prefix: `--public-origin` is a bare HTTPS origin, and every route below is an
+absolute path on it. Page routes accept only `GET` and `HEAD`.
+
+| Route | Result |
+|-------|--------|
+| `/` | Returns the browser to its last view (see "Views"). For the editor view it serves the editor, which opens the file remembered for this workspace (else the first-run file) and replaces the address with `/edit/<path>`. |
+| `/edit` | Serves the editor, which opens the most recently modified Markdown source (the first-run rule) and replaces the address with `/edit/<path>`. `?draft=1` opens the unsaved browser draft instead. |
+| `/edit/<path>` | Serves the editor with `<path>` open. `<path>` is a workspace-relative, slash-separated source path with each segment URL-escaped. |
+
+- **Path safety.** The server checks the decoded `<path>` before it serves the
+  editor. A path with an empty, `.` or `..` segment, a backslash, a control
+  character, a leading `/` or a drive-letter prefix, or a path that is not a
+  local path for the host OS, MUST return `404` and MUST NOT touch the
+  workspace. `/edit/` redirects to `/edit`.
+- **Unknown paths.** Every safe path MUST get the same editor page: same
+  status (`200`), headers and bytes, whether or not the file exists. The route
+  MUST NOT read the file or consult the workspace index, so a cross-site
+  request (for example `fetch` in `no-cors` mode) cannot learn which files
+  exist. The editor loads the source through `GET /workspace/file` and its
+  containment checks. When the path is not a workspace source, the editor
+  opens the first-run file and replaces the address with that file's route.
+- **Responses.** Page responses are `no-store` (hosted: `private, no-store`)
+  with `Content-Security-Policy: frame-ancestors 'self'`. Hosted mode
+  authenticates the request before routing, so an unauthenticated
+  `/edit/<path>` gets `401` and learns nothing about the path.
+- **Views.** Each view owns one top-level route and a value of the
+  `markata_editor_view` cookie (`Path=/`, `SameSite=Lax`, `HttpOnly`, one
+  year, `Secure` in hosted mode and on any TLS request). Serving the editor sets the value `edit`.
+  Views are listed in one table in the handler. `/` without a query string
+  MUST redirect (`302`) to the route of the remembered view only when that
+  view is listed; otherwise, and whenever `/` has a query string (share
+  hand-offs, PWA shortcuts, `?wasm-preview=1`), it serves the editor. The
+  default view is `edit`.
+- **History.** Opening a file in the editor (tree, feeds, tags, file picker,
+  command palette, preview link, Changes panel, new post) MUST push
+  `/edit/<path>` (the unsaved draft pushes `/edit?draft=1`) when it opens a
+  different file. The first open of a page load MUST replace the address
+  instead, keeping its query and hash. A pushed entry keeps only editor-wide
+  query parameters (`wasm-preview`); share hand-offs and shortcuts
+  (`share_id`, `share_*`, `flow`, `example`) stay on the entry that received
+  them, so Back and reload do not replay them. Back and Forward MUST reopen
+  the file of the entry without adding entries; the current buffer is kept as
+  a browser draft, as for any file switch. If that file can no longer be
+  opened, the editor keeps the current file and replaces the address with it,
+  unless a newer open started meanwhile (for example a click while Back was
+  loading), which then owns the address. When the workspace cannot be loaded,
+  the editor MUST NOT change the address.
+- **Files the server cannot route.** The editor MUST NOT put an address in
+  history that `/edit/<path>` rejects. It applies the same path rules as the
+  server (except the host-OS local-path check) to the decoded path. A real
+  file whose name breaks them (on Linux, a name with a backslash, a control
+  character or a drive-letter prefix such as `c:notes.md`) gets the entry
+  `/edit`, with the path kept in the entry's `history.state`. Back, Forward
+  and reload of that entry reopen the file from the state; a fresh visit to
+  `/edit` applies the first-run rule.
+- **Reload.** Reloading `/edit/<path>` reopens `<path>`. Flows that reload
+  after creating a post (Quick Note) MUST first replace the address with the
+  new post's route.
+- **Remembered file.** The editor remembers the last opened file per workspace
+  in this browser (`localStorage`). Only `/` uses it; `/edit` always applies
+  the first-run rule.
+- **Feature detection.** The editor page carries
+  `<meta name="markata-editor-routes">`. Other hosts of the same scripts (for
+  example the FastAPI example) omit it, and the editor then keeps the address
+  unchanged.
+
 ## First run and status
 
-- **First file.** Without a remembered file for the workspace, the editor
+- **First file.** At `/` without a remembered file for the workspace, and
+  always at `/edit`, the editor
   opens the most recently modified Markdown source. `GET /workspace` file
   entries include `modified` (RFC 3339, UTC) for this. Without modification
   times it opens `index.md` or `README.md`, then the first Markdown path.

@@ -10,6 +10,8 @@ on:
       - 'pkg/workbench/handler.go'
       - 'pkg/workbench/preview_contract_test.go'
       - 'cmd/markata-wasm/main.go'
+      - 'tools/site-tree/editor-route.js'
+      - 'tools/site-tree/editor-route.test.js'
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,3 +31,5 @@ jobs:
           node --check pkg/workbench/web/preview-contract.test.cjs
       - name: Verify source mappings, parity gate, and fallback
         run: node --test pkg/workbench/web/preview-contract.test.cjs
+      - name: Verify editor address routes
+        run: node --test tools/site-tree/editor-route.test.js

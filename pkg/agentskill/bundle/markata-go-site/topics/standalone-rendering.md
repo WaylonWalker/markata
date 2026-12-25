@@ -113,7 +113,10 @@ See <https://markata.dev/docs/guides/wasm-workbench/> for hosting headers and br
 
 For a server backed Go editor (*source checkout*), run
 `go run ./cmd/markata-workbench` from the Markata repository. The default URL is `http://127.0.0.1:8766/`; use
-`--listen 127.0.0.1:8767` when that port is occupied. Applications can embed
+`--listen 127.0.0.1:8767` when that port is occupied. To point the user at one
+post, give `http://127.0.0.1:8766/edit/<path>` with the workspace-relative
+source path URL-escaped per segment (for example `/edit/posts/My%20Post.md`);
+`/edit` opens the most recently modified post. Applications can embed
 `workbench.New()` from `pkg/workbench` at an origin root. It renders in process,
 serves local appearance assets, and preserves drafts in browser storage.
 This trusted local editor enables authored HTML inside a sandboxed preview.
