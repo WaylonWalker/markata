@@ -15,6 +15,11 @@ does not render D2 or Vega-Lite, change Mermaid/Chart.js behavior, or add an
 asset kind to the standalone renderer's schema-v1 `assets` list. A build cannot
 claim `offline-static` solely because this package exists.
 
+Static rendering is browser-free by default. The default Excalidraw `auto`
+mode reuses a matching editor artifact and otherwise renders with the native
+Go renderer in `pkg/excalidrawsvg`; only an explicit `mode = "chromium"`
+starts a browser. See [Excalidraw static rendering](EXCALIDRAW_RENDERING.md).
+
 The Excalidraw Chromium renderer serves the editor and bundled fonts from its
 local asset server. It MUST resolve Excalidraw's upstream
 `/excalidraw-fonts/fonts/<path>` requests to the corresponding embedded font;
@@ -65,6 +70,15 @@ are present. Dimensions must be positive finite CSS pixel values (maximum
 100,000 px). If dimensions are missing, they derive from the `viewBox`;
 if one is present, the viewBox aspect ratio determines the other. Relative
 units such as percentages are not supported by this foundation.
+
+`NewSVGAsset` uses `SVGPolicyStrict`. `NewSVGAssetWithPolicy` accepts an
+explicit policy, and the asset records it so `Publish` revalidates with the
+same rules. `SVGPolicyInlineRasterImages` differs from the strict policy in one
+place only: an `<image>` element is allowed when its single `href` is a
+canonical base64 data URL of `image/png`, `image/jpeg`, `image/gif`, or
+`image/webp`, at most 3 MiB decoded, whose bytes start with that type's file
+signature. A renderer opts in by implementing `PolicyRenderer`; only the
+native Excalidraw renderer does, for scenes with embedded image files.
 
 These restrictions are conservative and may reject legitimate renderer SVG
 containing `foreignObject`, `<a>`, `<image>`, animations, or remote

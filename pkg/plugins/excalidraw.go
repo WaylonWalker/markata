@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"log"
 	"net/url"
 	"regexp"
 	"sort"
@@ -25,6 +26,7 @@ const (
 	excalidrawModeAuto     = "auto"
 	excalidrawModeCached   = "cached"
 	excalidrawModeChromium = "chromium"
+	excalidrawModeNative   = "native"
 	excalidrawElementText  = "text"
 	excalidrawElementImage = "image"
 )
@@ -101,8 +103,15 @@ func (p *ExcalidrawPlugin) Render(m *lifecycle.Manager) (err error) {
 	var assetsMu sync.Mutex
 	assetsByPath := make(map[string]visualizations.Asset)
 	if err := m.ProcessPostsSliceConcurrently(posts, func(post *models.Post) error {
-		updated, assets, renderErr := replaceExcalidrawBlocks(post.ArticleHTML, func(sceneSource string) (visualizations.Asset, error) {
-			return pipeline.Compile(context.Background(), renderer, visualizations.Request{Source: sceneSource})
+		allowImages := excalidrawModeAllowsImages(p.config.Mode)
+		updated, assets, renderErr := replaceExcalidrawBlocksForMode(post.ArticleHTML, allowImages, func(sceneSource string) (visualizations.Asset, error) {
+			asset, compileErr := pipeline.Compile(context.Background(), renderer, visualizations.Request{Source: sceneSource})
+			if reporter, ok := renderer.(excalidrawDiagnosticReporter); ok {
+				for _, message := range reporter.Diagnostics(sceneSource) {
+					log.Printf("[excalidraw] %s: %s", post.Path, message)
+				}
+			}
+			return asset, compileErr
 		}, func(asset visualizations.Asset, alt string) (string, error) {
 			return visualizations.FigureHTMLWithBasePath(asset, alt, "", false, basePath)
 		})
@@ -215,12 +224,23 @@ func normalizeExcalidrawConfig(config models.ExcalidrawConfig) models.Excalidraw
 
 func validateExcalidrawMode(mode string) error {
 	switch mode {
-	case excalidrawModeAuto, excalidrawModeCached, excalidrawModeChromium:
+	case excalidrawModeAuto, excalidrawModeCached, excalidrawModeNative, excalidrawModeChromium:
 		return nil
 	default:
-		return fmt.Errorf("unsupported Excalidraw mode %q (supported: auto, cached, chromium)", mode)
+		return fmt.Errorf("unsupported Excalidraw mode %q (supported: auto, cached, native, chromium)", mode)
 	}
 }
+
+// excalidrawModeAllowsImages reports whether a mode can publish embedded
+// image files. Only the native renderer has an inline-raster SVG policy;
+// auto reaches it when no editor artifact matches.
+func excalidrawModeAllowsImages(mode string) bool {
+	return mode == excalidrawModeAuto || mode == excalidrawModeNative
+}
+
+// errExcalidrawImageElement marks an embedded image in a mode that cannot
+// publish one.
+var errExcalidrawImageElement = errors.New("embedded image elements need the native renderer")
 
 type excalidrawScene struct {
 	Type     string              `json:"type"`
@@ -236,6 +256,12 @@ type excalidrawElement struct {
 }
 
 func validateExcalidrawScene(source string) (string, error) {
+	return validateExcalidrawSceneForMode(source, false)
+}
+
+// validateExcalidrawSceneForMode checks scene shape before any renderer runs.
+// allowImages admits image elements for renderers that embed them safely.
+func validateExcalidrawSceneForMode(source string, allowImages bool) (string, error) {
 	var scene excalidrawScene
 	if err := json.Unmarshal([]byte(source), &scene); err != nil {
 		return "", fmt.Errorf("invalid scene JSON: %w", err)
@@ -256,7 +282,9 @@ func validateExcalidrawScene(source string) (string, error) {
 		switch element.Type {
 		case "rectangle", "diamond", "ellipse", "line", "arrow", "freedraw", excalidrawElementText, "frame", "magicframe":
 		case excalidrawElementImage:
-			return "", fmt.Errorf("element %d is an embedded image; image elements are not supported in static SVG yet", index+1)
+			if !allowImages {
+				return "", fmt.Errorf("element %d: %w; use [markata-go.excalidraw].mode = \"native\" or \"auto\"", index+1, errExcalidrawImageElement)
+			}
 		case "iframe", "embeddable":
 			return "", fmt.Errorf("element %d is an embedded web element; embeds are not supported in static SVG yet", index+1)
 		default:
@@ -282,6 +310,15 @@ func replaceExcalidrawBlocks(
 	render func(string) (visualizations.Asset, error),
 	figure func(visualizations.Asset, string) (string, error),
 ) (string, []visualizations.Asset, error) {
+	return replaceExcalidrawBlocksForMode(article, false, render, figure)
+}
+
+func replaceExcalidrawBlocksForMode(
+	article string,
+	allowImages bool,
+	render func(string) (visualizations.Asset, error),
+	figure func(visualizations.Asset, string) (string, error),
+) (string, []visualizations.Asset, error) {
 	matches := excalidrawCodeBlockPattern.FindAllStringSubmatchIndex(article, -1)
 	if len(matches) == 0 {
 		return article, nil, nil
@@ -293,7 +330,7 @@ func replaceExcalidrawBlocks(
 	for _, match := range matches {
 		output.WriteString(article[last:match[0]])
 		sceneSource := html.UnescapeString(article[match[2]:match[3]])
-		alt, err := validateExcalidrawScene(sceneSource)
+		alt, err := validateExcalidrawSceneForMode(sceneSource, allowImages)
 		if err != nil {
 			return "", nil, fmt.Errorf("excalidraw block: %w", err)
 		}

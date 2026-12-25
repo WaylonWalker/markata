@@ -324,7 +324,7 @@ Disable rules for specific files using `.markdownlintignore`:
 ```
 # .markdownlintignore
 # Ignore generated files
-public/
+output/
 node_modules/
 
 # Ignore specific files
@@ -438,7 +438,7 @@ exclude = [
 # Exclude paths
 exclude_path = [
     "node_modules",
-    "public",
+    "output",
     ".git",
 ]
 
@@ -565,7 +565,7 @@ set -e
 # Extract all slugs from frontmatter
 declare -A slugs
 
-for file in $(find . -name "*.md" -not -path "./node_modules/*" -not -path "./public/*"); do
+for file in $(find . -name "*.md" -not -path "./node_modules/*" -not -path "./output/*"); do
     slug=$(sed -n '/^---$/,/^---$/p' "$file" | grep "^slug:" | cut -d: -f2- | tr -d ' "'"'"'')
     
     if [ -n "$slug" ]; then

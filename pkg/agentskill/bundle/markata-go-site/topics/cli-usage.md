@@ -18,7 +18,7 @@ Use `--no-color` or `--log-format plain` to suppress terminal colors.
 - `markata-go build pages/sample.md` (render one Markdown file to `<output>/index.html` with the default theme; no feeds, listings, sitemap, search index, or build cache)
 - `markata-go pages/sample.md` (equivalent one-file invocation)
 - `markata-go build --clean` (remove output + build cache)
-- `markata-go build --clean-all` (also remove external caches: blogroll, embeds, mentions)
+- `markata-go build --clean-all` (also remove external caches: blogroll, embeds, mentions, link-avatar icons)
 - `markata-go build --fast` (skip minification, CSS purging, Pagefind indexing)
 - `markata-go build --dry-run` (run through Collect, show counts, skip Write)
 - `markata-go reader update` (refresh external feed cache for `/reader/` without building)

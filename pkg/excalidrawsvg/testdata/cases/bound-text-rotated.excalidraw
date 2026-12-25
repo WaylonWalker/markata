@@ -1,0 +1,82 @@
+{
+ "appState": {
+  "gridSize": null,
+  "viewBackgroundColor": "#ffffff"
+ },
+ "elements": [
+  {
+   "angle": 0.35,
+   "backgroundColor": "#e9ecef",
+   "boundElements": [
+    {
+     "id": "box-label",
+     "type": "text"
+    }
+   ],
+   "fillStyle": "solid",
+   "frameId": null,
+   "groupIds": [],
+   "height": 80,
+   "id": "box",
+   "isDeleted": false,
+   "link": null,
+   "locked": false,
+   "opacity": 100,
+   "roughness": 1,
+   "roundness": {
+    "type": 3
+   },
+   "seed": 366,
+   "strokeColor": "#1e1e1e",
+   "strokeStyle": "solid",
+   "strokeWidth": 2,
+   "type": "rectangle",
+   "updated": 1,
+   "version": 1,
+   "versionNonce": 1,
+   "width": 200,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "angle": 0.35,
+   "autoResize": true,
+   "backgroundColor": "transparent",
+   "boundElements": null,
+   "containerId": "box",
+   "fillStyle": "solid",
+   "fontFamily": 5,
+   "fontSize": 20,
+   "frameId": null,
+   "groupIds": [],
+   "height": 25,
+   "id": "box-label",
+   "isDeleted": false,
+   "lineHeight": 1.25,
+   "link": null,
+   "locked": false,
+   "opacity": 100,
+   "originalText": "Rotated box",
+   "roughness": 1,
+   "roundness": null,
+   "seed": 373,
+   "strokeColor": "#1e1e1e",
+   "strokeStyle": "solid",
+   "strokeWidth": 2,
+   "text": "Rotated box",
+   "textAlign": "center",
+   "type": "text",
+   "updated": 1,
+   "version": 1,
+   "versionNonce": 1,
+   "verticalAlign": "middle",
+   "width": 120,
+   "x": 40,
+   "y": 27.5
+  }
+ ],
+ "files": {},
+ "source": "markata-test",
+ "type": "excalidraw",
+ "version": 2
+}

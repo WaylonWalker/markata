@@ -62,21 +62,21 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
+          go-version: '1.27'
           cache: true
 
       - name: Install markata-go
-        run: go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+        run: go install github.com/WaylonWalker/markata/cmd/markata@latest
 
       - name: Build site
-        run: markata-go build --clean
+        run: markata build --clean
         env:
           MARKATA_GO_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./public
+          path: ./output
 
   deploy:
     environment:
@@ -123,7 +123,7 @@ markata-go build --clean
 
 ```bash
 # Navigate to output directory
-cd public
+cd output
 
 # Initialize git and push to gh-pages branch
 git init
@@ -137,7 +137,7 @@ Or use the `gh-pages` npm package:
 ```bash
 npm install -g gh-pages
 markata-go build --clean
-gh-pages -d public
+gh-pages -d output
 ```
 
 ### Step 3: Configure Repository
@@ -157,7 +157,7 @@ Create `static/CNAME` (no extension) with your domain:
 example.com
 ```
 
-This file will be copied to `public/CNAME` during build.
+This file will be copied to `output/CNAME` during build.
 
 ### Step 2: Update Configuration
 
@@ -207,12 +207,12 @@ Ensure Go is set up correctly in your workflow:
 - name: Setup Go
   uses: actions/setup-go@v5
   with:
-    go-version: '1.22'
+    go-version: '1.27'
     cache: true
 
 - name: Install markata-go
   run: |
-    go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+    go install github.com/WaylonWalker/markata/cmd/markata@latest
     echo "$(go env GOPATH)/bin" >> $GITHUB_PATH
 ```
 
@@ -263,7 +263,7 @@ Add caching for the markata-go binary:
 - name: Install markata-go
   run: |
     if [ ! -f ~/go/bin/markata-go ]; then
-      go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+      go install github.com/WaylonWalker/markata/cmd/markata@latest
     fi
 ```
 
@@ -290,12 +290,12 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
+          go-version: '1.27'
 
       - name: Build
         run: |
-          go install github.com/WaylonWalker/markata/cmd/markata-go@latest
-          markata-go build --clean
+          go install github.com/WaylonWalker/markata/cmd/markata@latest
+          markata build --clean
         env:
           MARKATA_GO_URL: https://username.github.io/repo/pr-${{ github.event.number }}
 
@@ -303,7 +303,7 @@ jobs:
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./public
+          publish_dir: ./output
           destination_dir: pr-${{ github.event.number }}
 
       - name: Comment PR

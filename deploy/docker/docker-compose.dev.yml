@@ -7,13 +7,13 @@
 
 services:
   markata:
-    image: golang:1.22-alpine
+    image: golang:1.27-alpine
     working_dir: /site
     volumes:
       # Mount your site content
       - ${SITE_DIR:-./../..}:/site:ro
       # Mount output directory (writable)
-      - ${OUTPUT_DIR:-./output}:/site/public
+      - ${OUTPUT_DIR:-./output}:/site/output
       # Cache Go modules for faster rebuilds
       - go-mod-cache:/go/pkg/mod
     environment:
@@ -22,9 +22,9 @@ services:
     # Note: serve has watch enabled by default, use --no-watch to disable
     command: >
       sh -c "
-        go install github.com/WaylonWalker/markata-go/cmd/markata-go@latest &&
-        markata-go build --clean &&
-        markata-go serve --port 8000 --host 0.0.0.0
+        go install github.com/WaylonWalker/markata/cmd/markata@latest &&
+        markata build --clean &&
+        markata serve --port 8000 --host 0.0.0.0
       "
     ports:
       - "${PORT:-8000}:8000"

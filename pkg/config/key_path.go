@@ -24,6 +24,10 @@ func ParseKeyPath(path string) ([]KeySegment, error) {
 	for i := 0; i < len(path); i++ {
 		switch path[i] {
 		case '.':
+			if buf.Len() == 0 && i > 0 && path[i-1] == ']' {
+				// "feeds[0].title": the index already closed the segment.
+				continue
+			}
 			if buf.Len() == 0 {
 				return nil, fmt.Errorf("invalid key path: %q", path)
 			}

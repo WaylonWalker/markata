@@ -2702,6 +2702,31 @@ type EmbedsConfig struct {
 	// CacheTTL is the cache time-to-live in seconds for external metadata (default: 604800)
 	CacheTTL int `json:"cache_ttl" yaml:"cache_ttl" toml:"cache_ttl"`
 
+	// NegativeCacheTTL is how long, in seconds, a failed metadata lookup is
+	// remembered before the build tries the network again (default: 86400)
+	NegativeCacheTTL int `json:"negative_cache_ttl" yaml:"negative_cache_ttl" toml:"negative_cache_ttl"`
+
+	// ProvidersCacheTTL is how long, in seconds, the downloaded oEmbed
+	// providers.json stays fresh in cache_dir (default: 604800)
+	ProvidersCacheTTL int `json:"providers_cache_ttl" yaml:"providers_cache_ttl" toml:"providers_cache_ttl"`
+
+	// FetchConcurrency is the maximum number of external metadata lookups
+	// in flight at once (default: 32)
+	FetchConcurrency int `json:"fetch_concurrency" yaml:"fetch_concurrency" toml:"fetch_concurrency"`
+
+	// FetchPerHost is the maximum number of concurrent lookups for URLs on
+	// one host (default: 8)
+	FetchPerHost int `json:"fetch_per_host" yaml:"fetch_per_host" toml:"fetch_per_host"`
+
+	// TransientNegativeCacheTTL is how long, in seconds, a transient lookup
+	// failure (timeout, transport error, 408, 429, 5xx) is remembered
+	// (default: 3600)
+	TransientNegativeCacheTTL int `json:"transient_negative_cache_ttl" yaml:"transient_negative_cache_ttl" toml:"transient_negative_cache_ttl"`
+
+	// AllowPrivateHosts lets metadata fetches connect to loopback, private,
+	// link-local, and unique-local addresses (default: false)
+	AllowPrivateHosts bool `json:"allow_private_hosts" yaml:"allow_private_hosts" toml:"allow_private_hosts"`
+
 	// FallbackTitle is used when OG title cannot be fetched (default: "External Link")
 	FallbackTitle string `json:"fallback_title" yaml:"fallback_title" toml:"fallback_title"`
 
@@ -2742,15 +2767,20 @@ func NewEmbedsConfig() EmbedsConfig {
 			"tiktok":  {Enabled: true, Mode: "card"},
 			"youtube": {Enabled: true, Mode: "rich"},
 		},
-		OEmbedAutoDiscover: false,
-		DefaultEmbedMode:   "card",
-		OEmbedProvidersURL: "https://oembed.com/providers.json",
-		CacheDir:           ".cache/embeds",
-		Timeout:            10,
-		CacheTTL:           7 * 24 * 60 * 60,
-		FallbackTitle:      "External Link",
-		ShowImage:          true,
-		AttachmentsPrefix:  "/static/",
+		OEmbedAutoDiscover:        false,
+		DefaultEmbedMode:          "card",
+		OEmbedProvidersURL:        "https://oembed.com/providers.json",
+		CacheDir:                  ".cache/embeds",
+		Timeout:                   10,
+		CacheTTL:                  7 * 24 * 60 * 60,
+		NegativeCacheTTL:          24 * 60 * 60,
+		ProvidersCacheTTL:         7 * 24 * 60 * 60,
+		FetchConcurrency:          32,
+		FetchPerHost:              8,
+		TransientNegativeCacheTTL: 60 * 60,
+		FallbackTitle:             "External Link",
+		ShowImage:                 true,
+		AttachmentsPrefix:         "/static/",
 	}
 }
 
@@ -3670,8 +3700,23 @@ func (c *Config) ExternalCacheDirs() []string {
 	}
 	dirs = append(dirs, wmDir)
 
+	// Link avatar icon cache (untyped Extra map, local/hosted modes)
+	linkAvatarsDir := DefaultLinkAvatarsCacheDir
+	if c.Extra != nil {
+		if cfgMap, ok := c.Extra["link_avatars"].(map[string]interface{}); ok {
+			if dir, ok := cfgMap["cache_dir"].(string); ok && strings.TrimSpace(dir) != "" {
+				linkAvatarsDir = strings.TrimSpace(dir)
+			}
+		}
+	}
+	dirs = append(dirs, linkAvatarsDir)
+
 	return dirs
 }
+
+// DefaultLinkAvatarsCacheDir is the default link_avatars icon cache
+// directory, kept between builds outside the output directory.
+const DefaultLinkAvatarsCacheDir = ".cache/link-avatars"
 
 // IsHookEnabled checks if a hook is enabled (in Hooks and not in DisabledHooks).
 func (c *Config) IsHookEnabled(name string) bool {

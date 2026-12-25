@@ -5,46 +5,49 @@ package config
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
-	"github.com/BurntSushi/toml"
 	sitter "github.com/smacker/go-tree-sitter"
 	tstoml "github.com/smacker/go-tree-sitter/toml"
 )
 
-func getTomlValue(data []byte, path []KeySegment) (any, error) {
-	valueNode, err := findTomlValueNode(data, path)
-	if err != nil {
-		return nil, err
-	}
-	valueText := strings.TrimSpace(nodeText(data, valueNode))
-	return decodeTomlValue(valueText)
-}
-
-func setTomlValue(data []byte, path []KeySegment, value any) ([]byte, error) {
+// editTomlInPlace sets one key with a tree-sitter byte-range edit, so the
+// rest of the file keeps its comments and layout. The caller verifies the
+// result; ok is false when no edit could be built.
+func editTomlInPlace(data []byte, path []KeySegment, value any) ([]byte, bool) {
 	valueText, err := encodeTomlValue(value)
 	if err != nil {
-		return nil, err
+		return nil, false
 	}
+	return setTomlValueTreeSitter(data, path, valueText)
+}
 
+func setTomlValueTreeSitter(data []byte, path []KeySegment, valueText string) ([]byte, bool) {
 	if valueNode, err := findTomlValueNode(data, path); err == nil {
 		ed := Edit{Start: int(valueNode.StartByte()), End: int(valueNode.EndByte()), NewText: valueText}
-		return applyEdit(data, ed), nil
+		return applyEdit(data, ed), true
 	}
 
 	if len(path) == 0 {
-		return data, fmt.Errorf("invalid key path")
+		return nil, false
 	}
 	insertPos, tablePath, found := findTomlInsertPosition(data, path[:len(path)-1])
 	keyName := path[len(path)-1].Key
 	insertText := buildTomlInsertText(tablePath, keyName, valueText, found)
-	if insertPos == 0 {
-		insertText = strings.TrimLeft(insertText, "\n")
+	switch {
+	case insertPos == 0:
+		insertText = strings.TrimLeft(insertText, "\n") + "\n"
+	case insertPos == len(data) && strings.HasSuffix(string(data), "\n"):
+		insertText = strings.TrimPrefix(insertText, "\n") + "\n"
 	}
-	return applyEdit(data, Edit{Start: insertPos, End: insertPos, NewText: insertText}), nil
+	return applyEdit(data, Edit{Start: insertPos, End: insertPos, NewText: insertText}), true
 }
 
-func findTomlValueNode(data []byte, path []KeySegment) (*sitter.Node, error) {
+// tomlSections parses data and returns the root pairs followed by each
+// table's header path and pairs. Tree-sitter nests a table's pairs inside the
+// table node, so they are read from there rather than from the document root.
+func tomlSections(data []byte) ([]tomlSection, error) {
 	parser := sitter.NewParser()
 	parser.SetLanguage(tstoml.GetLanguage())
 	tree, err := parser.ParseCtx(context.Background(), nil, data)
@@ -53,65 +56,78 @@ func findTomlValueNode(data []byte, path []KeySegment) (*sitter.Node, error) {
 	}
 	root := tree.RootNode()
 
-	currentTable := []KeySegment{}
+	sections := []tomlSection{{headerEnd: 0}}
 	arrayIndices := make(map[string]int)
-
 	for i := 0; i < int(root.NamedChildCount()); i++ {
 		node := root.NamedChild(i)
-		if isTomlTableNode(node) {
-			currentTable = parseTomlTablePath(data, node, arrayIndices)
+		if !isTomlTableNode(node) {
+			if node.Type() == "pair" {
+				sections[0].pairs = append(sections[0].pairs, node)
+			}
 			continue
 		}
-		keyNode := node.ChildByFieldName("key")
-		valueNode := node.ChildByFieldName("value")
-		if keyNode == nil || valueNode == nil {
-			continue
+		section := tomlSection{path: parseTomlTablePath(data, node, arrayIndices), headerEnd: int(node.StartByte())}
+		for j := 0; j < int(node.NamedChildCount()); j++ {
+			child := node.NamedChild(j)
+			switch {
+			case child.Type() == "pair":
+				section.pairs = append(section.pairs, child)
+			case isTomlKeyNode(child):
+				section.headerEnd = tomlLineEnd(data, int(child.EndByte()))
+			}
 		}
-		segments := parseTomlKeyText(nodeText(data, keyNode))
-		fullPath := append(append([]KeySegment{}, currentTable...), segments...)
-		if keySegmentsEqual(fullPath, path) {
-			return valueNode, nil
+		sections = append(sections, section)
+	}
+	return sections, nil
+}
+
+// tomlSection is the root table or one [table] / [[array]] element.
+type tomlSection struct {
+	path      []KeySegment
+	headerEnd int
+	pairs     []*sitter.Node
+}
+
+func findTomlValueNode(data []byte, path []KeySegment) (*sitter.Node, error) {
+	sections, err := tomlSections(data)
+	if err != nil {
+		return nil, err
+	}
+	for _, section := range sections {
+		for _, pair := range section.pairs {
+			keyNode, valueNode := tomlPairParts(pair)
+			if keyNode == nil || valueNode == nil {
+				continue
+			}
+			segments := parseTomlKeyText(nodeText(data, keyNode))
+			fullPath := append(append([]KeySegment{}, section.path...), segments...)
+			if keySegmentsEqual(fullPath, path) {
+				return valueNode, nil
+			}
 		}
 	}
 
 	return nil, fmt.Errorf("key not found")
 }
 
+// findTomlInsertPosition returns the byte offset after the last pair of the
+// table at tablePath (or after its header when it has no pairs) and whether
+// the table exists. A missing table is appended at the end of the document.
 func findTomlInsertPosition(data []byte, tablePath []KeySegment) (int, []KeySegment, bool) {
-	parser := sitter.NewParser()
-	parser.SetLanguage(tstoml.GetLanguage())
-	tree, err := parser.ParseCtx(context.Background(), nil, data)
+	sections, err := tomlSections(data)
 	if err != nil {
 		return len(data), tablePath, len(tablePath) == 0
 	}
-	root := tree.RootNode()
-
-	var currentTable []KeySegment
-	arrayIndices := make(map[string]int)
-	insertPos := len(data)
-	found := len(tablePath) == 0
-
-	for i := 0; i < int(root.NamedChildCount()); i++ {
-		node := root.NamedChild(i)
-		if isTomlTableNode(node) {
-			if found {
-				return insertPos, tablePath, true
-			}
-			currentTable = parseTomlTablePath(data, node, arrayIndices)
-			if keySegmentsEqual(currentTable, tablePath) {
-				found = true
-				insertPos = int(node.EndByte())
-			} else {
-				insertPos = int(node.EndByte())
-			}
+	for _, section := range sections {
+		if !keySegmentsEqual(section.path, tablePath) {
 			continue
 		}
-		if found {
-			insertPos = int(node.EndByte())
+		if len(section.pairs) > 0 {
+			return int(section.pairs[len(section.pairs)-1].EndByte()), tablePath, true
 		}
+		return section.headerEnd, tablePath, true
 	}
-
-	return insertPos, tablePath, found
+	return len(data), tablePath, false
 }
 
 func buildTomlInsertText(tablePath []KeySegment, keyName, valueText string, tableFound bool) string {
@@ -125,29 +141,75 @@ func buildTomlInsertText(tablePath []KeySegment, keyName, valueText string, tabl
 	return fmt.Sprintf("\n\n[%s]\n%s", tomlTablePathString(tablePath), keyLine)
 }
 
+func parseTomlTablePath(data []byte, node *sitter.Node, arrayIndices map[string]int) []KeySegment {
+	var segments []KeySegment
+	for i := 0; i < int(node.NamedChildCount()); i++ {
+		if child := node.NamedChild(i); isTomlKeyNode(child) {
+			segments = parseTomlKeyText(nodeText(data, child))
+			break
+		}
+	}
+	if node.Type() == "table_array_element" && len(segments) > 0 {
+		key := tomlTablePathString(segments)
+		idx := arrayIndices[key]
+		arrayIndices[key] = idx + 1
+		segments[len(segments)-1].Index = &idx
+	}
+	return segments
+}
+
+// tomlPairParts returns the key and value nodes of a pair. The grammar has no
+// field names, and a trailing comment is also a named child of the pair, so
+// the value is the first named child after "=" that is not a comment.
+func tomlPairParts(pair *sitter.Node) (key, value *sitter.Node) {
+	seenEquals := false
+	for i := 0; i < int(pair.ChildCount()); i++ {
+		child := pair.Child(i)
+		switch {
+		case !child.IsNamed():
+			if child.Type() == "=" {
+				seenEquals = true
+			}
+		case child.Type() == "comment":
+		case !seenEquals && key == nil:
+			key = child
+		case seenEquals && value == nil:
+			value = child
+		}
+	}
+	return key, value
+}
+
+func isTomlKeyNode(node *sitter.Node) bool {
+	return strings.HasSuffix(node.Type(), "key")
+}
+
+// tomlLineEnd returns the offset just before the newline that ends the line
+// containing offset, or len(data) on the last line.
+func tomlLineEnd(data []byte, offset int) int {
+	if i := strings.IndexByte(string(data[offset:]), '\n'); i >= 0 {
+		return offset + i
+	}
+	return len(data)
+}
+
+func isTomlTableNode(node *sitter.Node) bool {
+	return strings.Contains(node.Type(), "table")
+}
+
+func nodeText(data []byte, node *sitter.Node) string {
+	if node == nil {
+		return ""
+	}
+	return string(data[node.StartByte():node.EndByte()])
+}
+
 func tomlTablePathString(path []KeySegment) string {
 	parts := make([]string, 0, len(path))
 	for _, seg := range path {
 		parts = append(parts, seg.Key)
 	}
 	return strings.Join(parts, ".")
-}
-
-func parseTomlTablePath(data []byte, node *sitter.Node, arrayIndices map[string]int) []KeySegment {
-	text := strings.TrimSpace(nodeText(data, node))
-	if strings.HasPrefix(text, "[[") {
-		text = strings.TrimPrefix(text, "[[")
-		text = strings.TrimSuffix(text, "]]")
-		segments := parseTomlKeyText(text)
-		key := tomlTablePathString(segments)
-		idx := arrayIndices[key]
-		arrayIndices[key] = idx + 1
-		segments[len(segments)-1].Index = &idx
-		return segments
-	}
-	text = strings.TrimPrefix(text, "[")
-	text = strings.TrimSuffix(text, "]")
-	return parseTomlKeyText(text)
 }
 
 func parseTomlKeyText(text string) []KeySegment {
@@ -168,40 +230,12 @@ func parseTomlKeyText(text string) []KeySegment {
 	return segments
 }
 
-func isTomlTableNode(node *sitter.Node) bool {
-	return strings.Contains(node.Type(), "table")
-}
-
-func decodeTomlValue(valueText string) (any, error) {
-	var wrapper map[string]any
-	_, err := toml.Decode("value = "+valueText, &wrapper)
-	if err != nil {
-		return nil, err
-	}
-	return wrapper["value"], nil
-}
-
 func encodeTomlValue(value any) (string, error) {
 	switch v := value.(type) {
 	case string:
-		return fmt.Sprintf("%q", v), nil
-	case bool:
-		if v {
-			return BoolTrue, nil
-		}
-		return BoolFalse, nil
-	case int:
-		return fmt.Sprintf("%d", v), nil
-	case int64:
-		return fmt.Sprintf("%d", v), nil
-	case float64:
-		return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%f", v), "0"), "."), nil
-	case []string:
-		items := make([]string, 0, len(v))
-		for _, item := range v {
-			items = append(items, fmt.Sprintf("%q", item))
-		}
-		return "[" + strings.Join(items, ", ") + "]", nil
+		return bakeQuote(v), nil
+	case bool, int, int64, float64, []string:
+		return bakeScalar(v), nil
 	case []any:
 		items := make([]string, 0, len(v))
 		for _, item := range v {
@@ -213,23 +247,25 @@ func encodeTomlValue(value any) (string, error) {
 		}
 		return "[" + strings.Join(items, ", ") + "]", nil
 	case map[string]any:
+		keys := make([]string, 0, len(v))
+		for key := range v {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
 		parts := make([]string, 0, len(v))
-		for key, item := range v {
-			text, err := encodeTomlValue(item)
+		for _, key := range keys {
+			text, err := encodeTomlValue(v[key])
 			if err != nil {
 				return "", err
 			}
-			parts = append(parts, fmt.Sprintf("%s = %s", key, text))
+			name := key
+			if !bakeKeyPattern.MatchString(key) {
+				name = bakeQuote(key)
+			}
+			parts = append(parts, name+" = "+text)
 		}
 		return "{" + strings.Join(parts, ", ") + "}", nil
 	default:
-		return jsonValueString(value), nil
+		return "", fmt.Errorf("unsupported TOML value type %T", value)
 	}
-}
-
-func nodeText(data []byte, node *sitter.Node) string {
-	if node == nil {
-		return ""
-	}
-	return string(data[node.StartByte():node.EndByte()])
 }

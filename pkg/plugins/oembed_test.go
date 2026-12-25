@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -149,5 +150,22 @@ func TestExtractGistID(t *testing.T) {
 	}
 	if got != "abcd1234" {
 		t.Fatalf("expected gist id, got %s", got)
+	}
+}
+
+func TestOEmbedResponse_NumericDimensions(t *testing.T) {
+	// YouTube sends width and height as numbers; others send strings.
+	for _, payload := range []string{
+		`{"type":"video","title":"T","width":200,"height":113,"html":"<iframe></iframe>"}`,
+		`{"type":"video","title":"T","width":"200","height":"113"}`,
+		`{"type":"rich","title":"T","width":"100%","height":null}`,
+	} {
+		var response OEmbedResponse
+		if err := json.Unmarshal([]byte(payload), &response); err != nil {
+			t.Fatalf("decode %s: %v", payload, err)
+		}
+		if response.Title != "T" || response.Width == "" {
+			t.Fatalf("decode %s = %+v", payload, response)
+		}
 	}
 }

@@ -2,8 +2,9 @@
   "schema_version": 1,
   "renderer": "markata-standalone",
   "formats": ["html_fragment"],
-  "options": ["asset_base", "inline_assets", "unsafe", "mermaid_mode", "kubernetes_labs", "safe_attrs", "safe_data_attrs", "safe_id_prefix", "video_hosts"],
+  "options": ["asset_base", "inline_assets", "unsafe", "mermaid_mode", "kubernetes_labs", "chart_table", "safe_attrs", "safe_data_attrs", "safe_id_prefix", "video_hosts"],
   "features": [
+    "3mf_model",
     "admonitions",
     "anchors",
     "chartjs",
@@ -15,15 +16,18 @@
     "mermaid",
     "roads",
     "scrolly",
-    "tables"
+    "stl_model",
+    "tables",
+    "tabs"
   ],
   "diagram_modes": {
     "chartjs": ["client"],
-    "excalidraw": ["auto", "cached", "chromium"],
+    "excalidraw": ["auto", "cached", "native", "chromium"],
     "mermaid": ["client", "go"]
   },
   "asset_modes": ["inline", "linked"],
   "loads_site_config": false,
   "external_url_audit": false,
-  "kubernetes_labs_modes": ["off", "static", "interactive"]
+  "kubernetes_labs_modes": ["off", "static", "interactive"],
+  "chart_table_modes": ["auto", "open", "closed"]
 }
