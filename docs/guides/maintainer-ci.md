@@ -61,15 +61,24 @@ PRs do not run macOS. A PR runs the macOS short suite when:
 
 - it has the `ci:macos` label. Add the label to an open PR to start a run;
   later pushes to the PR also run macOS while the label stays.
-- it changes Darwin-sensitive inputs: `*_darwin.go`, `*_darwin_test.go` or
-  `*_ios.go` files; Go files with `darwin`, `ios` or `unix` build constraints
-  or a `"darwin"` GOOS check; `.goreleaser.yml`; `install.sh`; or
-  `ci-macos.yml`.
+- it changes Darwin-sensitive inputs: `*_darwin*.go`, `*_ios.go`, `*_bsd.go`,
+  `*_unix.go` or `*_other.go` files; Go files whose build constraint names an
+  OS or `unix` (for example `darwin`, `unix`, `!linux` or `windows`), or that
+  contain a `"darwin"` GOOS check, in the PR or the base version (so deleted
+  files count); `.goreleaser.yml`; `install.sh`; or `ci-macos.yml`.
 - change classification fails. The job then runs, so failure does not skip
   macOS.
 
-Adding any other label does not start or cancel a macOS run. Create the label
-once with `gh label create ci:macos --description "Run macOS tests on this PR"`.
+Adding any label starts a new **CI (macOS)** run that makes the same decision
+as a push to the PR. If the PR has the `ci:macos` label or Darwin-sensitive
+changes, macOS runs again; otherwise the job is skipped, as it was before.
+A skipped result therefore never replaces a real macOS result. One exception:
+if you remove `ci:macos` from a PR without Darwin-sensitive changes and then
+add another label, the last macOS result shows as skipped. GitHub cannot
+filter `labeled` events by label name before it creates the job.
+
+Create the label once with
+`gh label create ci:macos --description "Run macOS tests on this PR"`.
 
 ### Native platform cadence
 
@@ -107,7 +116,8 @@ Specialized checks use job-level changed-file filters on PRs and pushes:
 | GoReleaser config | `.goreleaser.yml`, `go.mod`, `go.sum` |
 | Packed Release Assets | `internal/assetpack/**`, the packages with packed asset trees (`pkg/themes`, `pkg/visualizations`, `pkg/workbench`, `pkg/servecontrol`, `pkg/plugins`, `pkg/agentskill`, `pkg/palettes`), `.goreleaser.yml`, `go.mod`, `go.sum`, and any changed Go file with a `markata_packedassets` build constraint |
 
-Changes under `.github/workflows/**` select every specialized check. Scheduled
+Changes under `.github/workflows/**` select every specialized check. If change
+detection fails, Packed Release Assets runs anyway. Scheduled
 and manual CI runs execute all specialized checks regardless of paths.
 Docs-only PRs still receive ordinary checks rather than skipping the entire
 workflow and potentially leaving required checks pending.
@@ -152,7 +162,8 @@ publishing. Tagged builds retain amd64/arm64 images and Trivy scanning.
 PR image builds run only for Docker-specific inputs: `Dockerfile*`,
 `.dockerignore`, `docker.yml`, `go.mod`, `go.sum`, `cmd/markata-wasm/**`,
 `internal/assetpack/**`, the `assets download` command and `pkg/assets/**`,
-`LICENSE` and `third_party/**`. CI compiles and tests other Go changes, and
+`LICENSE` and `third_party/**`. CI compiles and tests other Go changes (the
+`Lint` job also compiles the `GOOS=js` WASM renderer that the image embeds), and
 every `main` push still builds and publishes the images. PR builds read the
 main BuildKit cache but do not write PR-scoped cache entries, which would fill
 the Actions cache and evict the Go caches. A newer push to a PR cancels its
@@ -224,10 +235,12 @@ or benchmarking guidance.
 
 ## Go toolchain
 
-`go.mod` has a `toolchain` line (for example `toolchain go1.27.5`). CI, CI
-(macOS), Fast PR validation, docs and other workflows that use
-`go-version-file: go.mod` all install that release, so the required checks
-test one toolchain and share one module cache. The Dockerfile builder image
+`go.mod` has a `toolchain` line (for example `toolchain go1.27.5`). Every
+workflow that builds the root module uses `go-version-file: go.mod`, so CI,
+CI (macOS), Fast PR validation, Release, the PyPI wheels and the docs site all
+install that release. The required checks test one toolchain and share one
+module cache, and release binaries use the pinned toolchain. Only the D2 and
+Mermaid spike workflows, which build their own Go modules, pin a version. The Dockerfile builder image
 uses the same patch release. To move to a new Go patch release, change the
 `toolchain` line and the Dockerfile `golang:` tag in the same PR; the workflow
 contract tests fail if they disagree.

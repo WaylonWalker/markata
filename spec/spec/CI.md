@@ -38,12 +38,14 @@ not to site-author build or deployment workflows.
   required check. Main-branch pushes MUST run the macOS short suite, and
   scheduled and manually dispatched runs MUST run the full macOS suite. A PR
   MUST run the macOS short suite when it carries the `ci:macos` label, or when
-  it changes Darwin-sensitive inputs: `*_darwin.go`/`*_ios.go` files, Go files
-  with `darwin`, `ios` or `unix` build constraints or a `"darwin"` GOOS check,
-  macOS packaging inputs (`.goreleaser.yml`, install scripts) or the macOS
-  workflow. If classification fails, the macOS job MUST run. Other PRs MUST
-  NOT wait for a macOS runner. A label event for another label MUST NOT
-  cancel or start a macOS run.
+  it changes Darwin-sensitive inputs: `*_darwin*.go`, `*_ios.go`, `*_bsd.go`,
+  `*_unix.go` or `*_other.go` files; Go files (PR or base version) whose
+  build constraint names an OS or `unix`, or that contain a `"darwin"` GOOS
+  check; macOS packaging inputs (`.goreleaser.yml`, install scripts); or the
+  macOS workflow. If classification fails, the macOS job MUST run. Other PRs
+  MUST NOT wait for a macOS runner. A label event MUST make the same decision
+  as a push to the PR, so that it never replaces a macOS result with a
+  skipped one. Push and scheduled runs MUST NOT share a concurrency group.
 - Main-branch pushes, scheduled and manually dispatched CI MUST run the full
   Windows suite.
 - Tag-driven releases MUST gate publication on full Linux race tests AND full
@@ -62,7 +64,10 @@ not to site-author build or deployment workflows.
 Font completeness/determinism, rendering-contract generation, Helm validation,
 GoReleaser configuration validation and packed release assets MUST run when
 relevant inputs change on PRs or pushes, and unconditionally on scheduled/manual
-CI.
+CI. Packed release assets MUST also run when change detection does not succeed.
+
+Because PR image builds are path-filtered, the `Lint` job MUST compile
+`./cmd/markata-wasm` with `GOOS=js GOARCH=wasm CGO_ENABLED=0` on every PR.
 
 Change detection MUST use the PR base diff (including fork PRs) and the previous
 push commit for pushes, not compare a pushed default branch with itself.
@@ -123,9 +128,10 @@ See [Maintainer CI](../../docs/guides/maintainer-ci.md) for operational guidance
 
 ## Go toolchain
 
-CI, CI (macOS) and Fast PR validation MUST read the Go toolchain from `go.mod`
-(`go-version-file: go.mod`), so that required checks test one toolchain and
-share one module cache. Other workflows SHOULD do the same. The `toolchain`
+Every workflow that builds or tests the root module, including Release, MUST
+read the Go toolchain from `go.mod` (`go-version-file: go.mod`), so that
+required checks and release binaries use one toolchain and share one module
+cache. Only workflows that build a separate Go module MAY pin a version. The `toolchain`
 directive in `go.mod` MUST name that patch release, and the Dockerfile builder
 image MUST use the same patch release.
 

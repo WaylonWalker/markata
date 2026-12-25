@@ -134,6 +134,17 @@ jobs:
             base="$(git rev-parse HEAD^)"
           fi
           go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run --new-from-rev="$base" --timeout=5m
+      # The Docker image compiles the browser renderer for GOOS=js. Its
+      # workflow and the WASM workbench are path-filtered on PRs, so compile
+      # it here on every PR to catch js-incompatible changes in the ~35
+      # internal packages it imports. Runs even if lint fails.
+      - name: Build GOOS=js WASM renderer
+        if: ${{ !cancelled() }}
+        env:
+          GOOS: js
+          GOARCH: wasm
+          CGO_ENABLED: "0"
+        run: go build -trimpath -o "$RUNNER_TEMP/markata.wasm" ./cmd/markata-wasm
       - name: Report full v2 lint debt on scheduled CI
         if: github.event_name == 'schedule'
         continue-on-error: true
@@ -191,7 +202,8 @@ jobs:
   packed-assets:
     name: Packed Release Assets
     needs: changes
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.packed_assets == 'true'
+    # Fail closed: run when change detection did not succeed.
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.result != 'success' || needs.changes.outputs.packed_assets == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -337,10 +349,11 @@ jobs:
           printf 'MARKATA_GO_TEST_BINARY=%s\n' "$RUNNER_TEMP/markata-go" >> "$GITHUB_ENV"
           printf 'MARKATA_GO_TEST_BINARY_REVISION=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           echo "CLI build: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
-      - name: Run core tests (race + coverage)
+      - name: Run core tests (${{ github.event_name == 'pull_request' && 'race' || 'race + coverage' }})
         # Coverage only off pull requests; -race always runs.
         env:
           COVER_FLAGS: ${{ github.event_name != 'pull_request' && '-coverprofile=coverage-core.out -covermode=atomic' || '' }}
+          MODE: ${{ github.event_name == 'pull_request' && 'race' || 'race + coverage' }}
         run: |
           start=$SECONDS
           go list ./... > "$RUNNER_TEMP/all-packages.txt"
@@ -367,8 +380,8 @@ jobs:
             packages+=("$package")
           done
           [[ ${#packages[@]} -gt 0 ]] || { echo "No core Go test packages were selected" >&2; exit 1; }
-          python3 scripts/ci/go_test_timing.py --label "Linux core race/coverage" --output "$RUNNER_TEMP/ci-timings/core.json" -- go test -json -v -race -timeout=30m $COVER_FLAGS "${packages[@]}"
-          echo "Core race + coverage: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/ci/go_test_timing.py --label "Linux core $MODE" --output "$RUNNER_TEMP/ci-timings/core.json" -- go test -json -v -race -timeout=30m $COVER_FLAGS "${packages[@]}"
+          echo "Core $MODE: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
       - uses: codecov/codecov-action@v7
         if: github.event_name != 'pull_request'
         with:
@@ -410,7 +423,7 @@ jobs:
         run: |
           start=$SECONDS
           python3 scripts/ci/go_test_timing.py --label "Linux CLI/search race (PR)" --output "$RUNNER_TEMP/ci-timings/cli.json" -- go test -json -v -race -timeout=30m -skip '^TestBuildLab_LinkedAndFixtureMutationsCharacterizeProduct$' ./cmd/markata-go/cmd ./pkg/search ./pkg/searchapi
-          echo "CLI/search race + coverage: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
+          echo "CLI/search race: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
       - name: Run CLI and search tests (race + coverage)
         if: github.event_name != 'pull_request'
         run: |
@@ -456,14 +469,15 @@ jobs:
           printf 'MARKATA_GO_TEST_BINARY=%s\n' "$RUNNER_TEMP/markata-go" >> "$GITHUB_ENV"
           printf 'MARKATA_GO_TEST_BINARY_REVISION=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           echo "CLI build: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
-      - name: Run site integration tests (race + coverage)
+      - name: Run site integration tests (${{ github.event_name == 'pull_request' && 'race' || 'race + coverage' }})
         # Coverage only off pull requests; -race always runs.
         env:
           COVER_FLAGS: ${{ github.event_name != 'pull_request' && '-coverprofile=coverage-site.out -covermode=atomic' || '' }}
+          MODE: ${{ github.event_name == 'pull_request' && 'race' || 'race + coverage' }}
         run: |
           start=$SECONDS
-          python3 scripts/ci/go_test_timing.py --label "Linux site race/coverage" --output "$RUNNER_TEMP/ci-timings/site.json" -- go test -json -v -race -timeout=30m $COVER_FLAGS ./tests
-          echo "Site integration race + coverage: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/ci/go_test_timing.py --label "Linux site $MODE" --output "$RUNNER_TEMP/ci-timings/site.json" -- go test -json -v -race -timeout=30m $COVER_FLAGS ./tests
+          echo "Site integration $MODE: $((SECONDS-start))s" >> "$GITHUB_STEP_SUMMARY"
       - uses: codecov/codecov-action@v7
         if: github.event_name != 'pull_request'
         with:
@@ -496,7 +510,7 @@ jobs:
             printf 'Linux test shards failed: core=%s cli=%s site=%s\n' "$CORE_RESULT" "$CLI_RESULT" "$SITE_RESULT" >&2
             exit 1
           fi
-          echo "All Linux race and coverage test shards passed"
+          echo "All Linux test shards passed"
 
   goreleaser-check:
     name: GoReleaser Check
