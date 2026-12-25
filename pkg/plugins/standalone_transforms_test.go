@@ -74,6 +74,16 @@ func TestRenderStandalone_PortedSiteTransforms(t *testing.T) {
 			want: []string{`<figure class="md-qr"><svg`, `width="96"`, `aria-label="QR code: https://markata.dev"`}, absent: []string{"wa-qr"},
 		},
 		{
+			// Without raw HTML, the container attribute allowlist must keep
+			// every setting the standalone QR and details renderers read.
+			name: "qr container settings", source: "::: wa-qr {value=\"https://markata.dev\" fill=\"#123\" background=\"#fafafa\" error-correction=\"H\"}\n:::", feature: "qr",
+			want: []string{`fill="#123"`, `fill="#fafafa"`},
+		},
+		{
+			name: "details container open", source: "::: wa-details {summary=\"More\" open=\"open\"}\nShown.\n:::", feature: "details",
+			want: []string{`<details class="md-details" open><summary>More</summary>`},
+		},
+		{
 			name: "details container", source: "::: wa-details {summary=\"More\"}\nHidden.\n:::", feature: "details",
 			want: []string{`<details class="md-details"><summary>More</summary><p>Hidden.</p></details>`},
 		},

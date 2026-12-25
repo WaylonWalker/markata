@@ -233,7 +233,8 @@ func TestRenderStandalone_VideoHostsGovernRawVideoElements(t *testing.T) {
 		}
 	}
 	html := renderVideoHostsForTest(t, `<video src="https://videos.example.com/a.mp4"></video><video src="https://evil.example/b.mp4"></video>`+"\n", options)
-	if !strings.Contains(html, `<video src="https://videos.example.com/a.mp4"></video><a class="md-video-link" href="https://evil.example/b.mp4">`) {
+	// md_video's standalone parity adds preload="none" to raw video tags.
+	if !strings.Contains(html, `<video src="https://videos.example.com/a.mp4" preload="none"></video><a class="md-video-link" href="https://evil.example/b.mp4">`) {
 		t.Fatalf("each raw video must be judged on its own sources:\n%s", html)
 	}
 	html = renderVideoHostsForTest(t, `<video src="javascript:alert(1)//a.mp4"></video>`+"\n", options)

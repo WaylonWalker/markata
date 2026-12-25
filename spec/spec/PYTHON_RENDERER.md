@@ -189,8 +189,9 @@ allowlisted step data reaches a theme; hosts list their theme's step names in
 
 Without raw HTML and without safe attribute mode, container attributes MUST
 follow an allowlist too: `role`, `title`, `aria-*`, allowed `data-*`, and the
-documented component settings `caption`, `content`, `label`, `navigation`,
-`pagination`, `position`, `summary`, `text`, `value` and `variant`. IDs and
+documented component settings `background`, `caption`, `content`,
+`error-correction`, `fill`, `label`, `navigation`, `open`, `pagination`,
+`position`, `size`, `summary`, `text`, `value` and `variant`. IDs and
 classes come from the container's `#id` and class syntax. Goldmark's own
 filters already limit other nodes to a fixed list plus `data-*`, so on those
 nodes only `data-*` names are filtered. Site builds allow raw HTML and keep

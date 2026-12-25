@@ -61,9 +61,10 @@ var componentDataAttributes = attributeNameSet("data-align data-caption data-col
 
 // containerComponentAttributes are documented component settings that
 // containers keep without safe attribute mode (Web Awesome components read
-// them). None is an event handler, URL, style or framework directive.
-var containerComponentAttributes = attributeNameSet("caption content label navigation pagination " +
-	"position summary text value variant")
+// them, and standalone renders draw wa-qr and wa-details from them). None is
+// an event handler, URL, style or framework directive.
+var containerComponentAttributes = attributeNameSet("background caption content error-correction fill " +
+	"label navigation open pagination position size summary text value variant")
 
 // ariaIDRefAttributes hold element IDs, rewritten with the author ID prefix.
 var ariaIDRefAttributes = attributeNameSet("aria-activedescendant aria-controls aria-describedby " +

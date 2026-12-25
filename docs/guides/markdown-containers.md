@@ -105,8 +105,9 @@ editor preview, a container keeps only these attributes:
   `data-columns`, `data-tone`, `data-label` and `data-highlight` (see the
   [full list](/docs/guides/python-renderer/#data-attributes-in-standalone-renders)), plus
   any names the application adds with `safe_data_attrs`
-- component settings: `caption`, `content`, `label`, `navigation`,
-  `pagination`, `position`, `summary`, `text`, `value` and `variant`
+- component settings: `background`, `caption`, `content`,
+  `error-correction`, `fill`, `label`, `navigation`, `open`, `pagination`,
+  `position`, `size`, `summary`, `text`, `value` and `variant`
 
 Everything else is removed: event handlers such as `onclick`, `style`, URL
 attributes such as `href`, `tabindex`, `popover`, and attributes that
