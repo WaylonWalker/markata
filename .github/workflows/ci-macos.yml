@@ -1,0 +1,139 @@
+# Native macOS tests for markata-go.
+#
+# macOS runners are scarce. Ordinary pull requests do not wait for one:
+# Linux race shards and the scoped Windows check cover portable code.
+# macOS runs on:
+#   - pushes to main/master (short suite)
+#   - the nightly schedule and manual dispatch (full suite)
+#   - pull requests that change Darwin-sensitive files (short suite)
+#   - pull requests labelled `ci:macos` (short suite)
+# Every pull request event, label events included, makes the same decision,
+# so a later run never replaces a real macOS result with "skipped".
+# Tag releases are gated separately: release.yml runs the full suite on macOS
+# and Windows for the exact tag before GoReleaser publishes.
+#
+# This workflow has no required checks. Required checks stay in ci.yml and
+# pr-fast.yml, which run on every pull request without workflow-level paths.
+
+name: CI (macOS)
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+    # `labeled` lets a maintainer opt a PR in with the `ci:macos` label.
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+  schedule:
+    - cron: "23 8 * * *"
+
+concurrency:
+  # The event name keeps a main push from replacing a queued nightly run.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: macOS scope
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      darwin: ${{ steps.filter.outputs.darwin == 'true' || steps.content.outputs.darwin == 'true' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The PR merge commit's first parent is the base; deleted and
+          # modified files are also checked in their base version.
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Detect Darwin-specific paths
+        id: filter
+        # The PR files API works for forks and lists deleted files.
+        uses: dorny/paths-filter@v4
+        with:
+          list-files: json
+          filters: |
+            darwin:
+              - '**/*_darwin.go'
+              - '**/*_darwin_test.go'
+              - '**/*_darwin_*.go'
+              - '**/*_ios.go'
+              - '**/*_ios_test.go'
+              - '**/*_bsd.go'
+              - '**/*_bsd_test.go'
+              - '**/*_unix.go'
+              - '**/*_unix_test.go'
+              - '**/*_other.go'
+              - '**/*_other_test.go'
+              - '.github/workflows/ci-macos.yml'
+              # macOS packaging and install inputs.
+              - '.goreleaser.yml'
+              - 'install.sh'
+              - 'static/install.sh'
+            go_sources:
+              - '**/*.go'
+      - name: Detect OS build constraints and GOOS checks
+        id: content
+        shell: bash
+        env:
+          GO_FILES: ${{ steps.filter.outputs.go_sources_files }}
+          # Any build constraint that names an OS or `unix` (including
+          # negations such as `!linux`), or a runtime "darwin" GOOS check.
+          DARWIN_RE: '^//(go:build|[[:space:]]*\+build).*\b(darwin|ios|unix|linux|windows|android|freebsd|netbsd|openbsd|dragonfly|solaris|illumos|aix|plan9)\b|"darwin"'
+        run: |
+          set -euo pipefail
+          # grep reads all input (no -q), so pipefail never sees SIGPIPE.
+          # Fail closed (the job fails and macOS runs) without a base commit.
+          git rev-parse --verify --quiet 'HEAD^1' > /dev/null
+          files="$(jq -r '.[]' <<< "${GO_FILES:-[]}")"
+          darwin=false
+          while IFS= read -r path; do
+            [[ -n "$path" ]] || continue
+            # Check the PR version, then the base version, so that deleted
+            # files and removed constraints are also detected.
+            if { [[ -f "$path" ]] && grep -Eq -e "$DARWIN_RE" "$path"; } ||
+               { git cat-file -e "HEAD^1:$path" 2> /dev/null &&
+                 git show "HEAD^1:$path" | grep -E -e "$DARWIN_RE" > /dev/null; }; then
+              darwin=true
+              echo "Darwin-sensitive Go file: $path"
+            fi
+          done <<< "$files"
+          echo "darwin=$darwin" >> "$GITHUB_OUTPUT"
+          echo "Darwin content match: $darwin" >> "$GITHUB_STEP_SUMMARY"
+
+  test-macos:
+    name: Test (macos-latest, 1.27)
+    needs: changes
+    # Non-PR events always run. PRs run when labelled `ci:macos`, when
+    # Darwin-sensitive files change, or when classification did not succeed
+    # (fail closed toward running macOS). Label events decide the same way
+    # as pushes to the PR.
+    if: >-
+      ${{ !cancelled() && (
+        github.event_name != 'pull_request' ||
+        contains(github.event.pull_request.labels.*.name, 'ci:macos') ||
+        needs.changes.result != 'success' ||
+        needs.changes.outputs.darwin == 'true'
+      ) }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Download dependencies
+        run: go mod download
+      - name: Run tests (macOS short)
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        run: go test -v -short ./...
+      - name: Run macOS full suite on nightly and manual CI
+        if: github.event_name != 'pull_request' && github.event_name != 'push'
+        run: go test -v ./...

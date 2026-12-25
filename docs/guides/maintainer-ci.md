@@ -34,22 +34,59 @@ The policy is specified in [CI.md](https://github.com/WaylonWalker/markata/blob/
 
 Run `git fetch origin main`, then `just pr-check` before pushing. This shares Go formatting and short-suite execution with the fast PR gate, and selects generated docs, rendering-contract and editor checks. For editor changes, also run `just pr-check --browser`. Full platform and release gates still apply.
 
+On pull requests, the `PR Gate` check runs patch whitespace, gofmt and the CI helper contract tests, but not the Go short suite: the three CI Linux race shards run the same tests and more. Pushes to `main`, merge groups and manual runs of **Fast PR validation** still run the short suite. Python changes still build their own CLI for the Go editor browser test.
+
 Use `just ci-diagnose RUN_ID` for read-only failed-job log classification; completed failing workflows also receive a separate diagnostic job summary. Neither tool retries jobs or changes their results.
 
 ## Routine validation
 
 CI runs on pushes and pull requests targeting `main`/`master`, daily at 08:23 UTC,
 and through **Actions → CI → Run workflow**. Lint, all three Linux race/coverage
-shards, their aggregate `Test (ubuntu-latest, 1.27)` check, and macOS/Windows
-test jobs remain active. The CLI/search shard smoke-tests its existing binary
+shards, their aggregate `Test (ubuntu-latest, 1.27)` check, and the Windows
+test job remain active. The CLI/search shard smoke-tests its existing binary
 with `version` and `--help`; there is no separate duplicate build.
+Pull requests run the shards with `-race` but without coverage; pushes to
+`main`, the nightly run and manual runs also collect and upload coverage.
+
+The required checks are `Lint`, `Test (ubuntu-latest, 1.27)` and `PR Gate`.
+Their workflows have no workflow-level `paths` filter, so they report on every
+PR. `Test (ubuntu-latest, 1.27)` depends only on the three Linux shards, never
+on a macOS or Windows runner.
+
+### macOS tests and the `ci:macos` label
+
+macOS tests run in the separate **CI (macOS)** workflow (`ci-macos.yml`). macOS
+runners are scarce, and PRs often waited for one that never started. Ordinary
+PRs do not run macOS. A PR runs the macOS short suite when:
+
+- it has the `ci:macos` label. Add the label to an open PR to start a run;
+  later pushes to the PR also run macOS while the label stays.
+- it changes Darwin-sensitive inputs: `*_darwin*.go`, `*_ios.go`, `*_bsd.go`,
+  `*_unix.go` or `*_other.go` files; Go files whose build constraint names an
+  OS or `unix` (for example `darwin`, `unix`, `!linux` or `windows`), or that
+  contain a `"darwin"` GOOS check, in the PR or the base version (so deleted
+  files count); `.goreleaser.yml`; `install.sh`; or `ci-macos.yml`.
+- change classification fails. The job then runs, so failure does not skip
+  macOS.
+
+Adding any label starts a new **CI (macOS)** run that makes the same decision
+as a push to the PR. If the PR has the `ci:macos` label or Darwin-sensitive
+changes, macOS runs again; otherwise the job is skipped, as it was before.
+A skipped result therefore never replaces a real macOS result. One exception:
+if you remove `ci:macos` from a PR without Darwin-sensitive changes and then
+add another label, the last macOS result shows as skipped. GitHub cannot
+filter `labeled` events by label name before it creates the job.
+
+Create the label once with
+`gh label create ci:macos --description "Run macOS tests on this PR"`.
 
 ### Native platform cadence
 
 | Trigger | macOS | Windows |
 | --- | --- | --- |
-| Ordinary PR | Full Go short suite | Build both CLI binaries; version/help smoke; focused `testbinary`, config and source-git Go tests |
-| Windows-sensitive PR | Full Go short suite | Full Go short suite |
+| Ordinary PR | Not run | Build both CLI binaries; version/help smoke; focused `testbinary`, config and source-git Go tests |
+| Darwin-sensitive or `ci:macos` PR | Full Go short suite | As for an ordinary or Windows-sensitive PR |
+| Windows-sensitive PR | Not run unless Darwin-sensitive or labelled | Full Go short suite |
 | Push to `main`/`master` | Full Go short suite | Full Go suite |
 | Scheduled/manual CI | Full Go suite | Full Go suite |
 | Version-tag release | Full Go suite on exact tag | Full Go suite on exact tag |
@@ -77,8 +114,10 @@ Specialized checks use job-level changed-file filters on PRs and pushes:
 | Rendering contract | `scripts/rendering-contract/**`, `spec/rendering-contract/**`, `pkg/renderingcontract/**`, `pkg/palettes/**`, `palettes/**`, `go.mod`, `go.sum` |
 | Helm | `helm-chart/**`, including chart dependencies and chained test scripts |
 | GoReleaser config | `.goreleaser.yml`, `go.mod`, `go.sum` |
+| Packed Release Assets | `internal/assetpack/**`, the packages with packed asset trees (`pkg/themes`, `pkg/visualizations`, `pkg/workbench`, `pkg/servecontrol`, `pkg/plugins`, `pkg/agentskill`, `pkg/palettes`), `.goreleaser.yml`, `go.mod`, `go.sum`, and any changed Go file with a `markata_packedassets` build constraint |
 
-Changes under `.github/workflows/**` select every specialized check. Scheduled
+Changes under `.github/workflows/**` select every specialized check. If change
+detection fails, Packed Release Assets runs anyway. Scheduled
 and manual CI runs execute all specialized checks regardless of paths.
 Docs-only PRs still receive ordinary checks rather than skipping the entire
 workflow and potentially leaving required checks pending.
@@ -119,6 +158,18 @@ Its success does not mean that every logged product observation passed.
 Minimal and builder images publish automatically only on `main` pushes and
 `v*` tags. Relevant PR changes still build and validate both images without
 publishing. Tagged builds retain amd64/arm64 images and Trivy scanning.
+
+PR image builds run only for Docker-specific inputs: `Dockerfile*`,
+`.dockerignore`, `docker.yml`, `go.mod`, `go.sum`, `cmd/markata-wasm/**`,
+`internal/assetpack/**`, the `assets download` command and `pkg/assets/**`,
+`LICENSE` and `third_party/**`. CI compiles and tests other Go changes (the
+`Lint` job also compiles the `GOOS=js` WASM renderer that the image embeds), and
+every `main` push still builds and publishes the images. PR builds read the
+main BuildKit cache but do not write PR-scoped cache entries, which would fill
+the Actions cache and evict the Go caches. A newer push to a PR cancels its
+older Docker, WASM workbench and builder smoke runs; push, tag and dispatch
+runs are never cancelled. The source-test and embedded-revision job runs only
+before publication, not on PRs.
 
 To publish a feature preview explicitly, select **Actions → Docker → Run
 workflow** and choose the feature branch in **Use workflow from**. Both images
@@ -181,6 +232,18 @@ The bundled `markata-go-site` skill was reviewed (entrypoint, build/deployment,
 and faster-build guidance). No update is needed: these changes govern product
 maintainer CI, not site-author commands, build behavior, deployment workflows,
 or benchmarking guidance.
+
+## Go toolchain
+
+`go.mod` has a `toolchain` line (for example `toolchain go1.27.5`). Every
+workflow that builds the root module uses `go-version-file: go.mod`, so CI,
+CI (macOS), Fast PR validation, Release, the PyPI wheels and the docs site all
+install that release. The required checks test one toolchain and share one
+module cache, and release binaries use the pinned toolchain. Only the D2 and
+Mermaid spike workflows, which build their own Go modules, pin a version. The Dockerfile builder image
+uses the same patch release. To move to a new Go patch release, change the
+`toolchain` line and the Dockerfile `golang:` tag in the same PR; the workflow
+contract tests fail if they disagree.
 
 ## Golangci-lint v2 on Go 1.27
 
