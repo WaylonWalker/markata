@@ -2,12 +2,9 @@
 package plugins
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"io"
-	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -15,7 +12,6 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/WaylonWalker/markata/pkg/buildcache"
@@ -26,6 +22,7 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/andybalholm/cascadia"
+	"golang.org/x/net/idna"
 )
 
 // LinkAvatarsConfig holds configuration for the link_avatars plugin.
@@ -77,6 +74,37 @@ type LinkAvatarsConfig struct {
 	// HostedBaseURL is the base URL for hosted mode assets.
 	// Used when Mode = "hosted".
 	HostedBaseURL string
+
+	// CacheDir stores downloaded icons and failure markers between builds,
+	// outside the output directory (local/hosted modes).
+	// Default: ".cache/link-avatars"
+	CacheDir string
+
+	// CacheTTL is how long, in seconds, a downloaded icon is reused before
+	// it is downloaded again. Default: 2592000 (30 days)
+	CacheTTL int
+
+	// NegativeCacheTTL is how long, in seconds, a failed icon download is
+	// remembered before it is tried again. Default: 86400 (1 day)
+	NegativeCacheTTL int
+
+	// FetchConcurrency is the maximum number of icon downloads in flight.
+	// Default: 16
+	FetchConcurrency int
+
+	// FetchPerHost is the maximum number of concurrent downloads from one
+	// favicon service host. With a single service host (the default), this
+	// also caps FetchConcurrency. Default: 8
+	FetchPerHost int
+
+	// TransientNegativeCacheTTL is how long, in seconds, a transient
+	// download failure (timeout, transport error, 408, 429, 5xx, non-image
+	// body) is remembered. Default: 3600 (1 hour)
+	TransientNegativeCacheTTL int
+
+	// AllowPrivateHosts lets icon downloads connect to loopback, private,
+	// link-local, and unique-local addresses. Default: false
+	AllowPrivateHosts bool
 }
 
 const (
@@ -84,8 +112,10 @@ const (
 	linkAvatarModeLocal  = "local"
 	linkAvatarModeHosted = "hosted"
 
-	linkAvatarIconExtICO = ".ico"
-	linkAvatarMissExt    = ".missing"
+	linkAvatarIconExtICO  = ".ico"
+	linkAvatarIconExtGIF  = ".gif"
+	linkAvatarIconExtWEBP = ".webp"
+	linkAvatarMissExt     = ".missing"
 
 	localhostHostname = "localhost"
 )
@@ -94,7 +124,7 @@ const (
 func defaultLinkAvatarsConfig() LinkAvatarsConfig {
 	return LinkAvatarsConfig{
 		Enabled:         true,
-		Mode:            linkAvatarModeJS,
+		Mode:            linkAvatarModeLocal,
 		Selector:        "a[href^='http']",
 		Service:         "duckduckgo",
 		Template:        "",
@@ -106,6 +136,14 @@ func defaultLinkAvatarsConfig() LinkAvatarsConfig {
 		Size:            16,
 		Position:        "before",
 		HostedBaseURL:   "",
+
+		CacheDir:         defaultLinkAvatarsCacheDir,
+		CacheTTL:         defaultLinkAvatarsCacheTTLSeconds,
+		NegativeCacheTTL: defaultNegativeCacheTTLSeconds,
+		FetchConcurrency: defaultLinkAvatarsFetchConcurrency,
+		FetchPerHost:     defaultLinkAvatarsFetchPerHost,
+
+		TransientNegativeCacheTTL: defaultTransientNegativeCacheTTLSeconds,
 	}
 }
 
@@ -117,18 +155,23 @@ type LinkAvatarsPlugin struct {
 	siteOrigin  string
 	siteURLPath string
 	client      *http.Client
+	guard       *remoteDialGuard
+	retry       remoteRetryPolicy
 	cssHash     string
 	jsHash      string
 }
 
 // NewLinkAvatarsPlugin creates a new LinkAvatarsPlugin.
 func NewLinkAvatarsPlugin() *LinkAvatarsPlugin {
-	client := &http.Client{Timeout: 10 * time.Second}
+	guard := &remoteDialGuard{}
+	client := newGuardedHTTPClient(10*time.Second, guard)
 	buildstats.InstrumentHTTPClient(client)
 
 	return &LinkAvatarsPlugin{
 		config: defaultLinkAvatarsConfig(),
 		client: client,
+		guard:  guard,
+		retry:  defaultRemoteRetryPolicy,
 	}
 }
 
@@ -143,6 +186,7 @@ func (p *LinkAvatarsPlugin) Configure(m *lifecycle.Manager) error {
 	if err := p.validateConfig(); err != nil {
 		return err
 	}
+	p.guard.SetAllowPrivate(p.config.AllowPrivateHosts)
 
 	p.siteOrigin = getSiteOrigin(m.Config())
 	p.siteURLPath = getSiteURLPath(m.Config())
@@ -251,8 +295,8 @@ func (p *LinkAvatarsPlugin) Render(m *lifecycle.Manager) error {
 
 	cache := GetBuildCache(m)
 
-	// Thread-safe icon cache for concurrent access
-	var iconCache sync.Map
+	// Per-build icon resolutions, shared by the prefetch and the rewrite.
+	icons := newLinkAvatarIcons(p, assetsDir)
 
 	posts := m.FilterPosts(func(*models.Post) bool {
 		return true
@@ -298,7 +342,9 @@ func (p *LinkAvatarsPlugin) Render(m *lifecycle.Manager) error {
 	if cache != nil {
 		for _, post := range posts {
 			articleHash := buildcache.ContentHash(post.ArticleHTML)
-			if cached, ok := cache.GetCachedLinkAvatarsHTML(post.Path, articleHash); ok {
+			// Restore cached HTML only when every icon it points at is in
+			// the output (copied from cache_dir if output/ was deleted).
+			if cached, ok := cache.GetCachedLinkAvatarsHTML(post.Path, articleHash); ok && icons.restoreReferencedIcons(cached, publicBase) {
 				post.ArticleHTML = cached
 			} else {
 				needProcessing = append(needProcessing, post)
@@ -312,15 +358,21 @@ func (p *LinkAvatarsPlugin) Render(m *lifecycle.Manager) error {
 		return nil
 	}
 
-	// Phase 2: Process posts that need updating, concurrently
+	// Phase 2: Download every needed icon with bounded global and
+	// per-service-host concurrency before rewriting HTML.
+	icons.prefetch(needProcessing)
+
+	// Phase 3: Process posts that need updating, concurrently
 	return m.ProcessPostsSliceConcurrently(needProcessing, func(post *models.Post) error {
 		articleHash := buildcache.ContentHash(post.ArticleHTML)
-		updated, processErr := p.processHTMLConcurrent(post.ArticleHTML, publicBase, assetsDir, &iconCache)
+		updated, transient, processErr := p.processHTMLConcurrent(post.ArticleHTML, publicBase, icons)
 		if processErr != nil {
 			return fmt.Errorf("link_avatars render %q: %w", post.Path, processErr)
 		}
 		post.ArticleHTML = updated
-		if cache != nil {
+		// After a transient icon failure the HTML is not final: leave it
+		// uncached so the next build resolves the missing icons again.
+		if cache != nil && !transient {
 			cache.CacheLinkAvatarsHTML(post.Path, articleHash, updated)
 		}
 		return nil
@@ -702,6 +754,28 @@ func applyLinkAvatarsConfigMap(dst *LinkAvatarsConfig, m map[string]any) {
 	applyLinkAvatarsBasicFields(dst, m)
 	applyLinkAvatarsIgnoreFields(dst, m)
 	applyLinkAvatarsSizeAndPosition(dst, m)
+	applyLinkAvatarsFetchFields(dst, m)
+}
+
+// applyLinkAvatarsFetchFields applies icon cache and download limit fields.
+func applyLinkAvatarsFetchFields(dst *LinkAvatarsConfig, m map[string]any) {
+	if v, ok := m["cache_dir"].(string); ok && strings.TrimSpace(v) != "" {
+		dst.CacheDir = strings.TrimSpace(v)
+	}
+	if v, ok := m["allow_private_hosts"].(bool); ok {
+		dst.AllowPrivateHosts = v
+	}
+	for key, target := range map[string]*int{
+		"cache_ttl":                    &dst.CacheTTL,
+		"negative_cache_ttl":           &dst.NegativeCacheTTL,
+		"fetch_concurrency":            &dst.FetchConcurrency,
+		"fetch_per_host":               &dst.FetchPerHost,
+		"transient_negative_cache_ttl": &dst.TransientNegativeCacheTTL,
+	} {
+		if v, ok := parseIntFromInterface(m[key]); ok && v > 0 {
+			*target = v
+		}
+	}
 }
 
 // applyLinkAvatarsBasicFields applies basic string/bool fields.
@@ -764,7 +838,7 @@ func (p *LinkAvatarsPlugin) validateConfig() error {
 		return nil
 	}
 	if p.config.Mode == "" {
-		p.config.Mode = linkAvatarModeJS
+		p.config.Mode = linkAvatarModeLocal
 	}
 
 	switch p.config.Mode {
@@ -850,16 +924,19 @@ func (p *LinkAvatarsPlugin) iconBaseURL() (string, error) {
 	}
 }
 
-func (p *LinkAvatarsPlugin) processHTMLConcurrent(htmlContent, publicBase, assetsDir string, iconCache *sync.Map) (string, error) {
+// processHTMLConcurrent decorates links in htmlContent. transient is true
+// when an icon could not be resolved because of a failure that may succeed
+// on a later build.
+func (p *LinkAvatarsPlugin) processHTMLConcurrent(htmlContent, publicBase string, icons *linkAvatarIcons) (updated string, transient bool, err error) {
 	wrapped := `<div id="__link-avatars-root">` + htmlContent + `</div>`
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(wrapped))
 	if err != nil {
-		return htmlContent, err
+		return htmlContent, false, err
 	}
 
 	root := doc.Find("#__link-avatars-root")
 	if root.Length() == 0 {
-		return htmlContent, nil
+		return htmlContent, false, nil
 	}
 
 	selectors := parseIgnoreSelectors(p.config.IgnoreSelectors)
@@ -893,19 +970,14 @@ func (p *LinkAvatarsPlugin) processHTMLConcurrent(htmlContent, publicBase, asset
 			return
 		}
 
-		var iconURL string
-		if cached, loaded := iconCache.Load(host); loaded {
-			if s, ok := cached.(string); ok {
-				iconURL = s
+		fileName, fetchErr := icons.ensure(host, origin)
+		if fetchErr != nil {
+			if isTransientIconError(fetchErr) {
+				transient = true
 			}
-		} else {
-			fileName, fetchErr := p.ensureIconForHost(assetsDir, host, origin)
-			if fetchErr != nil {
-				return
-			}
-			iconURL = strings.TrimRight(publicBase, "/") + "/" + fileName
-			iconCache.Store(host, iconURL)
+			return
 		}
+		iconURL := strings.TrimRight(publicBase, "/") + "/" + fileName
 
 		style, _ := link.Attr("style")
 		style = updateStyleAttribute(style, "--favicon-url", fmt.Sprintf("url('%s')", iconURL))
@@ -915,12 +987,12 @@ func (p *LinkAvatarsPlugin) processHTMLConcurrent(htmlContent, publicBase, asset
 		link.AddClass(positionClass)
 	})
 
-	updated, err := root.Html()
+	updated, err = root.Html()
 	if err != nil {
-		return htmlContent, err
+		return htmlContent, transient, err
 	}
 
-	return updated, nil
+	return updated, transient, nil
 }
 
 func parseIgnoreSelectors(selectors []string) []cascadia.Sel {
@@ -1046,56 +1118,6 @@ func matchesIgnoreSelector(link *goquery.Selection, selectors []cascadia.Sel) bo
 	return false
 }
 
-func (p *LinkAvatarsPlugin) ensureIconForHost(assetsDir, host, origin string) (string, error) {
-	safeHost := sanitizeHost(host)
-	if safeHost == "" {
-		return "", fmt.Errorf("invalid host")
-	}
-
-	if cached, ok := findCachedIcon(assetsDir, safeHost); ok {
-		return cached, nil
-	}
-	if hasCachedIconMiss(assetsDir, safeHost) {
-		return "", fmt.Errorf("favicon request previously failed")
-	}
-
-	faviconURL, err := p.faviconURL(host, origin)
-	if err != nil {
-		return "", err
-	}
-
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, faviconURL, http.NoBody)
-	if err != nil {
-		return "", err
-	}
-	resp, err := p.client.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		if resp.StatusCode >= http.StatusBadRequest && resp.StatusCode < http.StatusInternalServerError {
-			cacheIconMiss(assetsDir, safeHost)
-		}
-		return "", fmt.Errorf("favicon request failed: %s", resp.Status)
-	}
-
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return "", err
-	}
-
-	ext := iconExtension(resp.Header.Get("Content-Type"), faviconURL)
-	fileName := safeHost + ext
-	outputPath := filepath.Join(assetsDir, fileName)
-	if err := os.WriteFile(outputPath, data, 0o644); err != nil { //nolint:gosec // static assets need world-readable permissions
-		return "", err
-	}
-
-	return fileName, nil
-}
-
 func (p *LinkAvatarsPlugin) faviconURL(host, origin string) (string, error) {
 	service := p.config.Service
 	if service == "custom" && strings.TrimSpace(p.config.Template) != "" {
@@ -1120,59 +1142,16 @@ func replaceTemplatePlaceholders(template, host, origin string) string {
 	).Replace(template)
 }
 
-func findCachedIcon(assetsDir, safeHost string) (string, bool) {
-	for _, ext := range []string{linkAvatarIconExtICO, ".png", ".jpg", ".jpeg", ".svg"} {
-		fileName := safeHost + ext
-		if _, err := os.Stat(filepath.Join(assetsDir, fileName)); err == nil {
-			return fileName, true
-		}
-	}
-	return "", false
-}
-
-func hasCachedIconMiss(assetsDir, safeHost string) bool {
-	_, err := os.Stat(filepath.Join(assetsDir, safeHost+linkAvatarMissExt))
-	return err == nil
-}
-
-func cacheIconMiss(assetsDir, safeHost string) {
-	//nolint:errcheck,gosec // negative cache is best-effort and static output is intentionally readable
-	_ = os.WriteFile(filepath.Join(assetsDir, safeHost+linkAvatarMissExt), []byte("missing\n"), 0o644)
-}
-
-func iconExtension(contentType, faviconURL string) string {
-	if contentType != "" {
-		mediaType, _, err := mime.ParseMediaType(contentType)
-		if err == nil {
-			switch mediaType {
-			case "image/png":
-				return ".png"
-			case "image/jpeg":
-				return ".jpg"
-			case "image/svg+xml":
-				return ".svg"
-			case "image/x-icon", "image/vnd.microsoft.icon":
-				return linkAvatarIconExtICO
-			}
-		}
-	}
-
-	parsed, err := url.Parse(faviconURL)
-	if err == nil {
-		ext := strings.ToLower(path.Ext(parsed.Path))
-		switch ext {
-		case ".png", ".jpg", ".jpeg", ".svg", linkAvatarIconExtICO:
-			return ext
-		}
-	}
-
-	return linkAvatarIconExtICO
-}
-
+// sanitizeHost returns the icon file name stem for host: the ASCII
+// (punycode) form of the host, lower-cased, with characters other than
+// letters, digits, dots, and hyphens replaced by hyphens.
 func sanitizeHost(host string) string {
-	value := strings.ToLower(strings.TrimSpace(host))
+	value := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
 	if value == "" {
 		return ""
+	}
+	if ascii, err := idna.ToASCII(value); err == nil && ascii != "" {
+		value = strings.ToLower(ascii)
 	}
 	return strings.Map(func(r rune) rune {
 		switch {

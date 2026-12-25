@@ -1107,7 +1107,8 @@ own transforms and hierarchies. Closing the viewer disposes every geometry,
 material, and texture under the returned object. The standalone renderer adds
 the shared Three.js scripts plus only the loaders for formats present in the
 HTML: `STLLoader.js` for STL; `markata-3mf-package.js` then `3MFLoader.js` for
-3MF. It reports `stl_model` and `3mf_model` features.
+3MF. It reports `stl_model` and `3mf_model` features, and an asset query for
+those feature names returns the same model assets in the same order.
 
 **3MF models:**
 

@@ -397,8 +397,11 @@ patterns = ["pages/**/*.md", "posts/**/*.md"]
 [markata-go.markdown]
 extensions = ["tables"]
 
+# Feeds are an array of tables: one [[markata-go.feeds]] block per feed
 [[markata-go.feeds]]
-slug = "blog"  # Feed-specific config
+slug = "blog"
+title = "Blog"
+filter = "published == true"
 ```
 
 ## Configuration Options Reference
@@ -501,6 +504,12 @@ Controls internal and external embed behavior, including oEmbed resolution and O
 | `resolution_strategy` | string | `"oembed_first"` | `oembed_first`, `og_first`, `oembed_only` |
 | `cache_dir` | string | `".cache/embeds"` | Cache directory for metadata |
 | `cache_ttl` | int | `604800` | Cache TTL (seconds) |
+| `negative_cache_ttl` | int | `86400` | Seconds a permanent lookup failure (4xx) is remembered before it is tried again |
+| `transient_negative_cache_ttl` | int | `3600` | Seconds a transient lookup failure (timeout, 429, 5xx) is remembered |
+| `allow_private_hosts` | bool | `false` | Allow metadata fetches to loopback, private, and link-local addresses (intranet embeds) |
+| `providers_cache_ttl` | int | `604800` | Seconds the downloaded `providers.json` stays fresh in `cache_dir` |
+| `fetch_concurrency` | int | `32` | Maximum metadata lookups in flight |
+| `fetch_per_host` | int | `8` | Maximum concurrent lookups for URLs on one host |
 | `timeout` | int | `10` | HTTP timeout (seconds) |
 | `fallback_title` | string | `"External Link"` | Title when metadata unavailable |
 | `show_image` | bool | `true` | Show images for external embeds |
@@ -519,6 +528,11 @@ oembed_providers_url = "https://oembed.com/providers.json"
 resolution_strategy = "oembed_first"
 cache_dir = ".cache/embeds"
 cache_ttl = 604800
+negative_cache_ttl = 86400
+transient_negative_cache_ttl = 3600
+providers_cache_ttl = 604800
+fetch_concurrency = 32
+fetch_per_host = 8
 timeout = 10
 fallback_title = "External Link"
 show_image = true
@@ -1479,17 +1493,50 @@ In client mode, diagrams rerender when readers change the active theme or
 palette. Chromium mode uses the same palette colors in its static SVGs. CLI mode
 uses the Mermaid CLI theme and configuration.
 
+!!! note "Rendering is browser-free by default"
+    The default `go` mode renders Mermaid to SVG inside the Markata process. It
+    never starts or probes a browser, so the standard builder image is enough.
+    A browser is used only when you opt in with `mode = "chromium"` (use the
+    `markata-browser-builder` image) or `mode = "cli"` (mmdc drives a browser).
+
+When the `go` renderer does not support a diagram type, or cannot lay out a
+diagram, only that diagram falls back and the build continues:
+
+- If the bundled Mermaid.js 10.9.5 supports the diagram type, the diagram is
+  rendered by Mermaid in the reader's browser (client-side). The build logs a
+  warning with the post path and diagram type, and suggests `mode = "chromium"`
+  if you want that diagram as build-time SVG.
+- If Mermaid.js 10.9.5 does not support the type either (for example
+  `architecture-beta`), the diagram stays a code block and the warning says
+  so. Chromium mode would not help, because it uses the same Mermaid.js.
+
+A syntax error is not a fallback case. The build fails with an error that
+names the post, as in `chromium` mode. If a diagram uses syntax that only
+Mermaid.js parses (for example sequence `critical`/`option` blocks), set
+`mode = "client"` or `mode = "chromium"`.
+
+The native renderer draws flowchart, sequence, class, state, ER, gantt, pie,
+journey, gitGraph, mindmap, timeline, quadrant, sankey, xychart, block,
+requirement, C4, kanban, packet, and radar diagrams. See the
+[native Mermaid guide](/docs/guides/native-mermaid-svg/#diagram-type-coverage)
+for coverage details.
+
 ### Excalidraw Settings (`[markata-go.excalidraw]`)
 
 Excalidraw fences render to static SVG by default. The default `auto` mode
 reuses a fingerprinted SVG artifact generated when the Go workbench applies a
-scene. It never starts Chromium. A missing or stale artifact stops the build
-with an actionable error. Select `chromium` explicitly for compatibility
-rendering.
+scene. When no artifact matches, it renders the scene with the native Go
+renderer. Select `chromium` explicitly for the official exporter in a browser.
+
+!!! note "Rendering is browser-free by default"
+    The default `auto` mode and the `cached` and `native` modes never start or
+    probe a browser, so the standard builder image is enough. Only
+    `mode = "chromium"` uses a browser; run that mode with the
+    `markata-browser-builder` image.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `mode` | string | `"auto"` | `"auto"` or `"cached"` uses only a matching editor artifact; `"chromium"` explicitly runs Chrome or Chromium. |
+| `mode` | string | `"auto"` | `"auto"` uses a matching editor artifact, otherwise the native Go renderer. `"cached"` requires a matching artifact. `"native"` always renders in Go. `"chromium"` explicitly runs Chrome or Chromium. |
 | `enabled` | bool | `true` | Render Excalidraw fences as static SVG. Set to `false` to keep them as highlighted JSON code. |
 | `chromium.browser_path` | string | `""` | Path to Chrome or Chromium. Auto-detected when empty. |
 | `chromium.timeout` | int | `30` | Maximum seconds to wait for each SVG export. |
@@ -1509,10 +1556,12 @@ no_sandbox = false
 Applying a scene in the Go workbench stores its editable JSON and optional
 compressed SVG together in the Markdown fence. Markata checks the scene,
 bundled renderer and fonts, theme, and export options before using that SVG.
-Editing any of these inputs invalidates the artifact. Published pages load
-only the resulting static SVG, not the Excalidraw editor runtime. Static output
-supports shapes, lines, arrows, freehand strokes, and text. Embedded images,
-links, and web embeds return an error until the static renderer supports them.
+Editing any of these inputs invalidates the artifact, and `auto` then renders
+the scene natively. Published pages load only the resulting static SVG, not
+the Excalidraw editor runtime. Static output supports rectangles, diamonds,
+ellipses, lines, arrows and arrowheads, freehand strokes, text, frames, and
+embedded PNG, JPEG, GIF, or WebP images (`auto` and `native` modes). Links and
+web embeds return an error.
 
 #### CLI Mode Settings (`[markata-go.mermaid.cli]`)
 
@@ -1959,7 +2008,7 @@ Add favicon icons next to external links.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `enabled` | bool | `true` | Enable link avatars |
-| `mode` | string | `"js"` | `"js"`, `"local"`, or `"hosted"`. `js` loads a deferred script that fetches icons in each reader's browser, which tells the icon service what they read. `local` downloads icons at build time and serves them from your site, so readers' browsers never contact the icon service; a future release plans to make it the default. |
+| `mode` | string | `"local"` | `"local"` (build downloads and serves icons), `"hosted"`, or `"js"` (a deferred script; readers' browsers fetch icons from the icon service) |
 | `selector` | string | `"a[href^='http']"` | CSS selector for links to enhance |
 | `service` | string | `"duckduckgo"` | Favicon service (`duckduckgo`, `google`, `custom`) |
 | `template` | string | `""` | Custom service template (used when `service = "custom"`) |
@@ -1971,6 +2020,15 @@ Add favicon icons next to external links.
 | `ignore_classes` | string[] | `[]` | CSS classes to skip |
 | `ignore_ids` | string[] | `[]` | Element IDs to skip |
 | `hosted_base_url` | string | `""` | Base URL for hosted mode assets |
+| `cache_dir` | string | `".cache/link-avatars"` | Icon cache kept between builds (local/hosted modes) |
+| `cache_ttl` | int | `2592000` | Seconds a downloaded icon is reused (30 days) |
+| `negative_cache_ttl` | int | `86400` | Seconds a permanent icon download failure (4xx) is remembered |
+| `transient_negative_cache_ttl` | int | `3600` | Seconds a transient icon download failure (timeout, 429, 5xx) is remembered |
+| `allow_private_hosts` | bool | `false` | Allow icon downloads from loopback, private, and link-local addresses |
+| `fetch_concurrency` | int | `16` | Maximum icon downloads in flight |
+| `fetch_per_host` | int | `8` | Maximum concurrent downloads from one favicon service host. All downloads go to one service host, so this also caps `fetch_concurrency` |
+
+The default `local` mode keeps readers' browsers from contacting the favicon service: only the build does, once per linked site. Builds without network access finish quickly and render links without missing icons. Set `mode = "js"` to fetch icons in the reader's browser instead, for example when your builds never have network access. See [Link Avatars](./link-avatars.md#why-local-is-the-default).
 
 ```toml
 [markata-go.link_avatars]
@@ -2752,7 +2810,9 @@ markata-go config set url "https://example.com"
 markata-go config set glob.patterns '["posts/**/*.md", "pages/**/*.md"]'
 ```
 
-`config set` preserves file permissions for TOML, YAML, and JSON files. In CGO-enabled builds, TOML/YAML edits use tree-sitter byte ranges so existing comments, ordering, and formatting stay intact.
+`config set` preserves file permissions for TOML, YAML, and JSON files. Setting a string, boolean, number, or list of strings changes only that value, so comments, blank lines, and key order stay intact. It refuses paths that would delete or retype settings, such as `feeds.title` when `feeds` is a list (use `feeds[0].title`). If a change can only be made by rewriting a commented file, it stops and suggests `--reformat`.
+
+Settings live under `[markata-go]`. `config get` also finds a key written at the top level of the file and warns that builds ignore it. `config set` writes into `[markata-go]` when the file has that table, and updates a top-level key in place only in a file with no `[markata-go]` table.
 
 ### `config validate`
 
@@ -3373,6 +3433,12 @@ initial view. Per-chart top-level JSON `data_display` overrides this default.
 The summary stays usable without JavaScript. See
 [chart figures and fallbacks](/docs/guides/markdown-chart-fallback/) for titles, captions,
 and examples.
+
+The standalone renderer (`markata render`, the Python wheel) reads this setting
+when you pass a workspace; without one, its tables start open. It collapses
+them after the chart draws. Its `chart_table` option (`--chart-table`)
+overrides both; see the
+[Python renderer guide](/docs/guides/python-renderer/#chart-data-tables).
 
 ## Video loading preferences
 

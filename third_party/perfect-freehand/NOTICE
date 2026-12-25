@@ -1,0 +1,7 @@
+perfect-freehand
+Copyright (c) 2021 Stephen Ruiz Ltd
+
+pkg/excalidrawsvg/freehand.go contains a Go port of perfect-freehand 1.2
+(https://github.com/steveruizok/perfect-freehand), which Excalidraw uses to
+outline freedraw strokes. It is released under the MIT License; the license
+text is in LICENSE.

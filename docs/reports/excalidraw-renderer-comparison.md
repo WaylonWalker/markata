@@ -53,6 +53,29 @@ rotated bound-text mismatch and platform packaging are resolved. Keep the
 official Node exporter as the compatibility reference. Neither should be
 selected automatically yet.
 
+## Update: native Go renderer (2026-12-24)
+
+Markata now includes a native Go renderer (`pkg/excalidrawsvg`). It ports
+Excalidraw 0.18.1's export code, rough.js 4.6, and perfect-freehand, so an
+element's `seed` produces the same strokes as the official exporter. The
+default `auto` mode uses it when no editor artifact matches, so builds never
+need a browser for Excalidraw. Chromium stays an explicit opt-in.
+
+The `render_fidelity` harness compared 36 scenes (31 option-focused cases and
+the renderer corpus) in light and dark themes with the official exporter in
+Chromium, rasterized at 1×:
+
+| Scene group | Pixel-identical | Pixels off by more than 40/255 |
+|---|---|---|
+| Shapes, fills, strokes, arrows, arrowheads, freedraw, frames, images, 360-element large scene | 100% | 0% |
+| Scenes with text (14 of 72 renders) | 89.5–99.6% | 0.10–5.3% (kerning in the full fonts) |
+
+The SVG geometry is byte-identical to the reference. Text SVGs are larger
+because the native renderer embeds whole bundled font files rather than
+browser subsets. A matching editor artifact still wins in `auto`; see
+[the rendering spec](https://github.com/WaylonWalker/markata/blob/main/spec/spec/EXCALIDRAW_RENDERING.md)
+for the decision and known differences.
+
 ## Test setup
 
 Measurements were captured on 2026-11-17 on Linux x86-64 GNU:

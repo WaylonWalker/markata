@@ -92,12 +92,12 @@ stages:
 
 variables:
   SITE_URL: https://example.com
-  GO_VERSION: "1.22"
+  GO_VERSION: "1.27"
 
 default:
   image: golang:${GO_VERSION}-alpine
   before_script:
-    - go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+    - go install github.com/WaylonWalker/markata/cmd/markata@latest
 ```
 
 ### Environment Variables
@@ -123,18 +123,18 @@ stages:
   - build
 
 variables:
-  GO_VERSION: "1.22"
+  GO_VERSION: "1.27"
 
 build:
   stage: build
   image: golang:${GO_VERSION}-alpine
   
   before_script:
-    - go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+    - go install github.com/WaylonWalker/markata/cmd/markata@latest
   
   script:
-    - markata-go config validate
-    - markata-go build --clean
+    - markata config validate
+    - markata build --clean -o public
   
   artifacts:
     paths:
@@ -151,13 +151,13 @@ build:
 ```yaml
 build:
   stage: build
-  image: golang:1.22-alpine
+  image: golang:1.27-alpine
   
   before_script:
-    - go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+    - go install github.com/WaylonWalker/markata/cmd/markata@latest
   
   script:
-    - markata-go build --clean
+    - markata build --clean -o public
   
   variables:
     MARKATA_GO_URL: >-
@@ -375,7 +375,7 @@ stages:
   - deploy
 
 variables:
-  GO_VERSION: "1.22"
+  GO_VERSION: "1.27"
   NODE_VERSION: "20"
   SITE_URL: https://example.com
 
@@ -386,7 +386,7 @@ variables:
 .go-setup:
   image: golang:${GO_VERSION}-alpine
   before_script:
-    - go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+    - go install github.com/WaylonWalker/markata/cmd/markata@latest
 
 .node-setup:
   image: node:${NODE_VERSION}-alpine
@@ -461,8 +461,8 @@ build:
   needs: [markdown-lint, yaml-lint, frontmatter]
   
   script:
-    - markata-go config validate
-    - markata-go build --clean
+    - markata config validate
+    - markata build --clean -o public
   
   variables:
     MARKATA_GO_URL: $SITE_URL
@@ -560,7 +560,7 @@ variables:
 
 build:
   stage: build
-  image: golang:1.22-alpine
+  image: golang:1.27-alpine
   
   cache:
     key: go-modules-$CI_COMMIT_REF_SLUG
@@ -569,8 +569,8 @@ build:
     policy: pull-push
   
   script:
-    - go install github.com/WaylonWalker/markata/cmd/markata-go@latest
-    - markata-go build --clean
+    - go install github.com/WaylonWalker/markata/cmd/markata@latest
+    - markata build --clean -o public
 ```
 
 ### Node.js Cache

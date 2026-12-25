@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/WaylonWalker/markata/pkg/models"
 	"github.com/WaylonWalker/markata/pkg/plugins"
 )
 
@@ -28,6 +29,15 @@ type Options struct {
 	AssetBase      string `json:"asset_base,omitempty"`
 	MermaidMode    string `json:"mermaid_mode,omitempty"`
 	KubernetesLabs string `json:"kubernetes_labs,omitempty"`
+	ChartTable     string `json:"chart_table,omitempty"`
+}
+
+func (o Options) standalone(config *models.Config) plugins.StandaloneOptions {
+	return plugins.StandaloneOptions{
+		Config: config, Unsafe: o.Unsafe, InlineAssets: o.InlineAssets,
+		AssetBase: o.AssetBase, MermaidMode: o.MermaidMode,
+		KubernetesLabs: o.KubernetesLabs, ChartTable: o.ChartTable,
+	}
 }
 
 // Request is the v1 request envelope shared by future protocol adapters.
@@ -36,6 +46,8 @@ type Request struct {
 	Op      string  `json:"op"`
 	Source  string  `json:"source,omitempty"`
 	Options Options `json:"options,omitempty"`
+	// Features names the standalone features of an "assets" request.
+	Features []string `json:"features,omitempty"`
 }
 
 // ProtocolError is a stable machine-readable error for a single request.
@@ -59,8 +71,15 @@ func failure(id, code, message string) Response {
 
 // Handle is transport-neutral. It does not retain per-request configuration.
 func Handle(req Request) Response {
+	return handleWithConfig(req, nil)
+}
+
+func handleWithConfig(req Request, config *models.Config) Response {
 	if req.ID == "" || len(req.ID) > MaxRequestIDBytes {
 		return failure("", "invalid_id", "id must contain 1 to 128 UTF-8 bytes")
+	}
+	if req.Features != nil && req.Op != "assets" {
+		return failure(req.ID, "invalid_request", "features is valid only for the assets operation")
 	}
 	switch req.Op {
 	case "capabilities":
@@ -70,11 +89,16 @@ func Handle(req Request) Response {
 		if len(req.Source) > MaxSourceBytes {
 			return failure(req.ID, "source_too_large", fmt.Sprintf("source exceeds %d bytes", MaxSourceBytes))
 		}
-		result, err := plugins.RenderStandalone(req.Source, plugins.StandaloneOptions{
-			Unsafe: req.Options.Unsafe, InlineAssets: req.Options.InlineAssets,
-			AssetBase: req.Options.AssetBase, MermaidMode: req.Options.MermaidMode,
-			KubernetesLabs: req.Options.KubernetesLabs,
-		})
+		result, err := plugins.RenderStandalone(req.Source, req.Options.standalone(config))
+		if err != nil {
+			return failure(req.ID, "render_failed", err.Error())
+		}
+		return Response{ID: req.ID, OK: true, Result: result}
+	case "assets":
+		result, err := plugins.StandaloneAssets(req.Features, req.Options.standalone(config))
+		if errors.Is(err, plugins.ErrUnknownStandaloneFeature) {
+			return failure(req.ID, "unknown_feature", err.Error())
+		}
 		if err != nil {
 			return failure(req.ID, "render_failed", err.Error())
 		}
@@ -95,8 +119,8 @@ type session struct {
 
 func (s *session) handle(req Request) Response {
 	if req.Op != "render" || req.ID == "" || len(req.ID) > MaxRequestIDBytes ||
-		len(req.Source) > MaxSourceBytes {
-		return Handle(req)
+		len(req.Source) > MaxSourceBytes || req.Features != nil {
+		return handleWithConfig(req, s.base.Config)
 	}
 	if s.renderers == nil {
 		s.renderers = make(map[Options]*plugins.StandaloneRenderer)
@@ -107,12 +131,7 @@ func (s *session) handle(req Request) Response {
 		if len(s.renderers) >= 8 {
 			s.renderers = make(map[Options]*plugins.StandaloneRenderer)
 		}
-		renderer = plugins.NewStandaloneRenderer(plugins.StandaloneOptions{
-			Config: s.base.Config, Unsafe: req.Options.Unsafe,
-			InlineAssets: req.Options.InlineAssets, AssetBase: req.Options.AssetBase,
-			MermaidMode:    req.Options.MermaidMode,
-			KubernetesLabs: req.Options.KubernetesLabs,
-		})
+		renderer = plugins.NewStandaloneRenderer(req.Options.standalone(s.base.Config))
 		s.renderers[req.Options] = renderer
 	}
 	result, err := renderer.Render(req.Source)

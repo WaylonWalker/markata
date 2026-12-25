@@ -440,6 +440,13 @@ New, replaced, or modified files, changed rules, unreliable file identity,
 and missing or invalid verification data MUST use normal reconciliation. The
 verification cache MUST stay outside published output.
 
+Normal reconciliation MAY process HTML files concurrently with a bounded
+worker pool, provided each file is read, rewritten, and re-identified by one
+worker. A file whose bytes contain no fingerprinted name for a rule's
+stylesheet (`<stem>.<8 hex><ext>`) other than that rule's final name cannot
+change and MAY skip HTML tokenization. It is still read and still counts as
+checked.
+
 
 ### RSS/Atom Generation
 
@@ -568,7 +575,13 @@ Creates:
 - `[name].toml` configuration file
 - `posts/` directory
 - `static/` directory
-- (Optional) First post
+- (Optional) First post at `posts/<slug>.md`, titled with the answer to the
+  post-title prompt (default "Hello World"), never the site title. Both the
+  TUI and plain wizards write the same published frontmatter (quoted `title`,
+  `slug`, `date`, `published: true`, `draft: false`).
+
+The wizard ends with `Done! Run '<cli> serve' to start.`, where `<cli>` is the
+command the user ran (`markata` or the legacy `markata-go`).
 
 ### `new [title]`
 
@@ -578,8 +591,9 @@ Create a new post with frontmatter template.
 [name] new [title] [flags]
 
 Flags:
-  --dir string          Directory for new post (default "posts")
-  --draft               Create as draft (default true)
+  --dir string          Directory for new post (default: the template's
+                        placement, pages/post for post)
+  --draft               Create as draft (default false)
   --tags string         Comma-separated list of tags
 
 # Examples

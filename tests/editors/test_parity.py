@@ -38,9 +38,10 @@ def check_excalidraw_fence_controls(page):
     original_source = markdown
     edited_source = 'X' + markdown
 
-    # Cached-only rendering intentionally rejects a scene without an artifact.
-    # Wait for this preview to settle before exercising the keyboard controls.
-    expect(page.get_by_role('alert').filter(has_text='no matching cached Excalidraw SVG')).to_be_visible(timeout=60000)
+    # Auto mode renders a scene without an editor artifact natively in Go.
+    # Wait for that preview to settle before exercising the keyboard controls.
+    expect(page.frame_locator('#preview').locator('.markata-visualization img')).to_be_visible(timeout=60000)
+    expect(page.get_by_role('alert').filter(has_text='no matching cached Excalidraw SVG')).not_to_be_visible()
 
     show = page.locator('.excalidraw-fence-controls').get_by_role('button', name='Show Excalidraw JSON')
     expect(show).to_be_visible()
