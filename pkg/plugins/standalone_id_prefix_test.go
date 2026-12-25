@@ -339,3 +339,87 @@ func TestRenderStandalone_IDPrefixModelWidgets(t *testing.T) {
 		}
 	}
 }
+
+// TestRenderStandalone_IDPrefixOutsideSafeIDPrefix checks that a per-render
+// id prefix stays outermost when safe_id_prefix also applies: authored and
+// heading ids become P + safe prefix + id, generated ids P + id, and every
+// in-document reference follows, including heading permalinks.
+func TestRenderStandalone_IDPrefixOutsideSafeIDPrefix(t *testing.T) {
+	source := "## Setup {#setup}\n\nSee [setup](#setup), [intro](#intro) and [host](#host).\n\n# Intro\n\n" +
+		"::: md-tabs\n::: md-tab {label=\"A\"}\na\n:::\n:::\n\nNote[^1].\n\n[^1]: Text.\n"
+	renderer := NewStandaloneRenderer(StandaloneOptions{SafeAttrs: true, SafeIDPrefix: "user-content-"})
+	for _, prefix := range []string{"note-1-", "note-2-"} {
+		result, err := renderer.RenderWithIDPrefix(source, prefix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			`id="` + prefix + `user-content-setup"`, `href="#` + prefix + `user-content-setup"`,
+			`id="` + prefix + `user-content-intro"`, `href="#` + prefix + `user-content-intro"`,
+			`href="#host"`, `id="` + prefix + `md-tab-1-0-tab"`, `href="#` + prefix + `fn:1"`,
+		} {
+			if !strings.Contains(result.HTML, want) {
+				t.Errorf("prefix %q: missing %s in\n%s", prefix, want, result.HTML)
+			}
+		}
+		ids := collectPageIDs(t, result.HTML)
+		for _, id := range ids.ids {
+			if !strings.HasPrefix(id, prefix) {
+				t.Errorf("prefix %q: id %q is not inside the render prefix", prefix, id)
+			}
+		}
+	}
+	// The shared renderer keeps no per-render state between documents.
+	plain, err := renderer.RenderWithIDPrefix(source, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(plain.HTML, `id="user-content-setup"`) || strings.Contains(plain.HTML, "note-1-") {
+		t.Errorf("a render without id_prefix must keep only the safe prefix:\n%s", plain.HTML)
+	}
+
+	extensions := DefaultMarkdownExtensionConfig()
+	extensions.AnchorEnabled = true
+	policy, err := newAuthorAttributePolicy(true, nil, "user-content-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &RenderMarkdownPlugin{md: newMarkdownRenderer("github", false, extensions, false, policy)}
+	got, err := p.renderArticleHTML("## Install\n", idPrefixParseOption("doc-")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, `id="doc-user-content-install"`) || !strings.Contains(got, `href="#doc-user-content-install"`) {
+		t.Errorf("heading id and permalink must be doc- + user-content- + slug:\n%s", got)
+	}
+}
+
+// TestRenderStandalone_IDPrefixContributionGraph checks the native
+// contribution graph, which standalone renders draw too: its title id and the
+// SVG's aria-labelledby take the render's prefix.
+func TestRenderStandalone_IDPrefixContributionGraph(t *testing.T) {
+	source := "```contribution-graph\n{\"data\": [{\"date\": \"2024-01-01\", \"value\": 3}]}\n```\n"
+	plain := renderWithIDPrefix(t, source, "")
+	if !strings.Contains(plain.HTML, `id="contribution-graph-`) {
+		t.Fatalf("fixture no longer renders a native contribution graph:\n%s", plain.HTML)
+	}
+	for _, prefix := range []string{"note-1-", "note-2-"} {
+		result := renderWithIDPrefix(t, source, prefix)
+		page := collectPageIDs(t, result.HTML)
+		if len(page.ids) == 0 || len(page.refs) == 0 {
+			t.Fatalf("prefix %q: graph has no ids or references:\n%s", prefix, result.HTML)
+		}
+		defined := map[string]bool{}
+		for _, id := range page.ids {
+			defined[id] = true
+			if !strings.HasPrefix(id, prefix+"contribution-graph-") {
+				t.Errorf("prefix %q: id %q is not namespaced", prefix, id)
+			}
+		}
+		for _, ref := range page.refs {
+			if _, id, _ := strings.Cut(ref, "="); !defined[id] {
+				t.Errorf("prefix %q: reference %s does not resolve", prefix, ref)
+			}
+		}
+	}
+}

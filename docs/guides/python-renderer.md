@@ -152,7 +152,8 @@ to those IDs:
 - `md-tabs` tab and panel IDs with their `aria-controls` and `aria-labelledby`;
 - chart canvas, data, and caption IDs, including the lookups in each chart's
   generated initialization script;
-- the marker IDs inside server-rendered Mermaid diagrams.
+- the marker IDs inside server-rendered Mermaid diagrams;
+- the title ID of a contribution graph and its `aria-labelledby`.
 
 A prefix must start with an ASCII letter and contain only ASCII letters, digits,
 `-`, and `_`. Include your own separator, as in `note-42-`. Any other value
@@ -606,6 +607,12 @@ result = render(note, safe_attrs=True, safe_id_prefix="user-content-")
 `# Intro` then renders as `<h1 id="user-content-intro">`, and links in the
 note such as `[back](#intro)` follow it. Links to IDs that the note does not
 define, such as `#comments` on your page, do not change.
+
+`safe_id_prefix` and [`id_prefix`](#several-renders-on-one-page) work
+together. With both, `id_prefix` stays outside, so every ID of one note still
+starts with it: `render(note, id_prefix="note-42-", safe_attrs=True,
+safe_id_prefix="user-content-")` renders `# Intro` as
+`<h1 id="note-42-user-content-intro">`.
 
 !!! warning "Rendered notes still share your page"
     These options stop authors from running script or sending requests through

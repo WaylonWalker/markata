@@ -114,6 +114,7 @@ func (r *StandaloneResult) applyStandaloneBlockTransforms(post *models.Post, con
 	if standaloneEnabled(config, "contribution_graph") && strings.Contains(post.ArticleHTML, `class="language-contribution-graph"`) {
 		graph := NewContributionGraphPlugin()
 		graph.config.Mode = mermaidModeGo // native SVG only; never load Cal-Heatmap
+		graph.ids = r.ids
 		if err := graph.processPost(nil, post); err == nil {
 			r.Features[standaloneFeatureContributionGraph] = true
 		}

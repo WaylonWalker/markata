@@ -13,6 +13,7 @@ import (
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
+	"go.abhg.dev/goldmark/anchor"
 )
 
 // Author attribute policy. Without raw HTML, an attribute block must not add
@@ -96,6 +97,10 @@ type authorAttributePolicy struct {
 	data map[string]bool
 	// idPrefix is added to every authored or heading ID in safe mode.
 	idPrefix string
+	// renderPrefix is the per-render id prefix (see idPrefixTransformer),
+	// already applied to every ID this transformer sees. It stays outermost:
+	// renderPrefix + idPrefix + authored ID. Set per parse, never shared.
+	renderPrefix string
 }
 
 // newAuthorAttributePolicy validates host options for a render without raw
@@ -241,9 +246,15 @@ type authorAttributeTransformer struct {
 }
 
 // Transform implements parser.ASTTransformer.
-func (t *authorAttributeTransformer) Transform(doc *ast.Document, reader text.Reader, _ parser.Context) {
+func (t *authorAttributeTransformer) Transform(doc *ast.Document, reader text.Reader, pc parser.Context) {
 	source := reader.Source()
 	policy := t.policy
+	if renderPrefix, ok := pc.Get(idPrefixContextKey).(string); ok && renderPrefix != "" && policy.idPrefix != "" {
+		// Copy: the configured policy is shared by every render of a renderer.
+		scoped := *policy
+		scoped.renderPrefix = renderPrefix
+		policy = &scoped
+	}
 	var unsafeAutoLinks []*ast.AutoLink
 	ids := map[string]string{}
 	//nolint:errcheck // the walker never returns an error
@@ -332,12 +343,17 @@ func (p *authorAttributePolicy) filterNodeAttributes(n ast.Node, ids map[string]
 	}
 }
 
-// prefixID returns id with the author ID prefix and records it.
+// prefixID returns id with the author ID prefix and records it. With a
+// per-render prefix, the result is renderPrefix + idPrefix + authored ID.
 func (p *authorAttributePolicy) prefixID(id string, ids map[string]string) string {
 	if p.idPrefix == "" {
 		return id
 	}
 	prefixed := p.idPrefix + id
+	if base, ok := strings.CutPrefix(id, p.renderPrefix); ok && p.renderPrefix != "" {
+		// The per-render prefix stays outside the author ID prefix.
+		prefixed = p.renderPrefix + p.idPrefix + base
+	}
 	ids[id] = prefixed
 	return prefixed
 }
@@ -365,9 +381,10 @@ func (p *authorAttributePolicy) markContainer(container *Container, ids map[stri
 	container.Classes = kept
 }
 
-// rewriteAuthorIDReferences points in-document links ("#id") and ARIA ID
-// references at prefixed IDs. References to IDs the document does not define
-// (for example the host page's #comments) stay as written.
+// rewriteAuthorIDReferences points in-document links ("#id"), heading
+// permalinks and ARIA ID references at prefixed IDs. References to IDs the
+// document does not define (for example the host page's #comments) stay as
+// written.
 func rewriteAuthorIDReferences(doc *ast.Document, ids map[string]string) {
 	refs := func(value string) string {
 		fields := strings.Fields(value)
@@ -384,6 +401,11 @@ func rewriteAuthorIDReferences(doc *ast.Document, ids map[string]string) {
 			return ast.WalkContinue, nil
 		}
 		switch node := n.(type) {
+		case *anchor.Node:
+			// Heading permalinks copied the heading ID before this transformer.
+			if prefixed, ok := ids[string(node.ID)]; ok {
+				node.ID = []byte(prefixed)
+			}
 		case *ast.Link:
 			if fragment, ok := strings.CutPrefix(string(node.Destination), "#"); ok {
 				if prefixed, found := ids[fragment]; found {

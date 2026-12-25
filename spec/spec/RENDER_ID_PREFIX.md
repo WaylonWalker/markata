@@ -50,6 +50,7 @@ with it:
 | Footnotes | `P` + `fn:N`, `P` + `fnref:N` | footnote link and back-reference `href` |
 | Chart.js | `P` + `chartjs-<hash>-N`, plus `-data` and `-caption` | `aria-describedby`; `getElementById` / `querySelector` in the generated init script |
 | Native Mermaid SVG | `P` + `mermaid-N-` + SVG id (for example the `arrow` marker) | `url(#...)`, `href="#..."` and `xlink:href="#..."` inside that SVG |
+| Native contribution graph | `P` + `contribution-graph-<hash>-N-title` | the SVG's `aria-labelledby` |
 | Kubernetes workspace (interactive) | `P` + `k8s-workspace-diagnostic-N` | none in static markup |
 
 Authored id-reference attributes are `aria-activedescendant`, `aria-controls`,
@@ -58,6 +59,12 @@ Authored id-reference attributes are `aria-activedescendant`, `aria-controls`,
 Markdown link destinations of the form `#id`, an id is prefixed only when this
 document defines it. Other fragments are left as written because they may name
 an element of the host page.
+
+With `safe_id_prefix` `S` as well (safe attribute mode, see
+[PYTHON_RENDERER.md](PYTHON_RENDERER.md#safe-attribute-mode)), authored and
+heading ids become `P` + `S` + id: the per-render prefix stays outermost, so
+every id of one render still starts with `P`. References to them, including
+heading permalinks, follow. Generated ids stay `P` + id.
 
 Without a prefix the output MUST be byte-identical to a renderer without this
 option. In particular, a native Mermaid SVG keeps its fixed marker ids.
@@ -74,9 +81,9 @@ mints generated ids:
   the prefix, and rewrites link destinations and id-reference attributes that
   point at those ids. Goldmark's footnote renderer reads the prefix from the
   document through `WithFootnoteIDPrefixFunction`.
-- The Chart.js and Mermaid plugins get the namespace from the standalone
-  renderer. The chart id, its data and caption ids, and the init script all
-  derive from one minted chart id.
+- The Chart.js, Mermaid and contribution graph plugins get the namespace
+  from the standalone renderer. The chart id, its data and caption ids, and
+  the init script all derive from one minted chart id.
 - Native Mermaid SVG comes from a third-party renderer with fixed marker ids,
   so markata rewrites the ids and local references in each generated SVG's
   attribute values (`scopeSVGIDs`). This is the only post-processing step, and
@@ -95,6 +102,7 @@ lacks a prefix, repeats, or has an unresolved reference.
   Mermaid.js in client mode, road clip paths (`road-clip-N`), Kubernetes lab
   runtime ids, and the `mermaid-lightbox-css` singleton style.
 - Excalidraw diagrams are `data:` images, so their SVG ids are isolated.
-- Site builds have no id prefix. Contribution graphs, QR codes, Web Awesome
-  tooltips and other build-only plugins are outside the standalone renderer.
+- Site builds have no id prefix. Web Awesome tooltips and other build-only
+  plugins are outside the standalone renderer. Standalone QR codes, details,
+  CSV tables and video define no ids.
 - The WASM worker does not accept `id_prefix` yet.
