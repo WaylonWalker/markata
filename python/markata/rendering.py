@@ -271,6 +271,67 @@ def _validate_kubernetes_labs(mode: str) -> None:
         raise ValueError("kubernetes_labs must be off, static, or interactive")
 
 
+def _string_list(name: str, values: Iterable[str] | None) -> list[str] | None:
+    """A list of strings that survive the comma-separated CLI value intact."""
+    if values is None:
+        return None
+    if isinstance(values, (str, bytes)):
+        raise TypeError(f"{name} must be a list of strings, not a string")
+    items = list(values)
+    for item in items:
+        if not isinstance(item, str):
+            raise TypeError(f"{name} entries must be strings")
+        if not item or any(c in item for c in ',"\r\n'):
+            raise ValueError(f"invalid {name} entry {item!r}")
+    return items
+
+
+def _validate_safety(unsafe: bool, safe_attrs: bool, video_hosts: Iterable[str] | None,
+                     safe_data_attrs: Iterable[str] | None = None,
+                     safe_id_prefix: str | None = None) -> dict[str, Any]:
+    """Check the multi-user safety options; return the stdio options to send.
+
+    The renderer validates names and host entries. Python rejects shapes that
+    could not reach it intact: a bare string (it would iterate characters) and
+    entries that would split or quote the comma-separated CLI value.
+    """
+    if type(safe_attrs) is not bool:
+        raise TypeError("safe_attrs must be a bool")
+    if safe_attrs and unsafe:
+        raise ValueError("safe_attrs cannot be combined with unsafe raw HTML")
+    if safe_id_prefix is not None:
+        if not isinstance(safe_id_prefix, str):
+            raise TypeError("safe_id_prefix must be a string")
+        if not safe_attrs:
+            raise ValueError("safe_id_prefix needs safe_attrs=True")
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", safe_id_prefix):
+            raise ValueError(f"invalid safe_id_prefix {safe_id_prefix!r}")
+    options: dict[str, Any] = {}
+    if safe_attrs:
+        options["safe_attrs"] = True
+    data = _string_list("safe_data_attrs", safe_data_attrs)
+    if data:
+        options["safe_data_attrs"] = data
+    if safe_id_prefix:
+        options["safe_id_prefix"] = safe_id_prefix
+    hosts = _string_list("video_hosts", video_hosts)
+    if hosts is not None:
+        options["video_hosts"] = hosts
+    return options
+
+
+def _safety_args(options: dict[str, Any]) -> list[str]:
+    args = ["--safe-attrs"] if options.get("safe_attrs") else []
+    if "safe_data_attrs" in options:
+        args.append("--safe-data-attrs=" + ",".join(options["safe_data_attrs"]))
+    if "safe_id_prefix" in options:
+        args.append("--safe-id-prefix=" + options["safe_id_prefix"])
+    if "video_hosts" in options:
+        # The = form keeps an empty list (allow no host) as one argument.
+        args.append("--video-hosts=" + ",".join(options["video_hosts"]))
+    return args
+
+
 def _validate_chart_table(mode: str) -> None:
     if mode not in ("auto", "open", "closed"):
         raise ValueError("chart_table must be auto, open, or closed")
@@ -307,7 +368,11 @@ def render(markdown: str, *, inline_assets: bool = False,
            asset_base: str = "/markata-assets", unsafe: bool = False,
            mermaid_mode: str = "go", kubernetes_labs: str = "off",
            chart_table: str = "auto",
-           timeout: float = 30, workspace: str | None = None) -> RenderResult:
+           timeout: float = 30, workspace: str | None = None,
+           safe_attrs: bool = False,
+           video_hosts: Iterable[str] | None = None,
+           safe_data_attrs: Iterable[str] | None = None,
+           safe_id_prefix: str | None = None) -> RenderResult:
     """Render using one bundled Go process; input is passed over stdin, never a shell.
 
     For a standalone response, use inline_assets=True and result.document().
@@ -316,9 +381,18 @@ def render(markdown: str, *, inline_assets: bool = False,
     chartjs data_display, then collapsed once the chart draws), "open" (stays
     open), or "closed" (hides the data when scripts don't run).
     Rich Markdown output is not an HTML sanitizer. Sanitize untrusted input/output.
+
+    For Markdown written by other people, pass safe_attrs=True (authored
+    attributes limited to id, class, role, title, aria-* and the data-*
+    names Markata components read; link and image URLs limited to safe
+    schemes) and video_hosts=[...] (only these hosts play as <video>; other
+    videos become links; [] allows none). safe_data_attrs=[...] allows more
+    data-* names; safe_id_prefix="user-content-" prefixes authored IDs.
     """
+    safety = _validate_safety(unsafe, safe_attrs, video_hosts, safe_data_attrs, safe_id_prefix)
     command = _render_command(inline_assets, asset_base, unsafe, mermaid_mode,
                               kubernetes_labs, chart_table, workspace)
+    command += _safety_args(safety)
     try:
         process = subprocess.run(command, input=markdown.encode("utf-8"),
                                  capture_output=True, timeout=timeout, check=False)
@@ -331,10 +405,19 @@ async def render_async(markdown: str, *, inline_assets: bool = False,
                        asset_base: str = "/markata-assets", unsafe: bool = False,
                        mermaid_mode: str = "go", kubernetes_labs: str = "off",
                        chart_table: str = "auto",
-                       timeout: float = 30, workspace: str | None = None) -> RenderResult:
-    """Render without blocking an ASGI event loop; reap the process on cancellation."""
+                       timeout: float = 30, workspace: str | None = None,
+                       safe_attrs: bool = False,
+                       video_hosts: Iterable[str] | None = None,
+                       safe_data_attrs: Iterable[str] | None = None,
+                       safe_id_prefix: str | None = None) -> RenderResult:
+    """Render without blocking an ASGI event loop; reap the process on cancellation.
+
+    Options match render(), including chart_table and the safety options.
+    """
+    safety = _validate_safety(unsafe, safe_attrs, video_hosts, safe_data_attrs, safe_id_prefix)
     command = _render_command(inline_assets, asset_base, unsafe, mermaid_mode,
                               kubernetes_labs, chart_table, workspace)
+    command += _safety_args(safety)
     try:
         process = await asyncio.create_subprocess_exec(
             *command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,

@@ -49,7 +49,7 @@ func TestContainerAttributes_SafeModeDropsBehaviorAndDangerousURLs(t *testing.T)
 			t.Errorf("safe render kept %q: %s", dropped, tag)
 		}
 	}
-	for _, kept := range []string{`id="note"`, `class="md-box wide"`, `data-tone="info"`, `aria-label="Note"`, `variant="brand"`, `label="Hi"`, `cite="https://example.com/source"`} {
+	for _, kept := range []string{`id="note"`, `class="md-box wide"`, `data-tone="info"`, `aria-label="Note"`, `variant="brand"`, `label="Hi"`} {
 		if !strings.Contains(tag, kept) {
 			t.Errorf("safe render dropped %s: %s", kept, tag)
 		}
@@ -65,13 +65,17 @@ func TestContainerAttributes_SafeModeNormalizesURLsLikeBrowsers(t *testing.T) {
 	}
 }
 
-func TestContainerAttributes_SafeModeKeepsSafeURLs(t *testing.T) {
-	source := "::: md-box {href=\"/docs/\" src=\"https://example.com/a.png\" poster=\"data:image/png;base64,AAAA\"}\nbody\n:::\n"
+func TestContainerAttributes_DefaultModeIsAnAllowlist(t *testing.T) {
+	// Without raw HTML, container attributes follow an allowlist: URL
+	// attributes, unknown names and framework directives are dropped.
+	source := "::: md-box {href=\"/docs/\" src=\"https://example.com/a.png\" poster=\"data:image/png;base64,AAAA\" cite=\"https://example.com\" " +
+		"hx-on-click=\"x\" hx-post=\"/delete\" x-init=\"x\" x-data=\"open\" :class=\"x\" v-on:click=\"x\" ng-click=\"x\" popover=\"auto\" is=\"x-evil\" tabindex=\"0\" hidden=\"\" " +
+		"data-hx-post=\"/delete\" data-hx-trigger=\"load\" data-bind=\"click: x\" data-ng-click=\"x\" data-method=\"delete\" data-x-init=\"x\" data-state=\"ready\" " +
+		"data-columns=\"3\" data-tone=\"info\" role=\"note\" title=\"T\" aria-label=\"L\" label=\"Tab\" variant=\"brand\"}\nbody\n:::\n"
 	tag := containerOpenTag(t, renderMarkdownModeForTest(t, source, false))
-	for _, kept := range []string{`href="/docs/"`, `src="https://example.com/a.png"`, `poster="data:image/png;base64,AAAA"`} {
-		if !strings.Contains(tag, kept) {
-			t.Errorf("safe render dropped safe URL %s: %s", kept, tag)
-		}
+	want := `<div class="md-box" aria-label="L" data-columns="3" data-tone="info" label="Tab" role="note" title="T" variant="brand">`
+	if tag != want {
+		t.Fatalf("default-mode container tag\n got: %s\nwant: %s", tag, want)
 	}
 }
 
@@ -86,12 +90,12 @@ func TestContainerAttributes_SiteBuildsKeepAuthoredAttributes(t *testing.T) {
 }
 
 func TestContainerAttributes_RenderInStableOrder(t *testing.T) {
-	source := "::: md-box {zeta=\"1\" alpha=\"2\" data-mid=\"3\" beta=\"4\"}\nbody\n:::\n"
+	source := "::: md-box {variant=\"1\" aria-b=\"2\" data-gap=\"3\" label=\"4\"}\nbody\n:::\n"
 	for _, unsafe := range []bool{false, true} {
 		want := ""
 		for i := 0; i < 20; i++ {
 			tag := containerOpenTag(t, renderMarkdownModeForTest(t, source, unsafe))
-			if !strings.Contains(tag, `alpha="2" beta="4" data-mid="3" zeta="1"`) {
+			if !strings.Contains(tag, `aria-b="2" data-gap="3" label="4" variant="1"`) {
 				t.Fatalf("attributes not sorted (unsafe=%v): %s", unsafe, tag)
 			}
 			if want == "" {

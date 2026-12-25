@@ -47,6 +47,10 @@ for line in sys.stdin:
         else:
             if source == "OPTIONS":
                 source = request["options"]["kubernetes_labs"]
+            if source == "SAFETY":
+                options = request["options"]
+                source = json.dumps([options.get(key, "absent") for key in
+                                     ("safe_attrs", "video_hosts", "safe_data_attrs", "safe_id_prefix")])
             if source == "CHART_TABLE":
                 source = request["options"]["chart_table"]
             response = {"id": request["id"], "ok": True,
@@ -76,6 +80,25 @@ class PoolTest(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(ValueError, "kubernetes_labs"):
                     await renderer.render("OPTIONS", kubernetes_labs=mode)
             self.assertIn(":off</p>", (await renderer.render("OPTIONS")).html)
+
+    async def test_safety_options(self):
+        async with pool() as renderer:
+            cases = [
+                ({}, ["absent"] * 4),
+                ({"safe_attrs": True}, [True, "absent", "absent", "absent"]),
+                ({"video_hosts": []}, ["absent", [], "absent", "absent"]),
+                ({"safe_attrs": True, "video_hosts": ("videos.example.com", "'self'")},
+                 [True, ["videos.example.com", "'self'"], "absent", "absent"]),
+                ({"safe_attrs": True, "safe_data_attrs": ["data-step-color"], "safe_id_prefix": "user-content-"},
+                 [True, "absent", ["data-step-color"], "user-content-"]),
+            ]
+            for kwargs, expected in cases:
+                result = await renderer.render("SAFETY", **kwargs)
+                self.assertEqual(json.loads(result.html.split(":", 1)[1][:-4]), expected)
+            with self.assertRaisesRegex(ValueError, "safe_attrs cannot be combined"):
+                await renderer.render("SAFETY", safe_attrs=True, unsafe=True)
+            with self.assertRaisesRegex(TypeError, "not a string"):
+                await renderer.render("SAFETY", video_hosts="videos.example.com")
 
     async def test_chart_table_option(self):
         async with pool() as renderer:

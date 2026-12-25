@@ -143,23 +143,39 @@ stable order (sorted by name) so the same source renders the same bytes.
 Site builds allow raw HTML, so container attributes are written as authored.
 When raw HTML is disabled (the standalone renderer, the Python and WASM
 renderers, and the editor preview without `--unsafe`), an attribute block MUST
-NOT be able to add script or page behavior that raw HTML would have provided.
-In that mode the renderer MUST drop a container attribute when:
+NOT be able to add script or page behavior that raw HTML would have provided,
+including attributes that a host page's own framework acts on (htmx, Alpine,
+Knockout, Angular). In that mode the renderer MUST write a container attribute
+only when its name, compared case-insensitively and written in lowercase, is:
 
-- its name contains anything other than ASCII letters, digits and `-`
-  (this excludes namespaced names such as `xlink:href`); names are compared
-  case-insensitively
-- its name starts with `on` (event handlers)
-- its name is `style` or `srcdoc`
-- its name is `action`, `formaction`, `srcset`, `ping`, `codebase` or `data`
-- its name is `href`, `src`, `poster`, `cite` or `background` and its value is
-  a dangerous URL by the same rule that blanks `javascript:` links
+- `role`, `title` or an `aria-*` name;
+- a `data-*` name in the component data allowlist, or in the host's
+  `safe_data_attrs` (see
+  [PYTHON_RENDERER.md](PYTHON_RENDERER.md#component-data-attributes));
+- a documented component setting: `caption`, `content`, `label`,
+  `navigation`, `pagination`, `position`, `summary`, `text`, `value` or
+  `variant`.
 
-Every other attribute, including `data-*`, `aria-*` and component attributes
-such as `variant` or `label`, MUST be kept. Markata reads its own component
-attributes before filtering, so a dropped attribute never changes how a
-component such as `md-tabs` is built. This filter is not an HTML sanitizer:
-hosts that render untrusted Markdown still sanitize the output.
+Every other attribute is dropped, including event handlers, `style`, URL
+attributes such as `href`, `src` and `cite`, `popover`, `is`, `tabindex`,
+`hx-*`, `x-*`, `:class` and arbitrary `data-*` such as `data-state`. Markata
+reads its own component attributes before filtering, so a dropped attribute
+never changes how a component such as `md-tabs` is built. This filter is not
+an HTML sanitizer: hosts that render untrusted Markdown still sanitize the
+output.
+
+### Safe attribute mode
+
+Standalone renders MAY opt into safe attribute mode (`--safe-attrs`,
+`safe_attrs=True`), defined in
+[PYTHON_RENDERER.md](PYTHON_RENDERER.md#safe-attribute-mode). It applies a
+stricter allowlist than the filter above, even to container attributes: only
+`id`, `class`, `role`, `title`, `aria-*` and allowlisted `data-*` are written
+(no component settings); `id` and class tokens MUST be plain tokens (no
+quotes, spaces, `<`, `>`, `&`, `=`, `/`, `\` or controls), and invalid ones
+are dropped. Attribute names are written in lowercase, and `id` and `class`
+keys in an attribute block never add a second `id` or `class`. Components
+still read their settings (for example `label` on `md-tab`) before the filter.
 
 The default theme gives some container classes extra behavior. For example,
 `::: road STYLE` creates a scroll-drawn road, as defined in [ROADS.md](ROADS.md).
@@ -267,8 +283,10 @@ Implementations SHOULD test at minimum:
 3. content after an inner close remains inside the outer container
 4. named and attributed `:::` lines are treated as openers
 5. bare colon-only markers are the documented closing form
-6. with raw HTML disabled, event-handler, `style` and dangerous-URL attributes
-   are dropped while `data-*`, `aria-*` and component attributes are kept
+6. with raw HTML disabled, only allowlisted attributes are written: `aria-*`,
+   component `data-*` and documented component settings are kept, and event
+   handlers, `style`, URL attributes and framework directives are dropped;
+   in safe attribute mode only the safe attribute allowlist is written
 7. both nesting orders (outer longer and outer shorter) at two and three
    levels, tight and blank-line separated, with siblings at one level
 8. colon-only lines inside backtick and tilde code fences in a container

@@ -81,6 +81,9 @@ func newRenderCommand() *cobra.Command {
 				}
 				return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
 			}
+			if cmd.Flags().Changed("video-hosts") && options.VideoHosts == nil {
+				options.VideoHosts = []string{} // an empty list allows no host
+			}
 			source, err := io.ReadAll(cmd.InOrStdin())
 			if err != nil {
 				return fmt.Errorf("read markdown: %w", err)
@@ -106,6 +109,10 @@ func newRenderCommand() *cobra.Command {
 	cmd.Flags().StringVar(&options.AssetBase, "asset-base", "/markata-assets", "URL prefix for serving manifest assets")
 	cmd.Flags().StringVar(&options.MermaidMode, "mermaid-mode", "", "Mermaid rendering: go (default, native SVG) or client (browser)")
 	cmd.Flags().StringVar(&options.KubernetesLabs, "kubernetes-labs", "off", "Kubernetes labs: off (default), static, or experimental interactive")
+	cmd.Flags().BoolVar(&options.SafeAttrs, "safe-attrs", false, "Limit authored attributes to id, class, role, title, aria-* and data-*, and link/image URLs to safe schemes (untrusted authors)")
+	cmd.Flags().StringSliceVar(&options.SafeDataAttrs, "safe-data-attrs", nil, "Comma-separated extra data-* attribute names authors may write when raw HTML is off (component data attributes are always allowed)")
+	cmd.Flags().StringVar(&options.SafeIDPrefix, "safe-id-prefix", "", "With --safe-attrs, prefix authored and heading IDs (for example user-content-) so they cannot clobber page IDs")
+	cmd.Flags().StringSliceVar(&options.VideoHosts, "video-hosts", nil, "Comma-separated hosts whose video URLs may play (host, host:port, .example.com for subdomains, 'self' for relative URLs); other videos become links. Empty allows none")
 	cmd.Flags().StringVar(&options.ChartTable, "chart-table", "auto", "Chart data table: auto (open until the chart draws), open, or closed (hidden without JS)")
 	cmd.Flags().BoolVar(&assetsOnly, "assets-only", false, "Return the reusable assets for --features as JSON without reading stdin")
 	cmd.Flags().StringSliceVar(&features, "features", nil, "Standalone features for --assets-only, comma separated (see --capabilities)")
@@ -120,7 +127,11 @@ func stdioHasConflictingFlags(cmd *cobra.Command, appearance, capabilities, json
 		cmd.Flags().Changed("asset-base") ||
 		cmd.Flags().Changed("unsafe") ||
 		cmd.Flags().Changed("mermaid-mode") ||
-		cmd.Flags().Changed("kubernetes-labs")
+		cmd.Flags().Changed("kubernetes-labs") ||
+		cmd.Flags().Changed("safe-attrs") ||
+		cmd.Flags().Changed("safe-data-attrs") ||
+		cmd.Flags().Changed("safe-id-prefix") ||
+		cmd.Flags().Changed("video-hosts")
 }
 
 func init() { rootCmd.AddCommand(newRenderCommand()) }

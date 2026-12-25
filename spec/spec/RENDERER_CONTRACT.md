@@ -29,6 +29,8 @@
 
 `render` without `--json` emits the HTML fragment. `--inline-assets`, `--asset-base`, and `--unsafe` remain the existing options. The base standalone renderer does not load site configuration; the CLI can apply a selected workspace with `--workspace`. Unsafe HTML remains opt-in and the output is **not** a sanitizer for untrusted content.
 
+**Security:** without raw HTML, authored `data-*` names and container attributes follow allowlists so authors cannot drive a host page's framework (htmx, Knockout, Angular); `--safe-data-attrs` extends the data list. For Markdown written by other people, `--safe-attrs` limits authored attributes to `id`, `class`, `role`, `title`, `aria-*` and allowlisted `data-*` and limits link and image URLs to safe schemes, `--safe-id-prefix` prefixes authored IDs, and `--video-hosts` limits which hosts may play as `<video>`. Both are opt-in, leave default output unchanged, and are specified in [PYTHON_RENDERER.md](PYTHON_RENDERER.md#multi-user-safety-options). `--safe-attrs` with `--unsafe` is an error. Every adapter (CLI, stdio, Python sync/async/pool) MUST forward both options with identical semantics; an empty video host list allows no host and differs from an omitted one.
+
 ## Implemented: capability discovery (first slice)
 
 ```shell

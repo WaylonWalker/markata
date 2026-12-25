@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/WaylonWalker/markata/pkg/models"
 	"github.com/WaylonWalker/markata/pkg/plugins"
@@ -30,14 +31,34 @@ type Options struct {
 	MermaidMode    string `json:"mermaid_mode,omitempty"`
 	KubernetesLabs string `json:"kubernetes_labs,omitempty"`
 	ChartTable     string `json:"chart_table,omitempty"`
+	SafeAttrs      bool   `json:"safe_attrs,omitempty"`
+	SafeIDPrefix   string `json:"safe_id_prefix,omitempty"`
+	// SafeDataAttrs extends the data-* names authors may write.
+	SafeDataAttrs []string `json:"safe_data_attrs,omitempty"`
+	// VideoHosts restricts video hosts when present; [] allows none.
+	VideoHosts []string `json:"video_hosts,omitempty"`
 }
 
+// standalone maps request options onto renderer options.
 func (o Options) standalone(config *models.Config) plugins.StandaloneOptions {
 	return plugins.StandaloneOptions{
 		Config: config, Unsafe: o.Unsafe, InlineAssets: o.InlineAssets,
 		AssetBase: o.AssetBase, MermaidMode: o.MermaidMode,
 		KubernetesLabs: o.KubernetesLabs, ChartTable: o.ChartTable,
+		SafeAttrs: o.SafeAttrs, VideoHosts: o.VideoHosts,
+		SafeDataAttrs: o.SafeDataAttrs, SafeIDPrefix: o.SafeIDPrefix,
 	}
+}
+
+// key identifies renderers with identical options. Options holds a slice, so
+// it cannot be a map key itself; nil and empty VideoHosts stay distinct.
+func (o Options) key() string {
+	hosts := "-"
+	if o.VideoHosts != nil {
+		hosts = strings.Join(o.VideoHosts, "\x00") + "\x00"
+	}
+	return fmt.Sprintf("%t\x00%t\x00%q\x00%q\x00%q\x00%q\x00%t\x00%q\x00%q\x00%q", o.Unsafe, o.InlineAssets, o.AssetBase,
+		o.MermaidMode, o.KubernetesLabs, o.ChartTable, o.SafeAttrs, hosts, strings.Join(o.SafeDataAttrs, ","), o.SafeIDPrefix)
 }
 
 // Request is the v1 request envelope shared by future protocol adapters.
@@ -113,7 +134,7 @@ func handleWithConfig(req Request, config *models.Config) Response {
 // session keeps configured parsers warm within one sequential stdio connection.
 // An individual StandaloneRenderer must never be shared across concurrent calls.
 type session struct {
-	renderers map[Options]*plugins.StandaloneRenderer
+	renderers map[string]*plugins.StandaloneRenderer
 	base      plugins.StandaloneOptions
 }
 
@@ -123,16 +144,17 @@ func (s *session) handle(req Request) Response {
 		return handleWithConfig(req, s.base.Config)
 	}
 	if s.renderers == nil {
-		s.renderers = make(map[Options]*plugins.StandaloneRenderer)
+		s.renderers = make(map[string]*plugins.StandaloneRenderer)
 	}
-	renderer := s.renderers[req.Options]
+	key := req.Options.key()
+	renderer := s.renderers[key]
 	if renderer == nil {
 		// Limit variants when clients provide arbitrary asset base URLs.
 		if len(s.renderers) >= 8 {
-			s.renderers = make(map[Options]*plugins.StandaloneRenderer)
+			s.renderers = make(map[string]*plugins.StandaloneRenderer)
 		}
 		renderer = plugins.NewStandaloneRenderer(req.Options.standalone(s.base.Config))
-		s.renderers[req.Options] = renderer
+		s.renderers[key] = renderer
 	}
 	result, err := renderer.Render(req.Source)
 	if err != nil {

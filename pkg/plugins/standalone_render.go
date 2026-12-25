@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"html"
 	"regexp"
@@ -37,6 +38,23 @@ type StandaloneOptions struct {
 	// OmitAssetContent keeps bundled assets linked and omits their bytes.
 	// Browser hosts must export and serve the native presentation bundle.
 	OmitAssetContent bool
+	// SafeAttrs limits authored Markdown attributes to id, class, role,
+	// title, aria-* and data-* (except data-markata-*), and link and image
+	// URLs to a scheme allowlist. It cannot be combined with Unsafe.
+	SafeAttrs bool
+	// SafeDataAttrs extends the data-* names that authored attributes may
+	// use without raw HTML (both default and SafeAttrs modes). Names must be
+	// lowercase data-* outside data-markata-*.
+	SafeDataAttrs []string
+	// SafeIDPrefix, with SafeAttrs, is added to every authored and heading
+	// ID, and to in-document links and ARIA references to them, so authored
+	// IDs cannot clobber the host page's or Markata's generated IDs.
+	SafeIDPrefix string
+	// VideoHosts, when non-nil, lists the hosts whose video URLs may render
+	// as <video>; other videos render as links. An empty, non-nil slice
+	// allows none. Entries are "host", "host:port", ".example.com" for
+	// subdomains, or VideoHostSelf for relative URLs. nil keeps the default.
+	VideoHosts []string
 }
 
 const (
@@ -83,6 +101,10 @@ func RenderStandalone(source string, options StandaloneOptions) (*StandaloneResu
 type StandaloneRenderer struct {
 	parser  *RenderMarkdownPlugin
 	options StandaloneOptions
+	// videoHosts is the parsed VideoHosts policy; optionsErr reports
+	// invalid options from every Render call.
+	videoHosts *videoHostPolicy
+	optionsErr error
 }
 
 // SourceLines returns the zero-based source line for each top-level rendered block.
@@ -113,18 +135,41 @@ func (renderer *StandaloneRenderer) SourceLines(source string) []int {
 
 // NewStandaloneRenderer creates a renderer for a persistent host or worker.
 func NewStandaloneRenderer(options StandaloneOptions) *StandaloneRenderer {
-	p := &RenderMarkdownPlugin{md: createMarkdownRenderer(palettes.DefaultChromaThemeDark, false, DefaultMarkdownExtensionConfig(), options.Unsafe)}
+	renderer := &StandaloneRenderer{options: options}
+	policy, err := newAuthorAttributePolicy(options.SafeAttrs, options.SafeDataAttrs, options.SafeIDPrefix)
+	switch {
+	case err != nil:
+		renderer.optionsErr, policy = err, nil
+	case options.Unsafe && options.SafeAttrs:
+		renderer.optionsErr = errSafeAttrsWithUnsafe
+	case options.Unsafe:
+		policy = nil // raw HTML writes attributes as authored
+	}
+	p := &RenderMarkdownPlugin{md: newMarkdownRenderer(palettes.DefaultChromaThemeDark, false, DefaultMarkdownExtensionConfig(), options.Unsafe, policy)}
 	if options.Config != nil {
 		extra := map[string]interface{}{"theme": options.Config.Theme, "models_config": options.Config, "markdown": options.Config.MarkdownConfig}
 		chroma, numbers := p.resolveHighlightConfig(extra)
-		p.md = createMarkdownRenderer(chroma, numbers, p.resolveExtensionConfig(extra), options.Unsafe)
+		p.md = newMarkdownRenderer(chroma, numbers, p.resolveExtensionConfig(extra), options.Unsafe, policy)
 	}
-	return &StandaloneRenderer{parser: p, options: options}
+	renderer.parser = p
+	hosts, err := newVideoHostPolicy(options.VideoHosts)
+	if err != nil && renderer.optionsErr == nil {
+		renderer.optionsErr = err
+	}
+	renderer.videoHosts = hosts
+	return renderer
 }
+
+// errSafeAttrsWithUnsafe rejects a contradictory option pair: raw HTML can
+// write any attribute, so safe attribute mode could not hold.
+var errSafeAttrsWithUnsafe = errors.New("safe_attrs cannot be combined with unsafe raw HTML")
 
 // Render renders one independent document with fresh IDs and feature signals.
 func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, error) {
 	p, options := renderer.parser, renderer.options
+	if renderer.optionsErr != nil {
+		return nil, renderer.optionsErr
+	}
 	if err := validateStandaloneKubernetesLabs(options.KubernetesLabs); err != nil {
 		return nil, err
 	}
@@ -156,6 +201,8 @@ func (renderer *StandaloneRenderer) Render(source string) (*StandaloneResult, er
 	if err := r.renderDiagrams(post, options, chartTable); err != nil {
 		return nil, err
 	}
+	// After every transform that can emit <video>, before feature detection.
+	post.ArticleHTML = applyVideoHostPolicy(post.ArticleHTML, renderer.videoHosts, options.Config)
 	r.Features["kubernetes_labs"], r.Features["kubernetes_labs_error"] = false, false
 	labHTML := ""
 	if options.KubernetesLabs == labModeStatic || options.KubernetesLabs == labModeInteractive {
