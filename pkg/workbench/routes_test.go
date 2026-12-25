@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -184,7 +185,10 @@ func TestEditorRoutes_EditDoesNotRevealWhichFilesExist(t *testing.T) {
 // (routablePath); keep the two tables in step.
 func TestEditorRoutes_EditRouteSourceRules(t *testing.T) {
 	for name, want := range map[string]bool{
-		"posts/hello.md": true, "a..b.md": true, "notes/v1.2..3.md": true, "café.md": true, "ab:c.md": true, "posts/x:y.md": true,
+		"posts/hello.md": true, "a..b.md": true, "notes/v1.2..3.md": true, "café.md": true,
+		// filepath.IsLocal rejects ':' on Windows (alternate data streams), and
+		// such files cannot exist there.
+		"ab:c.md": runtime.GOOS != "windows", "posts/x:y.md": runtime.GOOS != "windows",
 		"": false, "/abs.md": false, `a\b.md`: false, "c:notes.md": false, "C:/x.md": false, "a:b.md": false,
 		"a/../b.md": false, "../x.md": false, "./x.md": false, "a//b.md": false, "a/": false,
 		"tab\tname.md": false, "bell\u0007.md": false, "del\u007f.md": false, strings.Repeat("x", 4097): false,
