@@ -224,3 +224,59 @@ func TestServe_NativeMermaidMode(t *testing.T) {
 		}
 	}
 }
+
+func TestServe_AssetsOperation(t *testing.T) {
+	responses := serveRequests(t, `{"id":"a","op":"assets","features":["chartjs","mermaid"],"options":{"mermaid_mode":"client","asset_base":"/md"}}
+{"id":"b","op":"assets","features":["sparkles"]}
+{"id":"c","op":"render","source":"# Hi","features":["chartjs"]}
+{"id":"d","op":"assets","options":{"chart_table":"bogus"}}
+{"id":"e","op":"render","source":"# Still alive"}
+`)
+	if len(responses) != 5 {
+		t.Fatalf("expected five responses, got %+v", responses)
+	}
+	want, err := plugins.StandaloneAssets([]string{"chartjs", "mermaid"},
+		plugins.StandaloneOptions{MermaidMode: "client", AssetBase: "/md"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !responses[0].OK || responses[0].ID != "a" || !reflect.DeepEqual(responses[0].Result.Assets, want.Assets) ||
+		responses[0].Result.BodyEndHTML != want.BodyEndHTML || responses[0].Result.HTML != "" {
+		t.Fatalf("assets response differs from StandaloneAssets: %+v", responses[0])
+	}
+	for i, code := range map[int]string{1: "unknown_feature", 2: "invalid_request", 3: "render_failed"} {
+		if responses[i].OK || responses[i].Error == nil || responses[i].Error.Code != code {
+			t.Fatalf("response %d: expected %s, got %+v", i, code, responses[i])
+		}
+	}
+	if !strings.Contains(responses[1].Error.Message, "valid features: ") || !strings.Contains(responses[1].Error.Message, "tabs") {
+		t.Fatalf("unknown feature error must list valid names: %s", responses[1].Error.Message)
+	}
+	if !responses[4].OK {
+		t.Fatalf("errors must not kill the stream: %+v", responses[4])
+	}
+}
+
+func TestServe_ChartTableOption(t *testing.T) {
+	chart := "```chartjs\n{\"type\":\"bar\",\"data\":{\"labels\":[\"A\"],\"datasets\":[{\"data\":[1]}]}}\n```\n"
+	state := &session{}
+	for _, tt := range []struct{ mode, want string }{
+		{"", `<details class="chartjs-data" open>`},
+		{"auto", `<details class="chartjs-data" open>`},
+		{"open", `<details class="chartjs-data" open>`},
+		{"closed", `<details class="chartjs-data">`},
+	} {
+		req := Request{ID: "chart-" + tt.mode, Op: "render", Source: chart, Options: Options{ChartTable: tt.mode}}
+		got := state.handle(req)
+		if !got.OK || !strings.Contains(got.Result.HTML, tt.want) {
+			t.Fatalf("chart_table %q: expected %s, got %+v", tt.mode, tt.want, got)
+		}
+		if !reflect.DeepEqual(got, Handle(req)) {
+			t.Fatalf("chart_table %q: session and one-shot responses differ", tt.mode)
+		}
+	}
+	bad := state.handle(Request{ID: "bad", Op: "render", Source: chart, Options: Options{ChartTable: "collapsed"}})
+	if bad.OK || bad.Error.Code != "render_failed" {
+		t.Fatalf("invalid chart_table must fail the request: %+v", bad)
+	}
+}
