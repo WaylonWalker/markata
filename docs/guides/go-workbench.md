@@ -32,6 +32,7 @@ markata editor --workspace ./docs
 ```
 
 Open the local URL printed by the command. Edit Markdown on the left and view the preview on the right.
+To browse and filter posts by feed, status, tag or date, open `/cms` or select **CMS** in the header; see [Editor CMS view](/docs/guides/editor-cms/).
 Press Ctrl+C to stop the server. The default address is `127.0.0.1:8766`.
 For a checkout build, run `go run ./cmd/markata-go editor --workspace ./docs`.
 
@@ -70,8 +71,10 @@ send a link to it:
   still reopen it.
 - Share and shortcut parameters such as `?share_id=` stay on the page that
   received them. Opening another file does not carry them along.
-- `/` remembers the last view in a `markata_editor_view` cookie. Today the only
-  view is the editor, so `/` opens the editor at the file you had open last.
+- `/` remembers the last view in a `markata_editor_view` cookie: the editor
+  (at the file you had open last) or the [CMS view](/docs/guides/editor-cms/)
+  at `/cms`. Without a remembered view, a phone opens `/cms` and a larger
+  screen opens the editor.
 
 ### Experimental browser-local WASM preview
 

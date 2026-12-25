@@ -156,6 +156,13 @@ class GoEditorPublishFlowTest(unittest.TestCase):
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         ).stdout.strip()
 
+    def phone_context(self, **options):
+        """A 390 px context that already chose the editor view, so "/" stays in
+        the editor instead of the phone default (/cms). See EDITOR_CMS.md."""
+        context = self.browser.new_context(viewport={"width": 390, "height": 844}, **options)
+        context.add_cookies([{"name": "markata_editor_view", "value": "edit", "url": self.url}])
+        return context
+
     def test_discard_restores_disk_browser_and_gutter(self):
         context = self.browser.new_context()
         self.addCleanup(context.close)
@@ -837,7 +844,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         outside.write_text("Non-Markdown worktree change\n", encoding="utf-8")
         self.git(self.site, "add", "--", "posts/changes-staged.md")
         try:
-            context = self.browser.new_context(viewport={"width": 390, "height": 844})
+            context = self.phone_context()
             self.addCleanup(context.close)
             page = context.new_page()
             page.goto(self.url)
@@ -1320,7 +1327,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         self.assertEqual(errors, [])
 
         # Mobile full-height CMS app shell (Content / Write / Preview / New)
-        mobile_ctx = self.browser.new_context(viewport={"width": 390, "height": 844})
+        mobile_ctx = self.phone_context()
         self.addCleanup(mobile_ctx.close)
         mpage = mobile_ctx.new_page()
         merrors = []
@@ -1447,7 +1454,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
 
 
     def test_vim_system_clipboard_and_image_picker(self):
-        context = self.browser.new_context(viewport={"width": 390, "height": 844})
+        context = self.phone_context()
         self.addCleanup(context.close)
         page = context.new_page()
         # add_init_script evaluates source text; a bare arrow function would be
@@ -1485,7 +1492,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue().includes('https://example.com/photo.png')")
 
     def test_pwa_android_multi_photo_share_capture_and_save(self):
-        context = self.browser.new_context(viewport={"width": 390, "height": 844})
+        context = self.phone_context()
         self.addCleanup(context.close)
         page = context.new_page()
         errors = []
@@ -1551,7 +1558,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
 
 
     def test_android_share_target_handles_real_multipart_post_navigation(self):
-        context = self.browser.new_context(viewport={"width": 390, "height": 844})
+        context = self.phone_context()
         self.addCleanup(context.close)
         page = context.new_page()
         page.goto(self.url)
@@ -1597,7 +1604,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         self.assertNotIn("share_id=", page.url)
 
     def _share_page(self, **context_options):
-        context = self.browser.new_context(viewport={"width": 390, "height": 844}, **context_options)
+        context = self.phone_context(**context_options)
         self.addCleanup(context.close)
         page = context.new_page()
         errors = []
@@ -1821,7 +1828,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         self.assertEqual(errors, [])
 
     def test_pwa_android_single_photo_is_visible_in_post_body(self):
-        context = self.browser.new_context(viewport={"width": 390, "height": 844})
+        context = self.phone_context()
         self.addCleanup(context.close)
         page = context.new_page()
         errors = []

@@ -222,8 +222,12 @@ func TestEditorRoutes_RootReturnsToRegisteredLastView(t *testing.T) {
 	assertEditorPage(t, getRoute(h, "/"))
 	assertEditorPage(t, getRoute(h, "/", withView(editorViewEdit)))
 	// A remembered view that this build does not register falls back.
-	assertEditorPage(t, getRoute(h, "/", withView("cms")))
+	assertEditorPage(t, getRoute(h, "/", withView("gallery")))
 	assertEditorPage(t, getRoute(h, "/", withView("../../evil")))
+	cms := getRoute(h, "/", withView(editorViewCMS))
+	if cms.Code != http.StatusFound || cms.Header().Get("Location") != cmsPath {
+		t.Fatalf("cms view: %d Location %q", cms.Code, cms.Header().Get("Location"))
+	}
 
 	editorViews["test-view"] = "/test-view"
 	t.Cleanup(func() { delete(editorViews, "test-view") })

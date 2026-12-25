@@ -127,6 +127,8 @@ type Handler struct {
 	publishSyncTimeouts publishSyncTimeouts
 	// originSync records hosted origin sync outcomes for the Changes panel.
 	originSync originSyncTracker
+	// cms caches derived CMS list data; see cms.go.
+	cms cmsCache
 }
 
 // New builds immutable appearance assets once. Reuse the handler for all requests.
@@ -323,6 +325,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case isWorkspaceRoute(r.URL.Path, r.Method):
 		h.serveWorkspace(w, r)
+	case isCMSRoute(r.URL.Path): // CMS list, spec/spec/EDITOR_CMS.md
+		h.serveCMSRoute(w, r)
 	case r.URL.Path == "/lsp":
 		h.language.ServeHTTP(w, r)
 	case r.URL.Path == "/preview-fonts.css":
@@ -463,7 +467,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *Handler) serveIndex(w http.ResponseWriter, r *http.Request) {
+// serveIndex serves the editor page. A non-empty head is inserted at the start
+// of <head> for this response only (see routes.go, phone default view).
+func (h *Handler) serveIndex(w http.ResponseWriter, r *http.Request, head string) {
 	if !h.acquire(r) {
 		return
 	}
@@ -474,6 +480,9 @@ func (h *Handler) serveIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	index := h.index
 	<-h.gate
+	if head != "" {
+		index = bytes.Replace(index, []byte("<head>"), []byte("<head>"+head), 1)
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
 	serve(w, r, "index.html", index)

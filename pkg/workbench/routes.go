@@ -12,6 +12,7 @@ const (
 	editRoute        = "/edit"
 	editorViewCookie = "markata_editor_view"
 	editorViewEdit   = "edit"
+	editorViewCMS    = "cms"
 	editorViewMaxAge = 365 * 24 * 60 * 60
 )
 
@@ -24,7 +25,17 @@ const editorRoutesMeta = `<meta name="markata-editor-routes" content="edit">`
 // a listed view, so a cookie from a newer or older build falls back safely.
 var editorViews = map[string]string{
 	editorViewEdit: editRoute,
+	editorViewCMS:  cmsPath,
 }
+
+// phoneDefaultViewScript sends a browser with no remembered view from "/" to
+// the CMS list when its screen is phone sized: narrower than 760 px, or a
+// touch (coarse pointer) screen whose shorter side is under 760 px, so a
+// landscape phone counts. It reads the screen, not the viewport, because it
+// runs before the page's viewport meta tag. It is served only for "/" without
+// a query string, so share hand-offs, PWA shortcuts and /edit/<path> deep
+// links are never redirected. The server never sniffs the user agent.
+const phoneDefaultViewScript = `<script>(function(){var s=screen,phone=s.width<760||(matchMedia('(pointer: coarse)').matches&&Math.min(s.width,s.height)<760);if(phone&&location.pathname==='/'&&!location.search&&!location.hash)location.replace('/cms')})()</script>`
 
 func isEditRoute(routePath string) bool {
 	return routePath == editRoute || strings.HasPrefix(routePath, editRoute+"/")
@@ -35,16 +46,26 @@ func isEditRoute(routePath string) bool {
 // address with /edit/<path>. A query string (share hand-offs, PWA shortcuts)
 // always belongs to the editor.
 func (h *Handler) serveRoot(w http.ResponseWriter, r *http.Request) {
-	if r.URL.RawQuery == "" {
-		if cookie, err := r.Cookie(editorViewCookie); err == nil && cookie.Value != editorViewEdit {
-			if target, ok := editorViews[cookie.Value]; ok {
-				w.Header().Set("Cache-Control", "no-store")
-				http.Redirect(w, r, target, http.StatusFound)
-				return
-			}
-		}
+	if r.URL.RawQuery != "" {
+		h.serveEditor(w, r, "")
+		return
 	}
-	h.serveEditor(w, r)
+	cookie, err := r.Cookie(editorViewCookie)
+	remembered := false
+	if err == nil {
+		_, remembered = editorViews[cookie.Value]
+	}
+	if remembered && cookie.Value != editorViewEdit {
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, editorViews[cookie.Value], http.StatusFound)
+		return
+	}
+	head := ""
+	if !remembered {
+		// No remembered view: phones start in the CMS list, desktops in the editor.
+		head = phoneDefaultViewScript
+	}
+	h.serveEditor(w, r, head)
 }
 
 // serveEditRoute serves /edit and /edit/<path>. It never looks the path up:
@@ -65,7 +86,7 @@ func (h *Handler) serveEditRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	h.serveEditor(w, r)
+	h.serveEditor(w, r, "")
 }
 
 func (h *Handler) redirectToEdit(w http.ResponseWriter, r *http.Request) {
@@ -78,17 +99,24 @@ func (h *Handler) redirectToEdit(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, target, http.StatusFound)
 }
 
-func (h *Handler) serveEditor(w http.ResponseWriter, r *http.Request) {
-	if cookie, err := r.Cookie(editorViewCookie); err != nil || cookie.Value != editorViewEdit {
-		// Local editors run on plain loopback HTTP, where a Secure cookie is
-		// dropped; hosted (HTTPS) mode always sets Secure.
-		//nolint:gosec // G124: Secure is set whenever the origin is HTTPS.
-		http.SetCookie(w, &http.Cookie{
-			Name: editorViewCookie, Value: editorViewEdit, Path: "/", MaxAge: editorViewMaxAge,
-			HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: h.hostedAuth != nil || r.TLS != nil,
-		})
+func (h *Handler) serveEditor(w http.ResponseWriter, r *http.Request, head string) {
+	h.rememberEditorView(w, r, editorViewEdit)
+	h.serveIndex(w, r, head)
+}
+
+// rememberEditorView sets the markata_editor_view cookie to view unless the
+// request already carries it. Call it before the response header is written.
+func (h *Handler) rememberEditorView(w http.ResponseWriter, r *http.Request, view string) {
+	if cookie, err := r.Cookie(editorViewCookie); err == nil && cookie.Value == view {
+		return
 	}
-	h.serveIndex(w, r)
+	// Local editors run on plain loopback HTTP, where a Secure cookie is
+	// dropped; hosted (HTTPS) mode always sets Secure.
+	//nolint:gosec // G124: Secure is set whenever the origin is HTTPS.
+	http.SetCookie(w, &http.Cookie{
+		Name: editorViewCookie, Value: view, Path: "/", MaxAge: editorViewMaxAge,
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: h.hostedAuth != nil || r.TLS != nil,
+	})
 }
 
 // editRouteSource validates a decoded /edit/<path> suffix. It accepts only a

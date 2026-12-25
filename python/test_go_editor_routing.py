@@ -156,7 +156,7 @@ class GoEditorRoutingTest(unittest.TestCase):
         self.assertEqual(cookies["markata_editor_view"]["value"], "edit")
         self.assertTrue(cookies["markata_editor_view"]["httpOnly"])
         # A remembered view this build does not serve falls back to the editor.
-        context.add_cookies([{"name": "markata_editor_view", "value": "cms", "url": self.url}])
+        context.add_cookies([{"name": "markata_editor_view", "value": "gallery", "url": self.url}])
         page.goto(self.url)
         self.assert_open(page, "posts/alpha.md")
         # "/edit" always opens the newest post, whatever was last open.

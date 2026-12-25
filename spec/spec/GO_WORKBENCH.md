@@ -5,7 +5,8 @@ HTTP demo. Rendering calls `plugins.RenderStandalone` directly in process;
 there is no Python subprocess, WASM runtime, site build, or rendering network call.
 
 `GET /`, `GET /edit` and `GET /edit/<path>` serve the editor (see
-"Routes"). `POST /render` accepts JSON containing `markdown` and
+"Routes"). `GET /cms` serves the server-rendered CMS content list from the
+same handler; see [EDITOR_CMS.md](./EDITOR_CMS.md). `POST /render` accepts JSON containing `markdown` and
 optional appearance attributes. Source is limited to 200,000 UTF-8 bytes; the
 whole request is limited to 1 MiB. Invalid JSON and appearance options return
 400; oversized requests return 413. Render failures return 422. Only one render
@@ -76,7 +77,8 @@ a missing icon for the workbench origin.
   The editor page is `no-store`; render, workspace and preview-font responses
   stay `no-store`. Hosted mode keeps `private, no-store` on every response.
 - **Embedded files.** Only assets the workbench serves are embedded: editor
-  JavaScript and CSS, `index.html`, the favicon, licenses, the command palette
+  JavaScript and CSS, `index.html`, the CMS page template, stylesheet and script
+  (`cms/`), the favicon, licenses, the command palette
   example, CodeMirror, the diff bundle and `wasm/`. Node tests (`*.test.*`),
   browser test harnesses, READMEs and the unmounted offline proof-of-concept
   modules (`offline-*.mjs`) stay in the source tree for their own CI and MUST
@@ -126,7 +128,18 @@ absolute path on it. Page routes accept only `GET` and `HEAD`.
   MUST redirect (`302`) to the route of the remembered view only when that
   view is listed; otherwise, and whenever `/` has a query string (share
   hand-offs, PWA shortcuts, `?wasm-preview=1`), it serves the editor. The
-  default view is `edit`.
+  listed views are `edit` (`/edit`) and `cms` (`/cms`, see
+  [EDITOR_CMS.md](./EDITOR_CMS.md)). Serving `/cms` sets the value `cms`.
+- **Default view.** Without a listed remembered view, `/` (no query string)
+  serves the editor with a small inline script at the start of `<head>`: when
+  the address is exactly `/` with no query or hash and the screen is phone
+  sized (`screen.width` under 760 px, or a `(pointer: coarse)` screen whose
+  shorter side is under 760 px), it replaces the location with `/cms`. It
+  reads the screen, not the viewport, because it runs before the viewport
+  meta tag. Phones therefore
+  start in the CMS list and desktops in the editor. The server MUST NOT use
+  the user agent for this. `/edit`, `/edit/<path>`, `/` with a query string
+  and `/` with a remembered view never carry the script.
 - **History.** Opening a file in the editor (tree, feeds, tags, file picker,
   command palette, preview link, Changes panel, new post) MUST push
   `/edit/<path>` (the unsaved draft pushes `/edit?draft=1`) when it opens a

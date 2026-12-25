@@ -9,5 +9,5 @@ import "embed"
 // (offline-*.mjs) stay in the source tree for their own CI but are not
 // embedded, so the router cannot serve them.
 //
-//go:embed web/*.js web/*.css web/index.html web/favicon.ico web/site-tree.LICENSE web/command-palette-example.md web/codemirror web/pierre-diffs web/wasm
+//go:embed web/*.js web/*.css web/index.html web/cms web/favicon.ico web/site-tree.LICENSE web/command-palette-example.md web/codemirror web/pierre-diffs web/wasm
 var web embed.FS
