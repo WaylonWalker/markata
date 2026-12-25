@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/WaylonWalker/markata/pkg/models"
 )
 
 const (
@@ -50,13 +52,21 @@ type siteStarterMetadata struct {
 	cleanFrontmatter  []byte
 }
 
+// contentTemplates lists starters for the presentation's configuration.
+// Callers hold h.gate; use contentTemplatesFor with a config snapshot instead.
 func (h *Handler) contentTemplates() ([]contentTemplate, error) {
+	return contentTemplatesFor(h.root, h.siteConfig)
+}
+
+// contentTemplatesFor lists the built-in, configured and site-authored
+// starters for siteConfig. It reads only its arguments and the site root.
+func contentTemplatesFor(root string, siteConfig *models.Config) ([]contentTemplate, error) {
 	today := time.Now().Format("2006-01-02")
 	builtins := builtinContentTemplates(today)
 	templates := append([]contentTemplate(nil), builtins...)
 	directory := "content-templates"
-	if h.siteConfig != nil {
-		configured := h.siteConfig.ContentTemplates
+	if siteConfig != nil {
+		configured := siteConfig.ContentTemplates
 		if configured.Directory != "" {
 			directory = configured.Directory
 		}
@@ -98,7 +108,7 @@ func (h *Handler) contentTemplates() ([]contentTemplate, error) {
 			})
 		}
 	}
-	local, err := loadSiteContentTemplates(h.root, directory)
+	local, err := loadSiteContentTemplates(root, directory)
 	if err != nil {
 		return nil, err
 	}
@@ -117,31 +127,9 @@ func (h *Handler) contentTemplates() ([]contentTemplate, error) {
 		return nil, err
 	}
 	for i := range templates {
-		key := contentTemplateKey(templates[i])
-		mode := contentFilenameModeTitle
-		if templates[i].NumberedByDefault {
-			mode = contentFilenameModeNumbered
+		if err := applyStarterFilenameMode(root, siteConfig, &templates[i]); err != nil {
+			return nil, err
 		}
-		if h.siteConfig != nil {
-			if configuredMode, ok := h.siteConfig.ContentTemplates.FilenameMode[key]; ok {
-				mode = configuredMode
-			}
-		}
-		if mode != contentFilenameModeTitle && mode != contentFilenameModeNumbered {
-			return nil, fmt.Errorf("starter %q has unsupported filename mode %q", templates[i].Name, mode)
-		}
-		templates[i].FilenameMode = mode
-		if templates[i].NumberPrefix == "" {
-			templates[i].NumberPrefix = contentNumberPrefix(key)
-			if templates[i].NumberPrefix == "" {
-				templates[i].NumberPrefix = "post"
-			}
-		}
-		next, err := nextContentNumber(h.root, templates[i].Directory, templates[i].NumberPrefix)
-		if err != nil {
-			return nil, fmt.Errorf("find next number for starter %q: %w", templates[i].Name, err)
-		}
-		templates[i].NextNumber = next
 	}
 	if len(templates) > len(builtins) {
 		builtinCount := len(builtins)
@@ -150,6 +138,37 @@ func (h *Handler) contentTemplates() ([]contentTemplate, error) {
 		})
 	}
 	return templates, nil
+}
+
+// applyStarterFilenameMode resolves a starter's filename mode, number prefix
+// and next number.
+func applyStarterFilenameMode(root string, siteConfig *models.Config, template *contentTemplate) error {
+	key := contentTemplateKey(*template)
+	mode := contentFilenameModeTitle
+	if template.NumberedByDefault {
+		mode = contentFilenameModeNumbered
+	}
+	if siteConfig != nil {
+		if configuredMode, ok := siteConfig.ContentTemplates.FilenameMode[key]; ok {
+			mode = configuredMode
+		}
+	}
+	if mode != contentFilenameModeTitle && mode != contentFilenameModeNumbered {
+		return fmt.Errorf("starter %q has unsupported filename mode %q", template.Name, mode)
+	}
+	template.FilenameMode = mode
+	if template.NumberPrefix == "" {
+		template.NumberPrefix = contentNumberPrefix(key)
+		if template.NumberPrefix == "" {
+			template.NumberPrefix = "post"
+		}
+	}
+	next, err := nextContentNumber(root, template.Directory, template.NumberPrefix)
+	if err != nil {
+		return fmt.Errorf("find next number for starter %q: %w", template.Name, err)
+	}
+	template.NextNumber = next
+	return nil
 }
 
 func contentNumberPrefix(name string) string {

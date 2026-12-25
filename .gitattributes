@@ -9,3 +9,7 @@ pkg/plugins/kubernetes_lab_assets/engine.mjs binary
 
 # assetpack tests compare fixture bytes exactly. Do not convert line endings on checkout.
 internal/assetpack/testdata/** -text
+
+# Golden outputs compare byte for byte with LF renderer output.
+pkg/plugins/testdata/id_prefix/** text eol=lf
+rendering-fixtures/** text eol=lf

@@ -133,6 +133,8 @@ jobs:
           go build -o "$MARKATA_GO_EDITOR_BINARY" ./cmd/markata-go
           python -m unittest python.test_go_editor_publish_flow -v
           python -m unittest python.test_go_editor_load -v
+          python -m unittest python.test_go_editor_routing -v
+          python -m unittest python.test_go_editor_cms -v
 
       - name: Summarize validation selection
         if: always()

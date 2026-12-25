@@ -156,6 +156,13 @@ class GoEditorPublishFlowTest(unittest.TestCase):
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         ).stdout.strip()
 
+    def phone_context(self, **options):
+        """A 390 px context that already chose the editor view, so "/" stays in
+        the editor instead of the phone default (/cms). See EDITOR_CMS.md."""
+        context = self.browser.new_context(viewport={"width": 390, "height": 844}, **options)
+        context.add_cookies([{"name": "markata_editor_view", "value": "edit", "url": self.url}])
+        return context
+
     def test_discard_restores_disk_browser_and_gutter(self):
         context = self.browser.new_context()
         self.addCleanup(context.close)
@@ -837,7 +844,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         outside.write_text("Non-Markdown worktree change\n", encoding="utf-8")
         self.git(self.site, "add", "--", "posts/changes-staged.md")
         try:
-            context = self.browser.new_context(viewport={"width": 390, "height": 844})
+            context = self.phone_context()
             self.addCleanup(context.close)
             page = context.new_page()
             page.goto(self.url)
@@ -985,8 +992,9 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         self.addCleanup(context.close)
         page = context.new_page()
         page.goto(self.url)
-        navigations = []
-        page.on("framenavigated", lambda frame: navigations.append(frame.url) if frame == page.main_frame else None)
+        # Opening files changes the address with history.pushState; only a
+        # reload would drop this marker.
+        page.evaluate("window.__markataSameDocument = true")
         page.evaluate("window.MarkataSiteTree.import('# Scratch kept across creation\\n')")
         page.wait_for_function(
             "() => Boolean(window.MarkataShortcuts?.all?.().some(c => c.id === 'workbench.newPost'))"
@@ -1006,7 +1014,8 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         self.addCleanup(lambda: post.unlink(missing_ok=True))
         page.locator("#create-submit").click()
         expect(page.locator("#active-file")).to_contain_text(destination, timeout=10000)
-        self.assertEqual(navigations, [], "creating a post must not reload the editor")
+        self.assertTrue(page.evaluate("window.__markataSameDocument === true"), "creating a post must not reload the editor")
+        expect(page).to_have_url(self.url + "edit/" + destination)
         self.assertIn('title: "A ping with a real title"', post.read_text(encoding="utf-8"))
         page.evaluate("window.MarkataFrontmatter.open()")
         expect(page.locator("#fm-summary-title")).to_have_text("A ping with a real title")
@@ -1318,7 +1327,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         self.assertEqual(errors, [])
 
         # Mobile full-height CMS app shell (Content / Write / Preview / New)
-        mobile_ctx = self.browser.new_context(viewport={"width": 390, "height": 844})
+        mobile_ctx = self.phone_context()
         self.addCleanup(mobile_ctx.close)
         mpage = mobile_ctx.new_page()
         merrors = []
@@ -1445,7 +1454,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
 
 
     def test_vim_system_clipboard_and_image_picker(self):
-        context = self.browser.new_context(viewport={"width": 390, "height": 844})
+        context = self.phone_context()
         self.addCleanup(context.close)
         page = context.new_page()
         # add_init_script evaluates source text; a bare arrow function would be
@@ -1483,7 +1492,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue().includes('https://example.com/photo.png')")
 
     def test_pwa_android_multi_photo_share_capture_and_save(self):
-        context = self.browser.new_context(viewport={"width": 390, "height": 844})
+        context = self.phone_context()
         self.addCleanup(context.close)
         page = context.new_page()
         errors = []
@@ -1549,7 +1558,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
 
 
     def test_android_share_target_handles_real_multipart_post_navigation(self):
-        context = self.browser.new_context(viewport={"width": 390, "height": 844})
+        context = self.phone_context()
         self.addCleanup(context.close)
         page = context.new_page()
         page.goto(self.url)
@@ -1595,7 +1604,7 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         self.assertNotIn("share_id=", page.url)
 
     def _share_page(self, **context_options):
-        context = self.browser.new_context(viewport={"width": 390, "height": 844}, **context_options)
+        context = self.phone_context(**context_options)
         self.addCleanup(context.close)
         page = context.new_page()
         errors = []
@@ -1813,13 +1822,13 @@ class GoEditorPublishFlowTest(unittest.TestCase):
         expect(dialog.locator("#cms-qn-photo-list img")).to_have_count(0)
         expect(page.locator(".cms-toast-message")).to_contain_text("Open the editor once")
         # Only an opaque share ID is in the URL, never the shared text.
-        self.assertRegex(page.url, r"/\?share_id=[0-9a-f-]+$")
+        self.assertRegex(page.url, r"^[^?]*/edit/[^?]+\?share_id=[0-9a-f-]+$")
         self.assertFalse(list(self.site.rglob("no-worker-yet*")))
         dialog.locator("#cms-qn-discard-share").click()
         self.assertEqual(errors, [])
 
     def test_pwa_android_single_photo_is_visible_in_post_body(self):
-        context = self.browser.new_context(viewport={"width": 390, "height": 844})
+        context = self.phone_context()
         self.addCleanup(context.close)
         page = context.new_page()
         errors = []
