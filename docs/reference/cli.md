@@ -988,7 +988,11 @@ markata editor [flags]
 
 The editor uses Markata's Go renderer and LSP in the same process. It binds to
 loopback by default and prints its local URL. The file tree opens discovered
-workspace sources, which can be edited and saved from the browser.
+workspace sources, which can be edited and saved from the browser. Each file
+has its own address, `/edit/<path>` (for example
+`http://127.0.0.1:8766/edit/posts/hello.md`), and Back and Forward move between
+the files you opened. See
+[Open a file by URL](/docs/guides/go-workbench/#open-a-file-by-url).
 
 #### Flags
 

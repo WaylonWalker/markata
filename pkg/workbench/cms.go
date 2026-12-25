@@ -30,21 +30,21 @@ import (
 // The CMS view is the server-rendered content list at /cms. See
 // spec/spec/EDITOR_CMS.md.
 const (
-	cmsPath            = "/cms"
-	cmsNewPath         = "/cms/new"
-	editDeepLinkPrefix = "/edit/"
-	cmsPageSize        = 100
-	cmsMaxTagOptions   = 200
-	cmsMaxFolders      = 40
-	cmsMaxQuery        = 200
-	cmsMaxTitle        = 200
-	cmsMaxFieldValue   = 600
-	cmsMaxFormBytes    = 64 << 10
-	cmsMaxEditPath     = 1024
-	cmsDefaultStarter  = "builtin:blog-post"
-	cmsDateLayout      = "2006-01-02"
-	cmsPostParam       = "post"
-	cmsStatusParam     = "status"
+	cmsPath           = "/cms"
+	cmsNewPath        = "/cms/new"
+	cmsPageSize       = 100
+	cmsMaxTagOptions  = 200
+	cmsMaxFolders     = 40
+	cmsMaxQuery       = 200
+	cmsMaxTitle       = 200
+	cmsMaxFieldValue  = 600
+	cmsMaxFormBytes   = 64 << 10
+	cmsDefaultStarter = "builtin:blog-post"
+	cmsDateLayout     = "2006-01-02"
+	cmsPostParam      = "post"
+	cmsStatusParam    = "status"
+	// fetchSiteSameOrigin is the Sec-Fetch-Site value of a same-origin request.
+	fetchSiteSameOrigin = "same-origin"
 )
 
 var cmsStatusLabels = map[string]string{
@@ -187,10 +187,18 @@ func (h *Handler) serveCMSRoute(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		if !h.localWorkspaceAccess(r) {
+		if h.hostedAuth == nil && !localWorkspaceRequest(r) {
 			http.Error(w, "local workspace access required", http.StatusForbidden)
 			return
 		}
+		if !cmsSameOriginRequest(r) {
+			// A request started by another site gets a constant page: no
+			// workspace read, no view cookie, same status for every path.
+			serveCMSGate(w, r)
+			return
+		}
+		// "/" returns to the CMS view until the editor is opened again.
+		h.rememberEditorView(w, r, editorViewCMS)
 		h.renderCMS(w, r, "", http.StatusOK, cmsNewForm{})
 	case cmsPath + "/":
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -210,13 +218,78 @@ func (h *Handler) serveCMSRoute(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		if !h.localWorkspaceAccess(r) {
+		if h.hostedAuth == nil && !localWorkspaceRequest(r) {
 			http.Error(w, "local workspace access required", http.StatusForbidden)
 			return
 		}
 		h.serveCMSNew(w, r)
 	default:
 		http.NotFound(w, r)
+	}
+}
+
+// cmsSameOriginRequest reports whether the browser says this request came
+// from the CMS's own origin or from the user (typed URL, bookmark). A missing
+// Sec-Fetch-Site header (older browsers, non-browser clients) is allowed; the
+// loopback and hosted-auth checks still apply.
+func cmsSameOriginRequest(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "", fetchSiteSameOrigin, "none":
+		return true
+	default:
+		return false
+	}
+}
+
+var cmsGatePage = template.Must(template.New("cms-gate").Parse(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Markata CMS</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="{{.CSS}}">
+</head>
+<body class="cms">
+<main class="cms-gate">
+<h1>Markata CMS</h1>
+<p>This link came from another site, so the content list is not shown here.</p>
+<p><a class="cms-primary" href="{{.URL}}">Open the CMS</a></p>
+</main>
+</body>
+</html>
+`))
+
+// serveCMSGate answers a cross-site /cms request. Its status, headers and
+// body depend only on the request URL, never on the workspace, so a hostile
+// page learns nothing from loads, errors, sizes or timing. The link repeats
+// the request as a same-origin navigation.
+func serveCMSGate(w http.ResponseWriter, r *http.Request) {
+	assets, err := loadCMSAssets()
+	if err != nil {
+		http.Error(w, "CMS page unavailable", http.StatusInternalServerError)
+		return
+	}
+	target := "cms"
+	if r.URL.RawQuery != "" {
+		target += "?" + r.URL.RawQuery
+	}
+	var body bytes.Buffer
+	if err := cmsGatePage.Execute(&body, struct{ CSS, URL string }{assets.css, target}); err != nil {
+		http.Error(w, "cannot render CMS page", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Security-Policy", assets.csp)
+	w.Header().Set("Referrer-Policy", "same-origin")
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodHead {
+		return
+	}
+	if _, err := w.Write(body.Bytes()); err != nil {
+		return
 	}
 }
 
@@ -904,48 +977,4 @@ func cmsSlug(title string) string {
 		}
 	}
 	return strings.Trim(slug.String(), "-")
-}
-
-// serveEditDeepLink opens the editor on a workspace path. Until the editor
-// routes /edit/<path> itself, it stores the path as the workspace's remembered
-// file, which the editor already opens on start. See spec/spec/EDITOR_CMS.md,
-// "Editor handoff".
-func (h *Handler) serveEditDeepLink(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		w.Header().Set("Allow", "GET, HEAD")
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	target := strings.TrimPrefix(r.URL.Path, editDeepLinkPrefix)
-	if h.gate == nil || target == "" || len(target) > cmsMaxEditPath || !filepath.IsLocal(filepath.FromSlash(target)) || strings.Contains(target, `\`) {
-		http.NotFound(w, r)
-		return
-	}
-	if !h.acquire(r) {
-		return
-	}
-	if err := h.refreshPresentation(); err != nil {
-		<-h.gate
-		fail(w, http.StatusUnprocessableEntity, err.Error())
-		return
-	}
-	index := h.index
-	rootURI := h.languageConfig.RootURI
-	<-h.gate
-	encodedPath, err := json.Marshal(path.Clean(target))
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	encodedRoot, err := json.Marshal(rootURI)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	// json.Marshal escapes <, > and &, so the values cannot close the script.
-	handoff := `<script>try{localStorage.setItem('markata-workspace-active-v1:'+(` + string(encodedRoot) + `||location.origin),` + string(encodedPath) + `)}catch(e){}</script>`
-	page := bytes.Replace(index, []byte("<head>"), []byte("<head>"+handoff), 1)
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
-	serve(w, r, "index.html", page)
 }

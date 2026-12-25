@@ -52,6 +52,10 @@ button, input, select { font: inherit; color: inherit; }
 .skip:focus { top: 8px; }
 [aria-busy="true"] .cms-results { opacity: .6; transition: opacity .15s .1s; }
 
+/* Cross-site gate (no workspace data) */
+.cms-gate { max-width: 32rem; margin: 15vh auto; padding: 0 16px; }
+.cms-gate h1 { font-size: 22px; margin: 0 0 8px; }
+
 /* Header */
 .cms-top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 10px 16px; padding-top: max(10px, env(safe-area-inset-top)); background: var(--panel); border-bottom: 1px solid var(--line); }
 .cms-site { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--ink); text-decoration: none; font-weight: 650; }

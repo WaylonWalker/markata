@@ -21,6 +21,10 @@ markata editor --workspace .
 Open `http://127.0.0.1:8766/cms`. In the editor, select **CMS** in the
 `Editor | CMS` switch in the header.
 
+`/` returns you to the view you used last. On a phone, the first visit to `/`
+opens the CMS view; on a larger screen it opens the editor. Links such as
+`/edit/posts/hello.md` and share links always open the editor.
+
 !!! tip "Why a separate page"
     The editor loads a code editor, a live preview and many tools. The CMS view
     is plain HTML and one stylesheet, about 13 KB on a cold load of the
@@ -99,7 +103,8 @@ new draft with **Open in editor**.
 
 **Open in editor** links to `/edit/<path>`, for example
 `/edit/posts/hello.md`. The editor opens on that file. To go back, select
-**CMS** in the editor header.
+**CMS** in the editor header. **Editor** in the CMS header opens `/edit`, the
+most recently changed post.
 
 ## Hosted editor
 
@@ -109,6 +114,11 @@ every CMS request needs the same identity and scope. **+ New** is a normal form
 post and must come from the editor's own public origin. A local editor accepts
 CMS requests only from loopback addresses.
 
+A link to `/cms` from another site (or another subdomain) opens a short page
+with **Open the CMS** instead of the list, so other sites cannot read your
+content list. Select the button to continue. Bookmarks and typed addresses open
+the list directly.
+
 All links on the page are relative, so the page also works when a proxy serves
 the editor below a path.
 
@@ -117,7 +127,8 @@ the editor below a path.
 - Editing a post in the CMS view (frontmatter form and text area). Use **Open
   in editor**.
 - A media library.
-- The CMS view as the installed app's start page.
+- The CMS view as the installed app's own start page. (The app opens `/`,
+  which follows the rules above.)
 
 ## See also
 

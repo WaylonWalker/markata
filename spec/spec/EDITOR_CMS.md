@@ -17,7 +17,8 @@ the `cms-shell` mobile tabs (phase 8) are out of scope here.
 | `/cms` | `GET`, `HEAD` | The CMS page: filters, list and detail pane. |
 | `/cms/` | `GET`, `HEAD` | Redirects (308) to `/cms` with a relative `Location` (`../cms`). |
 | `/cms/new` | `POST` | Creates a draft from a content starter (a real form post). |
-| `/edit/<path>` | `GET`, `HEAD` | Opens the editor on `<path>` (interim handoff, see below). |
+
+`/edit/<path>` (the editor) is specified in `GO_WORKBENCH.md`, "Routes".
 
 Other methods on these routes return `405` with an `Allow` header. Other paths
 below `/cms/` return `404`.
@@ -71,7 +72,8 @@ The page is one `html/template` document:
 
 ### Content
 
-- **Header**: site title, an `Editor | CMS` view switch (CMS current) and
+- **Header**: site title, an `Editor | CMS` view switch (CMS current; Editor
+  links `edit`) and
   **+ New**, a `<details>` disclosure with the new-draft form.
 - **Feeds**: "All posts" plus one entry per configured feed, each a link that
   keeps the other filters. Each shows its post count.
@@ -83,7 +85,8 @@ The page is one `html/template` document:
   `status`, an **Apply** button and a **Reset** link.
 - **List**: one item per post with its title (the file name when untitled),
   status, date and tags. The title links to `/cms?…&post=<path>`; each item
-  also links **Open in editor** (`/edit/<path>`).
+  also links **Open in editor** (`edit/<path>`, each segment
+  percent-encoded), the editor route of `GO_WORKBENCH.md`, "Routes".
 - **Detail pane** (read only): title, path, status, date, tags, feeds and the
   complete frontmatter as name and value pairs, parsed with the same YAML code
   as `POST /workspace/frontmatter/inspect`. It links **Open in editor**. A
@@ -109,9 +112,9 @@ without JavaScript.
 
 ### Links
 
-All CMS links and form actions are relative (`cms`, `cms/new`, `edit/<path>`,
-`editor/cms/cms.css`, `./`), so the page also works when a proxy mounts the
-handler below a path prefix. Path segments are percent-encoded.
+All CMS links and form actions are relative (`cms`, `cms/new`, `edit`,
+`edit/<path>`, `editor/cms/cms.css`), so the page also works when a proxy
+mounts the handler below a path prefix. Path segments are percent-encoded.
 
 ## Creating a draft
 
@@ -150,6 +153,16 @@ plain HTML form cannot send the raw body that `POST /workspace/file` takes, so
 - **Local access.** Without hosted auth, `/cms` and `/cms/new` apply the same
   loopback peer and loopback `Host` checks as `/workspace` and return `403`
   otherwise.
+- **Cross-site requests.** `GET /cms` renders workspace data only when
+  `Sec-Fetch-Site` is `same-origin` or `none`, or is absent (older browsers).
+  Any other value (`cross-site`, `same-site`) gets a constant gate page:
+  status `200`, the CMS stylesheet, the text "This link came from another
+  site" and an **Open the CMS** link to the same `cms?<query>`. The gate MUST
+  NOT read the workspace or set the view cookie, so its status, headers,
+  timing and body (apart from the echoed query) are the same whether or not a
+  requested post exists. A hostile page therefore cannot use no-cors `fetch`,
+  `<img>`, `<link>`, `<script>` or frames to learn which files exist or what
+  the list contains. Following the link is a same-origin navigation.
 - **CSRF.** `POST /cms/new` MUST pass the same check as the workbench's other
   POST endpoints (`sameOriginWorkspaceMutation`): exactly one `Origin` equal to
   the public origin in hosted mode, or the request's own origin locally, and a
@@ -166,22 +179,25 @@ plain HTML form cannot send the raw body that `POST /workspace/file` takes, so
 ## Editor handoff
 
 The editor header has a two-item `Editor | CMS` view switch linking `/` and
-`/cms`.
+`/cms`; on phones (768 px and narrower) it shows only the CMS link.
 
-Until the editor supports path routing natively, `GET /edit/<path>` serves the
-editor page with a small inline script that stores `<path>` as the
-workspace's remembered file (the `markata-workspace-active-v1:<rootUri>`
-`localStorage` key the editor already reads on start), so the editor opens
-that file. `<path>` must be a local relative path of at most 1024 bytes;
-otherwise the route returns `404`. Editor routing (phase 3) replaces this
-handler; the `/edit/<path>` URL stays the same.
+`cms` is a view of the editor routes (`GO_WORKBENCH.md`, "Routes", "Views").
+A successful `GET /cms` sets the `markata_editor_view` cookie to `cms` (same
+attributes as the editor's: `Path=/`, `HttpOnly`, `SameSite=Lax`, one year,
+`Secure` on HTTPS) unless the request already carries that value. A refused
+request (403, 401) sets nothing. `/` then redirects to `/cms` until the editor
+is served again. A browser with no remembered view gets the phone default
+described in "Default view" of `GO_WORKBENCH.md`: `/cms` on phone-sized
+viewports, the editor otherwise.
 
 ## Tests
 
 - Go handler tests: each filter, scheduled status, hostile titles and tags,
-  hosted auth, local access, CSRF on `/cms/new`, draft creation and the
-  `/edit/<path>` handoff.
+  the cross-site gate,
+  hosted auth, local access, CSRF on `/cms/new`, draft creation, editor links
+  served by `/edit/<path>`, the `cms` view cookie and the phone default.
 - Browser test (`python/test_go_editor_cms.py`): the page with JavaScript
   disabled, filters changing the list, **+ New** creating a draft, **Open in
-  editor** opening the right file, and a 390 px layout check with a screenshot
+  editor** opening the right file, `/` resuming the CMS view, the phone default
+  view, and a 390 px layout check with a screenshot
   in `MARKATA_BROWSER_ARTIFACTS` when that variable is set.

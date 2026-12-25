@@ -44,7 +44,10 @@ See <https://markata.dev/docs/guides/wasm-workbench/> for hosting headers and br
 
 For a server backed Go editor (*source checkout*), run
 `go run ./cmd/markata-workbench` from the Markata repository. The default URL is `http://127.0.0.1:8766/`; use
-`--listen 127.0.0.1:8767` when that port is occupied. Applications can embed
+`--listen 127.0.0.1:8767` when that port is occupied. To point the user at one
+post, give `http://127.0.0.1:8766/edit/<path>` with the workspace-relative
+source path URL-escaped per segment (for example `/edit/posts/My%20Post.md`);
+`/edit` opens the most recently modified post. Applications can embed
 `workbench.New()` from `pkg/workbench` at an origin root. It renders in process,
 serves local appearance assets, and preserves drafts in browser storage.
 This trusted local editor enables authored HTML inside a sandboxed preview.
@@ -54,7 +57,8 @@ See <https://markata.dev/docs/guides/go-workbench/> for the HTTP contract and em
 `markata editor` also serves a light CMS list at `/cms` (no flag): filter posts
 by feed, status (`draft`, `published`, `scheduled` = published with a future
 `date`), tag, `from`/`to` date and `q` text as URL parameters, and create a draft
-with **+ New**. **Open in editor** links `/edit/<path>`. To show an author one
+with **+ New**. **Open in editor** links `/edit/<path>`. `/` resumes the last
+view (phones default to `/cms`). To show an author one
 filtered list, give them a URL such as `/cms?status=scheduled`.
 See <https://markata.dev/docs/guides/editor-cms/>.
 

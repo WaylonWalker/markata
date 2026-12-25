@@ -248,6 +248,7 @@ func buildPresentation(root string, workspace workspaceSource, config lsp.Browse
 	// WASM bytes. Bare Go builds must remain fully functional without them.
 	// Editor CSS precedes theme overrides. Site article layout belongs in the iframe.
 	editorHead := fmt.Sprintf(`<script>window.MARKATA_EXCALIDRAW_RENDERER_VERSION=%q;window.MARKATA_EXCALIDRAW_EXPORT_THEME=%q;window.MARKATA_WASM_VERSION=%q;window.MARKATA_PREVIEW_FINGERPRINT=%q;</script><link rel="stylesheet" href="/editor/codemirror/lib/codemirror.css"><link rel="stylesheet" href="/editor/codemirror/addon/hint/show-hint.css"><link rel="stylesheet" href="/editor/codemirror/addon/dialog/dialog.css"><link rel="stylesheet" href="/editor/lsp.css"><script src="/editor/lsp.js" defer></script>`, excalidrawVersion, excalidrawTheme, wasmVersion, previewFingerprint)
+	editorHead += editorRoutesMeta // this server routes /edit/<path>; see routes.go
 	for _, name := range []string{"lib/codemirror", "mode/xml/xml", "mode/markdown/markdown", "mode/gfm/gfm", "mode/javascript/javascript", "mode/python/python", "mode/css/css", "mode/htmlmixed/htmlmixed", "addon/mode/overlay", "addon/edit/matchbrackets", "addon/hint/show-hint", "addon/search/searchcursor", "addon/dialog/dialog", "keymap/vim", "keymap/emacs", "keymap/sublime"} {
 		// Deferred scripts keep document order, so CodeMirror and its addons
 		// still run before the deferred editor scripts in <body>.
@@ -324,8 +325,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveWorkspace(w, r)
 	case isCMSRoute(r.URL.Path): // CMS list, spec/spec/EDITOR_CMS.md
 		h.serveCMSRoute(w, r)
-	case strings.HasPrefix(r.URL.Path, editDeepLinkPrefix): // interim /edit/<path> handoff (EDITOR_CMS.md)
-		h.serveEditDeepLink(w, r)
 	case r.URL.Path == "/lsp":
 		h.language.ServeHTTP(w, r)
 	case r.URL.Path == "/preview-fonts.css":
@@ -348,8 +347,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method != http.MethodGet && r.Method != http.MethodHead:
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	// Page routes: "/" returns to the last view; see routes.go.
 	case r.URL.Path == "/":
-		h.serveIndex(w, r)
+		h.serveRoot(w, r)
+	case isEditRoute(r.URL.Path):
+		h.serveEditRoute(w, r)
 	case r.URL.Path == "/manifest.webmanifest":
 		h.handlePWAManifest(w, r)
 	case r.URL.Path == pwaShareHandoffPath:
@@ -463,7 +465,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *Handler) serveIndex(w http.ResponseWriter, r *http.Request) {
+// serveIndex serves the editor page. A non-empty head is inserted at the start
+// of <head> for this response only (see routes.go, phone default view).
+func (h *Handler) serveIndex(w http.ResponseWriter, r *http.Request, head string) {
 	if !h.acquire(r) {
 		return
 	}
@@ -474,6 +478,9 @@ func (h *Handler) serveIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	index := h.index
 	<-h.gate
+	if head != "" {
+		index = bytes.Replace(index, []byte("<head>"), []byte("<head>"+head), 1)
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
 	serve(w, r, "index.html", index)
@@ -1090,23 +1097,21 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// localWorkspaceAccess reports whether r may read or change workspace content.
-// Hosted requests were already authorized; local ones need a loopback peer and
-// a loopback Host.
-func (h *Handler) localWorkspaceAccess(r *http.Request) bool {
-	if h.hostedAuth != nil {
-		return true
-	}
+// localWorkspaceRequest reports whether a local-mode request comes from a
+// loopback peer addressed to a loopback host, the only callers allowed to
+// read the workspace without hosted authentication.
+func localWorkspaceRequest(r *http.Request) bool {
 	peer, _, peerErr := net.SplitHostPort(r.RemoteAddr)
 	if peerErr != nil || net.ParseIP(peer) == nil || !net.ParseIP(peer).IsLoopback() {
 		return false
 	}
 	host, hostErr := url.Parse("//" + r.Host)
-	return hostErr == nil && host.User == nil && host.Path == "" && (host.Hostname() == "localhost" || (net.ParseIP(host.Hostname()) != nil && net.ParseIP(host.Hostname()).IsLoopback()))
+	return hostErr == nil && host.User == nil && host.Path == "" &&
+		(host.Hostname() == "localhost" || (net.ParseIP(host.Hostname()) != nil && net.ParseIP(host.Hostname()).IsLoopback()))
 }
 
 func (h *Handler) serveWorkspace(w http.ResponseWriter, r *http.Request) {
-	if !h.localWorkspaceAccess(r) {
+	if h.hostedAuth == nil && !localWorkspaceRequest(r) {
 		http.Error(w, "local workspace access required", http.StatusForbidden)
 		return
 	}

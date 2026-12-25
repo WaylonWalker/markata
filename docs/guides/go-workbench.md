@@ -20,7 +20,7 @@ Launch or embed markata-go's built-in **live Markdown editor** (`markata editor 
 
 | Area | Topics covered | Jump to |
 |---|---|---|
-| Editing & Features | Quick start, language assistance, editing page properties, command palette, git review | [Language assistance](#language-assistance) · [Edit page properties](#edit-page-properties) · [Command palette and Markdown commands](#command-palette-and-markdown-commands) · [Review changes before publishing (experimental)](#review-changes-before-publishing-experimental) |
+| Editing & Features | Quick start, file addresses, language assistance, editing page properties, command palette, git review | [Open a file by URL](#open-a-file-by-url) · [Language assistance](#language-assistance) · [Edit page properties](#edit-page-properties) · [Command palette and Markdown commands](#command-palette-and-markdown-commands) · [Review changes before publishing (experimental)](#review-changes-before-publishing-experimental) |
 | Embedding & API | Embedding the Go handler, Render API, persistent preview checks, server benchmarks | [Embed the handler](#embed-the-handler) · [Render API](#render-api) · [Check persistent preview updates](#check-persistent-preview-updates) · [Benchmark the server](#benchmark-the-server) |
 
 :::
@@ -39,6 +39,35 @@ For a checkout build, run `go run ./cmd/markata-go editor --workspace ./docs`.
 The Go server calls Markata's standalone renderer directly. It starts no Python process and needs no WASM runtime.
 It uses the same Markdown renderer as the [Python API](/docs/guides/python-renderer/) and [FastAPI editor](/docs/guides/fastapi-editor/).
 The preview does not build a site. The language service indexes Markdown and reads workspace configuration for existing mention support.
+
+### Open a file by URL
+
+Every file in the editor has its own address, so you can bookmark a post or
+send a link to it:
+
+| Address | Opens |
+|---|---|
+| `http://127.0.0.1:8766/edit/posts/hello.md` | `posts/hello.md` |
+| `http://127.0.0.1:8766/edit` | The most recently modified post |
+| `http://127.0.0.1:8766/edit?draft=1` | The unsaved draft in this browser |
+| `http://127.0.0.1:8766/` | The view you used last, at the file you had open |
+
+- The path after `/edit/` is the source path in the workspace, with each part
+  URL-escaped: `posts/My Post.md` is `/edit/posts/My%20Post.md`.
+- Opening a file from the tree, Feeds, Tags, the file picker, the command
+  palette, a preview link or Changes adds a browser history entry. **Back** and
+  **Forward** move between the files you opened. Unsaved edits stay in the
+  browser draft, as they do for any file switch.
+- Reloading the page reopens the same file.
+- An address for a file that is not in the workspace (for example, a deleted
+  post) goes to `/edit`. An address that tries to leave the workspace, such as
+  `/edit/../secret.md` or `/edit//etc/passwd`, returns `404 Not Found`. The
+  editor never reads a file for an address; it opens sources only through the
+  workspace API.
+- `/` remembers the last view in a `markata_editor_view` cookie: the editor
+  (at the file you had open last) or the [CMS view](/docs/guides/editor-cms/)
+  at `/cms`. Without a remembered view, a phone opens `/cms` and a larger
+  screen opens the editor.
 
 ### Experimental browser-local WASM preview
 
@@ -107,6 +136,12 @@ WebSockets. It does not use `X-Forwarded-For` or `X-Hlab-Auth-Method`.
 Traefik must strip client-supplied `X-Hlab-*` headers before ForwardAuth and
 forward only the identity headers returned by Hlab Auth. Restrict the editor
 service to Traefik in the NetworkPolicy.
+
+Serve the editor at the root of its own origin. `--public-origin` takes a bare
+origin with no path, and editor addresses such as `/edit/posts/hello.md` are
+absolute paths on that origin. The server authenticates every request before
+it routes it, so an unauthenticated `/edit/<path>` gets `401` and reveals
+nothing about the path.
 
 Register a dedicated Hlab app for the editor. Require its administrative scope
 at the editor so a viewer scope cannot save files, upload images, or publish.

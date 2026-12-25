@@ -4,8 +4,9 @@ The standalone Go workbench provides an embeddable `http.Handler` and a loopback
 HTTP demo. Rendering calls `plugins.RenderStandalone` directly in process;
 there is no Python subprocess, WASM runtime, site build, or rendering network call.
 
-`GET /` serves the editor. `GET /cms` serves the server-rendered CMS content
-list from the same handler; see [EDITOR_CMS.md](./EDITOR_CMS.md). `POST /render` accepts JSON containing `markdown` and
+`GET /`, `GET /edit` and `GET /edit/<path>` serve the editor (see
+"Routes"). `GET /cms` serves the server-rendered CMS content list from the
+same handler; see [EDITOR_CMS.md](./EDITOR_CMS.md). `POST /render` accepts JSON containing `markdown` and
 optional appearance attributes. Source is limited to 200,000 UTF-8 bytes; the
 whole request is limited to 1 MiB. Invalid JSON and appearance options return
 400; oversized requests return 413. Render failures return 422. Only one render
@@ -92,9 +93,78 @@ a missing icon for the workbench origin.
   document was requested. The site index becoming ready re-renders the preview
   only when the source contains wikilinks (`[[`) or embeds (`![embed](`).
 
+## Routes
+
+The handler MUST be mounted at the root of an origin. Hosted mode has no path
+prefix: `--public-origin` is a bare HTTPS origin, and every route below is an
+absolute path on it. Page routes accept only `GET` and `HEAD`.
+
+| Route | Result |
+|-------|--------|
+| `/` | Returns the browser to its last view (see "Views"). For the editor view it serves the editor, which opens the file remembered for this workspace (else the first-run file) and replaces the address with `/edit/<path>`. |
+| `/edit` | Serves the editor, which opens the most recently modified Markdown source (the first-run rule) and replaces the address with `/edit/<path>`. `?draft=1` opens the unsaved browser draft instead. |
+| `/edit/<path>` | Serves the editor with `<path>` open. `<path>` is a workspace-relative, slash-separated source path with each segment URL-escaped. |
+
+- **Path safety.** The server checks the decoded `<path>` before it serves the
+  editor. A path with an empty, `.` or `..` segment, a backslash, a control
+  character, a leading `/` or a drive-letter prefix, or a path that is not a
+  local path for the host OS, MUST return `404` and MUST NOT touch the
+  workspace. `/edit/` redirects to `/edit`.
+- **Unknown paths.** A safe path that is not in the workspace source index MUST
+  redirect (`302`) to `/edit`, keeping the query string. This also applies
+  when the peer cannot read the workspace (a non-loopback peer in local mode),
+  so the route never reveals which files exist. The route MUST NOT read the
+  file: membership comes from the server's workspace index, and the editor
+  then loads the source through `GET /workspace/file` and its containment
+  checks.
+- **Responses.** Page responses are `no-store` (hosted: `private, no-store`)
+  with `Content-Security-Policy: frame-ancestors 'self'`. Hosted mode
+  authenticates the request before routing, so an unauthenticated
+  `/edit/<path>` gets `401` and learns nothing about the path.
+- **Views.** Each view owns one top-level route and a value of the
+  `markata_editor_view` cookie (`Path=/`, `SameSite=Lax`, `HttpOnly`, one
+  year, `Secure` in hosted mode). Serving the editor sets the value `edit`.
+  Views are listed in one table in the handler. `/` without a query string
+  MUST redirect (`302`) to the route of the remembered view only when that
+  view is listed; otherwise, and whenever `/` has a query string (share
+  hand-offs, PWA shortcuts, `?wasm-preview=1`), it serves the editor. The
+  listed views are `edit` (`/edit`) and `cms` (`/cms`, see
+  [EDITOR_CMS.md](./EDITOR_CMS.md)). Serving `/cms` sets the value `cms`.
+- **Default view.** Without a listed remembered view, `/` (no query string)
+  serves the editor with a small inline script at the start of `<head>`: when
+  the address is exactly `/` with no query or hash and the screen is phone
+  sized (`screen.width` under 760 px, or a `(pointer: coarse)` screen whose
+  shorter side is under 760 px), it replaces the location with `/cms`. It
+  reads the screen, not the viewport, because it runs before the viewport
+  meta tag. Phones therefore
+  start in the CMS list and desktops in the editor. The server MUST NOT use
+  the user agent for this. `/edit`, `/edit/<path>`, `/` with a query string
+  and `/` with a remembered view never carry the script.
+- **History.** Opening a file in the editor (tree, feeds, tags, file picker,
+  command palette, preview link, Changes panel, new post) MUST push
+  `/edit/<path>` (the unsaved draft pushes `/edit?draft=1`) when the address
+  changes. The first open of a page load MUST replace the address instead,
+  keeping its hash. Query parameters other than `draft` are kept. Back and
+  Forward MUST reopen the file named by the address without adding entries;
+  the current buffer is kept as a browser draft, as for any file switch. If
+  that file can no longer be opened, the editor keeps the current file and
+  replaces the address with it. When the workspace cannot be loaded, the
+  editor MUST NOT change the address.
+- **Reload.** Reloading `/edit/<path>` reopens `<path>`. Flows that reload
+  after creating a post (Quick Note) MUST first replace the address with the
+  new post's route.
+- **Remembered file.** The editor remembers the last opened file per workspace
+  in this browser (`localStorage`). Only `/` uses it; `/edit` always applies
+  the first-run rule.
+- **Feature detection.** The editor page carries
+  `<meta name="markata-editor-routes">`. Other hosts of the same scripts (for
+  example the FastAPI example) omit it, and the editor then keeps the address
+  unchanged.
+
 ## First run and status
 
-- **First file.** Without a remembered file for the workspace, the editor
+- **First file.** At `/` without a remembered file for the workspace, and
+  always at `/edit`, the editor
   opens the most recently modified Markdown source. `GET /workspace` file
   entries include `modified` (RFC 3339, UTC) for this. Without modification
   times it opens `index.md` or `README.md`, then the first Markdown path.

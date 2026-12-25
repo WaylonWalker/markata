@@ -8,6 +8,7 @@ spec/spec/EDITOR_CMS.md:
 - + New creates an unpublished draft with a real form post;
 - with JavaScript, filter changes update the list in place;
 - "Open in editor" opens the editor on that file, and the editor links back;
+- "/" resumes the last view, and a phone with no remembered view starts at /cms;
 - the 390 px phone layout has no horizontal scrolling.
 
 Set MARKATA_TEST_CHROMIUM to use a specific Chromium executable and
@@ -184,6 +185,52 @@ class GoEditorCMSTest(unittest.TestCase):
         switch.get_by_role("link", name="CMS").click()
         page.wait_for_url("**/cms")
         expect(page.locator(".view-switch a[aria-current=page]")).to_have_text("CMS")
+        cookie = {c["name"]: c for c in page.context.cookies()}["markata_editor_view"]
+        self.assertEqual(cookie["value"], "cms")
+        self.assertTrue(cookie["httpOnly"])
+        self.assertEqual(cookie["sameSite"], "Lax")
+        # "/" resumes the CMS view until the editor is opened again.
+        page.goto(self.url)
+        page.wait_for_url(self.url + "cms")
+        page.locator(".view-switch").get_by_role("link", name="Editor", exact=True).click()
+        page.wait_for_url("**/edit/**")
+        page.wait_for_function("() => window.MarkataSiteTree?.isReady?.()", timeout=30000)
+        page.goto(self.url)
+        page.wait_for_function("() => window.MarkataSiteTree?.isReady?.()", timeout=30000)
+        self.assertNotIn("/cms", page.url)
+
+    def test_cross_site_link_gets_the_gate(self):
+        # localhost and 127.0.0.1 are different sites: the browser sends
+        # Sec-Fetch-Site: cross-site, so the list must not be rendered.
+        page = self.new_page()
+        page.goto(f"http://localhost:{self.port}/cms")
+        target = self.url + "cms?post=posts%2Freleased.md"
+        page.evaluate("(href) => { const a = document.createElement('a'); a.href = href; a.id = 'x'; a.textContent = 'x'; document.body.append(a); }", target)
+        page.locator("#x").click()
+        page.wait_for_url(target)
+        expect(page.locator(".cms-gate")).to_contain_text("another site")
+        self.assertNotIn("Released post", page.content())
+        page.get_by_role("link", name="Open the CMS").click()
+        expect(page.locator(".cms-detail-title")).to_have_text("Released post")
+
+    def test_phone_default_view(self):
+        # A phone with no remembered view starts in the CMS list.
+        page = self.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        page.goto(self.url)
+        page.wait_for_url(self.url + "cms")
+        expect(page.locator(".cms-post-title").first).to_be_visible()
+        # Deep links and query URLs (shares, PWA shortcuts) never redirect.
+        for target in ("edit/posts/released.md", "?flow=quick"):
+            fresh = self.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+            fresh.goto(self.url + target)
+            fresh.wait_for_function("() => window.MarkataSiteTree?.isReady?.()", timeout=30000)
+            fresh.wait_for_timeout(300)
+            self.assertNotIn("/cms", fresh.url, target)
+        # A desktop with no remembered view starts in the editor.
+        desktop = self.new_page(viewport={"width": 1280, "height": 800})
+        desktop.goto(self.url)
+        desktop.wait_for_function("() => window.MarkataSiteTree?.isReady?.()", timeout=30000)
+        self.assertNotIn("/cms", desktop.url)
 
     def test_phone_layout_at_390px(self):
         page = self.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)

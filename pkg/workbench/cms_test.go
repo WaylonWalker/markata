@@ -113,7 +113,7 @@ func TestCMS_StatusCountsAndLinks(t *testing.T) {
 		`href="cms?q=o&amp;status=scheduled&amp;tag=go">Scheduled <span class="cms-count">1</span>`,
 		`href="cms?q=o&amp;tag=go" aria-current="page">All <span class="cms-count">2</span>`,
 		`href="edit/posts/released.md">Open in editor</a>`,
-		`<a href="./">Editor</a><a href="cms" aria-current="page">CMS</a>`,
+		`<a href="edit">Editor</a><a href="cms" aria-current="page">CMS</a>`,
 		`action="cms/new"`,
 		`<option value="golang">Go posts</option>`,
 	} {
@@ -405,24 +405,138 @@ func TestCMS_HostedAuth(t *testing.T) {
 	}
 }
 
-func TestCMS_EditDeepLinkOpensEditorOnPath(t *testing.T) {
+// "Open in editor" links use routing's /edit/<escaped path>.
+func TestCMS_OpenInEditorLinksUseEditRoute(t *testing.T) {
 	_, h := newCMSSite(t)
-	response := cmsGet(t, h, "/edit/posts/nested/old.md")
-	if response.Code != http.StatusOK {
-		t.Fatalf("status %d", response.Code)
+	if err := h.store.Create("posts/My Post #1.md", "---\ntitle: Spaced post\npublished: true\n---\n\nBody.\n"); err != nil {
+		t.Fatal(err)
 	}
-	body := response.Body.String()
-	if !strings.Contains(body, `"posts/nested/old.md")}catch(e){}</script>`) || !strings.Contains(body, `id="workbench"`) {
-		t.Fatal("deep link must serve the editor with the remembered file set")
+	body := cmsGet(t, h, "/cms?q=spaced").Body.String()
+	link := regexp.MustCompile(`<a class="cms-post-edit" href="([^"]+)">`).FindStringSubmatch(body)
+	if len(link) != 2 || link[1] != "edit/posts/My%20Post%20%231.md" {
+		t.Fatalf("Open in editor link = %v", link)
 	}
-	hostile := cmsGet(t, h, "/edit/posts/"+url.PathEscape(`</script><script>alert(1)</script>.md`))
-	if strings.Contains(hostile.Body.String(), "<script>alert(1)") {
-		t.Fatal("deep-link path is not escaped")
-	}
-	for _, target := range []string{"/edit/", "/edit/../secret.md", "/edit//etc/passwd"} {
-		if response := cmsGet(t, h, target); response.Code != http.StatusNotFound {
-			t.Fatalf("%s = %d, want 404", target, response.Code)
+	for _, target := range []string{"/" + link[1], "/edit/posts/nested/old.md"} {
+		response := cmsGet(t, h, target)
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), editorRoutesMeta) {
+			t.Fatalf("%s = %d, want the routed editor", target, response.Code)
 		}
+	}
+}
+
+// A cross-site request (no-cors fetch, <img>, <link>, <script>, iframe or a
+// link from another site) must not reveal whether a post exists: it gets the
+// same status, headers and body for every path, and no workspace data.
+func TestCMS_CrossSiteRequestsGetConstantGate(t *testing.T) {
+	_, h := newCMSSite(t)
+	get := func(target, site string) *httptest.ResponseRecorder {
+		request := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "http://127.0.0.1:8766"+target, http.NoBody)
+		request.RemoteAddr = "127.0.0.1:5000"
+		if site != "" {
+			request.Header.Set("Sec-Fetch-Site", site)
+		}
+		response := httptest.NewRecorder()
+		h.ServeHTTP(response, request)
+		return response
+	}
+	for _, site := range []string{"cross-site", "same-site"} {
+		existing := get("/cms?post=posts%2Freleased.md", site)
+		missing := get("/cms?post=posts%2Fmissing.md", site)
+		listing := get("/cms?status=draft", site)
+		for _, response := range []*httptest.ResponseRecorder{existing, missing, listing} {
+			body := response.Body.String()
+			if response.Code != http.StatusOK || !strings.Contains(body, "Open the CMS") {
+				t.Fatalf("%s: status %d", site, response.Code)
+			}
+			for _, leak := range []string{"Released post", "Draft idea", "posts/", "CMS &lt;Test&gt; Site", "cms-post"} {
+				if strings.Contains(body, leak) {
+					t.Fatalf("%s: gate leaks %q", site, leak)
+				}
+			}
+			if len(response.Result().Cookies()) != 0 {
+				t.Fatalf("%s: a cross-site request changed the remembered view", site)
+			}
+		}
+		// Apart from the echoed query, both responses are identical.
+		same := strings.ReplaceAll(missing.Body.String(), "missing", "released")
+		if existing.Body.String() != same {
+			t.Fatalf("%s: response depends on whether the post exists", site)
+		}
+		for _, key := range []string{"Content-Type", "Cache-Control", "Content-Security-Policy"} {
+			if existing.Header().Get(key) != missing.Header().Get(key) {
+				t.Fatalf("%s: header %s differs", site, key)
+			}
+		}
+		if !strings.Contains(existing.Body.String(), `href="cms?post=posts%2Freleased.md"`) {
+			t.Fatalf("%s: gate must link to the same view", site)
+		}
+	}
+	for _, site := range []string{"", "same-origin", "none"} {
+		if body := get("/cms?post=posts%2Freleased.md", site).Body.String(); !strings.Contains(body, `<h2 class="cms-detail-title">Released post</h2>`) {
+			t.Fatalf("Sec-Fetch-Site %q must render the CMS", site)
+		}
+	}
+}
+
+// Visiting /cms makes "/" return to the CMS view; opening the editor
+// switches back. See spec/spec/EDITOR_CMS.md, "Editor handoff".
+func TestCMS_RemembersViewForRoot(t *testing.T) {
+	_, h := newCMSSite(t)
+	page := cmsGet(t, h, "/cms")
+	var view *http.Cookie
+	for _, cookie := range page.Result().Cookies() {
+		if cookie.Name == editorViewCookie {
+			view = cookie
+		}
+	}
+	if view == nil || view.Value != editorViewCMS || !view.HttpOnly || view.SameSite != http.SameSiteLaxMode || view.Path != "/" || view.Secure {
+		t.Fatalf("view cookie = %+v", view)
+	}
+	request := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "http://127.0.0.1:8766/cms", http.NoBody)
+	request.RemoteAddr = "127.0.0.1:5000"
+	request.AddCookie(viewCookie(editorViewCMS))
+	again := httptest.NewRecorder()
+	h.ServeHTTP(again, request)
+	if len(again.Result().Cookies()) != 0 {
+		t.Fatal("an unchanged view must not be set again")
+	}
+	root := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "http://127.0.0.1:8766/", http.NoBody)
+	root.RemoteAddr = "127.0.0.1:5000"
+	root.AddCookie(view)
+	resume := httptest.NewRecorder()
+	h.ServeHTTP(resume, root)
+	if resume.Code != http.StatusFound || resume.Header().Get("Location") != cmsPath {
+		t.Fatalf("/ with the cms view = %d %q", resume.Code, resume.Header().Get("Location"))
+	}
+	// A refused request must not change the remembered view.
+	remote := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "http://127.0.0.1:8766/cms", http.NoBody)
+	remote.RemoteAddr = "192.0.2.4:5000"
+	refused := httptest.NewRecorder()
+	h.ServeHTTP(refused, remote)
+	if len(refused.Result().Cookies()) != 0 {
+		t.Fatal("a refused /cms request set the view cookie")
+	}
+}
+
+// Only "/" without a query, for a browser with no remembered view, carries
+// the phone default script.
+func TestCMS_PhoneDefaultOnlyForFreshRoot(t *testing.T) {
+	_, h := newCMSSite(t)
+	if body := cmsGet(t, h, "/").Body.String(); !strings.Contains(body, phoneDefaultViewScript) {
+		t.Fatal("a fresh / must carry the phone default script")
+	}
+	for _, target := range []string{"/?share_id=abc", "/?flow=quick", "/edit", "/edit/posts/released.md"} {
+		if body := cmsGet(t, h, target).Body.String(); strings.Contains(body, phoneDefaultViewScript) {
+			t.Fatalf("%s must never redirect to the CMS", target)
+		}
+	}
+	request := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "http://127.0.0.1:8766/", http.NoBody)
+	request.RemoteAddr = "127.0.0.1:5000"
+	request.AddCookie(viewCookie(editorViewEdit))
+	response := httptest.NewRecorder()
+	h.ServeHTTP(response, request)
+	if strings.Contains(response.Body.String(), phoneDefaultViewScript) {
+		t.Fatal("a remembered editor view must not redirect")
 	}
 }
 

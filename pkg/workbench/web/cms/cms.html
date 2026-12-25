@@ -13,7 +13,7 @@
 <a class="skip" href="#cms-results">Skip to posts</a>
 <header class="cms-top">
   <a class="cms-site" href="{{.Base}}cms"><span class="cms-mark" aria-hidden="true">M</span><span class="cms-site-name">{{.SiteTitle}}</span></a>
-  <nav class="view-switch" aria-label="Switch view"><a href="{{.Base}}./">Editor</a><a href="{{.Base}}cms" aria-current="page">CMS</a></nav>
+  <nav class="view-switch" aria-label="Switch view"><a href="{{.Base}}edit">Editor</a><a href="{{.Base}}cms" aria-current="page">CMS</a></nav>
   <details class="cms-new"{{if .New.Open}} open{{end}}>
     <summary><span aria-hidden="true">+</span> New</summary>
     <form class="cms-new-form" method="post" action="{{.Base}}cms/new">
