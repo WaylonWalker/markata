@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -16,13 +17,23 @@ import (
 	"github.com/WaylonWalker/markata/pkg/lifecycle"
 	"github.com/WaylonWalker/markata/pkg/models"
 	"github.com/WaylonWalker/markata/pkg/templates"
+
+	"github.com/tdewolff/minify/v2"
+	"github.com/tdewolff/minify/v2/css"
 )
 
 const (
 	fontpackCacheFile        = ".markata-fontpack-cache"
 	fontpackPreloadCacheFile = ".markata-fontpack-preloads.json"
-	fontpackCacheVersion     = "12"
+	fontpackCacheVersion     = "13"
 )
+
+// fontpackAllStylesheet holds the picker-only font catalog. It is never
+// linked from page heads; the theme bootstrap or picker requests it on demand.
+const fontpackAllStylesheet = "css/fonts-all.css"
+
+// fontpackStylesheet is the render-blocking stylesheet with the core packs.
+const fontpackStylesheet = "css/fonts.css"
 
 const fontpackRoleHeading = "heading"
 
@@ -36,13 +47,20 @@ type FontpackPlugin struct {
 
 type fontpackBuild struct {
 	resolved   *fontpacks.Resolved
+	allCSS     string
+	picker     bool
 	cacheKey   string
 	cacheReady bool
 	preloads   fontpackPreloadCache
 }
 
+// fontpackPreloadCache is persisted beside the output so warm builds can
+// register stylesheet hashes and page head data without resolving fonts.
 type fontpackPreloadCache struct {
 	Hash          string              `json:"hash"`
+	AllHash       string              `json:"all_hash,omitempty"`
+	InlineCSS     string              `json:"inline_css,omitempty"`
+	CorePacks     []string            `json:"core_packs,omitempty"`
 	URLs          map[string][]string `json:"urls"`
 	EditorialURLs map[string][]string `json:"editorial_urls"`
 }
@@ -145,11 +163,14 @@ func (p *FontpackPlugin) prepare(m *lifecycle.Manager) (*fontpackBuild, error) {
 			names = append(names, resolvedName)
 		}
 	}
+	// Packs a page can render without visitor input. Only these reach the
+	// render-blocking stylesheet; picker-only packs load on demand.
+	coreNames := slices.Clone(names)
 	pickerEnabled := themeSwitcherEnabled(m.Config().Extra)
 	if pickerEnabled {
-		// The theme picker lets visitors choose any pack. @font-face files are
-		// fetched only when a pack is actually used, so offering all of them
-		// costs CSS bytes, not downloads.
+		// The theme picker lets visitors choose any pack. Those faces and role
+		// rules live in fonts-all.css, which is requested only when the picker
+		// opens or a stored choice needs it.
 		for _, name := range fontpacks.SortedKeys(p.source.Catalog.FontPacks) {
 			if !slices.Contains(names, name) {
 				names = append(names, name)
@@ -160,33 +181,21 @@ func (p *FontpackPlugin) prepare(m *lifecycle.Manager) (*fontpackBuild, error) {
 	if err != nil {
 		return nil, fmt.Errorf("collect fontpack visible coverage: %w", err)
 	}
-	cacheKey, err := fontpackCacheKey(coverage.Signature(), defaultName, names, pickerEnabled, p.source)
+	cacheKey, err := fontpackCacheKey(coverage.Signature(), defaultName, coreNames, names, pickerEnabled, p.source)
 	if err != nil {
 		return nil, err
 	}
-	build := &fontpackBuild{cacheKey: cacheKey}
+	build := &fontpackBuild{cacheKey: cacheKey, picker: pickerEnabled}
 	output := m.Config().OutputDir
-	if p.source.Builtin && fontpackOutputCached(output, cacheKey) {
+	if p.source.Builtin && fontpackOutputCached(output, cacheKey, pickerEnabled) {
 		data, readErr := os.ReadFile(filepath.Join(output, fontpackPreloadCacheFile))
 		if readErr == nil && json.Unmarshal(data, &build.preloads) == nil && validFontpackPreloadCache(output, names, p.source.Catalog, build.preloads) {
 			build.cacheReady = true
 		}
 	}
 	if !build.cacheReady {
-		resolved, err := p.source.Catalog.ResolveManyFSWithCoverage(names, p.source.FS, p.source.Root, coverage, fontpackResolveOptions(p.source))
-		if err != nil {
+		if err := p.resolveSplit(build, defaultName, coreNames, names, coverage); err != nil {
 			return nil, err
-		}
-		if pickerEnabled {
-			resolved.CSS += fontpackManifestCSS(p.source.Catalog, defaultName, resolved.Packs)
-		}
-		build.resolved = resolved
-		build.preloads.Hash = fmt.Sprintf("%x", sha256.Sum256([]byte(resolved.CSS)))[:8]
-		build.preloads.URLs = make(map[string][]string, len(resolved.Packs))
-		build.preloads.EditorialURLs = make(map[string][]string, len(resolved.Packs))
-		for name, pack := range resolved.Packs {
-			build.preloads.URLs[name] = fontpackPreloadURLs(pack, resolved.Assets)
-			build.preloads.EditorialURLs[name] = fontpackEditorialPreloadURLs(pack, resolved.Assets)
 		}
 	}
 	if raw, ok := m.Cache().Get("build_cache"); ok {
@@ -198,13 +207,32 @@ func (p *FontpackPlugin) prepare(m *lifecycle.Manager) (*fontpackBuild, error) {
 			cache.SetFontpackHash(fontpackHTMLCacheHash(build.preloads))
 		}
 	}
-	m.SetAssetHash("css/fonts.css", build.preloads.Hash)
-	templates.SetAssetHashes(map[string]string{"css/fonts.css": build.preloads.Hash})
+	hashes := map[string]string{fontpackStylesheet: build.preloads.Hash}
+	if pickerEnabled && build.preloads.AllHash != "" {
+		hashes[fontpackAllStylesheet] = build.preloads.AllHash
+	}
+	for asset, hash := range hashes {
+		m.SetAssetHash(asset, hash)
+	}
+	templates.SetAssetHashes(hashes)
 	m.Config().Extra["fontpack_preload_urls"] = build.preloads.URLs[defaultName]
 	m.Config().Extra["fontpack_editorial_preload_urls"] = build.preloads.EditorialURLs[defaultName]
+	// A site whose rendered packs use no web fonts needs only a few custom
+	// properties. Inline them so nothing font-related blocks first paint.
+	if build.preloads.InlineCSS != "" {
+		m.Config().Extra["fontpack_inline_css"] = build.preloads.InlineCSS
+	} else {
+		delete(m.Config().Extra, "fontpack_inline_css")
+	}
 	// JSON is escaped by encoding/json (including HTML metacharacters), and
 	// inserted as an object literal only when the picker is enabled.
 	if pickerEnabled {
+		coreData, err := json.Marshal(build.preloads.CorePacks)
+		if err != nil {
+			return nil, fmt.Errorf("encode core fontpacks: %w", err)
+		}
+		m.Config().Extra["fontpack_core_json"] = string(coreData)
+		m.Config().Extra["fontpack_all_css"] = build.preloads.AllHash != ""
 		data, err := json.Marshal(build.preloads.URLs)
 		if err != nil {
 			return nil, fmt.Errorf("encode font preloads: %w", err)
@@ -223,6 +251,106 @@ func (p *FontpackPlugin) prepare(m *lifecycle.Manager) (*fontpackBuild, error) {
 	}
 	p.prepared = build
 	return p.prepared, nil
+}
+
+// resolveSplit resolves the packs pages render (core) separately from the
+// packs only the picker offers. Core faces and role rules form the blocking
+// fonts.css; the remaining packs and the picker manifest form fonts-all.css.
+// Font binaries for every offered pack are still published, so a pack the
+// picker applies can download its files on first use.
+func (p *FontpackPlugin) resolveSplit(build *fontpackBuild, defaultName string, coreNames, names []string, coverage fontpacks.Coverage) error {
+	options := fontpackResolveOptions(p.source)
+	core, err := p.source.Catalog.ResolveManyFSWithCoverage(coreNames, p.source.FS, p.source.Root, coverage, options)
+	if err != nil {
+		return err
+	}
+	merged := &fontpacks.Resolved{Name: core.Name, Pack: core.Pack, Packs: map[string]fontpacks.FontPack{}, Assets: slices.Clone(core.Assets), Bytes: core.Bytes}
+	for name, pack := range core.Packs {
+		merged.Packs[name] = pack
+	}
+	coreCSS := core.CSS
+	if build.picker {
+		coreCSS += fontpackDefaultCSS(defaultName)
+	}
+	extraNames := make([]string, 0, len(names))
+	for _, name := range names {
+		resolved, _, err := p.source.Catalog.ResolvePack(name)
+		if err != nil {
+			return err
+		}
+		if _, ok := core.Packs[resolved]; !ok && !slices.Contains(extraNames, resolved) {
+			extraNames = append(extraNames, resolved)
+		}
+	}
+	allCSS := ""
+	if build.picker {
+		if len(extraNames) > 0 {
+			extra, err := p.source.Catalog.ResolveManyFSWithCoverage(extraNames, p.source.FS, p.source.Root, coverage, options)
+			if err != nil {
+				return err
+			}
+			seen := make(map[string]bool, len(merged.Assets))
+			for i := range merged.Assets {
+				seen[merged.Assets[i].Source+"\x00"+merged.Assets[i].Tier] = true
+			}
+			for i := range extra.Assets {
+				asset := &extra.Assets[i]
+				if key := asset.Source + "\x00" + asset.Tier; !seen[key] {
+					seen[key] = true
+					merged.Assets = append(merged.Assets, *asset)
+					merged.Bytes += asset.Bytes
+				}
+			}
+			for name, pack := range extra.Packs {
+				merged.Packs[name] = pack
+			}
+			allCSS = extra.CSS
+		}
+		allCSS += fontpackManifestCSS(p.source.Catalog, defaultName, merged.Packs)
+	}
+	coreCSS, err = minifyFontpackCSS(coreCSS)
+	if err != nil {
+		return err
+	}
+	merged.CSS = coreCSS
+	build.resolved = merged
+	build.preloads.Hash = fontpackCSSHash(coreCSS)
+	if build.picker {
+		if allCSS, err = minifyFontpackCSS(allCSS); err != nil {
+			return err
+		}
+		build.allCSS = allCSS
+		build.preloads.AllHash = fontpackCSSHash(allCSS)
+	}
+	if len(core.Assets) == 0 {
+		build.preloads.InlineCSS = coreCSS
+	}
+	build.preloads.CorePacks = fontpacks.SortedKeys(core.Packs)
+	build.preloads.URLs = make(map[string][]string, len(merged.Packs))
+	build.preloads.EditorialURLs = make(map[string][]string, len(merged.Packs))
+	for name, pack := range merged.Packs {
+		build.preloads.URLs[name] = fontpackPreloadURLs(pack, merged.Assets)
+		build.preloads.EditorialURLs[name] = fontpackEditorialPreloadURLs(pack, merged.Assets)
+	}
+	return nil
+}
+
+func fontpackCSSHash(stylesheet string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(stylesheet)))[:8]
+}
+
+// minifyFontpackCSS minifies generated font CSS once, before hashing, so the
+// registered fingerprint matches the published bytes. css_minify skips these
+// files to keep them byte-stable across incremental builds.
+func minifyFontpackCSS(source string) (string, error) {
+	if source == "" {
+		return "", nil
+	}
+	var out bytes.Buffer
+	if err := css.Minify(minify.New(), &out, strings.NewReader(source), nil); err != nil {
+		return "", fmt.Errorf("minify font CSS: %w", err)
+	}
+	return out.String(), nil
 }
 
 func fontpackHTMLCacheHash(preloads fontpackPreloadCache) string {
@@ -324,6 +452,15 @@ func (p *FontpackPlugin) Write(m *lifecycle.Manager) error {
 		if err := build.resolved.CopyFS(p.source.FS, p.source.Root, output); err != nil {
 			return err
 		}
+		allPath := filepath.Join(output, filepath.FromSlash(fontpackAllStylesheet))
+		if build.picker {
+			//nolint:gosec // G306: generated font CSS is a public web asset.
+			if err := os.WriteFile(allPath, []byte(build.allCSS), 0o644); err != nil {
+				return fmt.Errorf("write %s: %w", fontpackAllStylesheet, err)
+			}
+		} else if err := os.Remove(allPath); err != nil && !os.IsNotExist(err) {
+			return err
+		}
 		if p.source.Builtin {
 			data, err := json.Marshal(build.preloads)
 			if err != nil {
@@ -403,6 +540,12 @@ func fontpackManifestCSS(catalog *fontpacks.Catalog, defaultName string, packs m
 	return fmt.Sprintf(":root{--fontpack-default:%q;--fontpack-manifest:'%s'}\n", defaultName, escaped)
 }
 
+// fontpackDefaultCSS names the site default pack for the picker. It is tiny,
+// so it stays in the blocking stylesheet while the manifest loads on demand.
+func fontpackDefaultCSS(defaultName string) string {
+	return fmt.Sprintf(":root{--fontpack-default:%q}\n", defaultName)
+}
+
 // fontpackRoleFamily returns a human label for the first matching role:
 // the font family for bundled sources or a generic name for system stacks.
 func fontpackRoleFamily(catalog *fontpacks.Catalog, pack fontpacks.FontPack, roles ...string) string {
@@ -421,13 +564,19 @@ func fontpackRoleFamily(catalog *fontpacks.Catalog, pack fontpacks.FontPack, rol
 	return ""
 }
 
-func fontpackOutputCached(output, key string) bool {
+func fontpackOutputCached(output, key string, picker bool) bool {
 	data, err := os.ReadFile(filepath.Join(output, fontpackCacheFile))
 	if err != nil || strings.TrimSpace(string(data)) != key {
 		return false
 	}
-	if info, err := os.Stat(filepath.Join(output, "css", "fonts.css")); err != nil || !info.Mode().IsRegular() {
-		return false
+	stylesheets := []string{fontpackStylesheet}
+	if picker {
+		stylesheets = append(stylesheets, fontpackAllStylesheet)
+	}
+	for _, stylesheet := range stylesheets {
+		if info, err := os.Stat(filepath.Join(output, filepath.FromSlash(stylesheet))); err != nil || !info.Mode().IsRegular() {
+			return false
+		}
 	}
 	files, err := fontpacks.ManagedFontFiles(output)
 	if err != nil {

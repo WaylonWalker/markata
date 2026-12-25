@@ -44,7 +44,7 @@ The plugin supports three modes:
 
 - **local** (default): the build downloads each icon once, keeps it in `.cache/link-avatars/`, and serves it from your site
 - **hosted**: like local, but HTML points to a hosted base URL (CDN)
-- **js**: the reader's browser asks the favicon service for each icon at runtime
+- **js**: a deferred script; the reader's browser asks the favicon service for each icon at runtime
 
 ### Why local is the default
 
@@ -75,6 +75,9 @@ To turn avatars off completely, set `enabled = false`.
 - In CI, cache `.cache/link-avatars/` (or all of `.cache/`) between builds. Without it, every CI build downloads every icon again. If your CI has no network access, set `mode = "js"`.
 
 In all modes, the plugin applies the same ignore rules and uses the same CSS for sizing and positioning.
+
+!!! note "Privacy: consider `local`"
+    In `js` mode, every visitor's browser asks the icon service (for example `icons.duckduckgo.com`) for each linked site. That request tells the service which page the visitor is reading. In `local` mode the build fetches each icon once and your site serves it, so readers make no third-party request and the page loads no extra script. A future release plans to make `local` the default, after build-time icon fetches cache failures. Set `mode = "local"` now if your build machine has network access.
 
 ## Configuration
 
@@ -249,8 +252,8 @@ Or use inline HTML:
 
 The plugin is designed for minimal performance impact:
 
-- **js mode**: client-side, lazy favicon loading via Intersection Observer
-- **local/hosted modes**: build-time caching, no runtime JS or external requests
+- **js mode**: a deferred script (it never blocks page parsing) with lazy favicon loading via Intersection Observer
+- **local/hosted modes**: build-time caching, no runtime JS or external requests from the reader's browser
 - **Icon cache** - local and hosted modes keep downloaded icons in `.cache/link-avatars/` (`cache_dir`), outside `output/`. A clean build copies them instead of downloading them again. Icons are refreshed after `cache_ttl` (30 days). A failed download is remembered for `negative_cache_ttl` (1 day); if a refresh fails, the old icon is kept
 - **Bounded downloads** - each host's icon is downloaded once per build, with at most `fetch_concurrency` (16) downloads at a time and at most `fetch_per_host` (8) against the favicon service
 - **Deterministic builds** - Generated assets are stable between builds

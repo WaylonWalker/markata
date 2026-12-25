@@ -281,3 +281,12 @@ func TestThemeToMap_ExposesRenderingContractFields(t *testing.T) {
 		t.Errorf("texture = %v", texture)
 	}
 }
+
+func TestConfigToMap_LangIsBCP47(t *testing.T) {
+	if got := configToMap(&models.Config{Language: "pt_BR"})["lang"]; got != "pt-BR" {
+		t.Fatalf("lang = %v, want pt-BR", got)
+	}
+	if _, ok := configToMap(&models.Config{})["lang"]; ok {
+		t.Fatal("unset language must leave the template default in place")
+	}
+}

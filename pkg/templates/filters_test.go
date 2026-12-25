@@ -1329,6 +1329,57 @@ func TestEditorialCardImageRegisteredWithPongo(t *testing.T) {
 	}
 }
 
+func TestMediaHeightUsesBuildTimeMetadata(t *testing.T) {
+	registerFilters()
+	t.Cleanup(func() { SetImageDimensionLookup(nil) })
+	SetImageDimensionLookup(nil)
+	if got, ok := MediaHeight("https://cdn.example.com/a.jpg?w=1200&h=800", 600); !ok || got != 400 {
+		t.Fatalf("URL dimensions: got %d, %v", got, ok)
+	}
+	if _, ok := MediaHeight("/local.png", 600); ok {
+		t.Fatal("unknown size must not invent a height")
+	}
+	SetImageDimensionLookup(func(raw string) (int, int, bool) {
+		if raw == "/local.png" {
+			return 300, 200, true
+		}
+		return 0, 0, false
+	})
+	if got, ok := MediaHeight("/local.png", 600); !ok || got != 400 {
+		t.Fatalf("local metadata: got %d, %v", got, ok)
+	}
+	out, err := pongo2.FromString(`{% with src|media_height:600 as h %}{% if h %}height="{{ h }}"{% endif %}{% endwith %}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for src, want := range map[string]string{"/local.png": `height="400"`, "/missing.png": ""} {
+		got, err := out.Execute(pongo2.Context{"src": src})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Fatalf("%s: got %q, want %q", src, got, want)
+		}
+	}
+}
+
+func TestAvatarSrcUsesRegisteredDerivative(t *testing.T) {
+	registerFilters()
+	t.Cleanup(func() { SetAvatarDerivatives(nil) })
+	SetAvatarDerivatives(map[string]string{"/me.png": "/assets/markata/avatars/me-96.png"})
+	tpl, err := pongo2.FromString(`{{ a | avatar_src }} {{ b | avatar_src }}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := tpl.Execute(pongo2.Context{"a": "/me.png", "b": "/other.png"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "/assets/markata/avatars/me-96.png /other.png" {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestFilterSummary_MemoizedByContentAndLimit(t *testing.T) {
 	body := "<p>alpha beta gamma delta epsilon</p>"
 	first, err := filterSummary(pongo2.AsValue(body), nil)

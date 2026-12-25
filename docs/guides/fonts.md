@@ -53,6 +53,16 @@ script coverage also loads when needed. Font faces use
 `font-display: swap`, so slow networks can still briefly show fallback text;
 preloading reduces that delay without forcing fallback fonts permanently.
 
+The stylesheet that blocks page rendering holds only the packs your pages
+use: the site `fontpack` and any page `fontpack` overrides. When the theme
+picker is enabled, the other packs it offers go into `css/fonts-all.css`. That
+file loads only when a reader opens the picker, cycles fonts with the
+keyboard, or returns with a stored choice that your pages do not use. Readers
+who keep your default pack never download it. If your pages use only system
+stacks (the default `system` pack), Markata inlines the few font variables in
+the page head and links no font stylesheet at all. Both stylesheets are
+minified.
+
 System packs use local system stacks and transfer zero font files. Custom packs
 are loaded from an explicit catalog and may reference local assets. Relative
 paths in a custom catalog are resolved relative to the catalog file, not the

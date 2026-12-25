@@ -625,8 +625,13 @@ func (p *MermaidPlugin) processPost(post *models.Post) error {
 				return match
 			}
 
-			// Return the SVG wrapped in a mermaid container
-			return `<pre class="mermaid">` + "\n" + svgOutput + "\n</pre>"
+			// A rendered diagram is an image, not preformatted text. Native
+			// SVG is also marked static, so no client script redraws it.
+			if mode == mermaidModeGo {
+				svgOutput = accessibleNativeMermaidSVG(svgOutput, diagramCode, mermaidFenceTitle(match), diagramIndex)
+				return `<figure class="mermaid" ` + mermaidStaticAttr + `>` + "\n" + svgOutput + "\n</figure>"
+			}
+			return `<figure class="mermaid">` + "\n" + svgOutput + "\n</figure>"
 		})
 	}
 
@@ -639,7 +644,8 @@ func (p *MermaidPlugin) processPost(post *models.Post) error {
 		// would replace it with its label text. Mark it in every post, not
 		// only in posts that used the client fallback: feed and index pages
 		// inline several posts, and one post's fallback script scans the
-		// whole page.
+		// whole page. New output is a marked figure; this also marks SVG
+		// that earlier versions wrapped in <pre>.
 		result = strings.ReplaceAll(result, `<pre class="mermaid">`+"\n<svg", `<pre class="mermaid" `+mermaidStaticAttr+`>`+"\n<svg")
 	}
 

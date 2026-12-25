@@ -32,7 +32,8 @@ type LinkAvatarsConfig struct {
 	Enabled bool
 
 	// Mode controls how avatars are applied: "js", "local", or "hosted".
-	// Default: "js"
+	// Default: "js" (a deferred script). The default is planned to move to
+	// "local" once build-time fetches cache failures.
 	Mode string
 
 	// Selector is the CSS selector for links to enhance.
@@ -666,8 +667,11 @@ func (p *LinkAvatarsPlugin) injectHeadTags(cfg *lifecycle.Config) {
 	if p.config.Mode == linkAvatarModeJS {
 		jsPath := buildHashedURL("js/link-avatars.js", p.jsHash)
 
+		// Deferred: the enhancement runs on DOMContentLoaded anyway and must
+		// not block HTML parsing.
 		modelsConfig.Head.Script = append(modelsConfig.Head.Script, models.ScriptTag{
-			Src: jsPath,
+			Src:   jsPath,
+			Defer: true,
 		})
 	}
 

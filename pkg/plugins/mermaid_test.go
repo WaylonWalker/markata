@@ -605,10 +605,10 @@ func TestMermaidPlugin_Render(t *testing.T) {
 
 	resultPosts := m.Posts()
 
-	// First post should be processed. The default go mode marks its
-	// server-rendered SVG static for client scripts.
-	if !strings.Contains(resultPosts[0].ArticleHTML, `<pre class="mermaid" `+mermaidStaticAttr+`>`) {
-		t.Errorf("Post 1 should have mermaid pre block: %q", resultPosts[0].ArticleHTML)
+	// First post should be processed. The default go mode renders an image
+	// figure and marks it static for client scripts.
+	if !strings.Contains(resultPosts[0].ArticleHTML, `<figure class="mermaid" `+mermaidStaticAttr+`>`) {
+		t.Errorf("Post 1 should have a mermaid figure: %q", resultPosts[0].ArticleHTML)
 	}
 
 	// Second post should not have script (no mermaid)

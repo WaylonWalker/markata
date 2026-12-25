@@ -11,6 +11,41 @@ only referenced tiers into `output/assets/fonts` and write one shared
 `output/css/fonts.css`; page content never creates a new subset. The optional
 FontTools workflow is intentionally separate from ordinary builds.
 
+### Render-blocking font CSS
+
+`css/fonts.css` is the only font stylesheet a page head links. It MUST contain
+only the *core* packs: the site default and every pack a page selects through
+its `fontpack` frontmatter. It holds their `@font-face` rules, their
+`[data-fontpack="<name>"]` role declarations and layered role rules, and, when
+the picker is enabled, `:root{--fontpack-default:"<name>"}`. Packs offered only
+by the picker MUST NOT appear in it.
+
+When the picker is enabled, the remaining packs and the picker manifest
+(`--fontpack-manifest`) are written to `css/fonts-all.css`. No page links it.
+The theme bootstrap defines `window.__markataLoadFontStyles()`, which appends
+it once as `<link rel="stylesheet" blocking="render" data-markata-persist>`
+and resolves when it loads. The bootstrap calls it before paint when the
+stored `theme-fontpack` is not a core pack (the list is inlined as JSON), and
+restores the page pack if loading fails. The picker calls it before it opens
+and before the font keyboard shortcuts cycle packs. Font binaries for every
+offered pack are still published, so a pack applied later downloads only its
+own files. Pages that use the default pack therefore get no flash of
+unstyled text from the split: their faces are in the blocking stylesheet.
+
+When no core pack uses a web font (for example the default `system` pack),
+the core CSS has no `@font-face` rule. Templates MUST then inline it as
+`<style data-markata-fonts>` instead of linking `css/fonts.css`, so nothing
+font-related blocks first paint. `css/fonts.css` is still written for feed
+XSL pages and custom templates; `markPostFontpack` MUST NOT add a stylesheet
+link to a page that has the inline block.
+
+Both stylesheets are minified by the fontpack plugin before hashing, so the
+registered fingerprint matches the published bytes. `css_minify` MUST skip
+them; minifying the generated CSS twice is not byte-stable. `css_purge` MUST
+skip `css/fonts-all.css`: its packs are unused by the HTML by design, and the
+bootstrap requests it by a fingerprinted URL inside a script, which final CSS
+link reconciliation cannot rewrite.
+
 Before the stylesheets, HTML heads preload only the emitted WOFF2 tier used
 for the active pack's body and first-level heading (display, or heading when
 display is absent). Duplicate sources are preloaded once; system stacks need
@@ -35,6 +70,8 @@ validated with the ordinary preload metadata; changing it invalidates old HTML.
 Built-in packs cache the hash and per-pack preload URLs alongside the font
 output, keyed by the rendered content and catalog; a missing or invalid
 cache entry triggers ordinary resolution instead of serving stale hints.
+The cache also records the `fonts-all.css` hash, the core pack list, and the
+inline core CSS, so warm builds emit the same heads without resolving fonts.
 
 ## Resolution cost and cache identity
 
@@ -57,13 +94,14 @@ Multi-pack resolution MUST not repeat visible-text extraction or discard
 redundantly generated per-pack CSS.
 
 Built-in cache identity MUST include the default resolved pack separately from
-the sorted, deduplicated set of effective resolved packs, picker enablement,
+the sorted, deduplicated set of core packs, the set of effective resolved packs, picker enablement,
 visible coverage, the catalog, and a digest of embedded catalog/lock/manifest
 metadata. Pack declaration order and equivalent aliases MUST not cause misses;
 default/picker changes and bundled-manifest revisions MUST invalidate old output.
 Cache schema changes MUST invalidate older cache records.
 
-The intact-output fast path MUST continue to require the stylesheet, managed
+The intact-output fast path MUST continue to require the stylesheet (and
+`css/fonts-all.css` when the picker is enabled), managed
 font files, and valid preload metadata. Missing output MUST be regenerated with
 the same accelerated resolution; a cache hit MUST NOT bypass custom-catalog
 checksum or role-capability validation. No change to typography, picker choices,

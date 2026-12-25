@@ -20,7 +20,7 @@ Configuration is namespaced under the top-level `markata-go` section.
 enabled = true
 
 # Mode: "local" (default), "hosted", or "js"
-# js: client-side enhancement with runtime favicon fetch
+# js: client-side enhancement (deferred script); each visitor's browser fetches favicons
 # local: build-time caching, HTML points to site-relative icons
 # hosted: build-time caching, HTML points to hosted_base_url
 mode = "local"
@@ -172,7 +172,22 @@ And injects into the HTML `<head>` (js mode):
 <script src="/js/link-avatars.js" defer></script>
 ```
 
-For local/hosted modes, only the CSS link is injected.
+The script MUST be deferred (`models.ScriptTag{Defer: true}`); it never blocks
+HTML parsing. For local/hosted modes, only the CSS link is injected.
+
+### Default mode and visitor privacy
+
+The default mode is `js`, loaded with `defer` so it never blocks parsing. In
+`js` mode every visitor's browser requests `icons.duckduckgo.com` (or the
+configured service) for each linked host, which tells that service which
+pages the visitor reads. Build-time modes (`local`, `hosted`) fetch each icon
+once, at build time, and serve it from the site, so a page view makes no
+third-party request.
+
+Planned change: the default moves to `local` for this privacy reason once
+build-time fetches cache failures (network errors, timeouts and 5xx
+responses) and deduplicate concurrent requests per host. Until then an
+unreachable favicon host would delay every build, so `local` stays opt-in.
 
 ### JavaScript Behavior (js mode)
 

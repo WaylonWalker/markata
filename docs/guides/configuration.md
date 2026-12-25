@@ -415,6 +415,7 @@ filter = "published == true"
 | `title` | string | `""` | Site title |
 | `description` | string | `""` | Site description |
 | `author` | string | `""` | Default author |
+| `language` | string | `""` | Site language, such as `en` or `en-GB`. Sets `<html lang>` (templates read it as `config.lang` with `_` turned into `-`, so `pt_BR` becomes `pt-BR`; `en` when unset), feed language, and `og:locale` (`en_GB`; `en_US` when unset). |
 | `license` | string `\|` bool | (unset) | Select a license key (see below). Set to `false` to skip the attribution and warning. |
 | `assets_dir` | string | `"static"` | Static assets directory |
 | `templates_dir` | string | `"templates"` | Templates directory |
@@ -779,7 +780,7 @@ for stylesheet boundaries and runtime behavior.
 [markata-go.css_purge]
 enabled = false
 verbose = false
-preserve = ["js-*", "htmx-*", "theme-*", "palette-*", "md-code-*", "bleve-search*"]
+preserve = ["js-*", "htmx-*", "theme-*", "palette-*", "md-code-*", "code-block__copy*", "bleve-search*"]
 preserve_attributes = ["data-theme", "data-palette", "data-text-size"]
 skip_files = ["vendor/*", "normalize.css"]
 warning_threshold = 0
@@ -787,11 +788,12 @@ warning_threshold = 0
 
 CSS purge removes unused rules by scanning generated HTML and keeping only selectors
 that are actually present.
-The built-in default safelist includes `md-code-*` for the article code-copy
-button, which is created by JavaScript after HTML generation. Without it, the
-button still works but loses its positioning and can cover code. When setting a
-custom `preserve` list, include `"md-code-*"` alongside your own patterns;
-custom lists replace, rather than extend, the defaults.
+The built-in default safelist includes `md-code-*` and `code-block__copy*` for
+the article code-copy button, which is created by JavaScript after HTML
+generation. Without them, the button still works but loses its styling. When
+setting a custom `preserve` list, include `"md-code-*"` and
+`"code-block__copy*"` alongside your own patterns; custom lists replace, rather
+than extend, the defaults.
 The built-in default safelist also includes `bleve-search*` for the search
 dropdown, which `bleve-search.js` renders after page load. When setting a custom
 `preserve` list, include `"bleve-search*"` to keep the dropdown styled.
@@ -1331,7 +1333,16 @@ crossorigin = true
 ```toml
 [[markata-go.head.script]]
 src = "/js/analytics.js"
+defer = true   # optional: do not block HTML parsing
 ```
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `src` | string | required | Script URL |
+| `defer` | bool | `false` | Add `defer`, so the script runs after the HTML is parsed |
+| `async` | bool | `false` | Add `async` |
+
+Scripts without `defer` or `async` block rendering. Add `defer` unless later inline code needs the script immediately.
 
 ### Glob Settings (`[markata-go.glob]`)
 
@@ -1997,7 +2008,7 @@ Add favicon icons next to external links.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `enabled` | bool | `true` | Enable link avatars |
-| `mode` | string | `"local"` | `"local"` (build downloads and serves icons), `"hosted"`, or `"js"` (readers' browsers fetch icons) |
+| `mode` | string | `"local"` | `"local"` (build downloads and serves icons), `"hosted"`, or `"js"` (a deferred script; readers' browsers fetch icons from the icon service) |
 | `selector` | string | `"a[href^='http']"` | CSS selector for links to enhance |
 | `service` | string | `"duckduckgo"` | Favicon service (`duckduckgo`, `google`, `custom`) |
 | `template` | string | `""` | Custom service template (used when `service = "custom"`) |

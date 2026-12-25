@@ -198,10 +198,14 @@ fallback = ""                  # If content too short
 **Behavior:**
 1. For posts where `description` is None or empty
 2. Take first paragraph of content
-3. Strip HTML/markdown if configured
-4. Truncate to `max_length` at word boundary
-5. Add ellipsis if truncated
-6. Set `post.description`
+3. If that paragraph has no readable text (a lone image, embed, or HTML
+   block), fall back to an excerpt: the first later paragraph with text,
+   then the first non-empty image alt text, then the section headings joined
+   with ". ". Code-only content still yields no description.
+4. Strip HTML/markdown if configured
+5. Truncate to `max_length` at word boundary
+6. Add ellipsis if truncated
+7. Set `post.description`
 
 **Hook behavior:**
 
@@ -1687,6 +1691,20 @@ exclude = ["robots.txt", "favicon.ico"]
    - Update manifest
 4. Copy to output directory
 5. Preserve directory structure
+6. Publish byline avatar copies (implemented by `static_assets`): each
+   site-local raster `seo.author_image` or `[authors]` avatar wider than
+   96 px gets a 96 px-wide PNG at `/assets/markata/avatars/<path>-96.png`
+   (the source palette is kept when it has at most 256 colors). A copy newer
+   than its source is reused. Copies are encoded in Configure, before
+   templates render. An avatar that cannot be decoded, or an animated GIF,
+   is logged and keeps its original URL; it never fails the build. The `avatar_src` template filter maps the
+   configured URL to it. An avatar on another origin gets a
+   `<link rel="preconnect">` in `head.link` instead.
+7. Install the build-time image metadata lookup (URL `w`/`h` parameters or
+   site-local file headers for root-relative and same-origin URLs, never a
+   network fetch; document-relative URLs such as `photo.jpg` are ambiguous
+   and stay unknown) used by the
+   `media_height` filter and by `og:image` dimensions.
 
 **Hook behavior:**
 

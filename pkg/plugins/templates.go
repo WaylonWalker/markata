@@ -1970,6 +1970,7 @@ func toModelsConfigUncached(config *lifecycle.Config) *models.Config {
 		URL:          getStringFromExtra(config.Extra, "url"),
 		Description:  getStringFromExtra(config.Extra, "description"),
 		Author:       getStringFromExtra(config.Extra, "author"),
+		Language:     getStringFromExtra(config.Extra, "language"),
 		TemplatesDir: getStringFromExtra(config.Extra, "templates_dir"),
 		Templates:    models.NewTemplatesConfig(),
 	}

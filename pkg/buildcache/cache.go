@@ -53,7 +53,8 @@ import (
 // admonition titles from earlier versions, so rebuild them once.
 // v5: server-rendered Mermaid SVG must carry data-markata-mermaid-static so
 // a client fallback on a feed page does not re-render it.
-const CacheVersion = 5
+// v6: native Mermaid SVG is wrapped in <figure> instead of <pre>.
+const CacheVersion = 6
 
 // DefaultCacheDir is the directory for cache files.
 const DefaultCacheDir = ".markata"
