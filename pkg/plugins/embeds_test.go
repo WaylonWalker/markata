@@ -618,6 +618,7 @@ func TestEmbedsPlugin_ExternalEmbed(t *testing.T) {
 	defer server.Close()
 
 	p := NewEmbedsPlugin()
+	allowPrivateHostsForTest(p)
 	p.config.OEmbedEnabled = false
 	// Use temp cache dir
 	tmpDir := t.TempDir()
@@ -681,6 +682,7 @@ func TestEmbedsPlugin_ExternalEmbed_ReusesFetchedHTMLForDiscoveryAndOG(t *testin
 	defer server.Close()
 
 	p := NewEmbedsPlugin()
+	allowPrivateHostsForTest(p)
 	p.config.OEmbedEnabled = true
 	p.config.OEmbedAutoDiscover = true
 	p.config.OEmbedProvidersURL = ""
@@ -747,6 +749,7 @@ func TestEmbedsPlugin_ExternalEmbed_HackerNewsDiscussionURL(t *testing.T) {
 	}()
 
 	p := NewEmbedsPlugin()
+	allowPrivateHostsForTest(p)
 	p.config.OEmbedEnabled = false
 	tmpDir := t.TempDir()
 	p.config.CacheDir = filepath.Join(tmpDir, "cache")
@@ -799,6 +802,7 @@ func TestEmbedsPlugin_ExternalEmbed_ObsidianStyle(t *testing.T) {
 	defer server.Close()
 
 	p := NewEmbedsPlugin()
+	allowPrivateHostsForTest(p)
 	// Use temp cache dir
 	tmpDir := t.TempDir()
 	p.config.CacheDir = filepath.Join(tmpDir, "cache")
@@ -888,6 +892,7 @@ func TestEmbedsPlugin_ExternalEmbed_BracketSyntax(t *testing.T) {
 	defer server.Close()
 
 	p := NewEmbedsPlugin()
+	allowPrivateHostsForTest(p)
 	tmpDir := t.TempDir()
 	p.config.CacheDir = filepath.Join(tmpDir, "cache")
 
@@ -931,6 +936,7 @@ func TestEmbedsPlugin_ExternalEmbed_OptionsInMarkdown(t *testing.T) {
 	defer server.Close()
 
 	p := NewEmbedsPlugin()
+	allowPrivateHostsForTest(p)
 	p.config.OEmbedEnabled = false
 	tmpDir := t.TempDir()
 	p.config.CacheDir = filepath.Join(tmpDir, "cache")
@@ -1102,6 +1108,7 @@ func TestEmbedsPlugin_ExternalEmbed_YouTubeLiteEmbed_FallbackToOG(t *testing.T) 
 	defer server.Close()
 
 	p := NewEmbedsPlugin()
+	allowPrivateHostsForTest(p)
 	p.config.OEmbedEnabled = false
 
 	m := lifecycle.NewManager()
@@ -1187,6 +1194,7 @@ func TestEmbedsPlugin_ExternalEmbed_Caching(t *testing.T) {
 
 	// First request
 	p1 := NewEmbedsPlugin()
+	allowPrivateHostsForTest(p1)
 	p1.config.OEmbedEnabled = false
 	p1.config.CacheDir = filepath.Join(tmpDir, "cache")
 
@@ -1207,6 +1215,7 @@ func TestEmbedsPlugin_ExternalEmbed_Caching(t *testing.T) {
 
 	// Second request should use cache
 	p2 := NewEmbedsPlugin()
+	allowPrivateHostsForTest(p2)
 	p2.config.OEmbedEnabled = false
 	p2.config.CacheDir = filepath.Join(tmpDir, "cache")
 

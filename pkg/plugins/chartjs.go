@@ -26,7 +26,18 @@ type ChartJSPlugin struct {
 	scriptCollector func(string) // standalone rendering collects generated scripts as assets
 	config          models.ChartJSConfig
 	ids             elementIDs // standalone renders may namespace chart ids
+	// afterInit overrides what initialization does to a data disclosure
+	// without a per-chart data_display key. Standalone rendering sets it;
+	// site builds leave it empty to keep their legacy output byte-for-byte.
+	afterInit string
 }
+
+// Chart data disclosure policies after Chart.js initializes successfully.
+const (
+	chartAfterInitSite     = ""         // site rules, including the legacy wrapper lookup
+	chartAfterInitCollapse = "collapse" // collapse the disclosure itself
+	chartAfterInitKeep     = "keep"     // leave the disclosure in its initial state
+)
 
 // NewChartJSPlugin creates a new ChartJSPlugin with default settings.
 func NewChartJSPlugin() *ChartJSPlugin {
@@ -78,16 +89,31 @@ func (p *ChartJSPlugin) Configure(m *lifecycle.Manager) error {
 		if containerClass, ok := cfgMap["container_class"].(string); ok && containerClass != "" {
 			p.config.ContainerClass = containerClass
 		}
-		if value, exists := cfgMap[chartDataDisplayKey]; exists {
-			display, ok := value.(string)
-			if !ok || (display != chartDataOpen && display != chartDataCollapsed) {
-				return fmt.Errorf("chartjs.data_display must be \"open\" or \"collapsed\"")
-			}
+		display, ok, err := chartDataDisplaySetting(cfgMap)
+		if err != nil {
+			return err
+		}
+		if ok {
 			p.config.DataDisplay = display
 		}
 	}
 
 	return nil
+}
+
+// chartDataDisplaySetting reads a configured chartjs data_display value.
+// It reports whether the key was present; the site build and standalone
+// renderer share it so both accept and reject the same values.
+func chartDataDisplaySetting(cfgMap map[string]interface{}) (display string, ok bool, err error) {
+	value, exists := cfgMap[chartDataDisplayKey]
+	if !exists {
+		return "", false, nil
+	}
+	display, isString := value.(string)
+	if !isString || (display != chartDataOpen && display != chartDataCollapsed) {
+		return "", false, fmt.Errorf("chartjs.data_display must be \"open\" or \"collapsed\"")
+	}
+	return display, true, nil
 }
 
 // Render processes chartjs code blocks in the rendered HTML for all posts.
@@ -189,7 +215,11 @@ func (p *ChartJSPlugin) processPost(post *models.Post) error {
 		// new presentation/disclosure options. Legacy initialization targets
 		// the wrapper div; opted-in charts target the actual disclosure.
 		dataLookup := fmt.Sprintf("document.getElementById('%s-data')", chartID)
-		if options.Title != "" || options.Caption != "" || options.DataDisplay != "" || display == chartDataCollapsed {
+		optedIn := options.Title != "" || options.Caption != "" || options.DataDisplay != "" || display == chartDataCollapsed
+		switch {
+		case options.DataDisplay == "" && p.afterInit == chartAfterInitKeep:
+			dataLookup = "null"
+		case optedIn || p.afterInit == chartAfterInitCollapse:
 			dataLookup = fmt.Sprintf("document.querySelector('#%s-data > details')", chartID)
 		}
 
@@ -485,10 +515,7 @@ func chartConfigFallback(source string) string {
 // injectChartJSScripts adds the Chart.js library and initialization scripts to the HTML.
 func (p *ChartJSPlugin) injectChartJSScripts(htmlContent string, initScripts []string) string {
 	// Build the combined script
-	chartURL := p.config.CDNURL
-	if strings.HasSuffix(chartURL, "/") {
-		chartURL = strings.TrimRight(chartURL, "/") + "/chart.min.js"
-	}
+	chartURL := chartLibraryURL(p.config.CDNURL)
 
 	script := fmt.Sprintf(`
 <script src="%s"></script>
@@ -514,6 +541,14 @@ if (document.readyState === 'loading') {
 		return htmlContent
 	}
 	return htmlContent + script
+}
+
+// chartLibraryURL resolves a configured Chart.js URL or directory to the script URL.
+func chartLibraryURL(cdnURL string) string {
+	if strings.HasSuffix(cdnURL, "/") {
+		return strings.TrimRight(cdnURL, "/") + "/chart.min.js"
+	}
+	return cdnURL
 }
 
 // SetConfig sets the chartjs configuration directly.

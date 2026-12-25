@@ -21,6 +21,8 @@ func newExternalLinkHoverManager(t *testing.T, hover, extra map[string]any) (man
 		"embeds": map[string]interface{}{
 			"cache_dir":      cacheDir,
 			"oembed_enabled": false,
+			// Tests serve pages from httptest on 127.0.0.1.
+			"allow_private_hosts": true,
 		},
 	}
 	for k, v := range extra {

@@ -1,0 +1,89 @@
+{
+ "appState": {
+  "gridSize": null,
+  "viewBackgroundColor": "#ffffff"
+ },
+ "elements": [
+  {
+   "angle": 0,
+   "backgroundColor": "transparent",
+   "boundElements": null,
+   "crop": null,
+   "fileId": "png-file",
+   "fillStyle": "solid",
+   "frameId": null,
+   "groupIds": [],
+   "height": 120,
+   "id": "image-352",
+   "isDeleted": false,
+   "link": null,
+   "locked": false,
+   "opacity": 100,
+   "roughness": 1,
+   "roundness": null,
+   "scale": [
+    1,
+    1
+   ],
+   "seed": 352,
+   "status": "saved",
+   "strokeColor": "#1e1e1e",
+   "strokeStyle": "solid",
+   "strokeWidth": 2,
+   "type": "image",
+   "updated": 1,
+   "version": 1,
+   "versionNonce": 1,
+   "width": 160,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "angle": 0.3,
+   "backgroundColor": "transparent",
+   "boundElements": null,
+   "crop": null,
+   "fileId": "png-file",
+   "fillStyle": "solid",
+   "frameId": null,
+   "groupIds": [],
+   "height": 90,
+   "id": "image-359",
+   "isDeleted": false,
+   "link": null,
+   "locked": false,
+   "opacity": 70,
+   "roughness": 1,
+   "roundness": {
+    "type": 3
+   },
+   "scale": [
+    -1,
+    1
+   ],
+   "seed": 359,
+   "status": "saved",
+   "strokeColor": "#1e1e1e",
+   "strokeStyle": "solid",
+   "strokeWidth": 2,
+   "type": "image",
+   "updated": 1,
+   "version": 1,
+   "versionNonce": 1,
+   "width": 120,
+   "x": 200,
+   "y": 0
+  }
+ ],
+ "files": {
+  "png-file": {
+   "created": 1,
+   "dataURL": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAAJ0lEQVR4nA3HMQEAMAwDoAiriMipHERU4MZHEhMbF0lNbV1/GJbjAf93D3lLPYrnAAAAAElFTkSuQmCC",
+   "id": "png-file",
+   "mimeType": "image/png"
+  }
+ },
+ "source": "markata-test",
+ "type": "excalidraw",
+ "version": 2
+}

@@ -32,6 +32,21 @@ Every generated id and every reference to it, including chart init scripts,
 gets the prefix, so do not rewrite ids in the HTML or scripts yourself. The
 prefix must start with an ASCII letter followed by letters, digits, `-` or `_`.
 
+To get the CSS and JavaScript for features without rendering, call
+`markata.assets(features=["chartjs", "mermaid"], inline=True, mermaid_mode="client")`
+(or `markata-go render --assets-only --features chartjs,mermaid`, or the stdio
+`assets` operation, or `RendererPool.assets()`). It returns the render result
+shape with empty `html`; its assets match a real render's, without the
+per-document `generated-*` initializer scripts. Do not render a probe document
+to fish vendor files out of `result.assets`. Unknown names fail and list the
+valid names from `--capabilities`.
+
+Chart data tables default to `chart_table="auto"`: open in the HTML, so email,
+RSS and no-JS readers keep the data, and collapsed once the chart draws.
+`"open"` keeps them open; `"closed"` starts them closed and hides data when
+scripts don't run. Do not rewrite `<details class="chartjs-data">` in the
+output. `auto` follows a workspace's `[markata-go.chartjs] data_display`.
+
 For application integrations, `markata.appearance()` provides the site's picker and
 asset catalog. Use `result.document(appearance=...)` for site article layout instead
 of copying templates or modifying rendered HTML. Standalone rendering includes

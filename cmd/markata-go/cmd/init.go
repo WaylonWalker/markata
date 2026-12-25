@@ -1274,26 +1274,13 @@ func runPlainNewProjectWizard() error {
 	// Offer to create first post
 	if promptRadioBool(reader, "Create your first post", true) {
 		postTitle := prompt(reader, "Post title", "Hello World")
-
-		slug := generateSlug(postTitle)
-		filename := slug + ".md"
-		fullPath := filepath.Join("posts", filename)
-
-		// Check if file already exists
-		if _, err := os.Stat(fullPath); err == nil && !initForce {
-			outlnf("  ! Post already exists: %s (skipped)", fullPath)
-		} else {
-			now := time.Now()
-			content := generatePostContent(title, slug, now, false)
-			if err := os.WriteFile(fullPath, []byte(content), 0o644); err != nil { //nolint:gosec // content files should be readable
-				return fmt.Errorf("failed to write post: %w", err)
-			}
-			outlnf("  Created %s", fullPath)
+		if err := createFirstPost(postTitle, initForce); err != nil {
+			return err
 		}
 	}
 
 	outln()
-	outln("Done! Run 'markata-go serve' to start.")
+	outln(initDoneHint())
 	outln()
 
 	return nil

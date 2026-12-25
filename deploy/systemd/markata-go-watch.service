@@ -34,7 +34,7 @@ Environment=MARKATA_GO_URL=https://example.com
 
 # Watch command (rebuild on file changes)
 # Note: --watch is the default behavior for serve, included here for clarity
-ExecStart=/var/www/mysite/.go/bin/markata-go serve --port 8000 --host 127.0.0.1
+ExecStart=/var/www/mysite/.go/bin/markata serve --port 8000 --host 127.0.0.1
 
 # Restart policy
 Restart=always

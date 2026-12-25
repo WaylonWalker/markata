@@ -44,11 +44,13 @@ Supported operations:
 | --- | --- |
 | `render` | Render one Markdown source via `RenderStandalone` |
 | `capabilities` | Return the shared capability descriptor without rendering |
+| `assets` | Return reusable assets for a `features` list without rendering (see below) |
 | `shutdown` | Acknowledge, then exit normally without reading more input |
 
 Supported per-request `options`: `unsafe` (default false),
 `inline_assets` (default false), `asset_base` (default
-`/markata-assets`). All options are isolated to their request.
+`/markata-assets`), `mermaid_mode`, `kubernetes_labs`, and `chart_table`.
+All options are isolated to their request.
 
 ## Failure behavior and safety
 
@@ -118,6 +120,27 @@ The prefix is applied per render and MUST NOT be part of the warm renderer
 cache key, so requests with different prefixes share one configured parser
 and a prefix never leaks into a later request. An invalid prefix returns
 `render_failed` for that request; a non-string value returns `invalid_json`.
+
+## Asset queries and chart data disclosure
+
+The `assets` operation returns reusable assets without rendering Markdown. It
+has the same semantics as `markata render --assets-only`
+([RENDERER_CONTRACT.md](RENDERER_CONTRACT.md#implemented-asset-query)):
+
+```json
+{"id":"a-1","op":"assets","features":["chartjs","mermaid"],"options":{"inline_assets":true,"mermaid_mode":"client"}}
+```
+
+A success has the form `{"id":"a-1","ok":true,"result":{...}}` with an
+empty `result.html`. `features` is valid only with `op: "assets"`; on any
+other operation it returns `invalid_request`. An unknown
+name returns `unknown_feature`, whose message lists the valid names; other
+option errors return `render_failed`. The process continues in both cases.
+
+Render requests accept `chart_table` (`auto`, `open`, or `closed`; default
+`auto`: open until Chart.js draws, then collapsed). It is part of the
+warm-renderer cache key, inside the same eight-variant bound. An invalid value
+returns `render_failed`, for `render` and `assets` requests alike.
 
 ## Verification
 

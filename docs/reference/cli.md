@@ -1576,10 +1576,13 @@ Creating project structure...
 Create your first post? (Y/n): y
 Post title [Hello World]: My First Post
 
-  ✓ Created pages/post/my-first-post.md
+  Created posts/my-first-post.md
 
 Done! Run 'markata-go serve' to start.
 ```
+
+The final hint names the command you ran, so `markata init` ends with
+`Run 'markata serve'`.
 
 #### What Gets Created
 
@@ -1588,7 +1591,7 @@ The command creates:
 1. **markata-go.toml** - Configuration file with your site settings
 2. **posts/** - Directory for your blog posts
 3. **static/** - Directory for static assets (images, CSS, etc.)
-4. **(Optional) First post** - A starter markdown file
+4. **(Optional) First post** - `posts/<slug>.md`, titled with your answer to the post-title prompt and published
 
 ---
 
@@ -1867,28 +1870,30 @@ Without a terminal, supply `--title` if no trusted title is available.
 
 #### Generated File
 
-The command creates a markdown file with template-specific frontmatter:
+`markata-go new "My First Post" --tags "go,tutorial"` creates
+`pages/post/my-first-post.md` with template-specific frontmatter:
 
 ```markdown
 ---
-title: My First Post
-slug: my-first-post
 date: "2024-01-15"
 published: true
-draft: false
-templateKey: post
 tags:
-  - go
-  - tutorial
-description: ""
+    - go
+    - tutorial
+template: post
+title: "My First Post"
 ---
 
 Write your content here...
 ```
 
+`--draft` writes `published: false` and `draft: true`. Fields that a starter
+defines, or that you set in the interactive wizard, are added as well.
+
 The generated body does not include a starter H1. markata-go renders the page title from frontmatter, so content should start with regular body text or an `##` heading.
 
-The slug is automatically generated from the title by:
+No `slug` field is written: the page URL comes from the file path. The file
+name is generated from the title by:
 - Converting to lowercase
 - Replacing spaces with hyphens
 - Removing special characters
@@ -2092,8 +2097,9 @@ markata-go config get url -c production.toml
 Notes:
 
 - Values are read directly from the config file; `config get` does not synthesize absent defaults.
-- TOML/YAML are parsed with tree-sitter in CGO-enabled builds to preserve formatting.
-- CGO-disabled builds parse TOML/YAML via full decode.
+- Keys are read from the `[markata-go]` table. If a key is only set at the top level of the file, `config get` prints it and warns that builds ignore it; move it under `[markata-go]`.
+- Use an index for arrays of tables, for example `config get feeds[0].title`.
+- Comments, including a trailing `# comment` after a value, do not affect the result.
 - JSON values may be re-emitted for structured output.
 
 ##### set
@@ -2119,8 +2125,11 @@ markata-go config set glob.patterns '["pages/**/*.md", "posts/**/*.md"]'
 
 Notes:
 
-- TOML/YAML are updated with byte-range edits to preserve formatting and comments in CGO-enabled builds.
-- CGO-disabled builds re-emit TOML/YAML with standard encoders.
+- Values go under `[markata-go]`. Only a file with no `[markata-go]` table has a top-level key updated where it is, with a warning that builds ignore it. If the file has a `[markata-go]` table and a stray top-level copy of the key, the value goes into the table and the warning says the top-level line can be removed.
+- `config set` refuses, and changes nothing, when a path would delete or retype existing settings: `feeds.title` when `feeds` is a list (use `feeds[0].title`), `title.sub` when `title` is a string, an index past the last entry, or a plain value over a table.
+- Setting a string, boolean, number, or list of strings in TOML or YAML changes only that value: comments, blank lines, and key order stay. Other edits, such as `feeds[0].title`, also keep formatting in CGO-enabled builds.
+- If a change can only be made by rewriting the whole file and the file has comments, the command stops. Rerun with `--reformat` (add `--backup` to keep a copy) to rewrite it without comments, or edit the file by hand.
+- Floats keep full precision and stay floats; `'[1, 2]'` stays a list of integers.
 - JSON is re-emitted with stable indentation.
 - File permissions are preserved.
 
@@ -2526,7 +2535,7 @@ MARKATA_GO_URL="${DEPLOY_URL}" markata-go build --clean
 aws s3 sync output/ s3://my-bucket/ --delete
 ```
 
-See [[docs/guides/deployment-guide|Deployment]] for detailed deployment guides.
+See [Deployment](/docs/guides/deployment/) for detailed deployment guides.
 
 ---
 
@@ -2792,7 +2801,7 @@ markata-go encryption decrypt-posts --dry-run
 
 - [[docs/getting-started|Getting Started]] - Quick introduction to markata-go
 - [[docs/guides/configuration|Configuration]] - Detailed configuration reference
-- [[docs/guides/deployment-guide|Deployment]] - Deployment guides for various platforms
+- [Deployment](/docs/guides/deployment/) - Deployment guides for various platforms
 ---
 
 ## Editorial authoring
@@ -2873,10 +2882,41 @@ contract without reading stdin. Check its `features`, `diagram_modes`, and
 standalone renderer, not site-build plugins or a selected workspace. Do not
 combine this flag with `--appearance` or `--workspace`.
 
+### Chart data tables
+
+`--chart-table auto|open|closed` controls each chart's data table. The default
+`auto` leaves the table open in the HTML (or as the `--workspace`
+configuration's `[markata-go.chartjs] data_display` says) and collapses it
+after the chart draws. `open` keeps it open. `closed` starts it closed, which
+hides the data when scripts don't run; its "Chart data" summary stays
+keyboard-operable. A chart's own `data_display` JSON key always wins.
+`--assets-only` validates `--chart-table` but its result does not depend on it.
+
+```bash
+markata-go render --chart-table open < report.md
+```
+
+### Asset query
+
+`--assets-only` returns the CSS and JavaScript for a list of features without
+reading stdin or rendering a document:
+
+```bash
+markata-go render --assets-only --features chartjs,mermaid --mermaid-mode client --inline-assets
+```
+
+The JSON has the `--json` result shape with an empty `html`. Its `assets`,
+`head_html` and `body_end_html` equal those of a render that uses the same
+features, without that render's per-document `generated-*` initializer
+scripts. Valid names are the `features` from `--capabilities`; an unknown name
+fails and lists the valid names. The Mermaid library is included only with
+`--mermaid-mode client`. `--features` without `--assets-only` is an error.
+
 Use `markata render --stdio` for a long-running JSON Lines session. Send one
 JSON request per line with `id`, `op`, and, for rendering, `source`. Each
 nonempty request receives one JSON response line. Use `op: "capabilities"` to
-inspect support and `op: "shutdown"` to stop the process. Set render options
+inspect support, `op: "assets"` with a `features` list for an asset query,
+and `op: "shutdown"` to stop the process. Set render options
 per request in `options`, including `"kubernetes_labs":"interactive"` and
 `"id_prefix":"note-42-"`;
 the command rejects other render mode flags with `--stdio` (a host may pin

@@ -25,8 +25,8 @@ uvx markata --help
 pip install markata
 pipx install markata
 
-# Go (1.27+; current source)
-go install github.com/WaylonWalker/markata/cmd/markata@main
+# Go (1.27+)
+go install github.com/WaylonWalker/markata/cmd/markata@latest
 ```
 
 Choose **one** method above, or download a binary from [GitHub Releases](https://github.com/WaylonWalker/markata/releases). Check your installation with `markata version`.

@@ -86,10 +86,18 @@ canvas background; existing drawings keep their saved background while open
 for editing.
 
 The default `auto` mode reuses an editor-exported SVG only when its scene,
-renderer assets, fonts, theme, and export settings still match. It never
-starts Chromium. If an artifact is missing or stale, the build reports an
-error. Apply the scene again in the Go workbench to refresh its artifact, or
-explicitly select Chromium compatibility mode in `markata-go.toml`:
+renderer assets, fonts, theme, and export settings still match. If an artifact
+is missing or stale, `auto` renders the scene with Markata's native Go
+renderer. Builds never need a browser for Excalidraw. This drawing has no
+editor artifact, so the docs build renders it natively:
+
+```excalidraw
+{"type":"excalidraw","version":2,"source":"markata-docs","elements":[{"id":"draft","type":"rectangle","x":0,"y":0,"width":150,"height":70,"seed":301,"strokeColor":"#1e1e1e","backgroundColor":"#a5d8ff","fillStyle":"hachure","strokeWidth":2,"roughness":1,"roundness":{"type":3},"boundElements":[{"id":"draft-label","type":"text"}]},{"id":"draft-label","type":"text","x":38,"y":22.5,"width":74,"height":25,"text":"Draft","fontSize":20,"fontFamily":5,"textAlign":"center","verticalAlign":"middle","containerId":"draft","strokeColor":"#1e1e1e"},{"id":"flow","type":"arrow","x":160,"y":35,"width":110,"height":0,"seed":302,"points":[[0,0],[110,0]],"strokeColor":"#1e1e1e","strokeWidth":2,"roughness":1,"endArrowhead":"arrow"},{"id":"site","type":"ellipse","x":280,"y":-5,"width":160,"height":80,"seed":303,"strokeColor":"#2f9e44","backgroundColor":"#b2f2bb","fillStyle":"solid","strokeWidth":2,"roughness":1,"boundElements":[{"id":"site-label","type":"text"}]},{"id":"site-label","type":"text","x":315,"y":22.5,"width":90,"height":25,"text":"Static SVG","fontSize":20,"fontFamily":5,"textAlign":"center","verticalAlign":"middle","containerId":"site","strokeColor":"#1e1e1e"}],"appState":{"viewBackgroundColor":"#ffffff"},"files":{}}
+```
+
+To always use the official Excalidraw exporter instead, explicitly select
+Chromium compatibility mode in `markata-go.toml` and build with the
+`markata-browser-builder` image:
 
 ```toml
 [markata-go.excalidraw]
@@ -102,17 +110,24 @@ timeout = 30
 no_sandbox = false
 ```
 
-`mode = "cached"` also requires a matching editor artifact and never starts a
-renderer. The current build does not yet advertise Node or Rust modes; see the
+`mode = "cached"` requires a matching editor artifact and reports an error
+otherwise. `mode = "native"` always uses the Go renderer, even when an
+artifact exists. See the
 [renderer comparison report](/docs/reports/excalidraw-renderer-comparison/)
-for measured options and known compatibility limits.
+for measured fidelity and known differences.
 
 Set `no_sandbox = true` only when the build runs in a container that requires
-it. If the renderer cannot find a browser, or a scene contains an unsupported
+it. If Chromium mode cannot find a browser, or a scene contains an unsupported
 feature, the build reports an error instead of publishing a code block as if it
-were a rendered drawing. The first static renderer supports shapes, lines,
-arrows, freehand strokes, and text. Embedded images, links, and web embeds are
-not supported yet.
+were a rendered drawing. Static output supports rectangles, diamonds,
+ellipses, lines, arrows and arrowheads, freehand strokes, text, and frames.
+`auto` and `native` modes also publish embedded PNG, JPEG, GIF, and WebP
+images; other image types, links, and web embeds are rejected.
+
+The native renderer reproduces Excalidraw's hand-drawn strokes from each
+element's `seed`, so shapes match the official export. It embeds the bundled
+font files that the scene's text uses, so SVGs with text are larger than
+editor-exported ones.
 
 Set `enabled = false` to keep Excalidraw fences as highlighted JSON code. The
 standalone renderer returns an inline SVG data URI and does not write an asset

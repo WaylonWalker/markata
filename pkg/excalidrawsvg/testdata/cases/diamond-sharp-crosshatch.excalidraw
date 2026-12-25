@@ -1,0 +1,39 @@
+{
+ "appState": {
+  "gridSize": null,
+  "viewBackgroundColor": "#ffffff"
+ },
+ "elements": [
+  {
+   "angle": 0,
+   "backgroundColor": "#ffd8a8",
+   "boundElements": null,
+   "fillStyle": "cross-hatch",
+   "frameId": null,
+   "groupIds": [],
+   "height": 120,
+   "id": "diamond-149",
+   "isDeleted": false,
+   "link": null,
+   "locked": false,
+   "opacity": 100,
+   "roughness": 1,
+   "roundness": null,
+   "seed": 149,
+   "strokeColor": "#1e1e1e",
+   "strokeStyle": "solid",
+   "strokeWidth": 2,
+   "type": "diamond",
+   "updated": 1,
+   "version": 1,
+   "versionNonce": 1,
+   "width": 160,
+   "x": 0,
+   "y": 0
+  }
+ ],
+ "files": {},
+ "source": "markata-test",
+ "type": "excalidraw",
+ "version": 2
+}

@@ -20,7 +20,7 @@ Render Markata Markdown directly from **Python and FastAPI** using the bundled G
 
 | Area | Topics covered | Jump to |
 |---|---|---|
-| Python & FastAPI API | Fragments and signals, serving assets separately, several renders on one page, scope and trusted content | [Fragments and signals](#fragments-and-signals) · [Serve assets separately](#serve-assets-separately) · [Several renders on one page](#several-renders-on-one-page) · [Scope and trusted content](#scope-and-trusted-content) |
+| Python & FastAPI API | Fragments and signals, serving assets separately, several renders on one page, assets without rendering, chart data tables, scope and trusted content | [Fragments and signals](#fragments-and-signals) · [Serve assets separately](#serve-assets-separately) · [Several renders on one page](#several-renders-on-one-page) · [Get assets without rendering](#get-assets-without-rendering) · [Chart data tables](#chart-data-tables) · [Scope and trusted content](#scope-and-trusted-content) |
 | Protocol & Assets | CLI protocol, appearance controls, installation size and offline icons | [CLI protocol](#cli-protocol) · [Reuse the site's appearance controls](#reuse-the-site-s-appearance-controls) · [Installation size and offline icons](#installation-size-and-offline-icons) |
 
 :::
@@ -167,6 +167,130 @@ element of your page. Raw HTML written with `unsafe=True` is not changed.
 keyword. The pool sends it with each request, so one warm worker serves every
 prefix. From the command line, use `markata-go render --id-prefix note-42-`.
 
+## Get assets without rendering
+
+`markata.assets()` returns the CSS and JavaScript that a list of features needs,
+without rendering a document. Use it to serve or cache the bundled libraries
+(Chart.js, Mermaid, the `md-*` runtimes, admonition and code styles) once, at
+startup:
+
+```python
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import Response
+from markata import assets
+
+app = FastAPI()
+bundle = assets(["admonitions", "chartjs", "code", "mermaid", "tabs", "scrolly"],
+                asset_base="/md-assets", mermaid_mode="client")
+files = {asset["id"]: asset for asset in bundle.assets if "content" in asset}
+
+@app.get("/md-assets/{asset_id:path}")
+def asset(asset_id: str):
+    item = files.get(asset_id)
+    if item is None:
+        raise HTTPException(status_code=404)
+    media_type = "text/css" if item["kind"] == "style" else "text/javascript"
+    return Response(item["content"], media_type=media_type)
+```
+
+The result is a `RenderResult` with an empty `html`:
+
+- `bundle.assets` has the same ordered dictionaries as `result.assets` from
+  `render()`. Each has `content`.
+- `bundle.head_html` and `bundle.body_end_html` are the matching tags. Pass
+  `inline=True` to get `<style>` and `<script>` tags with the content inside,
+  for a self-contained page. Otherwise the tags link below `asset_base`.
+- `bundle.features` shows which features you asked for.
+
+For a single library, look it up by ID:
+
+```python
+from markata import assets
+
+bundle = assets(["chartjs"], inline=True)
+chart_js = next(a["content"] for a in bundle.assets
+                if a["id"] == "assets/vendor/chartjs/chart.min.js")
+```
+
+The assets for a feature list are the same as the assets of a `render()` that
+uses those features, with the same `mermaid_mode`, `kubernetes_labs`,
+`asset_base` and inline setting. The only difference is that `assets()` leaves
+out the `generated-*` scripts. Those scripts start the charts and diagrams of
+one document, so get them from each `render()` result.
+
+Valid feature names are the `features` listed by `markata render --capabilities`:
+`admonitions`, `anchors`, `chartjs`, `checklists`, `code`, `figures`,
+`kubernetes_labs`, `mermaid`, `roads`, `scrolly`, `stl_model`, `3mf_model`, `tables`,
+`tabs`, and `excalidraw` when the build supports it. An unknown name raises
+`markata.RenderError`, and its message lists the valid names. A single string
+such as `assets("chartjs")` raises `TypeError`; pass a list.
+
+### Self-host Mermaid and Chart.js
+
+The default standalone Mermaid mode is `go`: the renderer draws each diagram as
+SVG on the server, so pages need no Mermaid library, only `css/mermaid.css`.
+`assets(["mermaid"])` in the default mode therefore returns no library.
+
+To self-host Mermaid for client-side rendering, call
+`markata.assets(["mermaid"], mermaid_mode="client")`. Render the pages with
+`mermaid_mode="client"` too:
+
+```python
+from markata import assets
+
+bundle = assets(["chartjs", "mermaid"], inline=True, mermaid_mode="client")
+libraries = {a["id"]: a["content"] for a in bundle.assets if a["id"].startswith("assets/vendor/")}
+mermaid_js = libraries["assets/vendor/mermaid/mermaid.min.js"]  # about 3.3 MB
+chart_js = libraries["assets/vendor/chartjs/chart.min.js"]      # about 205 KB
+```
+
+Each `content` is the complete vendored file. With `inline=True`,
+`bundle.body_end_html` embeds both libraries in `<script>` tags. Without it, the
+tags link to `{asset_base}/assets/vendor/mermaid/mermaid.min.js` and
+`{asset_base}/assets/vendor/chartjs/chart.min.js`, and you serve the `content`
+at those paths. These asset IDs are stable. Release wheels return the same
+bytes as source builds.
+
+`RendererPool.assets()` takes the same arguments and uses a warm worker.
+
+## Chart data tables
+
+Every chart has a data table in a `<details class="chartjs-data">` element, so
+readers without JavaScript still get the numbers. `chart_table` controls that
+table:
+
+````python
+from markata import render
+
+chart = """```chartjs
+{"type": "bar", "data": {"labels": ["Q1", "Q2"], "datasets": [{"label": "Units", "data": [12, 19]}]}}
+```"""
+
+page = render(chart)                          # "auto": open until the chart draws
+always = render(chart, chart_table="open")    # table stays open
+folded = render(chart, chart_table="closed")  # <details class="chartjs-data">
+````
+
+| `chart_table` | Table in the HTML | After the chart draws |
+| --- | --- | --- |
+| `"auto"` (default) | Open. With `workspace=`, as the site's `[markata-go.chartjs] data_display` says (open unless set). | Collapsed |
+| `"open"` | Open | Stays open |
+| `"closed"` | Closed | Closed |
+
+The default keeps the data readable wherever scripts don't run: email, RSS
+readers, a strict Content Security Policy, or a host that drops the
+`generated-*` scripts. When JavaScript works, the chart's script collapses the
+table after the chart draws, so readers see the chart first.
+
+`"closed"` hides the data when scripts don't run. Use it only where the
+scripts always run, such as slides or a dashboard that shows the charts. The
+"Chart data" summary stays visible, and readers can open it with the keyboard
+or a screen reader.
+
+A chart's own `"data_display"` key in its JSON wins over `chart_table`.
+`render_async()` and `RendererPool.render()` take the same option. An invalid
+value raises `ValueError`.
+
 ## Scope and trusted content
 
 ### Embed an experimental Kubernetes lab
@@ -312,8 +436,15 @@ printf '# Hello\n' | markata render --json --inline-assets
 ```
 
 Without `--json`, `markata render` emits just the HTML fragment. `--unsafe` enables
-raw HTML; `--asset-base /static/markdown` changes linked bundled asset URLs. This
-command reads stdin without discovering a site configuration or writing files.
+raw HTML; `--asset-base /static/markdown` changes linked bundled asset URLs.
+`--chart-table auto|open|closed` matches `chart_table`. This command reads stdin
+without discovering a site configuration or writing files.
+
+`markata.assets()` uses the asset query, which does not read stdin:
+
+```bash
+markata render --assets-only --features chartjs,mermaid --mermaid-mode client --inline-assets
+```
 
 ## Reuse the site's appearance controls
 

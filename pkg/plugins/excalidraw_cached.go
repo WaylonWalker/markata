@@ -20,6 +20,10 @@ const excalidrawArtifactOptions = "padding=20;fonts=inline-local-woff2;svg=1"
 
 var errExcalidrawArtifactMissing = errors.New("editor-generated SVG artifact is missing")
 
+// errExcalidrawNoMatchingArtifact marks a scene without a usable editor
+// artifact. Auto mode renders such scenes natively; cached mode reports it.
+var errExcalidrawNoMatchingArtifact = errors.New("no matching cached Excalidraw SVG")
+
 type excalidrawSVGArtifact struct {
 	Format          string `json:"format"`
 	SourceSHA256    string `json:"source_sha256"`
@@ -102,9 +106,9 @@ func (r *cachedExcalidrawRenderer) RenderSVG(_ context.Context, req visualizatio
 
 func (r *cachedExcalidrawRenderer) staleArtifact(reason string) error {
 	if r.mode == excalidrawModeCached {
-		return fmt.Errorf("cached Excalidraw SVG is stale (%s); reapply the scene in the Go workbench", reason)
+		return fmt.Errorf("cached Excalidraw SVG is stale (%s); reapply the scene in the Go workbench, or use [markata-go.excalidraw].mode = \"auto\" to render it natively", reason)
 	}
-	return fmt.Errorf("no matching cached Excalidraw SVG (%s); reapply the scene in the Go workbench or explicitly set [markata-go.excalidraw].mode = \"chromium\"", reason)
+	return fmt.Errorf("%w (%s)", errExcalidrawNoMatchingArtifact, reason)
 }
 
 func readExcalidrawArtifact(source string) (excalidrawSVGArtifact, error) {
