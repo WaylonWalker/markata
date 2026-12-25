@@ -152,9 +152,12 @@ only when its name, compared case-insensitively and written in lowercase, is:
 - a `data-*` name in the component data allowlist, or in the host's
   `safe_data_attrs` (see
   [PYTHON_RENDERER.md](PYTHON_RENDERER.md#component-data-attributes));
-- a documented component setting: `background`, `caption`, `content`,
-  `error-correction`, `fill`, `label`, `navigation`, `open`, `pagination`,
-  `position`, `size`, `summary`, `text`, `value` or `variant`.
+- a documented component setting: `caption`, `content`, `label`,
+  `navigation`, `pagination`, `position`, `summary`, `text`, `value` or
+  `variant`;
+- on `wa-qr` only, a bounded QR setting: `size` (32 to 1024), `fill` or
+  `background` (a `#hex` or named color), or `error-correction` (`L`, `M`,
+  `Q` or `H`); on `wa-details` only, `open`. Out-of-bounds values are dropped.
 
 Every other attribute is dropped, including event handlers, `style`, URL
 attributes such as `href`, `src` and `cite`, `popover`, `is`, `tabindex`,

@@ -189,9 +189,14 @@ allowlisted step data reaches a theme; hosts list their theme's step names in
 
 Without raw HTML and without safe attribute mode, container attributes MUST
 follow an allowlist too: `role`, `title`, `aria-*`, allowed `data-*`, and the
-documented component settings `background`, `caption`, `content`,
-`error-correction`, `fill`, `label`, `navigation`, `open`, `pagination`,
-`position`, `size`, `summary`, `text`, `value` and `variant`. IDs and
+documented component settings `caption`, `content`, `label`, `navigation`,
+`pagination`, `position`, `summary`, `text`, `value` and `variant`. A `wa-qr`
+container also keeps `size` (32 to 1024, optional `px`), `fill` and
+`background` (`#` plus 3 to 8 hex digits, or a color name of 3 to 20
+letters) and `error-correction` (`L`, `M`, `Q` or `H`), and a `wa-details`
+container keeps `open`; values outside these limits are dropped, and other
+containers never keep these names (site builds forward kept settings to
+`<wa-*>` elements). IDs and
 classes come from the container's `#id` and class syntax. Goldmark's own
 filters already limit other nodes to a fixed list plus `data-*`, so on those
 nodes only `data-*` names are filtered. Site builds allow raw HTML and keep
@@ -225,7 +230,10 @@ author-controlled attribute paths:
 Components read their own settings before the filter, so `md-tabs` labels,
 `md-meter`/`md-progress` values, `md-sparkline` data and `md-terminal` metadata
 render as in default mode; the allowlist decides only which authored attributes
-appear in HTML. For every rendering fixture and user guide that uses only
+appear in HTML. The exceptions are `wa-qr` and `wa-details`, which are drawn
+from their HTML attributes: in safe mode a `wa-qr` needs its value as body
+text (a `value` attribute alone renders the QR error), and a `wa-details`
+summary falls back to "Details". For every rendering fixture and user guide that uses only
 allowlisted attributes, safe output MUST equal default output byte for byte.
 Fenced code attributes (`title`, `hl_lines`, `linenos`) are highlighter
 parameters and are never written as HTML attributes, so they are unchanged.

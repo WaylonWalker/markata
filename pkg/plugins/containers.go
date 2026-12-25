@@ -730,7 +730,7 @@ func attributeNameSet(names string) map[string]bool {
 func containerAttributeWritable(container *Container, key string, unsafeHTML bool) bool {
 	value := container.ExtraAttrs[key]
 	if container.attrPolicy != nil {
-		return container.attrPolicy.containerAllowed(key, value)
+		return container.attrPolicy.containerAllowed(container, key, value)
 	}
 	return unsafeHTML || safeContainerAttribute(key, value)
 }

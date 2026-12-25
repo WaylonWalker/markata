@@ -305,7 +305,7 @@ func rewriteStandaloneText(source string, fn func(string) string) string {
 // Other components keep their readable container markup.
 func renderStandaloneWebAwesome(component string, attrs map[string]string, body string) (rendered, feature string) {
 	switch component {
-	case "qr", "qr-code":
+	case "qr", webAwesomeQRCode:
 		value := attrs["value"]
 		if value == "" {
 			value = plainTextFromHTML(body)
@@ -356,7 +356,7 @@ func standaloneQRCodeSVG(value string, attrs map[string]string) (string, error) 
 	bitmap := code.Bitmap()
 	modules := len(bitmap)
 	size := 128
-	if parsed, err := strconv.Atoi(strings.TrimSuffix(attrs["size"], "px")); err == nil && parsed >= 32 && parsed <= 1024 {
+	if parsed, ok := parseQRCodeSize(attrs["size"]); ok {
 		size = parsed
 	}
 	color := func(name, fallback string) string {
@@ -387,6 +387,6 @@ func standaloneQRCodeSVG(value string, attrs map[string]string) (string, error) 
 	dimension, pixels := strconv.Itoa(modules), strconv.Itoa(size)
 	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ` + dimension + ` ` + dimension + `" width="` + pixels +
 		`" height="` + pixels + `" role="img" aria-label="` + html.EscapeString(label) + `" data-qr-value="` + html.EscapeString(value) +
-		`" shape-rendering="crispEdges"><rect width="` + dimension + `" height="` + dimension + `" fill="` + color("background", "#fff") +
+		`" shape-rendering="crispEdges"><rect width="` + dimension + `" height="` + dimension + `" fill="` + color(qrAttrBackground, "#fff") +
 		`"/><path d="` + path.String() + `" fill="` + color("fill", "#000") + `"/></svg>`, nil
 }

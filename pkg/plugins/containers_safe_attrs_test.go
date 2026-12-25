@@ -120,3 +120,61 @@ func TestRenderStandalone_DropsContainerEventHandlers(t *testing.T) {
 		t.Fatalf("standalone render dropped data attributes: %s", tag)
 	}
 }
+
+// TestContainerAttributes_WebAwesomeSettingsOnlyOnTheirComponent checks the
+// per-component settings kept without raw HTML: wa-qr keeps bounded size,
+// colors and error correction, wa-details keeps open, and no other
+// container carries them, so a site build cannot forward them to another
+// <wa-*> element (for example open on wa-tooltip).
+func TestContainerAttributes_WebAwesomeSettingsOnlyOnTheirComponent(t *testing.T) {
+	settings := `open="open" size="96" fill="#123" background="red" error-correction="H"`
+	for _, source := range []string{
+		"::: note {" + settings + "}\nx\n:::\n",
+		"::: md-box {" + settings + "}\nx\n:::\n",
+		"::: wa-tooltip {content=\"tip\" " + settings + "}\nx\n:::\n",
+	} {
+		html := renderMarkdownModeForTest(t, source, false)
+		for _, name := range []string{"open=", "size=", "fill=", "background=", "error-correction="} {
+			if strings.Contains(html, name) {
+				t.Errorf("%q kept %s:\n%s", source, name, html)
+			}
+		}
+	}
+
+	qr := renderMarkdownModeForTest(t, "::: wa-qr {value=\"https://markata.dev\" "+settings+"}\n:::\n", false)
+	for _, kept := range []string{`size="96"`, `fill="#123"`, `background="red"`, `error-correction="H"`, `value="https://markata.dev"`} {
+		if !strings.Contains(qr, kept) {
+			t.Errorf("wa-qr dropped %s:\n%s", kept, qr)
+		}
+	}
+	if strings.Contains(qr, "open=") {
+		t.Errorf("wa-qr kept the details setting open:\n%s", qr)
+	}
+	details := renderMarkdownModeForTest(t, "::: wa-details {summary=\"More\" "+settings+"}\nx\n:::\n", false)
+	if !strings.Contains(details, `open="open"`) || !strings.Contains(details, `summary="More"`) || strings.Contains(details, "size=") {
+		t.Errorf("wa-details must keep only its own settings:\n%s", details)
+	}
+
+	// Values outside the standalone renderer's bounds are dropped, so the
+	// component default applies on every path.
+	for _, bad := range []string{`size="9999"`, `size="8"`, `size="big"`, `fill="url(#x)"`, `background="javascript:x"`,
+		`fill="#12345678901"`, `error-correction="Z"`} {
+		html := renderMarkdownModeForTest(t, "::: wa-qr {value=\"x\" "+bad+"}\n:::\n", false)
+		name, _, _ := strings.Cut(bad, "=")
+		if strings.Contains(html, name+"=") {
+			t.Errorf("wa-qr kept out-of-bounds %s:\n%s", bad, html)
+		}
+	}
+
+	// The site path forwards kept settings to <wa-*> elements.
+	site := renderMarkdownModeForTest(t, "::: wa-qr {value=\"https://markata.dev\" size=\"96\" fill=\"#123\"}\n:::\n\n"+
+		"::: wa-tooltip {content=\"tip\" open=\"open\"}\nx\n:::\n", false)
+	changed := false
+	site = processWebAwesomeContainers(site, &changed, renderWebAwesomeContainer)
+	if !strings.Contains(site, `<wa-qr-code value="https://markata.dev" fill="#123" size="96">`) {
+		t.Errorf("site wa-qr lost its settings:\n%s", site)
+	}
+	if !strings.Contains(site, "<wa-tooltip") || strings.Contains(site, "open=") {
+		t.Errorf("site wa-tooltip must not be forced open:\n%s", site)
+	}
+}

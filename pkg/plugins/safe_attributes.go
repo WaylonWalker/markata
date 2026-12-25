@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -59,12 +60,66 @@ var componentDataAttributes = attributeNameSet("data-align data-caption data-col
 	"data-road-progress-mode data-road-spacing data-show data-size data-style data-title data-tone " +
 	"data-value data-values")
 
-// containerComponentAttributes are documented component settings that
-// containers keep without safe attribute mode (Web Awesome components read
-// them, and standalone renders draw wa-qr and wa-details from them). None is
-// an event handler, URL, style or framework directive.
-var containerComponentAttributes = attributeNameSet("background caption content error-correction fill " +
-	"label navigation open pagination position size summary text value variant")
+// containerComponentAttributes are documented component settings that any
+// container keeps without safe attribute mode (Web Awesome components read
+// them). None is an event handler, URL, style or framework directive.
+var containerComponentAttributes = attributeNameSet("caption content label navigation pagination " +
+	"position summary text value variant")
+
+const (
+	// webAwesomeQRCode names the wa-qr-code component (wa-qr is an alias).
+	webAwesomeQRCode = "qr-code"
+	// qrAttrBackground is the QR background color setting.
+	qrAttrBackground = "background"
+)
+
+// webAwesomeComponentSettings are settings that only one Web Awesome
+// component keeps without safe attribute mode, each with the value check that
+// the standalone renderer applies; a value that fails is dropped so the
+// component default applies. Site builds forward kept settings to the <wa-*>
+// element, so other containers must not get them: open would force a tooltip
+// open, and background is a legacy URL attribute on some elements. Here it is
+// only a QR color.
+var webAwesomeComponentSettings = map[string]map[string]func(string) bool{
+	"qr":             qrCodeSettings,
+	webAwesomeQRCode: qrCodeSettings,
+	"details":        {"open": func(string) bool { return true }},
+}
+
+// qrCodeSettings bound wa-qr settings: size 32 to 1024 (optional px), a hex
+// or named color, and an L, M, Q or H error-correction level.
+var qrCodeSettings = map[string]func(string) bool{
+	"size":             validQRCodeSize,
+	"fill":             standaloneColorRegex.MatchString,
+	qrAttrBackground:   standaloneColorRegex.MatchString,
+	"error-correction": validQRCodeErrorCorrection,
+}
+
+// validQRCodeSize reports whether value is a QR size from 32 to 1024 pixels.
+func validQRCodeSize(value string) bool {
+	_, ok := parseQRCodeSize(value)
+	return ok
+}
+
+// parseQRCodeSize parses a QR size in pixels ("96" or "96px") within 32 to
+// 1024. Other values report false.
+func parseQRCodeSize(value string) (int, bool) {
+	size, err := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(value), "px"))
+	if err != nil || size < 32 || size > 1024 {
+		return 0, false
+	}
+	return size, true
+}
+
+// validQRCodeErrorCorrection reports whether value is a QR error-correction
+// level.
+func validQRCodeErrorCorrection(value string) bool {
+	switch strings.ToUpper(strings.TrimSpace(value)) {
+	case "L", "M", "Q", "H":
+		return true
+	}
+	return false
+}
 
 // ariaIDRefAttributes hold element IDs, rewritten with the author ID prefix.
 var ariaIDRefAttributes = attributeNameSet("aria-activedescendant aria-controls aria-describedby " +
@@ -170,8 +225,9 @@ func (p *authorAttributePolicy) allowed(name, value string) bool {
 
 // containerAllowed reports whether an extra container attribute is written.
 // IDs and classes come from the container's own fields. Without safe mode,
-// documented component settings are also kept.
-func (p *authorAttributePolicy) containerAllowed(name, value string) bool {
+// documented component settings are also kept, and a Web Awesome component
+// keeps its own bounded settings (webAwesomeComponentSettings).
+func (p *authorAttributePolicy) containerAllowed(container *Container, name, value string) bool {
 	lower := strings.ToLower(name)
 	if lower == htmlAttrID || lower == htmlAttrClass {
 		return false
@@ -179,7 +235,14 @@ func (p *authorAttributePolicy) containerAllowed(name, value string) bool {
 	if p.allowed(name, value) {
 		return true
 	}
-	return !p.safe && containerComponentAttributes[lower]
+	if p.safe {
+		return false
+	}
+	if containerComponentAttributes[lower] {
+		return true
+	}
+	valid, ok := webAwesomeComponentSettings[webAwesomeComponentName(container.Classes)][lower]
+	return ok && valid(value)
 }
 
 // safeAttributeAllowed applies safe attribute mode with no host extensions.

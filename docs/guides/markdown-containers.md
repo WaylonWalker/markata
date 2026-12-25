@@ -105,9 +105,11 @@ editor preview, a container keeps only these attributes:
   `data-columns`, `data-tone`, `data-label` and `data-highlight` (see the
   [full list](/docs/guides/python-renderer/#data-attributes-in-standalone-renders)), plus
   any names the application adds with `safe_data_attrs`
-- component settings: `background`, `caption`, `content`,
-  `error-correction`, `fill`, `label`, `navigation`, `open`, `pagination`,
-  `position`, `size`, `summary`, `text`, `value` and `variant`
+- component settings: `caption`, `content`, `label`, `navigation`,
+  `pagination`, `position`, `summary`, `text`, `value` and `variant`
+- on `wa-qr` only: `size` (32 to 1024), `fill` and `background` (a `#hex` or
+  named color) and `error-correction` (`L`, `M`, `Q` or `H`); on `wa-details`
+  only: `open`. Values outside these limits are removed, so the default applies.
 
 Everything else is removed: event handlers such as `onclick`, `style`, URL
 attributes such as `href`, `tabindex`, `popover`, and attributes that
@@ -115,6 +117,10 @@ front-end libraries act on, such as `hx-post` or `data-bind`. In the example
 above, `data-state` is removed too. This is not a sanitizer: if you render
 Markdown from people you do not trust, also use
 [the multi-author options](/docs/guides/python-renderer/#render-markdown-from-many-authors).
+
+With `safe_attrs`, containers lose all component settings. A `wa-qr` then
+needs its value as body text (`::: wa-qr {value="hi"}` shows a QR error), and
+a `wa-details` summary falls back to "Details".
 
 ## Native tabs (no Web Awesome required)
 

@@ -453,7 +453,7 @@ func renderWebAwesomeContainer(component string, attrs map[string]string, body s
 		return renderWebAwesomeTabs(attrs, body)
 	case "copy", "copy-button":
 		return renderWebAwesomeCopyButton(attrs, body)
-	case "qr", "qr-code":
+	case "qr", webAwesomeQRCode:
 		return renderWebAwesomeQRCode(attrs, body)
 	case "badge":
 		return renderWebAwesomeSimpleComponent("badge", attrs, body)
