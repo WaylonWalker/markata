@@ -195,7 +195,7 @@ For developers who want full control and customization.
 | Change site colors | [Themes](/docs/guides/themes/#available-palettes) |
 | Add RSS feed | [Syndication Feeds](/docs/guides/syndication-feeds/) |
 | Fix excessive dns-prefetch | [Resource Hints Quick Fix](/docs/guides/resource-hints-quick-fix/) |
-| Deploy to GitHub Pages | [Deployment](/docs/guides/deployment-guide/#deploying-to-github-pages) |
+| Deploy to GitHub Pages | [GitHub Pages](/docs/guides/deployment/github-pages/) |
 | Configure nginx redirects | [Nginx-native Redirects](/docs/guides/nginx-redirects/) |
 | Create a custom template | [Templates](/docs/guides/templates/#template-inheritance) |
 | Install the agent skill | [Agent Skills](/docs/guides/agent-skills/) |

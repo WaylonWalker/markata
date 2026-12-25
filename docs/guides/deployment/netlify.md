@@ -43,8 +43,8 @@ Enter these settings:
 | Setting | Value |
 |---------|-------|
 | Base directory | (leave empty) |
-| Build command | `go install github.com/WaylonWalker/markata/cmd/markata-go@latest && markata-go build --clean` |
-| Publish directory | `public` |
+| Build command | `go install github.com/WaylonWalker/markata/cmd/markata@latest && markata build --clean` |
+| Publish directory | `output` |
 
 ### Step 3: Set Environment Variables
 
@@ -52,7 +52,7 @@ Click **Advanced** and add:
 
 | Key | Value |
 |-----|-------|
-| `GO_VERSION` | `1.22` |
+| `GO_VERSION` | `1.27` |
 | `MARKATA_GO_URL` | `https://your-site.netlify.app` |
 
 ### Step 4: Deploy
@@ -65,11 +65,11 @@ For more control, create `netlify.toml` in your repository root:
 
 ```toml
 [build]
-  command = "go install github.com/WaylonWalker/markata/cmd/markata-go@latest && markata-go build --clean"
-  publish = "public"
+  command = "go install github.com/WaylonWalker/markata/cmd/markata@latest && markata build --clean"
+  publish = "output"
 
 [build.environment]
-  GO_VERSION = "1.22"
+  GO_VERSION = "1.27"
   MARKATA_GO_URL = "https://your-site.netlify.app"
 
 # Production context
@@ -78,11 +78,11 @@ For more control, create `netlify.toml` in your repository root:
 
 # Deploy previews (automatic for PRs)
 [context.deploy-preview]
-  command = "go install github.com/WaylonWalker/markata/cmd/markata-go@latest && markata-go build"
+  command = "go install github.com/WaylonWalker/markata/cmd/markata@latest && markata build"
 
 # Branch deploys
 [context.branch-deploy]
-  command = "go install github.com/WaylonWalker/markata/cmd/markata-go@latest && markata-go build"
+  command = "go install github.com/WaylonWalker/markata/cmd/markata@latest && markata build"
 
 # Security and caching headers
 [[headers]]
@@ -127,10 +127,10 @@ netlify init
 markata-go build --clean
 
 # Deploy preview
-netlify deploy --dir=public
+netlify deploy --dir=output
 
 # Deploy to production
-netlify deploy --dir=public --prod
+netlify deploy --dir=output --prod
 ```
 
 ## Custom Domain Setup
@@ -204,7 +204,7 @@ To customize preview behavior, add to `netlify.toml`:
 
 ```toml
 [context.deploy-preview]
-  command = "go install github.com/WaylonWalker/markata/cmd/markata-go@latest && markata-go build"
+  command = "go install github.com/WaylonWalker/markata/cmd/markata@latest && markata build"
   
 [context.deploy-preview.environment]
   # Leave MARKATA_GO_URL empty to use Netlify's preview URL
@@ -250,7 +250,7 @@ Ensure `GO_VERSION` is set in environment variables:
 
 ```toml
 [build.environment]
-  GO_VERSION = "1.22"
+  GO_VERSION = "1.27"
 ```
 
 ### Build Timeout
@@ -261,9 +261,9 @@ Free tier has a 15-minute build limit. Optimize your build:
 [build]
   command = """
     if [ ! -f $HOME/go/bin/markata-go ]; then
-      go install github.com/WaylonWalker/markata/cmd/markata-go@latest
+      go install github.com/WaylonWalker/markata/cmd/markata@latest
     fi
-    markata-go build --clean
+    markata build --clean
   """
 ```
 

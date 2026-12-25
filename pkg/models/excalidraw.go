@@ -4,7 +4,11 @@ const defaultExcalidrawMode = "auto"
 
 // ExcalidrawConfig configures static rendering of Excalidraw code fences.
 type ExcalidrawConfig struct {
-	// Mode selects auto artifact reuse, cached-only reuse, or explicit Chromium rendering.
+	// Mode selects how scenes become static SVG: "auto" (default) reuses a
+	// matching editor artifact and otherwise renders natively in Go;
+	// "cached" requires an editor artifact; "native" always renders in Go;
+	// "chromium" is the explicit opt-in browser compatibility renderer.
+	// Only "chromium" starts a browser.
 	Mode     string                   `json:"mode" yaml:"mode" toml:"mode"`
 	Enabled  bool                     `json:"enabled" yaml:"enabled" toml:"enabled"`
 	Chromium ExcalidrawChromiumConfig `json:"chromium" yaml:"chromium" toml:"chromium"`

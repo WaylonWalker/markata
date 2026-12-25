@@ -559,7 +559,13 @@ Creates:
 - `[name].toml` configuration file
 - `posts/` directory
 - `static/` directory
-- (Optional) First post
+- (Optional) First post at `posts/<slug>.md`, titled with the answer to the
+  post-title prompt (default "Hello World"), never the site title. Both the
+  TUI and plain wizards write the same published frontmatter (quoted `title`,
+  `slug`, `date`, `published: true`, `draft: false`).
+
+The wizard ends with `Done! Run '<cli> serve' to start.`, where `<cli>` is the
+command the user ran (`markata` or the legacy `markata-go`).
 
 ### `new [title]`
 
@@ -569,8 +575,9 @@ Create a new post with frontmatter template.
 [name] new [title] [flags]
 
 Flags:
-  --dir string          Directory for new post (default "posts")
-  --draft               Create as draft (default true)
+  --dir string          Directory for new post (default: the template's
+                        placement, pages/post for post)
+  --draft               Create as draft (default false)
   --tags string         Comma-separated list of tags
 
 # Examples

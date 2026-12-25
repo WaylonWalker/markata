@@ -66,7 +66,7 @@ markata version
 Install from source with Go 1.27 or newer:
 
 ```bash title="Terminal"
-go install github.com/WaylonWalker/markata/cmd/markata@main
+go install github.com/WaylonWalker/markata/cmd/markata@latest
 markata version
 ```
 
