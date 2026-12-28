@@ -16,7 +16,7 @@ require (
 	github.com/charmbracelet/glamour v1.0.1
 	github.com/charmbracelet/huh v1.0.1
 	github.com/charmbracelet/lipgloss v1.1.1
-	github.com/chromedp/cdproto v0.161.4
+	github.com/chromedp/cdproto v0.162.7
 	github.com/chromedp/chromedp v0.24.8
 	github.com/creack/pty v1.1.24
 	github.com/cyberphone/json-canonicalization v0.0.0-20241213102144-19d51d7fe467
