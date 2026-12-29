@@ -154,6 +154,7 @@ For developers who want full control and customization.
 - [View Transitions](/docs/guides/view-transitions/) - Smooth page navigation animations
 - [Resource Hints](/docs/guides/resource-hints/) - Auto-generate dns-prefetch and preconnect
 - [YouTube Embeds](/docs/guides/youtube/) - Embedding YouTube videos
+- [Link Chips](/docs/guides/link-chips/) - Compact labels for configured canonical service links
 - [Web Awesome Components](/docs/guides/webawesome/) - Image comparisons with CDN or vendored assets
 - [Dynamic Content](/docs/guides/dynamic-content/) - Jinja expressions in Markdown
 - [Structured Data](/docs/guides/structured-data/) - JSON-LD and SEO

@@ -79,7 +79,7 @@ Filter this table to jump straight to any configuration topic:
 | Formats & Merging | File discovery order, TOML/YAML/JSON, `--merge-config`, `MARKATA_GO_*` env vars, precedence | [Supported Formats](#supported-formats) · [Environment Variable Overrides](#environment-variable-overrides) · [Configuration Merging](#configuration-merging) |
 | Core & Discovery | `[markata-go]`, `[markata-go.glob]`, `templates`, error pages, resource hints, diagnostics | [Core Settings](#core-settings-markata-go) · [Glob Settings](#glob-settings-markata-go-glob) |
 | Theme, Layout & UI | `[markata-go.theme]`, aesthetics, `layout`, `sidebar`, `header`, `footer_layout`, `nav`, `components`, `tailwind`, CSS purge/bundle | [Theme Settings](#theme-settings-markata-go-theme) · [Layout System](#layout-system-markata-go-layout) · [Sidebar Configuration](#sidebar-configuration-markata-go-sidebar) |
-| Markdown, Media & Diagrams | `[markata-go.markdown]`, `toc`, `chartjs`, `mermaid`, `excalidraw`, `embeds`, `external_link_hover`, `images`, `image_optimization`, `md_video` | [Markdown Settings](#markdown-settings-markata-go-markdown) · [Mermaid Settings](#mermaid-settings-markata-go-mermaid) · [Image Library](#image-library) |
+| Markdown, Media & Diagrams | `[markata-go.markdown]`, `toc`, `chartjs`, `mermaid`, `excalidraw`, `embeds`, `external_link_hover`, `media_link_chips`, `images`, `image_optimization`, `md_video` | [Markdown Settings](#markdown-settings-markata-go-markdown) · [Mermaid Settings](#mermaid-settings-markata-go-mermaid) · [Image Library](#image-library) |
 | Feeds, Search & Metadata | `feeds`, `feed_defaults`, `series`, `search`, `seo`, `head`, `authors`, `blogroll`, `content_index`, `post_formats`, `llms_txt`, `well_known` | [Feed Defaults](#feed-defaults-markata-go-feed_defaults) · [Search Settings](#search-settings-search) · [Authors Configuration](#authors-configuration) |
 | Security, Assets & Patterns | `[encryption]`, `css_minify`, `js_minify`, IndieWeb, Python docs, starter patterns, complete example | [Encryption Settings](#encryption-settings) · [CSS and JS Minification](#css-and-js-minification) · [Common Configuration Patterns](#common-configuration-patterns) |
 
@@ -580,6 +580,29 @@ enabled = true
 fetch = true
 favicon_service = "https://icons.duckduckgo.com/ip3/{host}.ico"
 ignore_domains = ["localhost"]
+```
+
+### Media Link Chips (`[markata-go.media_link_chips]`)
+
+Add compact labels to HTTPS links on explicitly configured hosts and routes.
+The plugin is disabled by default and does not fetch page metadata. See the
+[link chips guide](./link-chips.md) for styling.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enabled` | bool | `false` | Annotate matching rendered links |
+| `providers.<name>.host` | string | required | Exact canonical hostname, without scheme or port |
+| `providers.<name>.label` | string | required | Short visible label for CSS to display |
+| `providers.<name>.paths` | string[] | required | User-facing paths; a trailing slash matches a path prefix |
+
+```toml
+[markata-go.media_link_chips]
+enabled = true
+
+[markata-go.media_link_chips.providers.listen]
+host = "listen.waylonwalker.com"
+label = "Listen"
+paths = ["/articles/"]
 ```
 
 ### Vendor Assets (`[markata-go.assets]`)
