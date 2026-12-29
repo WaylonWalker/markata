@@ -38,3 +38,43 @@ func TestFeedSummary_BoundedTextWithoutMedia(t *testing.T) {
 		})
 	}
 }
+
+func TestFeedCardArchiveSummaryKeepsOnlyMediaChipAnchors(t *testing.T) {
+	articleHTML := `<p>Read this <a href="https://listen.waylonwalker.com/articles/0123456789abcdef" data-media-link-chip="listen" data-media-link-chip-label="Listen">reader page</a>. ` +
+		`Also <a href="https://example.com/story">an ordinary link</a>.</p>`
+	for _, tree := range []string{"../../templates", "../themes/default/templates"} {
+		engine, err := NewEngine(tree)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, card := range []string{"article-card", "link-card"} {
+			t.Run(tree+"/"+card, func(t *testing.T) {
+				ctx := map[string]interface{}{
+					"feed_presentation": "editorial",
+					"item":              map[string]interface{}{"Lead": false},
+					"post": map[string]interface{}{
+						"title": "Post", "slug": "post", "href": "/post/",
+						"article_html": articleHTML, "tags": []string{},
+					},
+				}
+				output, err := engine.RenderToString("partials/cards/"+card+".html", ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, want := range []string{
+					`href="https://listen.waylonwalker.com/articles/0123456789abcdef"`,
+					`data-media-link-chip-label="Listen"`,
+					"reader page",
+					"an ordinary link",
+				} {
+					if !strings.Contains(output, want) {
+						t.Errorf("archive card missing %q: %s", want, output)
+					}
+				}
+				if strings.Contains(output, `<a href="https://example.com/story"`) {
+					t.Fatalf("ordinary link markup should be flattened in excerpts: %s", output)
+				}
+			})
+		}
+	}
+}

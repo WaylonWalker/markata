@@ -49,6 +49,7 @@ The docs explain *why* and *usage* - user-friendly guides, examples, tutorials.
 | `CONTENT.md` | `docs/guides/markdown.md`, `docs/guides/frontmatter.md` |
 | `REDIRECTS.md` | `docs/guides/nginx-redirects.md`, `docs/reference/redirects.md` |
 | `PLUGINS.md` | `docs/guides/plugin-development.md`, `docs/reference/plugins.md` |
+| `MEDIA_LINK_CHIPS.md` | `docs/guides/link-chips.md` |
 | `SPEC.md` (CLI) | `docs/reference/cli.md` |
 | `CONTAINERS.md` | `docs/guides/deployment/docker.md` |
 | `CI.md` | `docs/guides/maintainer-ci.md` |
@@ -99,6 +100,7 @@ The docs explain *why* and *usage* - user-friendly guides, examples, tutorials.
 | [KUBERNETES_LABS.md](./spec/KUBERNETES_LABS.md) | Experimental fixed-fixture Kubernetes labs |
 | [KUBERNETES_LABS_SECURITY.md](./spec/KUBERNETES_LABS_SECURITY.md) | Current Kubernetes lab security baseline and proposed isolation gate |
 | [PLUGINS.md](./spec/PLUGINS.md) | Plugin development guide |
+| [MEDIA_LINK_CHIPS.md](./spec/MEDIA_LINK_CHIPS.md) | Safe, offline labels for configured canonical service links |
 | [DATA_MODEL.md](./spec/DATA_MODEL.md) | Post/Config schemas, querying, error types |
 | [CONTENT_INDEX.md](./spec/CONTENT_INDEX.md) | Versioned derived metadata artifact and parser contract |
 | [IMAGE_INDEX.md](./spec/IMAGE_INDEX.md) | Canonical image inventory, JSON artifact, and authoring page |

@@ -2343,6 +2343,45 @@ looks and how to style it.
 
 ---
 
+### media_link_chips
+
+**Name:** `media_link_chips` · **Stage:** Render (after encrypted content handling, before templates)
+**Purpose:** Adds stable chip attributes to links for explicitly configured
+canonical hosts and routes. It does not fetch remote metadata.
+
+**Status:** Disabled by default. Set `enabled = true` and add provider tables
+to annotate links.
+
+**Configuration (TOML):**
+```toml
+[markata-go.media_link_chips]
+enabled = true
+
+[markata-go.media_link_chips.providers.listen]
+host = "listen.waylonwalker.com"
+label = "Listen"
+routes = ["/articles/{hex16-32}"]
+```
+
+Each provider needs an exact hostname, a label, and at least one path or route.
+`paths` retains prefix matching. `routes` matches exactly; `{hex16}` and
+`{hex16-32}` match one hexadecimal ID segment of the named length. URLs must use
+HTTPS, have no credentials or non-default port, and match the configured host
+exactly.
+
+**Data attributes added:**
+| Attribute | Description |
+|-----------|-------------|
+| `data-media-link-chip` | Provider key from the TOML table name |
+| `data-media-link-chip-label` | Configured visible label for site CSS |
+
+The plugin preserves each link's destination and inner content. Ordinary links,
+private posts, and skipped posts are unchanged. Article and link feed cards keep
+only the annotated media anchors in their compact excerpts. See the
+[link chips guide](/docs/guides/link-chips/).
+
+---
+
 ### wikilink_hover
 
 **Name:** `wikilink_hover`  

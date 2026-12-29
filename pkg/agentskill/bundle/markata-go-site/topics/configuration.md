@@ -48,6 +48,15 @@ To show the default theme's hover preview, use a local route such as `/blog/` or
 
 Post body links and wikilinks to public posts or feeds show the same metadata on hover and keyboard focus. A configured-site URL or absolute localhost URL resolves by its path during local development. Post tag links show feed counts and publication rhythm when a public `/tags/<slug>/` feed exists. Keep descriptions and dates in frontmatter so these previews have useful content.
 
+## Media link chips
+
+When a site needs compact labels for links to selected apps, configure
+`[markata-go.media_link_chips]` with exact provider hostnames, labels, and
+user-facing route paths. Markata annotates matching HTTPS links in rendered post
+HTML, so feed excerpts inherit the same chip data. The build does not fetch
+metadata for these chips. Add site styling for `a[data-media-link-chip]` in the
+site CSS.
+
 ## Core Namespace
 
 Most settings live under `[markata-go]` and nested namespaces like `[markata-go.glob]` and `[markata-go.theme]`.

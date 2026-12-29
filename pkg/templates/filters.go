@@ -3,7 +3,9 @@ package templates
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"path/filepath"
 	"reflect"
@@ -143,6 +145,7 @@ func registerFilters() {
 		pongo2.ReplaceFilter("striptags", filterStripTags)
 		pongo2.RegisterFilter("plaintext", filterPlaintext)
 		pongo2.RegisterFilter("summary", filterSummary)
+		pongo2.RegisterFilter("media_summary", filterMediaSummary)
 		pongo2.RegisterFilter("pin_preview", filterPinPreview)
 		pongo2.RegisterFilter("linebreaks", filterLinebreaks)
 		pongo2.RegisterFilter("linebreaksbr", filterLinebreaksBR)
@@ -690,6 +693,147 @@ func filterSummary(in, param *pongo2.Value) (*pongo2.Value, *pongo2.Error) {
 	summary := computeSummary(s, limit)
 	summaryMemo.put(key, summary)
 	return pongo2.AsSafeValue(summary), nil
+}
+
+// filterMediaSummary keeps only trusted chip anchors while flattening every
+// other element into escaped text, so compact feed cards retain media links.
+func filterMediaSummary(in, param *pongo2.Value) (*pongo2.Value, *pongo2.Error) {
+	s := in.String()
+	if s == "" {
+		return pongo2.AsSafeValue(""), nil
+	}
+	limit := 300
+	if param != nil && !param.IsNil() && param.Integer() > 0 {
+		limit = param.Integer()
+	}
+	key := summaryCacheKey{digest: sha256.Sum256([]byte(s)), limit: limit}
+	if summary, ok := mediaSummaryMemo.get(key); ok {
+		return pongo2.AsSafeValue(summary), nil
+	}
+	summary := computeMediaLinkSummary(s, limit)
+	mediaSummaryMemo.put(key, summary)
+	return pongo2.AsSafeValue(summary), nil
+}
+
+var mediaSummaryMemo = &summaryCache{}
+
+func computeMediaLinkSummary(source string, limit int) string {
+	source = summaryDropBlockRe.ReplaceAllString(source, " ")
+	source = summaryDropAnchorRe.ReplaceAllString(source, " ")
+	tokenizer := html.NewTokenizer(strings.NewReader(source))
+	summary := mediaLinkSummaryBuilder{limit: limit}
+	summary.output.Grow(min(len(source), limit*2+256))
+	for {
+		tokenType := tokenizer.Next()
+		if tokenType == html.ErrorToken {
+			if !errors.Is(tokenizer.Err(), io.EOF) {
+				return computeSummary(source, limit)
+			}
+			break
+		}
+		summary.consume(tokenType, tokenizer.Token())
+		if summary.truncated {
+			break
+		}
+	}
+	return summary.String()
+}
+
+type mediaLinkSummaryBuilder struct {
+	output                strings.Builder
+	limit, visible        int
+	pendingSpace          bool
+	truncated             bool
+	chipHref, chip, label string
+	chipOpen              bool
+}
+
+func (b *mediaLinkSummaryBuilder) consume(tokenType html.TokenType, token html.Token) {
+	switch tokenType {
+	case html.StartTagToken:
+		if strings.EqualFold(token.Data, "a") {
+			b.chipHref, b.chip, b.label = mediaSummaryAnchor(token)
+			b.chipOpen = false
+		}
+	case html.EndTagToken:
+		if strings.EqualFold(token.Data, "a") {
+			b.closeChip()
+		}
+	case html.TextToken:
+		b.writeText(token.Data)
+	case html.ErrorToken, html.SelfClosingTagToken, html.CommentToken, html.DoctypeToken:
+	}
+}
+
+func (b *mediaLinkSummaryBuilder) closeChip() {
+	if b.chipOpen {
+		b.output.WriteString("</a>")
+	}
+	b.chipHref, b.chip, b.label = "", "", ""
+	b.chipOpen = false
+}
+
+func (b *mediaLinkSummaryBuilder) writeText(raw string) {
+	text := summaryWhitespaceRe.ReplaceAllString(raw, " ")
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		b.pendingSpace = b.visible > 0
+		return
+	}
+
+	runes := []rune(trimmed)
+	spaceBefore := b.pendingSpace || strings.HasPrefix(text, " ")
+	if spaceBefore && b.visible > 0 && !strings.ContainsRune(".,;:!?)]}", runes[0]) {
+		b.output.WriteByte(' ')
+		b.visible++
+	}
+	remaining := b.limit - b.visible
+	if remaining <= 0 {
+		b.truncated = true
+		return
+	}
+	if len(runes) > remaining {
+		runes = runes[:remaining]
+		b.truncated = true
+	}
+	if b.chipHref != "" && !b.chipOpen {
+		b.output.WriteString(`<a href="` + html.EscapeString(b.chipHref) + `" data-media-link-chip="` + html.EscapeString(b.chip) + `" data-media-link-chip-label="` + html.EscapeString(b.label) + `">`)
+		b.chipOpen = true
+	}
+	b.output.WriteString(html.EscapeString(string(runes)))
+	b.visible += len(runes)
+	b.pendingSpace = strings.HasSuffix(text, " ")
+}
+
+func (b *mediaLinkSummaryBuilder) String() string {
+	if b.chipOpen {
+		b.output.WriteString("</a>")
+	}
+	if b.truncated {
+		b.output.WriteString("…")
+	}
+	return b.output.String()
+}
+
+func mediaSummaryAnchor(token html.Token) (href, chip, label string) {
+	for _, attr := range token.Attr {
+		switch strings.ToLower(attr.Key) {
+		case inventoryHref:
+			href = attr.Val
+		case "data-media-link-chip":
+			chip = attr.Val
+		case "data-media-link-chip-label":
+			label = attr.Val
+		}
+	}
+	parsed, err := url.Parse(href)
+	if err != nil || parsed.Scheme != editorialHTTPS || parsed.Hostname() == "" || parsed.User != nil {
+		return "", "", ""
+	}
+	if chip == "" || label == "" {
+		return "", "", ""
+	}
+	return href, chip, label
 }
 
 type summaryCacheKey struct {

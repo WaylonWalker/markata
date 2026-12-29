@@ -31,7 +31,7 @@
   {% set preview_source = post.article_html | default:post.html | default:post.content | default:post.description %}
   {% if preview_source %}
   <div class="card-link-body">
-    <p class="card-link-snippet p-summary">{{ preview_source | striptags | truncatewords:60 }}</p>
+    <p class="card-link-snippet p-summary">{{ preview_source | media_summary:1200 }}</p>
   </div>
   {% endif %}
 
