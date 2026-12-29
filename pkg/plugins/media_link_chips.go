@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -8,9 +9,15 @@ import (
 	"sort"
 	"strings"
 
+	nethtml "golang.org/x/net/html"
+
 	"github.com/WaylonWalker/markata/pkg/lifecycle"
 	"github.com/WaylonWalker/markata/pkg/models"
-	nethtml "golang.org/x/net/html"
+)
+
+const (
+	mediaLinkChipHex16     = "{hex16}"
+	mediaLinkChipHex16To32 = "{hex16-32}"
 )
 
 // MediaLinkChipsConfig configures compact labels for links to known services.
@@ -77,42 +84,56 @@ func (p *MediaLinkChipsPlugin) Configure(m *lifecycle.Manager) error {
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		providerRaw, ok := providers[name].(map[string]interface{})
-		if !ok {
-			return fmt.Errorf("media_link_chips provider %q must be a table", name)
+		provider, err := parseMediaLinkChipProvider(name, providers[name])
+		if err != nil {
+			return err
 		}
-		host, _ := providerRaw["host"].(string)
-		label, _ := providerRaw["label"].(string)
-		host = strings.ToLower(strings.TrimSpace(host))
-		label = strings.TrimSpace(label)
-		if !validMediaLinkChipHost(host) {
-			return fmt.Errorf("media_link_chips provider %q has an invalid canonical host", name)
-		}
-		if label == "" {
-			return fmt.Errorf("media_link_chips provider %q requires a label", name)
-		}
-		paths := parseStringSlice(providerRaw["paths"])
-		routes := parseStringSlice(providerRaw["routes"])
-		if len(paths) == 0 && len(routes) == 0 {
-			return fmt.Errorf("media_link_chips provider %q requires at least one path or route", name)
-		}
-		for i, path := range paths {
-			paths[i] = strings.TrimSpace(path)
-			if !validMediaLinkChipPath(paths[i]) {
-				return fmt.Errorf("media_link_chips provider %q has an invalid path %q", name, path)
-			}
-		}
-		for i, route := range routes {
-			routes[i] = strings.TrimSpace(route)
-			if !validMediaLinkChipRoute(routes[i]) {
-				return fmt.Errorf("media_link_chips provider %q has an invalid route %q", name, route)
-			}
-		}
-		p.config.Providers = append(p.config.Providers, MediaLinkChipProvider{
-			Name: strings.TrimSpace(name), Host: host, Label: label, Paths: paths, Routes: routes,
-		})
+		p.config.Providers = append(p.config.Providers, provider)
 	}
 	return nil
+}
+
+func parseMediaLinkChipProvider(name string, raw interface{}) (MediaLinkChipProvider, error) {
+	providerRaw, ok := raw.(map[string]interface{})
+	if !ok {
+		return MediaLinkChipProvider{}, fmt.Errorf("media_link_chips provider %q must be a table", name)
+	}
+	host, hostOK := providerRaw["host"].(string)
+	label, labelOK := providerRaw["label"].(string)
+	if !hostOK {
+		return MediaLinkChipProvider{}, fmt.Errorf("media_link_chips provider %q requires a string host", name)
+	}
+	if !labelOK {
+		return MediaLinkChipProvider{}, fmt.Errorf("media_link_chips provider %q requires a string label", name)
+	}
+	host = strings.ToLower(strings.TrimSpace(host))
+	label = strings.TrimSpace(label)
+	if !validMediaLinkChipHost(host) {
+		return MediaLinkChipProvider{}, fmt.Errorf("media_link_chips provider %q has an invalid canonical host", name)
+	}
+	if label == "" {
+		return MediaLinkChipProvider{}, fmt.Errorf("media_link_chips provider %q requires a label", name)
+	}
+	paths := parseStringSlice(providerRaw["paths"])
+	routes := parseStringSlice(providerRaw["routes"])
+	if len(paths) == 0 && len(routes) == 0 {
+		return MediaLinkChipProvider{}, fmt.Errorf("media_link_chips provider %q requires at least one path or route", name)
+	}
+	for i, path := range paths {
+		paths[i] = strings.TrimSpace(path)
+		if !validMediaLinkChipPath(paths[i]) {
+			return MediaLinkChipProvider{}, fmt.Errorf("media_link_chips provider %q has an invalid path %q", name, path)
+		}
+	}
+	for i, route := range routes {
+		routes[i] = strings.TrimSpace(route)
+		if !validMediaLinkChipRoute(routes[i]) {
+			return MediaLinkChipProvider{}, fmt.Errorf("media_link_chips provider %q has an invalid route %q", name, route)
+		}
+	}
+	return MediaLinkChipProvider{
+		Name: strings.TrimSpace(name), Host: host, Label: label, Paths: paths, Routes: routes,
+	}, nil
 }
 
 func validMediaLinkChipHost(host string) bool {
@@ -131,16 +152,14 @@ func validMediaLinkChipRoute(route string) bool {
 	if !validMediaLinkChipPath(route) {
 		return false
 	}
-	for _, marker := range []string{"{hex16}", "{hex16-32}"} {
-		if !strings.Contains(route, marker) {
+	for _, marker := range []string{mediaLinkChipHex16, mediaLinkChipHex16To32} {
+		before, after, found := strings.Cut(route, marker)
+		if !found {
 			continue
 		}
 		if strings.Count(route, marker) != 1 {
 			return false
 		}
-		index := strings.Index(route, marker)
-		before := route[:index]
-		after := route[index+len(marker):]
 		return !strings.ContainsAny(before+after, "{}") &&
 			strings.HasSuffix(before, "/") &&
 			(after == "" || strings.HasPrefix(after, "/"))
@@ -187,7 +206,7 @@ func (p *MediaLinkChipsPlugin) annotateHTML(source string) string {
 		output.WriteString(tag)
 		inputOffset = tokenEnd
 		if tokenType == nethtml.ErrorToken {
-			if tokenizer.Err() != io.EOF {
+			if !errors.Is(tokenizer.Err(), io.EOF) {
 				return source
 			}
 			output.WriteString(source[inputOffset:])
@@ -203,7 +222,7 @@ func (p *MediaLinkChipsPlugin) annotateAnchor(raw string, parsed nethtml.Token, 
 	for _, attr := range parsed.Attr {
 		key := strings.ToLower(attr.Key)
 		switch key {
-		case "href":
+		case pageStyleHref:
 			href = attr.Val
 			hrefCount++
 		case "data-media-link-chip", "data-media-link-chip-label":
@@ -243,7 +262,7 @@ func (p *MediaLinkChipsPlugin) annotateAnchor(raw string, parsed nethtml.Token, 
 
 func (p *MediaLinkChipsPlugin) providerForURL(raw string) (MediaLinkChipProvider, bool) {
 	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+	if err != nil || u.Scheme != schemeHTTPS || u.Host == "" || u.User != nil {
 		return MediaLinkChipProvider{}, false
 	}
 	if port := u.Port(); port != "" && port != "443" {

@@ -3,6 +3,7 @@ package templates
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -720,84 +721,104 @@ func computeMediaLinkSummary(source string, limit int) string {
 	source = summaryDropBlockRe.ReplaceAllString(source, " ")
 	source = summaryDropAnchorRe.ReplaceAllString(source, " ")
 	tokenizer := html.NewTokenizer(strings.NewReader(source))
-	var output strings.Builder
-	output.Grow(min(len(source), limit*2+256))
-	visible := 0
-	pendingSpace := false
-	truncated := false
-	chipHref, chipName, chipLabel := "", "", ""
-	chipOpen := false
+	summary := mediaLinkSummaryBuilder{limit: limit}
+	summary.output.Grow(min(len(source), limit*2+256))
 	for {
 		tokenType := tokenizer.Next()
 		if tokenType == html.ErrorToken {
-			if tokenizer.Err() != io.EOF {
+			if !errors.Is(tokenizer.Err(), io.EOF) {
 				return computeSummary(source, limit)
 			}
 			break
 		}
-		switch tokenType {
-		case html.StartTagToken, html.SelfClosingTagToken:
-			token := tokenizer.Token()
-			if tokenType == html.StartTagToken && strings.EqualFold(token.Data, "a") {
-				chipHref, chipName, chipLabel = mediaSummaryAnchor(token)
-				chipOpen = false
-			}
-		case html.EndTagToken:
-			token := tokenizer.Token()
-			if strings.EqualFold(token.Data, "a") {
-				if chipOpen {
-					output.WriteString("</a>")
-				}
-				chipHref, chipName, chipLabel = "", "", ""
-				chipOpen = false
-			}
-		case html.TextToken:
-			text := summaryWhitespaceRe.ReplaceAllString(tokenizer.Token().Data, " ")
-			trimmed := strings.TrimSpace(text)
-			if trimmed == "" {
-				pendingSpace = visible > 0
-				continue
-			}
-			spaceBefore := pendingSpace || strings.HasPrefix(text, " ")
-			if spaceBefore && visible > 0 && !strings.ContainsRune(".,;:!?)]}", []rune(trimmed)[0]) {
-				output.WriteByte(' ')
-				visible++
-			}
-			runes := []rune(trimmed)
-			remaining := limit - visible
-			if remaining <= 0 {
-				truncated = true
-				break
-			}
-			if len(runes) > remaining {
-				runes = runes[:remaining]
-				truncated = true
-			}
-			if chipHref != "" && !chipOpen {
-				output.WriteString(`<a href="` + html.EscapeString(chipHref) + `" data-media-link-chip="` + html.EscapeString(chipName) + `" data-media-link-chip-label="` + html.EscapeString(chipLabel) + `">`)
-				chipOpen = true
-			}
-			output.WriteString(html.EscapeString(string(runes)))
-			visible += len(runes)
-			pendingSpace = strings.HasSuffix(text, " ")
-		}
-		if truncated {
+		summary.consume(tokenType, tokenizer.Token())
+		if summary.truncated {
 			break
 		}
 	}
-	if chipOpen {
-		output.WriteString("</a>")
+	return summary.String()
+}
+
+type mediaLinkSummaryBuilder struct {
+	output                strings.Builder
+	limit, visible        int
+	pendingSpace          bool
+	truncated             bool
+	chipHref, chip, label string
+	chipOpen              bool
+}
+
+func (b *mediaLinkSummaryBuilder) consume(tokenType html.TokenType, token html.Token) {
+	switch tokenType {
+	case html.StartTagToken:
+		if strings.EqualFold(token.Data, "a") {
+			b.chipHref, b.chip, b.label = mediaSummaryAnchor(token)
+			b.chipOpen = false
+		}
+	case html.EndTagToken:
+		if strings.EqualFold(token.Data, "a") {
+			b.closeChip()
+		}
+	case html.TextToken:
+		b.writeText(token.Data)
+	case html.ErrorToken, html.SelfClosingTagToken, html.CommentToken, html.DoctypeToken:
 	}
-	if truncated {
-		output.WriteString("…")
+}
+
+func (b *mediaLinkSummaryBuilder) closeChip() {
+	if b.chipOpen {
+		b.output.WriteString("</a>")
 	}
-	return output.String()
+	b.chipHref, b.chip, b.label = "", "", ""
+	b.chipOpen = false
+}
+
+func (b *mediaLinkSummaryBuilder) writeText(raw string) {
+	text := summaryWhitespaceRe.ReplaceAllString(raw, " ")
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		b.pendingSpace = b.visible > 0
+		return
+	}
+
+	runes := []rune(trimmed)
+	spaceBefore := b.pendingSpace || strings.HasPrefix(text, " ")
+	if spaceBefore && b.visible > 0 && !strings.ContainsRune(".,;:!?)]}", runes[0]) {
+		b.output.WriteByte(' ')
+		b.visible++
+	}
+	remaining := b.limit - b.visible
+	if remaining <= 0 {
+		b.truncated = true
+		return
+	}
+	if len(runes) > remaining {
+		runes = runes[:remaining]
+		b.truncated = true
+	}
+	if b.chipHref != "" && !b.chipOpen {
+		b.output.WriteString(`<a href="` + html.EscapeString(b.chipHref) + `" data-media-link-chip="` + html.EscapeString(b.chip) + `" data-media-link-chip-label="` + html.EscapeString(b.label) + `">`)
+		b.chipOpen = true
+	}
+	b.output.WriteString(html.EscapeString(string(runes)))
+	b.visible += len(runes)
+	b.pendingSpace = strings.HasSuffix(text, " ")
+}
+
+func (b *mediaLinkSummaryBuilder) String() string {
+	if b.chipOpen {
+		b.output.WriteString("</a>")
+	}
+	if b.truncated {
+		b.output.WriteString("…")
+	}
+	return b.output.String()
 }
 
 func mediaSummaryAnchor(token html.Token) (href, chip, label string) {
 	for _, attr := range token.Attr {
 		switch strings.ToLower(attr.Key) {
-		case "href":
+		case inventoryHref:
 			href = attr.Val
 		case "data-media-link-chip":
 			chip = attr.Val
@@ -806,7 +827,7 @@ func mediaSummaryAnchor(token html.Token) (href, chip, label string) {
 		}
 	}
 	parsed, err := url.Parse(href)
-	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil {
+	if err != nil || parsed.Scheme != editorialHTTPS || parsed.Hostname() == "" || parsed.User != nil {
 		return "", "", ""
 	}
 	if chip == "" || label == "" {
