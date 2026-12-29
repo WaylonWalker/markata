@@ -20,12 +20,12 @@ enabled = true
 [markata-go.media_link_chips.providers.listen]
 host = "listen.waylonwalker.com"
 label = "Listen"
-paths = ["/articles/"]
+routes = ["/articles/{hex16-32}"]
 
 [markata-go.media_link_chips.providers.brainrot]
 host = "brainrot.waylonwalker.com"
 label = "Brainrot"
-paths = ["/video/", "/boring"]
+routes = ["/video/{hex16}", "/boring"]
 ```
 
 After a build, a matching link keeps its original destination and link text,
@@ -37,6 +37,12 @@ attributes.
 A path ending in `/` matches that route prefix; a path without the final slash
 matches the route and its child routes. Markata matches HTTPS links with no
 credentials and no non-default port. Other URLs keep their existing HTML.
+
+For exact public routes, use `routes` instead. A route without a placeholder
+must match exactly. `{hex16}` matches exactly 16 hexadecimal characters and
+`{hex16-32}` matches 16 through 32 hexadecimal characters in one path segment.
+This keeps IDs canonical and prevents chips on child paths such as
+`/video/<id>/extra`.
 
 Markata does not fetch metadata or favicons for link chips. Their labels come
 from your config, so the build is deterministic and works offline.

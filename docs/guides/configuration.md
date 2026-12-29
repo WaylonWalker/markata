@@ -593,7 +593,12 @@ The plugin is disabled by default and does not fetch page metadata. See the
 | `enabled` | bool | `false` | Annotate matching rendered links |
 | `providers.<name>.host` | string | required | Exact canonical hostname, without scheme or port |
 | `providers.<name>.label` | string | required | Short visible label for CSS to display |
-| `providers.<name>.paths` | string[] | required | User-facing paths; a trailing slash matches a path prefix |
+| `providers.<name>.paths` | string[] | optional | Prefix routes; a trailing slash matches that path prefix |
+| `providers.<name>.routes` | string[] | optional | Exact routes; `{hex16}` and `{hex16-32}` match one hexadecimal ID segment |
+
+Each provider needs at least one `paths` or `routes` entry. Use `routes` when a
+service endpoint must match its complete public URL shape; `paths` retains the
+more general prefix behavior.
 
 ```toml
 [markata-go.media_link_chips]

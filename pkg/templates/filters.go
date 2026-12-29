@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"path/filepath"
 	"reflect"
@@ -143,6 +144,7 @@ func registerFilters() {
 		pongo2.ReplaceFilter("striptags", filterStripTags)
 		pongo2.RegisterFilter("plaintext", filterPlaintext)
 		pongo2.RegisterFilter("summary", filterSummary)
+		pongo2.RegisterFilter("media_summary", filterMediaSummary)
 		pongo2.RegisterFilter("pin_preview", filterPinPreview)
 		pongo2.RegisterFilter("linebreaks", filterLinebreaks)
 		pongo2.RegisterFilter("linebreaksbr", filterLinebreaksBR)
@@ -690,6 +692,127 @@ func filterSummary(in, param *pongo2.Value) (*pongo2.Value, *pongo2.Error) {
 	summary := computeSummary(s, limit)
 	summaryMemo.put(key, summary)
 	return pongo2.AsSafeValue(summary), nil
+}
+
+// filterMediaSummary keeps only trusted chip anchors while flattening every
+// other element into escaped text, so compact feed cards retain media links.
+func filterMediaSummary(in, param *pongo2.Value) (*pongo2.Value, *pongo2.Error) {
+	s := in.String()
+	if s == "" {
+		return pongo2.AsSafeValue(""), nil
+	}
+	limit := 300
+	if param != nil && !param.IsNil() && param.Integer() > 0 {
+		limit = param.Integer()
+	}
+	key := summaryCacheKey{digest: sha256.Sum256([]byte(s)), limit: limit}
+	if summary, ok := mediaSummaryMemo.get(key); ok {
+		return pongo2.AsSafeValue(summary), nil
+	}
+	summary := computeMediaLinkSummary(s, limit)
+	mediaSummaryMemo.put(key, summary)
+	return pongo2.AsSafeValue(summary), nil
+}
+
+var mediaSummaryMemo = &summaryCache{}
+
+func computeMediaLinkSummary(source string, limit int) string {
+	source = summaryDropBlockRe.ReplaceAllString(source, " ")
+	source = summaryDropAnchorRe.ReplaceAllString(source, " ")
+	tokenizer := html.NewTokenizer(strings.NewReader(source))
+	var output strings.Builder
+	output.Grow(min(len(source), limit*2+256))
+	visible := 0
+	pendingSpace := false
+	truncated := false
+	chipHref, chipName, chipLabel := "", "", ""
+	chipOpen := false
+	for {
+		tokenType := tokenizer.Next()
+		if tokenType == html.ErrorToken {
+			if tokenizer.Err() != io.EOF {
+				return computeSummary(source, limit)
+			}
+			break
+		}
+		switch tokenType {
+		case html.StartTagToken, html.SelfClosingTagToken:
+			token := tokenizer.Token()
+			if tokenType == html.StartTagToken && strings.EqualFold(token.Data, "a") {
+				chipHref, chipName, chipLabel = mediaSummaryAnchor(token)
+				chipOpen = false
+			}
+		case html.EndTagToken:
+			token := tokenizer.Token()
+			if strings.EqualFold(token.Data, "a") {
+				if chipOpen {
+					output.WriteString("</a>")
+				}
+				chipHref, chipName, chipLabel = "", "", ""
+				chipOpen = false
+			}
+		case html.TextToken:
+			text := summaryWhitespaceRe.ReplaceAllString(tokenizer.Token().Data, " ")
+			trimmed := strings.TrimSpace(text)
+			if trimmed == "" {
+				pendingSpace = visible > 0
+				continue
+			}
+			spaceBefore := pendingSpace || strings.HasPrefix(text, " ")
+			if spaceBefore && visible > 0 && !strings.ContainsRune(".,;:!?)]}", []rune(trimmed)[0]) {
+				output.WriteByte(' ')
+				visible++
+			}
+			runes := []rune(trimmed)
+			remaining := limit - visible
+			if remaining <= 0 {
+				truncated = true
+				break
+			}
+			if len(runes) > remaining {
+				runes = runes[:remaining]
+				truncated = true
+			}
+			if chipHref != "" && !chipOpen {
+				output.WriteString(`<a href="` + html.EscapeString(chipHref) + `" data-media-link-chip="` + html.EscapeString(chipName) + `" data-media-link-chip-label="` + html.EscapeString(chipLabel) + `">`)
+				chipOpen = true
+			}
+			output.WriteString(html.EscapeString(string(runes)))
+			visible += len(runes)
+			pendingSpace = strings.HasSuffix(text, " ")
+		}
+		if truncated {
+			break
+		}
+	}
+	if chipOpen {
+		output.WriteString("</a>")
+	}
+	if truncated {
+		output.WriteString("…")
+	}
+	return output.String()
+}
+
+func mediaSummaryAnchor(token html.Token) (href, chip, label string) {
+	for _, attr := range token.Attr {
+		switch strings.ToLower(attr.Key) {
+		case "href":
+			href = attr.Val
+		case "data-media-link-chip":
+			chip = attr.Val
+		case "data-media-link-chip-label":
+			label = attr.Val
+		}
+	}
+	parsed, err := url.Parse(href)
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil {
+		return "", "", ""
+	}
+	if chip == "" || label == "" {
+		return "", "", ""
+	}
+	return href, chip, label
 }
 
 type summaryCacheKey struct {

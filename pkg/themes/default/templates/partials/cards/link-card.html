@@ -30,7 +30,7 @@
   </header>
 
   <div class="card-body">
-    <div class="card-excerpt p-summary">{% if feed_presentation == "editorial" %}{{ post.article_html|summary:320 | default:post.description }}{% else %}{{ post.article_html|summary:1200 | default:post.description }}{% endif %}</div>
+    <div class="card-excerpt p-summary">{% if post.article_html %}{% if feed_presentation == "editorial" %}{{ post.article_html|media_summary:320 }}{% else %}{{ post.article_html|media_summary:1200 }}{% endif %}{% else %}{{ post.description|summary:320 }}{% endif %}</div>
   </div>
 
   <footer class="card-meta">

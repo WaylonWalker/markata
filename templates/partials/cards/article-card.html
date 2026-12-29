@@ -7,7 +7,7 @@
 
   <div class="card-excerpt p-summary">
     {% if post.article_html %}
-    {{ post.article_html | excerpt | safe }}
+    {{ post.article_html | media_summary:1000 }}
     {% elif post.description %}
     <p>{{ post.description }}</p>
     {% endif %}

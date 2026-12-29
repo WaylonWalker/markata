@@ -2360,13 +2360,14 @@ enabled = true
 [markata-go.media_link_chips.providers.listen]
 host = "listen.waylonwalker.com"
 label = "Listen"
-paths = ["/articles/"]
+routes = ["/articles/{hex16-32}"]
 ```
 
-Each provider needs an exact hostname, a label, and at least one path. A path
-ending in `/` matches that path prefix; other paths match only that route and
-its child routes. URLs must use HTTPS, have no credentials or non-default port,
-and match the configured host exactly.
+Each provider needs an exact hostname, a label, and at least one path or route.
+`paths` retains prefix matching. `routes` matches exactly; `{hex16}` and
+`{hex16-32}` match one hexadecimal ID segment of the named length. URLs must use
+HTTPS, have no credentials or non-default port, and match the configured host
+exactly.
 
 **Data attributes added:**
 | Attribute | Description |
@@ -2375,8 +2376,9 @@ and match the configured host exactly.
 | `data-media-link-chip-label` | Configured visible label for site CSS |
 
 The plugin preserves each link's destination and inner content. Ordinary links,
-private posts, and skipped posts are unchanged. Feed excerpts inherit the
-attributes from their rendered post HTML. See the [link chips guide](/docs/guides/link-chips/).
+private posts, and skipped posts are unchanged. Article and link feed cards keep
+only the annotated media anchors in their compact excerpts. See the
+[link chips guide](/docs/guides/link-chips/).
 
 ---
 
