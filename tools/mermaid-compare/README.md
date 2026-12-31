@@ -41,7 +41,7 @@ workflow on changes to this harness or Mermaid-related files. GitHub
 `workflow_dispatch` performs the complete scan with a longer benchmark.
 Regular PR CI uses a smaller repetition count to remain fast; there is **no
 browser or mmdc** in this fast suite. The full visual baseline against pinned
-Mermaid.js 10.9.5 remains a separate, heavier validation step and has not yet
+Mermaid.js 10.9.8 remains a separate, heavier validation step and has not yet
 been run. No native library should be made the default before that comparison
 and Markata's real palette/font snapshot checks pass.
 

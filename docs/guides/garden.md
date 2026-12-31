@@ -198,7 +198,7 @@ Each `TagRelation` has:
 The graph.json file is designed to work with JavaScript graph visualization libraries. Here is an example using D3.js:
 
 ```html
-<script src="https://d3js.org/d3.v7.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.2/dist/d3.min.js"></script>
 <script>
 fetch('/garden/graph.json')
   .then(r => r.json())

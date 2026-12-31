@@ -93,7 +93,10 @@ explicit and preserve the existing check names and commands.
 ## Containers and benchmarks
 
 - Docker MUST publish minimal and builder images on `main` pushes and `v*`
-  tags, retaining Trivy and tagged amd64/arm64 builds.
+  tags, retaining Trivy and tagged amd64/arm64 builds. Scan each platform of
+  each candidate digest before promoting distribution tags; high/critical findings
+  or end-of-life operating systems MUST block promotion. PR builds scan all three
+  local image variants without publishing.
 - Feature branch pushes MUST NOT publish automatically. Manual dispatch MAY
   publish from the selected workflow ref; branch/SHA tags allow explicit
   previews. PR validation MUST remain build-only for both images.
@@ -106,7 +109,8 @@ explicit and preserve the existing check names and commands.
 - Superseded PR runs of the Docker, WASM workbench and builder smoke workflows
   MUST be cancelled. Push, tag and dispatch runs MUST NOT be cancelled.
 - Non-PR publishing jobs MUST NOT request unreachable PR metadata tags.
-  Existing action versions MUST remain unchanged.
+  Unrelated action versions MUST remain unchanged; security tooling is pinned to
+  a reviewed immutable action revision and an explicit scanner version.
 - The initial performance sample MUST select exactly `BenchmarkBuild_EndToEnd`
   and `BenchmarkBuild_Incremental`; concurrency keeps its separate sample set.
   The comparison job MUST generate only the comparison fixture, retaining the
@@ -145,3 +149,10 @@ Use Go 1.27 and golangci-lint v2.15.0. New findings are gated using `--new-from-
 - Editor browser/parity validation MUST report under a distinct job from wheel packaging, using the same verified wheel artifact without rebuilding the matrix.
 - Publishing MUST require successful wheel, supported-platform installation and editor parity checks.
 - Browser parity SHOULD preserve screenshots/traces on failure without suppressing test errors.
+
+## Dependency security
+
+- Dependency security MUST run on pull requests, protected branch pushes, merge groups, daily, and manually; the exact release tag MUST pass it before GoReleaser publishes, and Docker publication MUST pass the same dependency check on the source ref before candidates are built and promoted.
+- The check MUST use govulncheck for reachable Go vulnerabilities and query OSV for exact versions in all tracked npm lockfiles and the default asset registry. Advisory matches or incomplete scanner responses MUST fail the gate.
+- Default CDN assets MUST use exact, identifiable package versions. Unpinned or unidentifiable registry entries MUST fail the inventory check. The gate does not claim coverage of dynamically configured assets, untracked/unlocked dependencies, or transitive code inside standalone CDN bundles.
+- Dependabot MUST monitor Go, GitHub Actions, Docker and the tracked npm project directories. Its auto-merge verification MUST require the Go and npm vulnerability check in branch protection.

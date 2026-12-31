@@ -208,7 +208,7 @@ func TestHandler_ExcalidrawArtifactsUseLocalFingerprintedFonts(t *testing.T) {
 	}
 	manifest := httptest.NewRecorder()
 	h.ServeHTTP(manifest, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "http://localhost/editor/excalidraw-fonts/manifest.json", http.NoBody))
-	if manifest.Code != http.StatusOK || !strings.Contains(manifest.Body.String(), `"renderer_version": "excalidraw-0.18.1-static-svg-v2"`) {
+	if manifest.Code != http.StatusOK || !strings.Contains(manifest.Body.String(), `"renderer_version": "excalidraw-0.18.1-static-svg-v3"`) {
 		t.Fatalf("local font manifest returned %d: %s", manifest.Code, manifest.Body.String())
 	}
 }

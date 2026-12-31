@@ -893,7 +893,7 @@ verbose = false                  # Verbose installer/build logs
   manifest is hashed so Tailwind is skipped when the effective utility set has not changed.
 - `include = "css"` loads the compiled CSS. If `theme.custom_css` is unset, the
   Tailwind output is assigned automatically. Explicit `theme.custom_css` always wins.
-- `include = "js"` injects `https://cdn.tailwindcss.com` in the document head.
+- `include = "js"` injects `https://cdn.tailwindcss.com/3.4.17` in the document head.
   When `[markata-go.assets].mode = "self-hosted"`, markata-go vendors this script
   and uses the local URL from `asset_urls`.
 - `include = false` disables auto-inclusion; the build can still run.
@@ -1530,11 +1530,11 @@ uses the Mermaid CLI theme and configuration.
 When the `go` renderer does not support a diagram type, or cannot lay out a
 diagram, only that diagram falls back and the build continues:
 
-- If the bundled Mermaid.js 10.9.5 supports the diagram type, the diagram is
+- If the bundled Mermaid.js 10.9.8 supports the diagram type, the diagram is
   rendered by Mermaid in the reader's browser (client-side). The build logs a
   warning with the post path and diagram type, and suggests `mode = "chromium"`
   if you want that diagram as build-time SVG.
-- If Mermaid.js 10.9.5 does not support the type either (for example
+- If Mermaid.js 10.9.8 does not support the type either (for example
   `architecture-beta`), the diagram stays a code block and the warning says
   so. Chromium mode would not help, because it uses the same Mermaid.js.
 

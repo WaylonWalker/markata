@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 
+	"github.com/WaylonWalker/markata/pkg/assets"
 	"github.com/WaylonWalker/markata/pkg/models"
 	"github.com/WaylonWalker/markata/pkg/palettes"
 )
@@ -143,7 +144,7 @@ func (r *clientRenderer) close() error {
 	return nil
 }
 
-const mermaidJSVersion = "10.9.5"
+const mermaidJSVersion = assets.MermaidJSVersion
 
 // nativeMermaidVersion keys cached SVG. The suffix names markata's own
 // source adjustments, such as protectQuotedMermaidLabels.

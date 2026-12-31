@@ -32,6 +32,8 @@ The minimal image is intended for running a single `markata-go` command with the
 
 The builder image is intended for CI pipelines, sidecar builders, and scripts that need shell tooling.
 
+The builder base MUST be an Alpine release receiving regular security maintenance. Runtime OS packages MUST be upgraded from the supported Alpine package repositories during builder image builds; CI MUST refresh runtime package layers rather than reuse stale installations. All three image candidates MUST be scanned by immutable digest for every platform before their normal distribution tags and compatibility aliases are promoted. High or critical vulnerabilities and end-of-life operating systems MUST block promotion.
+
 ### Required Tools
 
 The builder image MUST include:

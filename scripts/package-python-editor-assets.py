@@ -33,7 +33,10 @@ with zipfile.ZipFile(io.BytesIO(base64.b64decode(assignment.value.value))) as ar
         shared_names.update(path.relative_to(shared_excalidraw).as_posix() for path in fonts.rglob('*') if path.is_file())
     if chunks.is_dir():
         shared_names.update(path.relative_to(shared_excalidraw).as_posix() for path in chunks.rglob('*') if path.is_file())
-    names = {name for name in archive.namelist() if not name.startswith('excalidraw-fonts/')} | extra
+    # Replace the entire generated renderer inventory. Hashed JS chunk names
+    # change after dependency updates; retaining old chunks ships stale code.
+    names = {name for name in archive.namelist()
+             if not name.startswith(('excalidraw-fonts/', 'excalidraw-editor-chunks/'))} | extra
     with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as updated:
         for name in sorted(names):
             asset = (shared_excalidraw / name) if name in shared_names else (asset_root / name)

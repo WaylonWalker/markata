@@ -326,7 +326,7 @@ into a numbered outline.
 post. Use it for exact connections or complicated loops that a road
 and short prose cannot convey. Check runtime support first:
 `architecture-beta` is unavailable in both the native renderer and Mermaid
-10.9.5. Validate rendered output and build warnings, not just fenced source.
+10.9.8. Validate rendered output and build warnings, not just fenced source.
 
 ### Example: a chart-driven article
 
