@@ -14,8 +14,8 @@ import (
 )
 
 // Native Mermaid SVG is embedded in HTML pages, and browsers parse it as HTML,
-// not XML. go-mermaid v0.1.6 does not escape every author value (style colors
-// are written raw), so its markup is never emitted directly. The sanitizer
+// not XML. Renderer output is untrusted, so its markup is never emitted
+// directly (go-mermaid v0.1.6 previously wrote raw style colors). The sanitizer
 // parses it as XML and writes a new SVG that contains only allowlisted
 // elements and attributes, with every value and text node escaped. Anything
 // else is dropped: comments, CDATA markers, processing instructions,
@@ -25,17 +25,17 @@ const nativeSVGNamespace = "http://www.w3.org/2000/svg"
 
 // nativeSVGElements are the SVG elements that native Mermaid draws.
 var nativeSVGElements = nativeSVGWordSet(
-	"svg g defs marker title desc a rect circle line path polygon text tspan")
+	"svg g defs marker title desc a rect circle ellipse line path polygon text tspan")
 
 // nativeSVGAttributes are the presentation and geometry attributes that native
 // Mermaid uses. There is no style attribute: go-mermaid writes colors as
 // presentation attributes, so a style attribute can only come from injection.
 // role, href, target, id and font-family have their own checks.
 var nativeSVGAttributes = nativeSVGWordSet(
-	"x y x1 y1 x2 y2 cx cy r rx width height dy d points viewBox " +
-		"refX refY markerWidth markerHeight orient transform " +
-		"fill fill-opacity stroke stroke-width stroke-dasharray stroke-opacity " +
-		"marker-end text-anchor font-size font-weight")
+	"x y x1 y1 x2 y2 cx cy r rx ry width height dy d points viewBox " +
+		"refX refY markerWidth markerHeight markerUnits orient transform " +
+		"fill fill-opacity stroke stroke-width stroke-dasharray stroke-opacity stroke-linejoin stroke-linecap " +
+		"marker-start marker-end text-anchor font-size font-weight")
 
 // nativeSVGHrefAttribute is the only URL attribute kept (Mermaid click links).
 const nativeSVGHrefAttribute = "href"

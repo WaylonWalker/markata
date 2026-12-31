@@ -40,6 +40,10 @@ var nativeMermaidCoverageFixtures = map[string]string{
 	"architecture": "architecture-beta\n  group api(cloud)[API]\n  service db(database)[Database] in api\n  service server(server)[Server] in api\n  db:L -- R:server",
 	"kanban":       "kanban\n  Todo\n    [Write docs]\n  Done\n    [Ship it]",
 	"packet":       "packet-beta\n  0-15: \"Source Port\"\n  16-31: \"Destination Port\"",
+	"radar":        "radar-beta\n  title Team Skills\n  axis speed[\"Speed\"], power[\"Power\"], range[\"Range\"]\n  curve a[\"Team A\"]{80, 60, 90}",
+	"treemap":      "treemap-beta\n  title Fruit sales\n  \"Category A\"\n    \"Item A1\": 10\n    \"Item A2\": 20\n  \"Category B\"\n    \"Item B1\": 15\n    \"Item B2\": 25",
+	"zenuml":       "zenuml\n  A.SyncMessage\n  A.SyncMessage(with, parameters) {\n    B.nestedSyncMessage()\n    B->C: nested async message\n  }",
+	"class-v2":     "classDiagram-v2\n  class Animal",
 }
 
 // nativeMermaidCoverageLabels lists text each native SVG must contain.
@@ -51,10 +55,11 @@ var nativeMermaidCoverageLabels = map[string][]string{
 	"quadrant": {"Reach", "Expand", "Campaign A"}, "sankey": {"Agriculture", "Bio-conversion", "Losses"}, "xychart": {"Sales", "jan", "Revenue"},
 	"block": {">a<", ">e<"}, "requirement": {"test_req", "test_entity", "satisfies"}, "c4": {"Customer", "Bank", "Uses"},
 	"architecture": {"API", "Database", "Server"}, "kanban": {"Todo", "Write docs", "Ship it"}, "packet": {"Source Port", "Destination Port"},
+	"radar": {"Team Skills", "Speed", "Power"}, "treemap": {"Fruit sales", "Category A", "Category B"}, "zenuml": {"SyncMessage", "nested async message"},
 }
 
-// Types go-mermaid v0.1.6 cannot draw; they fall back to client-side Mermaid.
-var nativeMermaidUnsupportedTypes = map[string]bool{"architecture": true}
+// Unsupported keywords are still expected to report ErrUnsupported.
+var nativeMermaidUnsupportedTypes = map[string]bool{"class-v2": true}
 
 func TestNativeMermaid_DiagramTypeCoverage(t *testing.T) {
 	renderer := newNativeMermaidRenderer(models.NewMermaidConfig(), nil)
@@ -120,9 +125,9 @@ func TestMermaidPlugin_GoModeFallsBackToClientWithoutBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.renderer = renderer
-	// go-mermaid v0.1.6 does not know the classDiagram-v2 keyword; Mermaid.js does.
+	// go-mermaid v0.4.3 does not know the classDiagram-v2 keyword; Mermaid.js does.
 	unsupported := "classDiagram-v2\n  class Animal\n  note \"<img src=x onerror=alert(1)>\""
-	// Neither go-mermaid v0.1.6 nor the bundled Mermaid.js 10.9.5 draws this.
+	// Architecture is now rendered natively, but the bundled Mermaid.js cannot draw it.
 	architecture := "architecture-beta\n  service db(database)[DB]"
 	block := func(source string) string {
 		return `<pre><code class="language-mermaid">` + html.EscapeString(source) + `</code></pre>`
@@ -148,13 +153,30 @@ func TestMermaidPlugin_GoModeFallsBackToClientWithoutBrowser(t *testing.T) {
 		t.Error("client script does not skip static SVG blocks")
 	}
 	warning := logs.String()
-	for _, want := range []string{"posts/arch.md", `"classDiagram-v2" diagram`, `mode = "chromium"`, `"architecture-beta" diagram`, "published as a code block"} {
+	for _, want := range []string{"posts/arch.md", `"classDiagram-v2" diagram`, `mode = "chromium"`} {
 		if !strings.Contains(warning, want) {
 			t.Errorf("warning is missing %q: %s", want, warning)
 		}
 	}
-	if !strings.Contains(out, block(architecture)) {
-		t.Error("a type no bundled renderer supports did not stay a code block")
+	if strings.Contains(out, block(architecture)) || strings.Count(out, `<figure class="mermaid" `+mermaidStaticAttr+`>`) != 2 {
+		t.Error("architecture did not render as the second static SVG")
+	}
+	if strings.Contains(warning, `"architecture-beta" diagram`) {
+		t.Error("native architecture unexpectedly fell back")
+	}
+
+	// Preserve the no-renderer branch even though architecture is now native.
+	// A future layout gap for a type absent from Mermaid.js must remain code.
+	p.renderer = fakeNativeMermaidRenderer{err: gomermaid.ErrLayout}
+	post = &models.Post{Path: "posts/arch.md", ArticleHTML: block(architecture)}
+	if err := p.processPost(post); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(post.ArticleHTML, block(architecture)) || strings.Contains(post.ArticleHTML, mermaidClientFallbackAttr) {
+		t.Fatal("architecture layout gap should stay a code block, not a client fallback")
+	}
+	if !strings.Contains(logs.String(), "published as a code block") {
+		t.Error("missing no-renderer warning")
 	}
 	if len(launches) > 0 {
 		t.Fatalf("default Mermaid mode started a browser: %v", launches)
@@ -222,7 +244,7 @@ func TestMermaidPlugin_GoModeFallsBackOnlyForRendererGaps(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.renderer = renderer
-	unparsed := "sequenceDiagram\n  critical Connect\n    A->>B: x\n  option Fail\n    A->>B: y\n  end"
+	unparsed := "sequenceDiagram\nthis is not a message"
 	post := &models.Post{Path: "posts/syntax.md", ArticleHTML: `<pre><code class="language-mermaid">` + html.EscapeString(unparsed) + `</code></pre>`}
 	var renderErr *models.MermaidRenderError
 	if err := p.processPost(post); !errors.As(err, &renderErr) || !errors.Is(err, gomermaid.ErrParse) {

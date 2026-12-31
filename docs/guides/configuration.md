@@ -1534,18 +1534,18 @@ diagram, only that diagram falls back and the build continues:
   rendered by Mermaid in the reader's browser (client-side). The build logs a
   warning with the post path and diagram type, and suggests `mode = "chromium"`
   if you want that diagram as build-time SVG.
-- If Mermaid.js 10.9.5 does not support the type either (for example
-  `architecture-beta`), the diagram stays a code block and the warning says
+- If Mermaid.js 10.9.5 does not support the type either (for example an architecture
+  diagram that the native renderer cannot lay out), the diagram stays a code block and the warning says
   so. Chromium mode would not help, because it uses the same Mermaid.js.
 
 A syntax error is not a fallback case. The build fails with an error that
 names the post, as in `chromium` mode. If a diagram uses syntax that only
-Mermaid.js parses (for example sequence `critical`/`option` blocks), set
+Mermaid.js parses, set
 `mode = "client"` or `mode = "chromium"`.
 
 The native renderer draws flowchart, sequence, class, state, ER, gantt, pie,
 journey, gitGraph, mindmap, timeline, quadrant, sankey, xychart, block,
-requirement, C4, kanban, packet, and radar diagrams. See the
+requirement, C4, kanban, packet, radar, architecture, treemap, and ZenUML diagrams. See the
 [native Mermaid guide](/docs/guides/native-mermaid-svg/#diagram-type-coverage)
 for coverage details.
 
