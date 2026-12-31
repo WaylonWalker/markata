@@ -2,6 +2,9 @@ package assets
 
 import "strings"
 
+// MermaidJSVersion identifies the shared client and Chromium compatibility bundle.
+const MermaidJSVersion = "10.9.8"
+
 // Asset represents an external CDN asset that can be self-hosted.
 type Asset struct {
 	// Name is a unique identifier for the asset (e.g., "glightbox-js")
@@ -77,12 +80,13 @@ var assetRegistry = []Asset{
 	// ESM build lazily imports dozens of per-diagram chunks and cannot be
 	// vendored as a single file.
 	{
-		Name:      "mermaid",
-		URL:       "https://cdn.jsdelivr.net/npm/mermaid@10.9.5/dist/mermaid.min.js",
-		LocalPath: "mermaid/mermaid.min.js",
-		Integrity: "",
-		Version:   "10.9.5",
-		Type:      "js",
+		Name:       "mermaid",
+		URL:        "https://cdn.jsdelivr.net/npm/mermaid@" + MermaidJSVersion + "/dist/mermaid.min.js",
+		LocalPath:  "mermaid/mermaid-v" + MermaidJSVersion + ".min.js",
+		OutputPath: "mermaid/mermaid.min.js",
+		Integrity:  "sha384-N3QqR/7q+xm3BGX+CBbNI8AUmRRqcsDzToy+0z1NLDI0QmTKW8zvwLvqulJgk3dP", // pragma: allowlist secret -- CDN bundle SRI
+		Version:    MermaidJSVersion,
+		Type:       "js",
 	},
 
 	// Chart.js - chart library

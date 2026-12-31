@@ -73,6 +73,8 @@ cdn_url = "/assets/vendor/mermaid/mermaid.min.js"
 
 ---
 
+The vendored Mermaid.js, CDN downloader, and Chromium source must use the same patched release. The download cache is keyed by version; publishing retains the stable vendor URL. An older unversioned download must never satisfy the current version.
+
 ### CLI Mode (npm mmdc)
 
 **Rendering:** Build-time via mermaid-cli  
@@ -137,8 +139,8 @@ Native Mermaid generation runs inside the Go process without a browser, Node, or
 
 Only a gap in the native renderer falls back. When go-mermaid reports `ErrUnsupported` (a diagram type it does not implement) or `ErrLayout` (a layout it cannot compute) for one diagram, that diagram falls back on its own; other diagrams in the post stay server-rendered SVG:
 
-- If the bundled Mermaid.js (10.9.5, shared by `client` and `chromium` modes) supports the diagram type, the block becomes `<pre class="mermaid" data-markata-mermaid-fallback="client">` with the HTML-escaped source, and the post gets the client Mermaid script. Mermaid then renders it in the reader's browser, not at build time.
-- If Mermaid.js 10.9.5 cannot draw the type either (`architecture`, `kanban`, `packet`, `radar`, `treemap`, `zenuml`), the block stays a highlighted `language-mermaid` code block.
+- If the bundled Mermaid.js (10.9.8, shared by `client` and `chromium` modes) supports the diagram type, the block becomes `<pre class="mermaid" data-markata-mermaid-fallback="client">` with the HTML-escaped source, and the post gets the client Mermaid script. Mermaid then renders it in the reader's browser, not at build time.
+- If Mermaid.js 10.9.8 cannot draw the type either (`architecture`, `kanban`, `packet`, `radar`, `treemap`, `zenuml`), the block stays a highlighted `language-mermaid` code block.
 
 Every other native error is a problem with the diagram, not a gap, and MUST fail the build with a `MermaidRenderError` that names the post, as in `cli` and `chromium` modes. This covers syntax go-mermaid cannot parse (`ErrParse`), render errors (`ErrRender`), and SVG the native sanitizer or validator rejects. Such a diagram MUST NOT be published through the client fallback. An author whose diagram uses syntax that only Mermaid.js parses can select `mode = "client"` or `mode = "chromium"`.
 

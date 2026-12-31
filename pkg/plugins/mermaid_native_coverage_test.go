@@ -122,7 +122,7 @@ func TestMermaidPlugin_GoModeFallsBackToClientWithoutBrowser(t *testing.T) {
 	p.renderer = renderer
 	// go-mermaid v0.1.6 does not know the classDiagram-v2 keyword; Mermaid.js does.
 	unsupported := "classDiagram-v2\n  class Animal\n  note \"<img src=x onerror=alert(1)>\""
-	// Neither go-mermaid v0.1.6 nor the bundled Mermaid.js 10.9.5 draws this.
+	// Neither go-mermaid v0.1.6 nor the bundled Mermaid.js 10.9.8 draws this.
 	architecture := "architecture-beta\n  service db(database)[DB]"
 	block := func(source string) string {
 		return `<pre><code class="language-mermaid">` + html.EscapeString(source) + `</code></pre>`

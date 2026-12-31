@@ -83,7 +83,7 @@ func TestLoadOrDownloadJSSource_OfflineMissingFails(t *testing.T) {
 }
 
 func TestDownloadMermaidJSSource(t *testing.T) {
-	const version = "10.9.5"
+	const version = mermaidJSVersion
 	want := "window.mermaid = {};"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/npm/mermaid@"+version+"/dist/mermaid.min.js" {
@@ -129,7 +129,7 @@ func TestDownloadMermaidJSSource_RejectsHTTPError(t *testing.T) {
 		return http.DefaultTransport.RoundTrip(request)
 	})}
 
-	_, err = downloadMermaidJSSource(context.Background(), "10.9.5", client)
+	_, err = downloadMermaidJSSource(context.Background(), mermaidJSVersion, client)
 	if err == nil || !strings.Contains(err.Error(), "HTTP status 404") {
 		t.Fatalf("downloadMermaidJSSource() error = %v, want HTTP status 404", err)
 	}

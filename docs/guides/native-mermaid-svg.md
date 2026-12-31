@@ -36,7 +36,7 @@ use `client` because native Go Mermaid is unavailable in their target.
 The native renderer never falls back to a build-time browser. When it does
 not support a diagram type, or cannot lay out a diagram, only that diagram
 falls back, with a build warning that names the post and diagram type. If the
-bundled Mermaid.js 10.9.5 supports the type, Mermaid renders that diagram in
+bundled Mermaid.js 10.9.8 supports the type, Mermaid renders that diagram in
 the reader's browser, and the warning suggests `mode = "chromium"` for
 build-time SVG. Otherwise the diagram stays a code block.
 
@@ -56,7 +56,7 @@ shows several posts.
 Measured with go-mermaid v0.1.6 on small fixtures of each type
 (`TestNativeMermaid_DiagramTypeCoverage`):
 
-| Diagram type | Native `go` mode | Bundled Mermaid.js 10.9.5 (`client`, `chromium`) |
+| Diagram type | Native `go` mode | Bundled Mermaid.js 10.9.8 (`client`, `chromium`) |
 |---|---|---|
 | flowchart / graph, sequence, class, state, ER, pie, mindmap, timeline, quadrant, requirement, journey | Native SVG | Supported |
 | gantt, gitGraph, sankey, xychart, block | Native SVG, simplified (fewer axis, label, and section details) | Supported |

@@ -46,3 +46,54 @@ func TestBleveSearchScript_DoesNotSetAriaExpanded(t *testing.T) {
 		t.Fatal("bleve search script should not set aria-expanded on the input")
 	}
 }
+
+func TestMermaidAssetVersionedCacheAndVendoredIntegrity(t *testing.T) {
+	var asset Asset
+	for _, candidate := range Registry() {
+		if candidate.Name == "mermaid" {
+			asset = candidate
+			break
+		}
+	}
+	if asset.Version != MermaidJSVersion || asset.Integrity == "" {
+		t.Fatalf("Mermaid registry version or integrity not pinned: %+v", asset)
+	}
+	if asset.PublishPath() != "mermaid/mermaid.min.js" {
+		t.Fatalf("Mermaid published URL changed: %q", asset.PublishPath())
+	}
+	cacheDir := t.TempDir()
+	legacy := filepath.Join(cacheDir, "mermaid", "mermaid.min.js")
+	if err := os.MkdirAll(filepath.Dir(legacy), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacy, []byte("old vulnerable bundle"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MARKATA_GO_BUNDLED_ASSETS_CACHE_DIR", "")
+	downloader := NewDownloader(cacheDir, true)
+	if downloader.IsCached(asset) {
+		t.Fatal("legacy unversioned Mermaid cache must not satisfy updated asset")
+	}
+	bundled, err := os.ReadFile(filepath.Join("..", "themes", "default", "static", "assets", "vendor", filepath.FromSlash(asset.PublishPath())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyIntegrity(bundled, asset.Integrity); err != nil {
+		t.Fatalf("vendored Mermaid bundle does not match registry integrity: %v", err)
+	}
+	// A new cache entry must still be published under the stable public URL.
+	if err := os.WriteFile(filepath.Join(cacheDir, filepath.FromSlash(asset.LocalPath)), bundled, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output := t.TempDir()
+	if err := downloader.CopyToOutput(asset, output); err != nil {
+		t.Fatal(err)
+	}
+	published, err := os.ReadFile(filepath.Join(output, filepath.FromSlash(asset.PublishPath())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyIntegrity(published, asset.Integrity); err != nil {
+		t.Fatalf("published Mermaid bundle does not match patched asset: %v", err)
+	}
+}
