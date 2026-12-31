@@ -69,6 +69,18 @@ func TestReadBuildBenchmarkArtifact(t *testing.T) {
 	}
 }
 
+func TestReadBuildBenchmarkArtifactRejectsOversizedFile(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "benchmark.json")
+	if err := os.WriteFile(path, make([]byte, maxBuildBenchmarkArtifactBytes+1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readBuildBenchmarkArtifact(path); err == nil {
+		t.Fatal("readBuildBenchmarkArtifact unexpectedly accepted an oversized file")
+	}
+}
+
 func TestEnsureBenchmarkArtifactDir(t *testing.T) {
 	t.Parallel()
 

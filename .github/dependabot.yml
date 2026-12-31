@@ -4,6 +4,16 @@
 version: 2
 
 updates:
+  # Docker base images
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+
   # Go modules
   - package-ecosystem: "gomod"
     directory: "/"

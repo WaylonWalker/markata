@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WaylonWalker/markata/pkg/buildstats"
 	"github.com/WaylonWalker/markata/pkg/servecontrol"
 )
 
@@ -49,14 +50,29 @@ func TestBuildDetailIncludesPortableDiagnosticHandoff(t *testing.T) {
 		"browserTokens": func(uiTheme) template.CSS {
 			return template.CSS("")
 		},
-	}).Parse(buildDetailHTML))
+		"duration":      formatBenchmarkDuration,
+		"firstHotspots": firstHotspots,
+		"firstRequests": firstRequests,
+	}).Parse(buildDetailTemplateSource()))
+	benchmark := &BuildBenchmarkArtifact{
+		PostsProcessed: 42,
+		FeedsGenerated: 3,
+		Duration:       3.5,
+		Benchmark: buildstats.Summary{
+			Resources: buildstats.ResourceBreakdown{CPU: time.Second, ProcessCPU: 1500 * time.Millisecond, NetworkWait: 100 * time.Millisecond, DiskReadBytes: 4096},
+			Stages:    []buildstats.StageTiming{{Stage: "load", Duration: 2 * time.Second, Resources: buildstats.ResourceBreakdown{ProcessCPU: 1200 * time.Millisecond, DiskReadBytes: 4096}}},
+			Hotspots:  []buildstats.Hotspot{{Stage: "load", Plugin: "load", Duration: 2 * time.Second}},
+			Requests:  []buildstats.RequestTiming{{Plugin: "avatars", URL: "https://example.test/icon.ico", Duration: 130 * time.Millisecond}},
+		},
+	}
 
 	var rendered bytes.Buffer
 	if err := tmpl.Execute(&rendered, struct {
 		BuildRecord
 		PreviewURL string
 		Theme      uiTheme
-	}{BuildRecord: build}); err != nil {
+		Benchmark  *BuildBenchmarkArtifact
+	}{BuildRecord: build, Benchmark: benchmark}); err != nil {
 		t.Fatalf("render build detail: %v", err)
 	}
 	body := rendered.String()
@@ -73,6 +89,12 @@ func TestBuildDetailIncludesPortableDiagnosticHandoff(t *testing.T) {
 		"fix the example",
 		"command failed with exit code 1",
 		"Raw logs, environment values, credentials, and absolute release paths are not included",
+		"Build profile",
+		"Process CPU",
+		"1.50 s",
+		"Slow plugin hooks",
+		"load",
+		"https://example.test/icon.ico",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("build detail missing %q", want)

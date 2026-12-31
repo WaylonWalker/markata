@@ -95,6 +95,17 @@ Content Index fingerprints untracked source-tree files at both build boundaries.
 Run a clean build, one cache-priming warm build, and then repeated steady-state
 warm builds before comparing code changes.
 
+Resource summaries include process CPU separately from the capped CPU busy-wall
+estimate. On Linux, process CPU is sampled from process usage counters and disk
+read/write bytes come from `/proc/self/io`; those byte counters are work counts,
+not time blocked on storage. Network and disk wait are interval-based estimates:
+the sampler labels idle time as network wait while an instrumented HTTP request
+is active and as disk wait when process I/O counters changed. It does not
+measure kernel blocked-I/O or network wait directly, and request tracking covers
+instrumented Go HTTP clients only. Stage resource deltas are sampled while each
+stage is active. Plugin hook durations remain wall-clock measurements, not
+per-plugin CPU accounting.
+
 Warm template builds still restore every usable full page into public
 `Post.HTML` before rendering any misses, so custom templates can inspect
 cache-hit peers and a deleted output tree can be repaired. Restoration uses

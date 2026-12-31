@@ -535,6 +535,12 @@ func printBuildBenchmarkSummary(summary buildstats.Summary) {
 	printResourceLine("Disk read", summary.Resources.DiskReadWait, summary.Total)
 	printResourceLine("Disk write", summary.Resources.DiskWriteWait, summary.Total)
 	printResourceLine("Idle", summary.Resources.Idle, summary.Total)
+	if summary.Resources.ProcessCPU > 0 {
+		outlnf("    %-12s %8s (aggregate process CPU)", colorizeOutput("Process CPU", currentLogTheme.Warning), formatDuration(summary.Resources.ProcessCPU))
+	}
+	if summary.Resources.DiskReadBytes > 0 || summary.Resources.DiskWriteBytes > 0 {
+		outlnf("    Storage I/O read=%d bytes write=%d bytes", summary.Resources.DiskReadBytes, summary.Resources.DiskWriteBytes)
+	}
 
 	if verbose || buildBenchmarkDetailed {
 		printStageBenchmarkSummary(summary)
@@ -564,16 +570,19 @@ func printStageBenchmarkSummary(summary buildstats.Summary) {
 		return
 	}
 
-	outlnf("  %s %s", buildLabel("Stage resources:"), colorizeOutput("estimated wall time", currentLogTheme.Component))
+	outlnf("  %s %s", buildLabel("Stage resources:"), colorizeOutput("estimates + process counters", currentLogTheme.Component))
 	for _, stage := range stages {
-		outlnf("    %s total=%-8s cpu=%-8s net=%-8s read=%-8s write=%-8s idle=%-8s",
+		outlnf("    %s total=%-8s cpu-wall=%-8s process-cpu=%-8s net=%-8s read=%-8s write=%-8s idle=%-8s read-bytes=%d write-bytes=%d",
 			colorizeOutput(stage.Stage, stageThemeColor(stage.Stage)),
 			formatDuration(stage.Duration),
 			formatDuration(stage.Resources.CPU),
+			formatDuration(stage.Resources.ProcessCPU),
 			formatDuration(stage.Resources.NetworkWait),
 			formatDuration(stage.Resources.DiskReadWait),
 			formatDuration(stage.Resources.DiskWriteWait),
 			formatDuration(stage.Resources.Idle),
+			stage.Resources.DiskReadBytes,
+			stage.Resources.DiskWriteBytes,
 		)
 	}
 }

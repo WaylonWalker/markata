@@ -17,6 +17,9 @@ func TestClassifyInterval_CPUOnly(t *testing.T) {
 	if got.CPU != 100*time.Millisecond {
 		t.Fatalf("CPU = %v, want %v", got.CPU, 100*time.Millisecond)
 	}
+	if got.ProcessCPU != 150*time.Millisecond {
+		t.Fatalf("ProcessCPU = %v, want %v", got.ProcessCPU, 150*time.Millisecond)
+	}
 	if got.NetworkWait != 0 || got.DiskReadWait != 0 || got.DiskWriteWait != 0 || got.Idle != 0 {
 		t.Fatalf("unexpected non-CPU time: %+v", got)
 	}
@@ -47,6 +50,9 @@ func TestClassifyInterval_DiskWriteWait(t *testing.T) {
 	}
 	if got.DiskWriteWait != 80*time.Millisecond {
 		t.Fatalf("DiskWriteWait = %v, want %v", got.DiskWriteWait, 80*time.Millisecond)
+	}
+	if got.DiskWriteBytes != 32 {
+		t.Fatalf("DiskWriteBytes = %d, want 32", got.DiskWriteBytes)
 	}
 	if got.DiskReadWait != 0 {
 		t.Fatalf("DiskReadWait = %v, want 0", got.DiskReadWait)

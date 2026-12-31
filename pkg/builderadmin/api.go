@@ -95,7 +95,10 @@ func (s *Service) handleAPIOperationDetail(w http.ResponseWriter, r *http.Reques
 	if kind == "build" {
 		for _, build := range state.Builds {
 			if build.ID == id {
-				writeAPIJSON(w, http.StatusOK, build)
+				writeAPIJSON(w, http.StatusOK, struct {
+					BuildRecord
+					Benchmark *BuildBenchmarkArtifact `json:"benchmark,omitempty"`
+				}{BuildRecord: build, Benchmark: s.loadBuildBenchmark(build.ID)})
 				return
 			}
 		}

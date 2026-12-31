@@ -92,17 +92,22 @@ explicit and preserve the existing check names and commands.
 
 ## Containers and benchmarks
 
-- Docker MUST publish minimal and builder images on `main` pushes and `v*`
+- Docker MUST publish minimal, builder, site-builder, and browser-builder images
+  on `main` pushes and `v*`
   tags, retaining Trivy and tagged amd64/arm64 builds.
 - Feature branch pushes MUST NOT publish automatically. Manual dispatch MAY
   publish from the selected workflow ref; branch/SHA tags allow explicit
-  previews. PR validation MUST remain build-only for both images.
+  previews. PR validation MUST build and scan images without publishing them.
 - PR image builds MUST run only for Docker-specific inputs: `Dockerfile*`,
   `.dockerignore`, the Docker workflow, Go module metadata, the WASM renderer
   command, the asset packer, the `assets download` command and package, and
   the license files copied into images. PR builds MUST read the main BuildKit
   cache and MUST NOT write PR-scoped cache entries. The source-test and
   embedded-revision job MUST gate publication and MUST NOT run on PRs.
+- PR image validation MUST fail on HIGH or CRITICAL Trivy findings for minimal,
+  builder, site-builder, and browser-builder images. The site-builder image
+  MUST omit the AWS CLI and remain below 350 MiB. Docker base image updates
+  MUST be kept current with weekly Dependabot updates.
 - Superseded PR runs of the Docker, WASM workbench and builder smoke workflows
   MUST be cancelled. Push, tag and dispatch runs MUST NOT be cancelled.
 - Non-PR publishing jobs MUST NOT request unreachable PR metadata tags.

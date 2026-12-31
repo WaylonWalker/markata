@@ -30,6 +30,7 @@ func TestBuildCommandArgsForceCleansRenderCache(t *testing.T) {
 					ConfigPath: "markata-go.toml",
 					CacheMount: test.cacheMount,
 					SourceDir:  test.sourceDir,
+					HistoryDir: t.TempDir(),
 				},
 				overrideDir: overrideDir,
 			}
@@ -47,6 +48,20 @@ func TestBuildCommandArgsForceCleansRenderCache(t *testing.T) {
 			}
 			if gotClean != test.wantClean {
 				t.Fatalf("build args %q include --clean=%t, want %t", strings.Join(args, " "), gotClean, test.wantClean)
+			}
+			benchmarkFlag := "--benchmark-summary-json="
+			var benchmarkPath string
+			for _, arg := range args {
+				if strings.HasPrefix(arg, benchmarkFlag) {
+					benchmarkPath = strings.TrimPrefix(arg, benchmarkFlag)
+				}
+			}
+			wantBenchmarkPath, err := benchmarkArtifactPath(service.cfg.HistoryDir, "build-test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if benchmarkPath != wantBenchmarkPath {
+				t.Fatalf("benchmark path = %q, want %q in args %q", benchmarkPath, wantBenchmarkPath, args)
 			}
 			override, err := os.ReadFile(filepath.Join(overrideDir, "builder-admin.toml"))
 			if err != nil {

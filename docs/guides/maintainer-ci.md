@@ -155,9 +155,14 @@ Its success does not mean that every logged product observation passed.
 
 ## Docker preview publishing
 
-Minimal and builder images publish automatically only on `main` pushes and
-`v*` tags. Relevant PR changes still build and validate both images without
-publishing. Tagged builds retain amd64/arm64 images and Trivy scanning.
+Minimal, builder, site-builder, and browser-builder images publish automatically
+only on `main` pushes and `v*` tags. Relevant PR changes still build and
+validate these images without publishing. PR scans fail on HIGH and CRITICAL
+Trivy findings for minimal, builder, site-builder, and browser-builder images.
+The site-builder image
+omits the AWS CLI and has a 350 MiB size gate. Docker base image tags are
+checked weekly by Dependabot. Tagged builds retain amd64/arm64 images and
+Trivy scanning.
 
 PR image builds run only for Docker-specific inputs: `Dockerfile*`,
 `.dockerignore`, `docker.yml`, `go.mod`, `go.sum`, `cmd/markata-wasm/**`,

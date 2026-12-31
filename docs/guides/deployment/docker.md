@@ -28,10 +28,12 @@ same tags:
 | --- | --- | --- |
 | Minimal runtime | `ghcr.io/waylonwalker/markata:<version>` | `ghcr.io/waylonwalker/markata-go:<version>` |
 | Builder | `ghcr.io/waylonwalker/markata-builder:<version>` | `ghcr.io/waylonwalker/markata-go-builder:<version>` |
+| Site builder | `ghcr.io/waylonwalker/markata-site-builder:<version>` | `ghcr.io/waylonwalker/markata-go-site-builder:<version>` |
 | Browser builder | `ghcr.io/waylonwalker/markata-browser-builder:<version>` | `ghcr.io/waylonwalker/markata-go-browser-builder:<version>` |
 
 - **Minimal runtime**: a scratch image that runs the `markata-go` binary directly.
 - **Builder**: the standard browser-free builder with `/bin/sh`, `aws`, `openssl`, core utilities, `rsync`, image encoders (`avifenc`, `cwebp`), standalone Pagefind and Tailwind CLI, a bundled offline asset cache, and bundled Mermaid JS for offline `client` mode. Native Mermaid SVG needs no Node.js or Chromium.
+- **Site builder**: the smaller browser-free builder for static-site jobs that do not publish with the AWS CLI. It keeps Git, `rsync`, image encoders, Pagefind, Tailwind, and the bundled offline assets.
 - **Browser builder**: the builder plus Chromium, for sites explicitly configured with Mermaid or Excalidraw `mode = "chromium"`. The default Mermaid (`go`) and Excalidraw (`auto`) modes need no browser.
 
 !!! note "Rendering is browser-free by default"
@@ -96,6 +98,22 @@ docker run --rm \
   ghcr.io/waylonwalker/markata-go-builder:latest \
   sh -c 'set -eu; ts=$(date -u +%Y%m%d%H%M%S); markata-go build --clean; rsync -a --delete output/ /webroot/releases/$ts/; ln -sfn releases/$ts /webroot/current'
 ```
+
+### Site Builder Image
+
+For a long-running builder that does not need `aws`, use the smaller
+`markata-go-site-builder` image:
+
+```bash
+docker run --rm \
+  -v "$PWD":/site \
+  -w /site \
+  ghcr.io/waylonwalker/markata-go-site-builder:latest \
+  sh -c 'markata-go build --clean'
+```
+
+The site-builder image retains the shell, Git, image encoders, Pagefind,
+Tailwind, and rsync tools. It omits the AWS CLI and Chromium.
 
 ### Chromium Mermaid Rendering in Containers
 

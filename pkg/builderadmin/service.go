@@ -1011,17 +1011,21 @@ func (s *Service) handleBuildDetail(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_ = template.Must(template.New("build-detail").Funcs(template.FuncMap{
-			"msToSeconds": func(ms int64) string { return fmt.Sprintf("%.2fs", float64(ms)/1000) },
-			"since":       func(t time.Time) string { return formatUITimestamp(t, time.Now().UTC()) },
-			"statusClass": uiStatusClass,
+			"msToSeconds":   func(ms int64) string { return fmt.Sprintf("%.2fs", float64(ms)/1000) },
+			"duration":      formatBenchmarkDuration,
+			"firstHotspots": firstHotspots,
+			"firstRequests": firstRequests,
+			"since":         func(t time.Time) string { return formatUITimestamp(t, time.Now().UTC()) },
+			"statusClass":   uiStatusClass,
 			"browserTokens": func(theme uiTheme) template.CSS {
 				return template.CSS(servecontrol.BrowserTokenStylesheet(browserThemeMap(theme)))
 			},
-		}).Parse(buildDetailHTML)).Execute(w, struct {
+		}).Parse(buildDetailTemplateSource())).Execute(w, struct {
 			BuildRecord
 			PreviewURL string
 			Theme      uiTheme
-		}{BuildRecord: build, PreviewURL: strings.TrimSuffix(s.cfg.PreviewOrigin, "/") + "/__preview/" + build.ReleaseID + "/", Theme: s.theme})
+			Benchmark  *BuildBenchmarkArtifact
+		}{BuildRecord: build, PreviewURL: strings.TrimSuffix(s.cfg.PreviewOrigin, "/") + "/__preview/" + build.ReleaseID + "/", Theme: s.theme, Benchmark: s.loadBuildBenchmark(build.ID)})
 		return
 	}
 	http.NotFound(w, r)
@@ -1301,9 +1305,11 @@ func (s *Service) runBuild(ctx context.Context, req queueRequest) {
 		return
 	}
 	defer cleanup()
-	if err := s.runLoggedCommand(ctx, logFile, s.cfg.SourceDir, s.buildCommandEnv(req.Force), cmdArgs...); err != nil {
+	buildErr := s.runLoggedCommand(ctx, logFile, s.cfg.SourceDir, s.buildCommandEnv(req.Force), cmdArgs...)
+	s.boundBuildBenchmarkArtifact(req.ID, logFile)
+	if buildErr != nil {
 		record.Status = "failed"
-		record.Error = err.Error()
+		record.Error = buildErr.Error()
 		record.BuildMS = time.Since(phaseStart).Milliseconds()
 		record.FinishedAt = time.Now().UTC()
 		record.TotalMS = record.FinishedAt.Sub(started).Milliseconds()
@@ -1551,7 +1557,7 @@ func (s *Service) prepareBuild(log io.Writer) error {
 }
 
 func (s *Service) buildCommandArgs(id, buildWork string, force bool) ([]string, func(), error) {
-	args := make([]string, 0, 10)
+	args := make([]string, 0, 12)
 	if s.cfg.ConfigPath != "" {
 		args = append(args, "--config", s.cfg.ConfigPath)
 	}
@@ -1567,6 +1573,18 @@ func (s *Service) buildCommandArgs(id, buildWork string, force bool) ([]string, 
 	}
 	args = append(args, "-m", overridePath)
 	args = append(args, "build")
+	historyDir := s.historyDir()
+	benchmarkPath, err := benchmarkArtifactPath(historyDir, id)
+	if err != nil {
+		return nil, cleanup, err
+	}
+	if _, err := ensureBenchmarkArtifactDir(historyDir); err != nil {
+		return nil, cleanup, err
+	}
+	if err := os.Remove(benchmarkPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, cleanup, fmt.Errorf("remove stale benchmark artifact: %w", err)
+	}
+	args = append(args, "--benchmark-summary-json="+benchmarkPath)
 	if force {
 		args = append(args, "--clean")
 	}
@@ -1592,6 +1610,41 @@ func (s *Service) buildCacheDir() string {
 		return filepath.Join(s.cfg.CacheMount, "build")
 	}
 	return filepath.Join(s.cfg.SourceDir, ".markata")
+}
+
+func (s *Service) loadBuildBenchmark(id string) *BuildBenchmarkArtifact {
+	path, err := benchmarkArtifactPath(s.historyDir(), id)
+	if err != nil {
+		return nil
+	}
+	artifact, err := readBuildBenchmarkArtifact(path)
+	if err != nil {
+		return nil
+	}
+	return artifact
+}
+
+func (s *Service) boundBuildBenchmarkArtifact(id string, log io.Writer) {
+	path, err := benchmarkArtifactPath(s.historyDir(), id)
+	if err != nil {
+		return
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Size() <= maxBuildBenchmarkArtifactBytes {
+		return
+	}
+	if err := os.Remove(path); err != nil {
+		_, _ = fmt.Fprintf(log, "benchmark summary omitted: artifact exceeded %d bytes and could not be removed: %v\n", maxBuildBenchmarkArtifactBytes, err)
+		return
+	}
+	_, _ = fmt.Fprintf(log, "benchmark summary omitted: artifact exceeded %d bytes\n", maxBuildBenchmarkArtifactBytes)
+}
+
+func (s *Service) historyDir() string {
+	if s.cfg.HistoryDir != "" {
+		return s.cfg.HistoryDir
+	}
+	return filepath.Join(s.cfg.SiteDir, ".builder-admin")
 }
 
 func (s *Service) promoteBuild(buildWork string) (string, string, error) {
@@ -2040,6 +2093,9 @@ func (s *Service) pruneBuildHistoryLocked() {
 		}
 		if record.LogPath != "" {
 			_ = os.Remove(filepath.Join(s.logDir, record.LogPath))
+		}
+		if path, err := benchmarkArtifactPath(s.historyDir(), record.ID); err == nil {
+			_ = os.Remove(path)
 		}
 	}
 	s.state.Builds = kept
