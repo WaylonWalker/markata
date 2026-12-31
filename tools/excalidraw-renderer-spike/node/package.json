@@ -3,5 +3,9 @@
   "type": "commonjs",
   "dependencies": {
     "@aldinokemal2104/excalidraw-to-svg": "1.1.1"
+  },
+  "overrides": {
+    "parse5": "8.1.1",
+    "ws": "8.23.4"
   }
 }

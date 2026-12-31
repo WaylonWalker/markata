@@ -16,7 +16,7 @@ const (
 	// ExcalidrawPackageVersion identifies the bundled upstream editor package.
 	ExcalidrawPackageVersion = "0.18.1"
 	// ExcalidrawSVGExportVersion identifies Markata's SVG export contract.
-	ExcalidrawSVGExportVersion = "excalidraw-" + ExcalidrawPackageVersion + "-static-svg-v2"
+	ExcalidrawSVGExportVersion = "excalidraw-" + ExcalidrawPackageVersion + "-static-svg-v3"
 )
 
 // ExcalidrawAssetFS returns the locally bundled browser assets used by the
