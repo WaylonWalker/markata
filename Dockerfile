@@ -70,7 +70,7 @@ RUN go version -m ./markata-go | grep -q "GOARCH=${TARGETARCH:-$(go env GOARCH)}
 # =============================================================================
 # Builder Runtime Stage
 # =============================================================================
-FROM alpine:3.20 AS builder-runtime
+FROM alpine:3.25.1 AS builder-runtime
 
 # Labels for container registry metadata
 LABEL org.opencontainers.image.title="markata-go-builder"
