@@ -234,7 +234,7 @@ func TestMermaidPlugin_RenderErrorIsContentDiagnostic(t *testing.T) {
 	// An unknown diagram type falls back to client-side Mermaid with a
 	// warning, so use a syntax error go-mermaid cannot parse: it must still
 	// fail the build and reach the diagnostics ledger.
-	unparsed := "sequenceDiagram\n  critical Connect\n    A->>B: x\n  option Fail\n    A->>B: y\n  end"
+	unparsed := "sequenceDiagram\nthis is not a message"
 	post := &models.Post{
 		Path:        path,
 		Content:     "Intro\n\n```mermaid\n" + unparsed + "\n```\n",
@@ -282,6 +282,19 @@ func TestMermaidFenceLine_IndentedContainers(t *testing.T) {
 	for index, want := range map[int]int{1: 3 + 4, 2: 3 + 10, 3: 3 + 14} {
 		if got := mermaidFenceLine(post, index); got != want {
 			t.Errorf("diagram %d: line %d, want %d", index, got, want)
+		}
+	}
+}
+
+func TestNativeMermaidBackend_SequenceCriticalOption(t *testing.T) {
+	renderer := newNativeMermaidRenderer(models.NewMermaidConfig(), nil)
+	svg, err := renderer.render("sequenceDiagram\n  critical Connect\n    A->>B: x\n  option Fail\n    A->>B: y\n  end")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, label := range []string{"Connect", "Fail"} {
+		if !strings.Contains(svg, label) {
+			t.Errorf("sequence frame missing label %q", label)
 		}
 	}
 }

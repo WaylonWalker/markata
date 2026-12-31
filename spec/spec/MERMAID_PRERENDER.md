@@ -146,14 +146,12 @@ In `go` mode every server-rendered SVG block is `<figure class="mermaid" data-ma
 
 Each fallback logs a build warning that names the post path, the diagram type, and the error. A client fallback warning also names `[markata-go.mermaid] mode = "chromium"` (with the `markata-browser-builder` image) as the opt-in build-time renderer. A code-block warning says that no bundled renderer supports the type instead, because Chromium mode would fail too.
 
-`TestNativeMermaid_DiagramTypeCoverage` records which diagram types go-mermaid draws natively, so a dependency upgrade that adds or drops a type changes a test.
+`TestNativeMermaid_DiagramTypeCoverage` records which diagram types go-mermaid draws natively, so a dependency upgrade that adds or drops a type changes a test. With go-mermaid v0.4.3 the native mode also covers architecture, treemap and ZenUML; the browser bundle remains at 10.9.5. A native layout gap for a type the browser bundle does not implement still stays a code block.
 
 As in Mermaid.js, a double-quoted flowchart label may contain shape delimiters
 (`[`, `]`, `(`, `)`, `{`, `}`), for example `A["[[markata-go.feeds]]"]` or
-`B("f(x)")`. go-mermaid v0.1.6 ends a shape at the first closing delimiter,
-so markata replaces delimiters inside quotes with private-use placeholders
-before parsing and restores them in the SVG. Sources that already contain
-those placeholder runes are passed through unchanged.
+`B("f(x)")`. go-mermaid v0.4.3 parses quoted shape delimiters directly, so Markata passes
+these labels through without replacing characters with private-use placeholders.
 
 Pre-rendered diagrams (native, CLI, and Chromium modes) are images, so they
 are wrapped in `<figure class="mermaid">`, never `<pre>`; native figures also
@@ -251,7 +249,7 @@ post-processing MUST change this revision, so SVG cached by an earlier
 version is rendered again. The build cache format version (`CacheVersion`
 4) also changed in v0.17.1, so full pages cached with unsanitized SVG are
 rebuilt once. `CacheVersion` 5 rebuilds pages once more so every
-server-rendered block carries `data-markata-mermaid-static`. `CacheVersion` 6 rebuilds them once more because native SVG is now
+server-rendered block carries `data-markata-mermaid-static`. `CacheVersion` 7 invalidates complete cached pages after upgrading the native renderer to v0.4.3. `CacheVersion` 6 rebuilds them once more because native SVG is now
 wrapped in `<figure>` instead of `<pre>`.
 
 Before v0.17.1 (v0.16.0 through v0.17.0), an author could break out of the

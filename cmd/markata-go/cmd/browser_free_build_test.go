@@ -77,8 +77,8 @@ func TestDefaultBuildNeverLaunchesBrowser(t *testing.T) {
 	output := manager.Config().OutputDir
 	diagrams := readTestFile(t, filepath.Join(output, "diagrams", "index.html"))
 	const staticBlock = `<figure class="mermaid" data-markata-mermaid-static>`
-	if got := strings.Count(diagrams, staticBlock); got != 3 {
-		t.Errorf("want 3 server-rendered Mermaid SVGs marked static, got %d", got)
+	if got := strings.Count(diagrams, staticBlock); got != 4 {
+		t.Errorf("want 4 server-rendered Mermaid SVGs marked static, got %d", got)
 	}
 	if !strings.Contains(diagrams, `data-markata-mermaid-fallback="client"`) || !strings.Contains(diagrams, "Database &lt;b&gt;main&lt;/b&gt;") {
 		t.Error("unsupported diagram did not fall back to an escaped client-side Mermaid block")
@@ -86,11 +86,11 @@ func TestDefaultBuildNeverLaunchesBrowser(t *testing.T) {
 	if strings.Contains(diagrams, "Database <b>main</b>") {
 		t.Error("client fallback emitted unescaped diagram source")
 	}
-	if !strings.Contains(diagrams, `class="language-mermaid"`) || !strings.Contains(diagrams, "architecture-beta") {
-		t.Error("a diagram type no bundled renderer supports did not stay a code block")
+	if strings.Contains(diagrams, "architecture-beta") {
+		t.Error("architecture diagram unexpectedly stayed a code block")
 	}
 	warning := logs.String()
-	for _, want := range []string{"diagrams.md", `"classDiagram-v2" diagram`, `mode = "chromium"`, "client-side", `"architecture-beta" diagram`, "code block"} {
+	for _, want := range []string{"diagrams.md", `"classDiagram-v2" diagram`, `mode = "chromium"`, "client-side"} {
 		if !strings.Contains(warning, want) {
 			t.Errorf("fallback warning is missing %q:\n%s", want, warning)
 		}

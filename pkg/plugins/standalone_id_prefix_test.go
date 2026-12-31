@@ -106,7 +106,7 @@ func TestRenderStandalone_IDPrefixOmittedIsUnchanged(t *testing.T) {
 				t.Fatal(err)
 			}
 			if got != string(want) {
-				t.Errorf("unprefixed output differs from %s", golden)
+				t.Errorf("unprefixed output differs from %s; regenerate only for an intended output change. Got:\n%s", golden, got)
 			}
 		})
 	}

@@ -53,7 +53,7 @@ shows several posts.
 
 ## Diagram type coverage
 
-Measured with go-mermaid v0.1.6 on small fixtures of each type
+Coverage fixtures for go-mermaid v0.4.3 (small diagrams, not full Mermaid.js parity)
 (`TestNativeMermaid_DiagramTypeCoverage`):
 
 | Diagram type | Native `go` mode | Bundled Mermaid.js 10.9.5 (`client`, `chromium`) |
@@ -61,10 +61,9 @@ Measured with go-mermaid v0.1.6 on small fixtures of each type
 | flowchart / graph, sequence, class, state, ER, pie, mindmap, timeline, quadrant, requirement, journey | Native SVG | Supported |
 | gantt, gitGraph, sankey, xychart, block | Native SVG, simplified (fewer axis, label, and section details) | Supported |
 | C4 | Native SVG; the diagram title is not drawn | Supported |
-| kanban, packet, radar | Native SVG | Not supported |
-| architecture | Not supported: stays a code block | Not supported |
+| kanban, packet, radar, architecture, treemap, ZenUML | Native SVG | Not supported |
 | Type keywords go-mermaid does not know (for example `info`, `classDiagram-v2`) | Falls back to client-side Mermaid | Supported |
-| Syntax go-mermaid cannot parse (for example sequence `critical`/`option`) | Build error; use `mode = "client"` or `"chromium"` | Supported |
+| Syntax go-mermaid cannot parse | Build error; fix invalid syntax or use `mode = "client"` or `"chromium"` if supported there | Depends on syntax |
 
 In a site build, a diagram that fails to render counts as a content error in
 the build summary and names the file and line, for example
@@ -181,7 +180,7 @@ Native SVG supports many common Mermaid families, but not every upstream
 Mermaid.js diagram type. Unsupported syntax returns an explicit error rather
 than silently turning into a wrong diagram or falling back to browser work.
 
-- Native renderer version: pinned `go-mermaid` v0.1.6.
+- Native renderer version: pinned `go-mermaid` v0.4.3.
 - Basic SVG validity and syntax are checked in Go tests and a wider fixture
   comparison suite.
 - Dedicated fast tests check concurrent palette isolation, unsafe input,

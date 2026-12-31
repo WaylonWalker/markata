@@ -345,8 +345,11 @@ func TestSanitizeNativeMermaidSource_StyleDirectives(t *testing.T) {
 // Cached SVG from builds before the sanitizer must never be reused, and pages
 // cached with that SVG (or raw admonition titles) must be rebuilt.
 func TestNativeMermaid_CacheKeysInvalidatePreSanitizerOutput(t *testing.T) {
-	if mermaidSVGCacheRevision != "mermaid-svg-v2" {
-		t.Fatalf("mermaidSVGCacheRevision = %q, want mermaid-svg-v2 for the SVG sanitizer", mermaidSVGCacheRevision)
+	if mermaidSVGCacheRevision != "mermaid-svg-v3" {
+		t.Fatalf("mermaidSVGCacheRevision = %q, want mermaid-svg-v3 for the updated SVG sanitizer", mermaidSVGCacheRevision)
+	}
+	if nativeMermaidVersion != "go-mermaid/v0.4.3" || buildcache.CacheVersion < 7 {
+		t.Fatalf("native renderer/version cache keys are stale: %s, %d", nativeMermaidVersion, buildcache.CacheVersion)
 	}
 	p := NewMermaidPlugin()
 	p.config.Mode = mermaidModeGo
@@ -357,4 +360,21 @@ func TestNativeMermaid_CacheKeysInvalidatePreSanitizerOutput(t *testing.T) {
 	if buildcache.CacheVersion < 4 {
 		t.Fatalf("buildcache.CacheVersion = %d; pages cached before v0.17.1 must be rebuilt", buildcache.CacheVersion)
 	}
+}
+
+func TestNativeMermaid_SanitizerKeepsNewSafeGeometry(t *testing.T) {
+	input := []byte(`<svg xmlns="http://www.w3.org/2000/svg"><defs><marker id="arrow" markerUnits="userSpaceOnUse"/></defs><ellipse cx="5" cy="5" rx="4" ry="2" stroke-linejoin="round" stroke-linecap="round" onload="alert(1)"/><path d="M0 0 L5 5" marker-start="url(#arrow)" marker-end="url(https://evil.example/a.svg#x)"/></svg>`)
+	svg, err := sanitizeNativeMermaidSVG(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateNativeMermaidSVG(svg); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`<ellipse`, `ry="2"`, `markerUnits="userSpaceOnUse"`, `stroke-linejoin="round"`, `stroke-linecap="round"`, `marker-start="url(#arrow)"`} {
+		if !strings.Contains(string(svg), want) {
+			t.Errorf("sanitized SVG missing %s", want)
+		}
+	}
+	assertNativeMermaidDOMSafe(t, string(svg), true)
 }
