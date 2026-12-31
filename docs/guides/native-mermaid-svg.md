@@ -43,8 +43,7 @@ build-time SVG. Otherwise the diagram stays a code block.
 A diagram with a syntax error does not fall back: the build fails with an
 error that names the post, so a broken diagram is never published. The same
 applies to output the native sanitizer rejects. If a diagram uses syntax that
-Mermaid.js parses but go-mermaid does not yet (for example sequence
-`critical`/`option` blocks), set `mode = "client"` or `mode = "chromium"`.
+Mermaid.js parses but go-mermaid does not yet, set `mode = "client"` or `mode = "chromium"`.
 The Python API, CLI `render`, and site builder select `go` by default.
 
 Server-rendered diagrams carry `data-markata-mermaid-static`, so the client
