@@ -29,12 +29,22 @@ class NpmSecurityTests(unittest.TestCase):
                 {"Name": "test", "Version": "1.2.3",
                  "URL": "https://unpkg.com/@example/test@1.2.3/dist/test.js"},
                 {"Name": "tar", "Version": "2.0.0",
-                 "URL": "https://registry.npmjs.org/actual/-/actual-2.0.0.tgz"}
+                 "URL": "https://registry.npmjs.org/actual/-/actual-2.0.0.tgz"},
+                {"Name": "tailwindcss-js", "Version": "3.4.17",
+                 "URL": "https://cdn.tailwindcss.com/3.4.17"}
             ]
             with patch.object(scanner.subprocess, "check_output", return_value=b"package-lock.json\0"):
                 found = scanner.inventory(root, assets)
                 self.assertEqual(found[("@example/test", "1.2.3")], {"package-lock.json", "CDN:test"})
                 self.assertEqual(found[("actual", "2.0.0")], {"package-lock.json", "CDN:tar"})
+                self.assertEqual(found[("tailwindcss", "3.4.17")], {"CDN:tailwindcss-js"})
+                for version, url in [
+                    ("cdn", "https://cdn.tailwindcss.com"),
+                    ("3.4.19", "https://cdn.tailwindcss.com/3.4.17"),
+                ]:
+                    with self.assertRaises(ValueError):
+                        scanner.inventory(root, [{"Name": "tailwindcss-js", "Version": version,
+                                                  "URL": url}])
                 with self.assertRaises(ValueError):
                     scanner.inventory(root, [{"Name": "new", "Version": "latest",
                                               "URL": "https://unpkg.com/new@latest"}])

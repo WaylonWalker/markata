@@ -16,14 +16,9 @@ CDN_PACKAGE = re.compile(
     r"((?:@[^/]+/)?[^/@]+)@([^/]+)(?:/|$)"
 )
 TARBALL_PACKAGE = re.compile(r"https://registry\.npmjs\.org/((?:@[^/]+/)?[^/]+)/-/[^/]+\.tgz$")
-# These existing registry entries use moving version aliases; OSV cannot
-# establish the version installed from them. Warn explicitly, and reject
-# any additional unidentifiable/unpinned registry entry.
-UNPINNED = {
-    ("d3", "7"), ("tailwindcss-js", "cdn"),
-    ("revealjs-css", "5"), ("revealjs-theme-black", "5"),
-    ("revealjs-js", "5"),
-}
+# The v3 Tailwind Play CDN publishes a browser-specific bundle at this versioned URL.
+# The OSV query covers the named Tailwind package, not its CDN-bundled transitive code.
+TAILWIND_PLAY = re.compile(r"https://cdn\.tailwindcss\.com/(\d+\.\d+\.\d+)$")
 
 
 def inventory(root, assets):
@@ -48,17 +43,17 @@ def inventory(root, assets):
         raise ValueError("empty CDN asset inventory")
     for asset in assets:
         name, version, url = asset["Name"], asset["Version"], asset["URL"]
-        if (name, version) in UNPINNED:
-            print(f"UNCOVERED CDN asset: {name} ({version}) {url}", file=sys.stderr)
-            continue
         cdn = CDN_PACKAGE.match(url)
         tarball = TARBALL_PACKAGE.fullmatch(url)
+        play = TAILWIND_PLAY.fullmatch(url)
         if not EXACT.fullmatch(version):
             raise ValueError(f"Unpinned CDN asset: {name} ({version})")
         if cdn and cdn[2] == version:
             package = cdn[1]
         elif tarball and url.endswith(f"-{version}.tgz"):
             package = tarball[1]
+        elif name == "tailwindcss-js" and play and play[1] == version:
+            package = "tailwindcss"
         else:
             raise ValueError(f"Cannot establish npm identity for CDN asset: {name}: {url}")
         packages[package, version].add(f"CDN:{name}")

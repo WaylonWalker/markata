@@ -253,8 +253,37 @@ class DockerPullRequests(unittest.TestCase):
 
     def test_publish_gate_skips_pull_requests(self):
         self.assertEqual(condition(self.jobs["verify-publish"]), "github.event_name != 'pull_request'")
+        self.assertEqual(condition(self.jobs["security-deps"]), "github.event_name != 'pull_request'")
+        self.assertIn("uses: ./.github/workflows/security.yml", self.jobs["security-deps"])
         for name in ("build-minimal", "build-builder"):
-            self.assertIn("needs: verify-publish", self.jobs[name])
+            self.assertIn("needs: [verify-publish, security-deps]", self.jobs[name])
+
+    def test_security_gates_precede_distribution_tags(self):
+        for job, names in (("build-minimal", ("minimal",)),
+                           ("build-builder", ("builder", "browser builder"))):
+            block = self.jobs[job]
+            for name in names:
+                with self.subTest(job=job, image=name):
+                    candidate = block.index(f"Build and push scan candidate ({name})")
+                    gate = block.index(f"Gate {name} candidate on every platform")
+                    promotion = block.index(f"Promote verified {name} digest")
+                    self.assertLess(candidate, gate)
+                    self.assertLess(gate, promotion)
+            self.assertEqual(block.count("--exit-code 1 --exit-on-eol 1"), len(names))
+            self.assertEqual(block.count('--platform "$platform"'), len(names))
+            self.assertEqual(block.count("scan-${{ github.run_id }}-${{ github.run_attempt }}"), len(names))
+            self.assertEqual(block.count("docker buildx imagetools create"), len(names))
+            self.assertNotRegex(block, r"(?m)^ +tags: \$\{\{ steps\.")
+        self.assertNotIn("trivy-action@master", self.text)
+
+    def test_pr_scans_all_three_image_variants(self):
+        for job, count in (("build-pr-minimal", 1), ("build-pr-builder", 2)):
+            block = self.jobs[job]
+            with self.subTest(job=job):
+                self.assertEqual(block.count('exit-code: "1"'), count)
+                self.assertEqual(block.count('severity: "CRITICAL,HIGH"'), count)
+                self.assertEqual(block.count('TRIVY_EXIT_ON_EOL: "1"'), count)
+                self.assertNotIn("push: true", block)
 
     def test_only_pull_requests_are_cancelled(self):
         for name in ("docker.yml", "wasm-workbench.yml", "native-builder-smoke.yml"):

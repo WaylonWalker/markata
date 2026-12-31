@@ -155,6 +155,8 @@ Its success does not mean that every logged product observation passed.
 
 ## Docker preview publishing
 
+Docker publication builds run-scoped scan candidates. The candidate digest is scanned on every targeted architecture before the ordinary branch, release, SHA, and compatibility tags are promoted. HIGH or CRITICAL findings or an end-of-life base OS fail the gate. The scan tags are diagnostic candidates, not promoted releases. PRs build and scan all three variants without publishing.
+
 Minimal and builder images publish automatically only on `main` pushes and
 `v*` tags. Relevant PR changes still build and validate both images without
 publishing. Tagged builds retain amd64/arm64 images and Trivy scanning.
@@ -273,6 +275,6 @@ Explicit releases require passing wheel packaging, macOS/Windows installs and ed
 
 ### Dependency security
 
-The Dependency security workflow scans reachable Go vulnerabilities with govulncheck and all tracked npm lockfiles plus exact default CDN package versions against OSV on pull requests, main/master pushes and daily. Release calls the same workflow on the tag and waits for success before GoReleaser. Findings and scanner errors block the gate; update the relevant dependency and regenerate bundled output before retrying. Existing moving D3, Reveal.js and Tailwind CDN aliases are explicitly reported as uncovered; untracked/unlocked dependency versions and custom asset configuration are not covered. Dependabot tracks Go, npm, Actions and Docker dependencies.
+The Dependency security workflow scans reachable Go vulnerabilities with govulncheck and all tracked npm lockfiles plus exact default CDN package versions against OSV on pull requests, main/master pushes and daily. Release calls the same workflow on the tag and waits for success before GoReleaser. Docker publication checks the source ref with the same workflow in addition to scanning candidate images with Trivy. Findings and scanner errors block the gate; update the relevant dependency and regenerate bundled output before retrying. All default registry packages are pinned, including D3, Reveal.js and the versioned Tailwind v3 Play CDN bundle. Untracked/unlocked dependency versions, transitive code inside standalone CDN bundles, and custom asset configuration are not covered. Dependabot tracks Go, npm, Actions and Docker dependencies.
 
 Configure the standalone **Go and npm vulnerabilities** check as required in the main branch ruleset after these remediations, including the merge queue. Dependabot auto-merge fails closed until that check is required. For npm changes that affect embedded frontend code, rebuild and review the generated assets.

@@ -15,7 +15,7 @@
 
     d3Loader = new Promise(function(resolve, reject) {
       var script = document.createElement('script');
-      script.src = window.MARKATA_GO_D3_URL || 'https://d3js.org/d3.v7.min.js';
+      script.src = window.MARKATA_GO_D3_URL || 'https://cdn.jsdelivr.net/npm/d3@7.9.2/dist/d3.min.js';
       script.onload = function() { resolve(window.d3); };
       script.onerror = reject;
       document.body.appendChild(script);

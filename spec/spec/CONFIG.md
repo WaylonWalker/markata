@@ -1026,7 +1026,7 @@ Behavior:
 - `include = "css"` ensures the output CSS is included in templates. If
   `theme.custom_css` is unset, it is set to the output path. The plugin does not
   override explicit `theme.custom_css` values.
-- `include = "js"` injects `<script src="https://cdn.tailwindcss.com"></script>`
+- `include = "js"` injects `<script src="https://cdn.tailwindcss.com/3.4.17"></script>`
   into the document head. If `[my-ssg.assets].mode` is self-hosted, the JS is
   pulled from the vendor asset registry and served locally.
 - `include = false` disables automatic inclusion; build can still run.

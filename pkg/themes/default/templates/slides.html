@@ -15,7 +15,7 @@
 {% block head %}
 {{ block.Super() }}
 {# Canonical and social tags come from base.html's seo_meta block. #}
-<link rel="stylesheet" href="{% with reveal_css=config.Extra.asset_urls|getitem:'revealjs-css' %}{% if reveal_css %}{{ reveal_css }}{% else %}https://cdn.jsdelivr.net/npm/reveal.js@5/dist/reveal.css{% endif %}{% endwith %}">
+<link rel="stylesheet" href="{% with reveal_css=config.Extra.asset_urls|getitem:'revealjs-css' %}{% if reveal_css %}{{ reveal_css }}{% else %}https://cdn.jsdelivr.net/npm/reveal.js@5.2.1/dist/reveal.css{% endif %}{% endwith %}">
 <style>
   body.slides-page {
     background: var(--color-background, #111);
@@ -145,7 +145,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{% with reveal_js=config.Extra.asset_urls|getitem:'revealjs-js' %}{% if reveal_js %}{{ reveal_js }}{% else %}https://cdn.jsdelivr.net/npm/reveal.js@5/dist/reveal.js{% endif %}{% endwith %}"></script>
+<script src="{% with reveal_js=config.Extra.asset_urls|getitem:'revealjs-js' %}{% if reveal_js %}{{ reveal_js }}{% else %}https://cdn.jsdelivr.net/npm/reveal.js@5.2.1/dist/reveal.js{% endif %}{% endwith %}"></script>
 <script>
   if (window.Reveal && typeof window.Reveal.initialize === 'function') {
     var resizeTimer;

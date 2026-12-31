@@ -20,7 +20,7 @@ await build({entryPoints:[path.join(root,'tools/site-tree/search-history.js')], 
 const workbenchWeb = path.join(root, 'pkg/workbench/web');
 await mkdir(workbenchWeb, {recursive:true});
 const sharedExcalidraw = path.join(root, 'pkg/visualizations/excalidraw');
-const excalidrawRendererVersion = 'excalidraw-0.18.1-static-svg-v2';
+const excalidrawRendererVersion = 'excalidraw-0.18.1-static-svg-v3';
 await mkdir(sharedExcalidraw, {recursive:true});
 await rm(path.join(sharedExcalidraw, 'excalidraw-editor.js'), {force:true});
 await rm(path.join(sharedExcalidraw, 'excalidraw-editor.css'), {force:true});

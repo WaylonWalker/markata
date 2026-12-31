@@ -567,7 +567,7 @@ func (p *TailwindPlugin) injectIncludes(config *lifecycle.Config, includeMode st
 	}
 
 	if includeMode == tailwindIncludeJS {
-		scriptSrc := resolveAssetURL(p.assetURLs, "tailwindcss-js", "https://cdn.tailwindcss.com")
+		scriptSrc := resolveAssetURL(p.assetURLs, "tailwindcss-js", "https://cdn.tailwindcss.com/3.4.17")
 		if !headHasScript(modelsConfig.Head.Script, scriptSrc) {
 			modelsConfig.Head.Script = append(modelsConfig.Head.Script, models.ScriptTag{Src: scriptSrc})
 		}

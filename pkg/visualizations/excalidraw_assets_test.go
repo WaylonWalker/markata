@@ -14,7 +14,7 @@ func TestExcalidrawRendererVersion_IncludesBundledFontAndExporterBytes(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first != second || !strings.HasPrefix(first, "excalidraw-0.18.1-static-svg-v2:") {
+	if first != second || !strings.HasPrefix(first, "excalidraw-0.18.1-static-svg-v3:") {
 		t.Fatalf("renderer versions = %q, %q; want a stable version with bundled font and JS/CSS hash", first, second)
 	}
 }

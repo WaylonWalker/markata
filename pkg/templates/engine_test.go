@@ -688,7 +688,7 @@ func TestEngine_Render_SlidesTemplate(t *testing.T) {
 
 	checks := []string{
 		`<body class="slides-page">`,
-		`https://cdn.jsdelivr.net/npm/reveal.js@5/dist/reveal.css`,
+		`https://cdn.jsdelivr.net/npm/reveal.js@5.2.1/dist/reveal.css`,
 		`<div class="reveal">`,
 		`<div class="slides">`,
 		`<section><section><div class="slide-content"><h2>Intro</h2><p>Welcome</p></div></section><section><div class="slide-content"><h3>Details</h3><p>More</p></div></section></section>`,

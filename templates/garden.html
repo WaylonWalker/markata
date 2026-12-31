@@ -712,7 +712,7 @@ document.addEventListener('DOMContentLoaded', function() {
       return;
     }
     var script = document.createElement('script');
-    script.src = '{% if config.Extra.asset_urls.d3 %}{{ config.Extra.asset_urls.d3 }}{% else %}https://d3js.org/d3.v7.min.js{% endif %}';
+    script.src = '{% if config.Extra.asset_urls.d3 %}{{ config.Extra.asset_urls.d3 }}{% else %}https://cdn.jsdelivr.net/npm/d3@7.9.2/dist/d3.min.js{% endif %}';
     script.onload = callback;
     document.body.appendChild(script);
   }
