@@ -58,6 +58,9 @@ func TestMermaidAssetVersionedCacheAndVendoredIntegrity(t *testing.T) {
 	if asset.Version != MermaidJSVersion || asset.Integrity == "" {
 		t.Fatalf("Mermaid registry version or integrity not pinned: %+v", asset)
 	}
+	if asset.LocalPath != "mermaid/mermaid-v"+MermaidJSVersion+".min.js" {
+		t.Fatalf("Mermaid cache path is not versioned: %q", asset.LocalPath)
+	}
 	if asset.PublishPath() != "mermaid/mermaid.min.js" {
 		t.Fatalf("Mermaid published URL changed: %q", asset.PublishPath())
 	}
@@ -74,7 +77,7 @@ func TestMermaidAssetVersionedCacheAndVendoredIntegrity(t *testing.T) {
 	if downloader.IsCached(asset) {
 		t.Fatal("legacy unversioned Mermaid cache must not satisfy updated asset")
 	}
-	bundled, err := os.ReadFile(filepath.Join("..", "themes", "default", "static", "assets", "vendor", filepath.FromSlash(asset.PublishPath())))
+	bundled, err := os.ReadFile(filepath.Join("..", "themes", "default", "static", "assets", "vendor", "mermaid", "mermaid.min.js"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,14 +85,14 @@ func TestMermaidAssetVersionedCacheAndVendoredIntegrity(t *testing.T) {
 		t.Fatalf("vendored Mermaid bundle does not match registry integrity: %v", err)
 	}
 	// A new cache entry must still be published under the stable public URL.
-	if err := os.WriteFile(filepath.Join(cacheDir, filepath.FromSlash(asset.LocalPath)), bundled, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(cacheDir, "mermaid", "mermaid-v"+MermaidJSVersion+".min.js"), bundled, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	output := t.TempDir()
 	if err := downloader.CopyToOutput(asset, output); err != nil {
 		t.Fatal(err)
 	}
-	published, err := os.ReadFile(filepath.Join(output, filepath.FromSlash(asset.PublishPath())))
+	published, err := os.ReadFile(filepath.Join(output, "mermaid", "mermaid.min.js"))
 	if err != nil {
 		t.Fatal(err)
 	}
