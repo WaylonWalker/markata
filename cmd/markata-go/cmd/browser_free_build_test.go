@@ -48,7 +48,7 @@ func TestDefaultBuildNeverLaunchesBrowser(t *testing.T) {
 		"```mermaid\nsequenceDiagram\n  Alice->>Bob: Hello\n```\n\n"+
 		"```mermaid\npie title Pets\n  \"Dogs\" : 3\n  \"Cats\" : 2\n```\n\n"+
 		"```mermaid\nclassDiagram-v2\n  class Database\n  note \"Database <b>main</b>\"\n```\n\n"+
-		"```mermaid\narchitecture-beta\n  service db(database)[Database]\n```\n")
+		"```mermaid\narchitecture-beta\n  service db(database)[ArchDB]\n```\n")
 
 	uncached := `{"type":"excalidraw","version":2,"elements":[` +
 		`{"id":"box","type":"rectangle","x":0,"y":0,"width":160,"height":80,"seed":7,"backgroundColor":"#a5d8ff","fillStyle":"hachure"},` +
@@ -86,8 +86,15 @@ func TestDefaultBuildNeverLaunchesBrowser(t *testing.T) {
 	if strings.Contains(diagrams, "Database <b>main</b>") {
 		t.Error("client fallback emitted unescaped diagram source")
 	}
-	if strings.Contains(diagrams, "architecture-beta") {
-		t.Error("architecture diagram unexpectedly stayed a code block")
+	var architectureRendered bool
+	for _, fragment := range strings.Split(diagrams, staticBlock)[1:] {
+		figure, _, ok := strings.Cut(fragment, "</figure>")
+		if ok && strings.Contains(figure, "<svg") && strings.Contains(figure, ">ArchDB<") {
+			architectureRendered = true
+		}
+	}
+	if !architectureRendered {
+		t.Error("architecture diagram did not render as a static SVG")
 	}
 	warning := logs.String()
 	for _, want := range []string{"diagrams.md", `"classDiagram-v2" diagram`, `mode = "chromium"`, "client-side"} {
