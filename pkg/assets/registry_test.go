@@ -65,11 +65,15 @@ func TestMermaidAssetVersionedCacheAndVendoredIntegrity(t *testing.T) {
 		t.Fatalf("Mermaid published URL changed: %q", asset.PublishPath())
 	}
 	cacheDir := t.TempDir()
-	legacy := filepath.Join(cacheDir, "mermaid", "mermaid.min.js")
-	if err := os.MkdirAll(filepath.Dir(legacy), 0o755); err != nil {
+	cache, err := os.OpenRoot(cacheDir)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(legacy, []byte("old vulnerable bundle"), 0o600); err != nil {
+	defer cache.Close()
+	if err := cache.MkdirAll("mermaid", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.WriteFile("mermaid/mermaid.min.js", []byte("old vulnerable bundle"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("MARKATA_GO_BUNDLED_ASSETS_CACHE_DIR", "")
@@ -85,14 +89,19 @@ func TestMermaidAssetVersionedCacheAndVendoredIntegrity(t *testing.T) {
 		t.Fatalf("vendored Mermaid bundle does not match registry integrity: %v", err)
 	}
 	// A new cache entry must still be published under the stable public URL.
-	if err := os.WriteFile(filepath.Join(cacheDir, "mermaid", "mermaid-v"+MermaidJSVersion+".min.js"), bundled, 0o600); err != nil {
+	if err := cache.WriteFile(asset.LocalPath, bundled, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	output := t.TempDir()
 	if err := downloader.CopyToOutput(asset, output); err != nil {
 		t.Fatal(err)
 	}
-	published, err := os.ReadFile(filepath.Join(output, "mermaid", "mermaid.min.js"))
+	publishedRoot, err := os.OpenRoot(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer publishedRoot.Close()
+	published, err := publishedRoot.ReadFile(asset.PublishPath())
 	if err != nil {
 		t.Fatal(err)
 	}
