@@ -85,7 +85,8 @@ LABEL org.opencontainers.image.licenses="MIT"
 # markata-go's "chromium" mode uses chromedp (Go-native CDP) directly,
 # and pagefind is installed as a standalone binary below.
 # Browser-compatible Mermaid builds use the separate browser-builder-runtime target.
-RUN apk add --no-cache \
+RUN apk upgrade --no-cache \
+    && apk add --no-cache \
     aws-cli \
     ca-certificates \
     coreutils \

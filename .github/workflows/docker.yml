@@ -299,6 +299,7 @@ jobs:
         with:
           context: .
           target: builder-runtime
+          no-cache-filters: builder-runtime
           platforms: ${{ env.DOCKER_PLATFORMS }}
           push: true
           tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-builder:scan-${{ github.run_id }}-${{ github.run_attempt }}
@@ -333,6 +334,7 @@ jobs:
         with:
           context: .
           target: browser-builder-runtime
+          no-cache-filters: builder-runtime,browser-builder-runtime
           platforms: ${{ env.DOCKER_PLATFORMS }}
           push: true
           tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-browser-builder:scan-${{ github.run_id }}-${{ github.run_attempt }}
@@ -518,6 +520,7 @@ jobs:
         with:
           context: .
           target: builder-runtime
+          no-cache-filters: builder-runtime
           platforms: linux/amd64
           push: false
           tags: markata-go-builder:pr-${{ github.event.number }}
@@ -540,6 +543,7 @@ jobs:
         with:
           context: .
           target: browser-builder-runtime
+          no-cache-filters: builder-runtime,browser-builder-runtime
           platforms: linux/amd64
           push: false
           tags: markata-go-browser-builder:pr-${{ github.event.number }}
