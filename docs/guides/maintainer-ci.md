@@ -155,6 +155,8 @@ Its success does not mean that every logged product observation passed.
 
 ## Docker preview publishing
 
+Docker publication builds run-scoped scan candidates. The candidate digest is scanned on every targeted architecture before the ordinary branch, release, SHA, and compatibility tags are promoted. HIGH or CRITICAL findings or an end-of-life base OS fail the gate. The scan tags are diagnostic candidates, not promoted releases. PRs build and scan all three variants without publishing.
+
 Minimal and builder images publish automatically only on `main` pushes and
 `v*` tags. Relevant PR changes still build and validate both images without
 publishing. Tagged builds retain amd64/arm64 images and Trivy scanning.

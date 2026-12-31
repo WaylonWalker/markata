@@ -93,7 +93,10 @@ explicit and preserve the existing check names and commands.
 ## Containers and benchmarks
 
 - Docker MUST publish minimal and builder images on `main` pushes and `v*`
-  tags, retaining Trivy and tagged amd64/arm64 builds.
+  tags, retaining Trivy and tagged amd64/arm64 builds. Scan each platform of
+  each candidate digest before promoting distribution tags; high/critical findings
+  or end-of-life operating systems MUST block promotion. PR builds scan all three
+  local image variants without publishing.
 - Feature branch pushes MUST NOT publish automatically. Manual dispatch MAY
   publish from the selected workflow ref; branch/SHA tags allow explicit
   previews. PR validation MUST remain build-only for both images.
@@ -106,7 +109,8 @@ explicit and preserve the existing check names and commands.
 - Superseded PR runs of the Docker, WASM workbench and builder smoke workflows
   MUST be cancelled. Push, tag and dispatch runs MUST NOT be cancelled.
 - Non-PR publishing jobs MUST NOT request unreachable PR metadata tags.
-  Existing action versions MUST remain unchanged.
+  Unrelated action versions MUST remain unchanged; security tooling is pinned to
+  a reviewed immutable action revision and an explicit scanner version.
 - The initial performance sample MUST select exactly `BenchmarkBuild_EndToEnd`
   and `BenchmarkBuild_Incremental`; concurrency keeps its separate sample set.
   The comparison job MUST generate only the comparison fixture, retaining the

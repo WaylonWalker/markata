@@ -70,7 +70,7 @@ RUN go version -m ./markata-go | grep -q "GOARCH=${TARGETARCH:-$(go env GOARCH)}
 # =============================================================================
 # Builder Runtime Stage
 # =============================================================================
-FROM alpine:3.20 AS builder-runtime
+FROM alpine:3.25.1 AS builder-runtime
 
 # Labels for container registry metadata
 LABEL org.opencontainers.image.title="markata-go-builder"
@@ -85,7 +85,8 @@ LABEL org.opencontainers.image.licenses="MIT"
 # markata-go's "chromium" mode uses chromedp (Go-native CDP) directly,
 # and pagefind is installed as a standalone binary below.
 # Browser-compatible Mermaid builds use the separate browser-builder-runtime target.
-RUN apk add --no-cache \
+RUN apk upgrade --no-cache \
+    && apk add --no-cache \
     aws-cli \
     ca-certificates \
     coreutils \

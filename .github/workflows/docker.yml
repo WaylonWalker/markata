@@ -145,13 +145,14 @@ jobs:
             # Tag with commit SHA
             type=sha,prefix=sha-
 
-      - name: Build and push (minimal)
+      - name: Build and push scan candidate (minimal)
+        id: build_minimal
         uses: docker/build-push-action@v7
         with:
           context: .
           platforms: ${{ env.DOCKER_PLATFORMS }}
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:scan-${{ github.run_id }}-${{ github.run_attempt }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=markata-go-minimal
           cache-to: type=gha,mode=max,scope=markata-go-minimal
@@ -169,10 +170,13 @@ jobs:
             trivy-${{ runner.os }}-
 
       - name: Run Trivy vulnerability scanner (minimal)
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}
+          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build_minimal.outputs.digest }}
+          version: "v0.77.0"
           format: "sarif"
+          exit-code: "0"
+          scanners: "vuln"
           output: "trivy-results.sarif"
           severity: "CRITICAL,HIGH"
           cache-dir: ${{ env.TRIVY_CACHE_DIR }}
@@ -187,6 +191,31 @@ jobs:
         with:
           sarif_file: "trivy-results.sarif"
           category: trivy-minimal
+
+      - name: Gate minimal candidate on every platform
+        shell: bash
+        env:
+          CANDIDATE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build_minimal.outputs.digest }}
+        run: |
+          set -euo pipefail
+          IFS=, read -ra platforms <<< "$DOCKER_PLATFORMS"
+          for platform in "${platforms[@]}"; do
+            trivy image --platform "$platform" --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --exit-on-eol 1 "$CANDIDATE"
+          done
+
+      - name: Promote verified minimal digest
+        shell: bash
+        env:
+          CANDIDATE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build_minimal.outputs.digest }}
+          PUBLISH_TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          args=()
+          while IFS= read -r tag; do
+            [[ -z "$tag" ]] || args+=(--tag "$tag")
+          done <<< "$PUBLISH_TAGS"
+          (( ${#args[@]} > 0 ))
+          docker buildx imagetools create --prefer-index=false "${args[@]}" "$CANDIDATE"
 
   build-builder:
     name: Build and Push (builder)
@@ -264,14 +293,16 @@ jobs:
             # Tag with commit SHA
             type=sha,prefix=sha-
 
-      - name: Build and push (builder)
+      - name: Build and push scan candidate (builder)
+        id: build_builder
         uses: docker/build-push-action@v7
         with:
           context: .
           target: builder-runtime
+          no-cache-filters: builder-runtime
           platforms: ${{ env.DOCKER_PLATFORMS }}
           push: true
-          tags: ${{ steps.meta_builder.outputs.tags }}
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-builder:scan-${{ github.run_id }}-${{ github.run_attempt }}
           labels: ${{ steps.meta_builder.outputs.labels }}
           cache-from: type=gha,scope=markata-go-builder
           cache-to: type=gha,mode=max,scope=markata-go-builder
@@ -297,14 +328,16 @@ jobs:
             # Tag with commit SHA
             type=sha,prefix=sha-
 
-      - name: Build and push (browser builder)
+      - name: Build and push scan candidate (browser builder)
+        id: build_browser
         uses: docker/build-push-action@v7
         with:
           context: .
           target: browser-builder-runtime
+          no-cache-filters: builder-runtime,browser-builder-runtime
           platforms: ${{ env.DOCKER_PLATFORMS }}
           push: true
-          tags: ${{ steps.meta_browser.outputs.tags }}
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-browser-builder:scan-${{ github.run_id }}-${{ github.run_attempt }}
           labels: ${{ steps.meta_browser.outputs.labels }}
           cache-from: type=gha,scope=markata-go-browser-builder
           cache-to: type=gha,mode=max,scope=markata-go-browser-builder
@@ -322,10 +355,13 @@ jobs:
             trivy-${{ runner.os }}-
 
       - name: Run Trivy vulnerability scanner (builder)
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-builder:${{ steps.meta_builder.outputs.version }}
+          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-builder@${{ steps.build_builder.outputs.digest }}
+          version: "v0.77.0"
           format: "sarif"
+          exit-code: "0"
+          scanners: "vuln"
           output: "trivy-results-builder.sarif"
           severity: "CRITICAL,HIGH"
           cache-dir: ${{ env.TRIVY_CACHE_DIR }}
@@ -338,10 +374,13 @@ jobs:
           category: trivy-builder
 
       - name: Run Trivy vulnerability scanner (browser builder)
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-browser-builder:${{ steps.meta_browser.outputs.version }}
+          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-browser-builder@${{ steps.build_browser.outputs.digest }}
+          version: "v0.77.0"
           format: "sarif"
+          exit-code: "0"
+          scanners: "vuln"
           output: "trivy-results-browser-builder.sarif"
           severity: "CRITICAL,HIGH"
           cache-dir: ${{ env.TRIVY_CACHE_DIR }}
@@ -352,6 +391,56 @@ jobs:
         with:
           sarif_file: "trivy-results-browser-builder.sarif"
           category: trivy-browser-builder
+
+      - name: Gate builder candidate on every platform
+        shell: bash
+        env:
+          CANDIDATE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-builder@${{ steps.build_builder.outputs.digest }}
+        run: |
+          set -euo pipefail
+          IFS=, read -ra platforms <<< "$DOCKER_PLATFORMS"
+          for platform in "${platforms[@]}"; do
+            trivy image --platform "$platform" --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --exit-on-eol 1 "$CANDIDATE"
+          done
+
+      - name: Gate browser builder candidate on every platform
+        shell: bash
+        env:
+          CANDIDATE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-browser-builder@${{ steps.build_browser.outputs.digest }}
+        run: |
+          set -euo pipefail
+          IFS=, read -ra platforms <<< "$DOCKER_PLATFORMS"
+          for platform in "${platforms[@]}"; do
+            trivy image --platform "$platform" --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --exit-on-eol 1 "$CANDIDATE"
+          done
+
+      - name: Promote verified builder digest
+        shell: bash
+        env:
+          CANDIDATE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-builder@${{ steps.build_builder.outputs.digest }}
+          PUBLISH_TAGS: ${{ steps.meta_builder.outputs.tags }}
+        run: |
+          set -euo pipefail
+          args=()
+          while IFS= read -r tag; do
+            [[ -z "$tag" ]] || args+=(--tag "$tag")
+          done <<< "$PUBLISH_TAGS"
+          (( ${#args[@]} > 0 ))
+          docker buildx imagetools create --prefer-index=false "${args[@]}" "$CANDIDATE"
+
+      - name: Promote verified browser builder digest
+        shell: bash
+        env:
+          CANDIDATE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-browser-builder@${{ steps.build_browser.outputs.digest }}
+          PUBLISH_TAGS: ${{ steps.meta_browser.outputs.tags }}
+        run: |
+          set -euo pipefail
+          args=()
+          while IFS= read -r tag; do
+            [[ -z "$tag" ]] || args+=(--tag "$tag")
+          done <<< "$PUBLISH_TAGS"
+          (( ${#args[@]} > 0 ))
+          docker buildx imagetools create --prefer-index=false "${args[@]}" "$CANDIDATE"
 
   # Separate jobs for PR builds - build only, don't push
   build-pr-minimal:
@@ -403,12 +492,16 @@ jobs:
           fi
 
       - name: Run Trivy vulnerability scanner (PR)
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: markata-go:pr-${{ github.event.number }}
+          version: "v0.77.0"
           format: "table"
           exit-code: "1"
-          severity: "CRITICAL"
+          severity: "CRITICAL,HIGH"
+          scanners: "vuln"
+        env:
+          TRIVY_EXIT_ON_EOL: "1"
 
   build-pr-builder:
     name: Build (PR builder)
@@ -427,6 +520,7 @@ jobs:
         with:
           context: .
           target: builder-runtime
+          no-cache-filters: builder-runtime
           platforms: linux/amd64
           push: false
           tags: markata-go-builder:pr-${{ github.event.number }}
@@ -449,6 +543,7 @@ jobs:
         with:
           context: .
           target: browser-builder-runtime
+          no-cache-filters: builder-runtime,browser-builder-runtime
           platforms: linux/amd64
           push: false
           tags: markata-go-browser-builder:pr-${{ github.event.number }}
@@ -464,3 +559,27 @@ jobs:
         run: |
           docker run --rm markata-go-browser-builder:pr-${{ github.event.number }} sh -c "markata-go --help"
           docker run --rm markata-go-browser-builder:pr-${{ github.event.number }} sh -c "chromium --version"
+
+      - name: Run Trivy vulnerability scanner (PR builder)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: markata-go-builder:pr-${{ github.event.number }}
+          version: "v0.77.0"
+          format: "table"
+          exit-code: "1"
+          severity: "CRITICAL,HIGH"
+          scanners: "vuln"
+        env:
+          TRIVY_EXIT_ON_EOL: "1"
+
+      - name: Run Trivy vulnerability scanner (PR browser builder)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: markata-go-browser-builder:pr-${{ github.event.number }}
+          version: "v0.77.0"
+          format: "table"
+          exit-code: "1"
+          severity: "CRITICAL,HIGH"
+          scanners: "vuln"
+        env:
+          TRIVY_EXIT_ON_EOL: "1"
