@@ -2,6 +2,9 @@ package assets
 
 import "strings"
 
+// MermaidJSVersion identifies the shared client and Chromium compatibility bundle.
+const MermaidJSVersion = "10.9.8"
+
 // Asset represents an external CDN asset that can be self-hosted.
 type Asset struct {
 	// Name is a unique identifier for the asset (e.g., "glightbox-js")
@@ -43,6 +46,8 @@ func (a Asset) PublishPath() string {
 	return a.LocalPath
 }
 
+const revealJSVersion = "5.2.1"
+
 // assetRegistry holds all known CDN assets.
 var assetRegistry = []Asset{
 	// GLightbox - image lightbox
@@ -77,12 +82,13 @@ var assetRegistry = []Asset{
 	// ESM build lazily imports dozens of per-diagram chunks and cannot be
 	// vendored as a single file.
 	{
-		Name:      "mermaid",
-		URL:       "https://cdn.jsdelivr.net/npm/mermaid@10.9.5/dist/mermaid.min.js",
-		LocalPath: "mermaid/mermaid.min.js",
-		Integrity: "",
-		Version:   "10.9.5",
-		Type:      "js",
+		Name:       "mermaid",
+		URL:        "https://cdn.jsdelivr.net/npm/mermaid@" + MermaidJSVersion + "/dist/mermaid.min.js",
+		LocalPath:  "mermaid/mermaid-v" + MermaidJSVersion + ".min.js",
+		OutputPath: "mermaid/mermaid.min.js",
+		Integrity:  "sha384-N3QqR/7q+xm3BGX+CBbNI8AUmRRqcsDzToy+0z1NLDI0QmTKW8zvwLvqulJgk3dP", // pragma: allowlist secret -- CDN bundle SRI
+		Version:    MermaidJSVersion,
+		Type:       "js",
 	},
 
 	// Chart.js - chart library
@@ -123,12 +129,13 @@ var assetRegistry = []Asset{
 
 	// D3.js - data visualization library (dependency of Cal-Heatmap)
 	{
-		Name:      "d3",
-		URL:       "https://d3js.org/d3.v7.min.js",
-		LocalPath: "d3/d3.v7.min.js",
-		Integrity: "",
-		Version:   "7",
-		Type:      "js",
+		Name:       "d3",
+		URL:        "https://cdn.jsdelivr.net/npm/d3@7.9.2/dist/d3.min.js",
+		LocalPath:  "d3/d3-v7.9.2.min.js",
+		OutputPath: "d3/d3.v7.min.js",
+		Integrity:  "sha384-LxfWGZyh6PaLjBRPf7NWiEYs9Mn0UQ6ZmqbLLZhxlOBBNWF2a2K0Pfc5efkrNnhQ", // pragma: allowlist secret -- CDN bundle SRI
+		Version:    "7.9.2",
+		Type:       "js",
 	},
 
 	// Popper.js - tooltip positioning (dependency of Cal-Heatmap Tooltip)
@@ -171,38 +178,42 @@ var assetRegistry = []Asset{
 
 	// Tailwind CSS CDN JS
 	{
-		Name:      "tailwindcss-js",
-		URL:       "https://cdn.tailwindcss.com",
-		LocalPath: "tailwindcss/tailwindcss.js",
-		Integrity: "",
-		Version:   "cdn",
-		Type:      "js",
+		Name:       "tailwindcss-js",
+		URL:        "https://cdn.tailwindcss.com/3.4.17",
+		LocalPath:  "tailwindcss/tailwindcss-v3.4.17.js",
+		OutputPath: "tailwindcss/tailwindcss.js",
+		Integrity:  "sha384-igm5BeiBt36UU4gqwWS7imYmelpTsZlQ45FZf+XBn9MuJbn4nQr7yx1yFydocC/K", // pragma: allowlist secret -- CDN bundle SRI
+		Version:    "3.4.17",
+		Type:       "js",
 	},
 
 	// Reveal.js - presentation framework for slides.html
 	{
-		Name:      "revealjs-css",
-		URL:       "https://cdn.jsdelivr.net/npm/reveal.js@5/dist/reveal.css",
-		LocalPath: "revealjs/reveal.css",
-		Integrity: "",
-		Version:   "5",
-		Type:      "css",
+		Name:       "revealjs-css",
+		URL:        "https://cdn.jsdelivr.net/npm/reveal.js@" + revealJSVersion + "/dist/reveal.css",
+		LocalPath:  "revealjs/" + revealJSVersion + "/reveal.css",
+		OutputPath: "revealjs/reveal.css",
+		Integrity:  "sha384-tK61vs+AeByBmiQ/i6CLgp/PbaaoB/k7M4J5mlX70GVtBPGUk5avjbXhSwhsf3fS", // pragma: allowlist secret -- CDN bundle SRI
+		Version:    revealJSVersion,
+		Type:       "css",
 	},
 	{
-		Name:      "revealjs-theme-black",
-		URL:       "https://cdn.jsdelivr.net/npm/reveal.js@5/dist/theme/black.css",
-		LocalPath: "revealjs/theme/black.css",
-		Integrity: "",
-		Version:   "5",
-		Type:      "css",
+		Name:       "revealjs-theme-black",
+		URL:        "https://cdn.jsdelivr.net/npm/reveal.js@" + revealJSVersion + "/dist/theme/black.css",
+		LocalPath:  "revealjs/" + revealJSVersion + "/theme/black.css",
+		OutputPath: "revealjs/theme/black.css",
+		Integrity:  "sha384-tGFyyraypan1jA66tD+w5qjIQFygKQc3MiwIrZTma4BXsJ58dSimuWOGWd+SGa1M", // pragma: allowlist secret -- CDN bundle SRI
+		Version:    revealJSVersion,
+		Type:       "css",
 	},
 	{
-		Name:      "revealjs-js",
-		URL:       "https://cdn.jsdelivr.net/npm/reveal.js@5/dist/reveal.js",
-		LocalPath: "revealjs/reveal.js",
-		Integrity: "",
-		Version:   "5",
-		Type:      "js",
+		Name:       "revealjs-js",
+		URL:        "https://cdn.jsdelivr.net/npm/reveal.js@" + revealJSVersion + "/dist/reveal.js",
+		LocalPath:  "revealjs/" + revealJSVersion + "/reveal.js",
+		OutputPath: "revealjs/reveal.js",
+		Integrity:  "sha384-rZIIVPQD/+U9IL3I62KrBHuVtPgYv+xdXvER5RBiVQRszJEJfLKRrcrZwI7fhcHT", // pragma: allowlist secret -- CDN bundle SRI
+		Version:    revealJSVersion,
+		Type:       "js",
 	},
 
 	NewWebAwesomeAsset("3.5.0", "assets/vendor/webawesome"),

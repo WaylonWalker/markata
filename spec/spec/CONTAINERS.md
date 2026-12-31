@@ -36,6 +36,8 @@ Its runtime base MUST be a currently supported Alpine stable branch; weekly
 Dependabot updates MUST keep the Dockerfile base tag current. The optional
 site-builder and browser-builder images inherit the same supported base.
 
+The builder base MUST be an Alpine release receiving regular security maintenance. Runtime OS packages MUST be upgraded from the supported Alpine package repositories during builder image builds; CI MUST refresh runtime package layers rather than reuse stale installations. All four image candidates MUST be scanned by immutable digest for every platform before their normal distribution tags and compatibility aliases are promoted. High or critical vulnerabilities and end-of-life operating systems MUST block promotion.
+
 ### Required Tools
 
 The builder image MUST include:

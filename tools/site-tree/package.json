@@ -1,1 +1,30 @@
-{"name":"markata-renderer-site-tree","private":true,"type":"module","scripts":{"build":"node build.mjs"},"dependencies":{"@excalidraw/excalidraw":"0.18.1","@pierre/trees":"1.0.0-beta.6","fuzzysort":"4.0.2","react":"18.3.1","react-dom":"18.3.1"},"devDependencies":{"esbuild":"0.25.12"}}
+{
+  "name": "markata-renderer-site-tree",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
+    "@pierre/trees": "1.0.0-beta.6",
+    "fuzzysort": "4.0.2",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.1",
+    "dompurify": "3.5.0",
+    "katex": "0.18.2",
+    "lodash-es": "4.18.1",
+    "@excalidraw/excalidraw": {
+      "nanoid": "3.3.18"
+    },
+    "@excalidraw/mermaid-to-excalidraw": {
+      "nanoid": "5.1.16"
+    }
+  }
+}

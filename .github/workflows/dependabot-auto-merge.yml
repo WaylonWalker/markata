@@ -67,6 +67,7 @@ jobs:
           required_checks=(
             "PR Gate"
             "Lint"
+            "Go and npm vulnerabilities"
             "Test (ubuntu-latest, 1.27)"
           )
           for check in "${required_checks[@]}"; do

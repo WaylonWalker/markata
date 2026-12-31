@@ -1,0 +1,36 @@
+name: Dependency security
+
+on:
+  pull_request:
+    branches: [main, master]
+  push:
+    branches: [main, master]
+  merge_group:
+  schedule:
+    - cron: "37 9 * * *"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  vulnerabilities:
+    name: Go and npm vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Go reachable vulnerabilities
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
+      - name: npm lockfiles and default CDN assets
+        if: success() || failure()
+        run: |
+          go run ./scripts/security/asset-inventory > "${RUNNER_TEMP}/markata-assets.json"
+          python3 scripts/security/check_npm_osv.py --assets "${RUNNER_TEMP}/markata-assets.json"

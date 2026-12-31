@@ -898,7 +898,7 @@
 
     {% if config.components.post_connections.enabled and config.components.post_connections.display_graph %}
     <script>
-      window.MARKATA_GO_D3_URL = '{% if config.Extra.asset_urls.d3 %}{{ config.Extra.asset_urls.d3 }}{% else %}https://d3js.org/d3.v7.min.js{% endif %}';
+      window.MARKATA_GO_D3_URL = '{% if config.Extra.asset_urls.d3 %}{{ config.Extra.asset_urls.d3 }}{% else %}https://cdn.jsdelivr.net/npm/d3@7.9.2/dist/d3.min.js{% endif %}';
     </script>
     {% endif %}
 
