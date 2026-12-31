@@ -8,7 +8,7 @@
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",
     "@pierre/trees": "1.0.0-beta.6",
-    "fuzzysort": "4.0.2",
+    "fuzzysort": "4.1.0",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
