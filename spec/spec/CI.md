@@ -145,3 +145,10 @@ Use Go 1.27 and golangci-lint v2.15.0. New findings are gated using `--new-from-
 - Editor browser/parity validation MUST report under a distinct job from wheel packaging, using the same verified wheel artifact without rebuilding the matrix.
 - Publishing MUST require successful wheel, supported-platform installation and editor parity checks.
 - Browser parity SHOULD preserve screenshots/traces on failure without suppressing test errors.
+
+## Dependency security
+
+- Dependency security MUST run on pull requests, protected branch pushes, merge groups, daily, and manually; the exact release tag MUST pass it before GoReleaser publishes.
+- The check MUST use govulncheck for reachable Go vulnerabilities and query OSV for exact versions in all tracked npm lockfiles and the default asset registry. Advisory matches or incomplete scanner responses MUST fail the gate.
+- Existing moving CDN aliases (D3, Reveal.js, Tailwind CDN) MUST be reported as uncovered until pinned. New unidentifiable registry entries MUST fail the inventory check. The gate does not claim coverage of dynamically configured assets or dependencies without lockfiles.
+- Dependabot MUST monitor Go, GitHub Actions, Docker and the tracked npm project directories. Its auto-merge verification MUST require the Go and npm vulnerability check in branch protection.

@@ -182,7 +182,8 @@ class MacOSScope(unittest.TestCase):
 
     def test_release_still_requires_native_macos_and_windows_tests(self):
         release = jobs(WORKFLOWS / "release.yml")
-        self.assertRegex(release["release"], r"(?m)^    needs: \[test, test-nonlinux\]$")
+        self.assertRegex(release["release"], r"(?m)^    needs: \[test, test-nonlinux, security\]$")
+        self.assertIn("uses: ./.github/workflows/security.yml", release["security"])
         native = release["test-nonlinux"]
         self.assertRegex(native, r"os: \[macos-latest, windows-latest\]")
         self.assertIn("run: go test -v ./...", native)

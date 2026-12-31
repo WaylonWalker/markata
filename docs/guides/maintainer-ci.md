@@ -270,3 +270,9 @@ new findings, or `just lint-full` to inspect all existing diagnostics.
 The PyPI workflow now has distinct **Build and verify eight Go wheels** and **Editor parity (Python, Go, WASM)** jobs. The editor job downloads and installs the exact wheel artifact from the build job, validates live editor behavior, browser parity, and LSP integration, and uploads Playwright screenshots/traces on failure. This isolates editor regressions from wheel packaging and avoids building eight wheels twice.
 
 Explicit releases require passing wheel packaging, macOS/Windows installs and editor parity. Browser evidence is retained for seven days. This is not a change to the shadow fast PR gate or existing required-check policy.
+
+### Dependency security
+
+The Dependency security workflow scans reachable Go vulnerabilities with govulncheck and all tracked npm lockfiles plus exact default CDN package versions against OSV on pull requests, main/master pushes and daily. Release calls the same workflow on the tag and waits for success before GoReleaser. Findings and scanner errors block the gate; update the relevant dependency and regenerate bundled output before retrying. Existing moving D3, Reveal.js and Tailwind CDN aliases are explicitly reported as uncovered; untracked/unlocked dependency versions and custom asset configuration are not covered. Dependabot tracks Go, npm, Actions and Docker dependencies.
+
+Configure the standalone **Go and npm vulnerabilities** check as required in the main branch ruleset after these remediations, including the merge queue. Dependabot auto-merge fails closed until that check is required. For npm changes that affect embedded frontend code, rebuild and review the generated assets.
