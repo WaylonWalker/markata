@@ -3,6 +3,7 @@ package builderadmin
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,9 +14,14 @@ import (
 
 const benchmarkArtifactDirName = "benchmarks"
 
-// BuildBenchmarkArtifact is the stable subset of `markata-go build
-// --benchmark-json` that Builder Admin retains for diagnostics. Unknown fields
-// are intentionally ignored so CLI presentation can evolve independently.
+// Builder Admin keeps compact summaries small enough to serve from the build
+// detail API without turning history into an unbounded artifact store.
+const maxBuildBenchmarkArtifactBytes = 2 << 20
+
+// BuildBenchmarkArtifact is the compact subset of `markata-go build
+// --benchmark-summary-json` that Builder Admin retains for diagnostics.
+// Unknown fields are intentionally ignored so CLI presentation can evolve
+// independently.
 type BuildBenchmarkArtifact struct {
 	PostsProcessed int                               `json:"posts_processed"`
 	FeedsGenerated int                               `json:"feeds_generated"`
@@ -34,9 +40,18 @@ func benchmarkArtifactPath(historyDir, buildID string) (string, error) {
 }
 
 func readBuildBenchmarkArtifact(path string) (*BuildBenchmarkArtifact, error) {
-	data, err := os.ReadFile(path)
+	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
+	}
+	defer file.Close()
+
+	data, err := io.ReadAll(io.LimitReader(file, maxBuildBenchmarkArtifactBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxBuildBenchmarkArtifactBytes {
+		return nil, fmt.Errorf("benchmark artifact exceeds %d bytes", maxBuildBenchmarkArtifactBytes)
 	}
 	var artifact BuildBenchmarkArtifact
 	if err := json.Unmarshal(data, &artifact); err != nil {

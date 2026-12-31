@@ -260,7 +260,7 @@ class DockerPullRequests(unittest.TestCase):
 
     def test_security_gates_precede_distribution_tags(self):
         for job, names in (("build-minimal", ("minimal",)),
-                           ("build-builder", ("builder", "browser builder"))):
+                           ("build-builder", ("builder", "site builder", "browser builder"))):
             block = self.jobs[job]
             for name in names:
                 with self.subTest(job=job, image=name):
@@ -276,14 +276,19 @@ class DockerPullRequests(unittest.TestCase):
             self.assertNotRegex(block, r"(?m)^ +tags: \$\{\{ steps\.")
         self.assertNotIn("trivy-action@master", self.text)
 
-    def test_pr_scans_all_three_image_variants(self):
-        for job, count in (("build-pr-minimal", 1), ("build-pr-builder", 2)):
+    def test_pr_scans_all_four_image_variants(self):
+        for job, count in (("build-pr-minimal", 1), ("build-pr-builder", 3)):
             block = self.jobs[job]
             with self.subTest(job=job):
                 self.assertEqual(block.count('exit-code: "1"'), count)
                 self.assertEqual(block.count('severity: "CRITICAL,HIGH"'), count)
                 self.assertEqual(block.count('TRIVY_EXIT_ON_EOL: "1"'), count)
                 self.assertNotIn("push: true", block)
+
+        site_builder = self.jobs["build-pr-builder"]
+        self.assertIn("MARKATA_BUILDER_WITH_AWS_CLI=false", site_builder)
+        self.assertIn("! command -v aws", site_builder)
+        self.assertIn("350 MiB", site_builder)
 
     def test_only_pull_requests_are_cancelled(self):
         for name in ("docker.yml", "wasm-workbench.yml", "native-builder-smoke.yml"):

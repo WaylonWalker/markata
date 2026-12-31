@@ -251,6 +251,14 @@ jobs:
             echo 'EOF'
           } >> "$GITHUB_ENV"
           {
+            echo 'SITE_BUILDER_IMAGE_TARGETS<<EOF'
+            echo "$REGISTRY/${repo}-site-builder"
+            if [[ "$repo" == "waylonwalker/markata" ]]; then
+              echo "$REGISTRY/waylonwalker/markata-go-site-builder"
+            fi
+            echo 'EOF'
+          } >> "$GITHUB_ENV"
+          {
             echo 'BROWSER_BUILDER_IMAGE_TARGETS<<EOF'
             echo "$REGISTRY/${repo}-browser-builder"
             if [[ "$repo" == "waylonwalker/markata" ]]; then
@@ -318,6 +326,38 @@ jobs:
             COMMIT=${{ github.sha }}
             BUILD_DATE=${{ github.event.head_commit.timestamp }}
 
+      - name: Extract metadata for Docker (site builder)
+        id: meta_site_builder
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.SITE_BUILDER_IMAGE_TARGETS }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}},enable=${{ !startsWith(github.ref, 'refs/tags/v0.') }}
+            type=sha,prefix=sha-
+
+      - name: Build and push scan candidate (site builder)
+        id: build_site_builder
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: builder-runtime
+          no-cache-filters: builder-runtime
+          platforms: ${{ env.DOCKER_PLATFORMS }}
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-site-builder:scan-${{ github.run_id }}-${{ github.run_attempt }}
+          labels: ${{ steps.meta_site_builder.outputs.labels }}
+          cache-from: type=gha,scope=markata-go-site-builder
+          cache-to: type=gha,mode=max,scope=markata-go-site-builder
+          build-args: |
+            VERSION=${{ github.ref_name }}
+            COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ github.event.head_commit.timestamp }}
+            MARKATA_BUILDER_WITH_AWS_CLI=false
+
       - name: Extract metadata for Docker (browser builder)
         id: meta_browser
         uses: docker/metadata-action@v6
@@ -380,6 +420,36 @@ jobs:
           sarif_file: "trivy-results-builder.sarif"
           category: trivy-builder
 
+      - name: Run Trivy vulnerability scanner (site builder)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-site-builder@${{ steps.build_site_builder.outputs.digest }}
+          version: "v0.77.0"
+          format: "sarif"
+          exit-code: "0"
+          scanners: "vuln"
+          output: "trivy-results-site-builder.sarif"
+          severity: "CRITICAL,HIGH"
+          cache-dir: ${{ env.TRIVY_CACHE_DIR }}
+
+      - name: Upload Trivy scan results (site builder)
+        if: github.ref == 'refs/heads/main'
+        uses: github/codeql-action/upload-sarif@v4.39.7
+        with:
+          sarif_file: "trivy-results-site-builder.sarif"
+          category: trivy-site-builder
+
+      - name: Gate site builder candidate on every platform
+        shell: bash
+        env:
+          CANDIDATE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-site-builder@${{ steps.build_site_builder.outputs.digest }}
+        run: |
+          set -euo pipefail
+          IFS=, read -ra platforms <<< "$DOCKER_PLATFORMS"
+          for platform in "${platforms[@]}"; do
+            trivy image --platform "$platform" --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --exit-on-eol 1 "$CANDIDATE"
+          done
+
       - name: Run Trivy vulnerability scanner (browser builder)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -420,6 +490,20 @@ jobs:
           for platform in "${platforms[@]}"; do
             trivy image --platform "$platform" --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --exit-on-eol 1 "$CANDIDATE"
           done
+
+      - name: Promote verified site builder digest
+        shell: bash
+        env:
+          CANDIDATE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-site-builder@${{ steps.build_site_builder.outputs.digest }}
+          PUBLISH_TAGS: ${{ steps.meta_site_builder.outputs.tags }}
+        run: |
+          set -euo pipefail
+          args=()
+          while IFS= read -r tag; do
+            [[ -z "$tag" ]] || args+=(--tag "$tag")
+          done <<< "$PUBLISH_TAGS"
+          (( ${#args[@]} > 0 ))
+          docker buildx imagetools create --prefer-index=false "${args[@]}" "$CANDIDATE"
 
       - name: Promote verified builder digest
         shell: bash
@@ -545,6 +629,42 @@ jobs:
           docker run --rm markata-go-builder:pr-${{ github.event.number }} sh -c "rsync --version"
           docker run --rm markata-go-builder:pr-${{ github.event.number }} sh -c "! command -v chromium"
 
+      - name: Build image (site builder)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: builder-runtime
+          no-cache-filters: builder-runtime
+          platforms: linux/amd64
+          push: false
+          tags: markata-go-site-builder:pr-${{ github.event.number }}
+          cache-from: type=gha,scope=markata-go-site-builder
+          build-args: |
+            VERSION=pr-${{ github.event.number }}
+            COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ github.event.pull_request.updated_at }}
+            MARKATA_BUILDER_WITH_AWS_CLI=false
+          load: true
+
+      - name: Test image (site builder)
+        run: |
+          docker run --rm markata-go-site-builder:pr-${{ github.event.number }} sh -c "markata-go --help"
+          docker run --rm markata-go-site-builder:pr-${{ github.event.number }} sh -c "git --version"
+          docker run --rm markata-go-site-builder:pr-${{ github.event.number }} sh -c "rsync --version"
+          docker run --rm markata-go-site-builder:pr-${{ github.event.number }} sh -c "avifenc --version"
+          docker run --rm markata-go-site-builder:pr-${{ github.event.number }} sh -c "cwebp -version"
+          docker run --rm markata-go-site-builder:pr-${{ github.event.number }} sh -c "pagefind --version"
+          docker run --rm markata-go-site-builder:pr-${{ github.event.number }} sh -c "tailwindcss --help"
+          docker run --rm markata-go-site-builder:pr-${{ github.event.number }} sh -c "! command -v aws"
+          docker run --rm markata-go-site-builder:pr-${{ github.event.number }} sh -c "! command -v chromium"
+          SIZE=$(docker image inspect markata-go-site-builder:pr-${{ github.event.number }} --format='{{.Size}}')
+          SIZE_LIMIT=$((350 * 1024 * 1024))
+          echo "Site builder image size: $SIZE bytes"
+          if [ "$SIZE" -gt "$SIZE_LIMIT" ]; then
+            echo "Error: site builder image exceeds 350 MiB"
+            exit 1
+          fi
+
       - name: Build image (browser builder)
         uses: docker/build-push-action@v7
         with:
@@ -571,6 +691,18 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: markata-go-builder:pr-${{ github.event.number }}
+          version: "v0.77.0"
+          format: "table"
+          exit-code: "1"
+          severity: "CRITICAL,HIGH"
+          scanners: "vuln"
+        env:
+          TRIVY_EXIT_ON_EOL: "1"
+
+      - name: Run Trivy vulnerability scanner (PR site builder)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: markata-go-site-builder:pr-${{ github.event.number }}
           version: "v0.77.0"
           format: "table"
           exit-code: "1"

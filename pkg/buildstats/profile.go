@@ -20,6 +20,14 @@ type ResourceBreakdown struct {
 	DiskReadWait  time.Duration
 	DiskWriteWait time.Duration
 	Idle          time.Duration
+	// ProcessCPU is the unsplit process CPU delta. It can exceed wall time when
+	// multiple goroutines run on different cores. On Linux it is sampled from
+	// getrusage; other platforms may leave it zero.
+	ProcessCPU time.Duration `json:"process_cpu,omitempty"`
+	// DiskReadBytes and DiskWriteBytes are process I/O byte deltas where the
+	// platform exposes them. They are work counts, not blocked-I/O duration.
+	DiskReadBytes  uint64 `json:"disk_read_bytes,omitempty"`
+	DiskWriteBytes uint64 `json:"disk_write_bytes,omitempty"`
 }
 
 // Hotspot identifies a slow plugin hook.
@@ -339,6 +347,9 @@ func (p *Profile) sample() {
 	p.resources.DiskReadWait += delta.DiskReadWait
 	p.resources.DiskWriteWait += delta.DiskWriteWait
 	p.resources.Idle += delta.Idle
+	p.resources.ProcessCPU += delta.ProcessCPU
+	p.resources.DiskReadBytes += delta.DiskReadBytes
+	p.resources.DiskWriteBytes += delta.DiskWriteBytes
 	if p.current != "" {
 		usage := p.stageUsage[p.current]
 		usage.CPU += delta.CPU
@@ -346,6 +357,9 @@ func (p *Profile) sample() {
 		usage.DiskReadWait += delta.DiskReadWait
 		usage.DiskWriteWait += delta.DiskWriteWait
 		usage.Idle += delta.Idle
+		usage.ProcessCPU += delta.ProcessCPU
+		usage.DiskReadBytes += delta.DiskReadBytes
+		usage.DiskWriteBytes += delta.DiskWriteBytes
 		p.stageUsage[p.current] = usage
 	}
 	p.lastSample = current
@@ -358,22 +372,28 @@ func classifyInterval(prev, current runtimeSample, networkActive bool) ResourceB
 		return ResourceBreakdown{}
 	}
 
-	cpuDelta := current.ProcessCPU - prev.ProcessCPU
-	if cpuDelta < 0 {
-		cpuDelta = 0
+	processCPUDelta := current.ProcessCPU - prev.ProcessCPU
+	if processCPUDelta < 0 {
+		processCPUDelta = 0
 	}
+	cpuDelta := processCPUDelta
 	if cpuDelta > elapsed {
 		cpuDelta = elapsed
 	}
 
-	breakdown := ResourceBreakdown{CPU: cpuDelta}
+	readDelta := deltaBytes(prev.ReadBytes, current.ReadBytes)
+	writeDelta := deltaBytes(prev.WriteBytes, current.WriteBytes)
+	breakdown := ResourceBreakdown{
+		CPU:            cpuDelta,
+		ProcessCPU:     processCPUDelta,
+		DiskReadBytes:  readDelta,
+		DiskWriteBytes: writeDelta,
+	}
 	remaining := elapsed - cpuDelta
 	if remaining <= 0 {
 		return breakdown
 	}
 
-	readDelta := deltaBytes(prev.ReadBytes, current.ReadBytes)
-	writeDelta := deltaBytes(prev.WriteBytes, current.WriteBytes)
 	switch {
 	case networkActive:
 		breakdown.NetworkWait = remaining

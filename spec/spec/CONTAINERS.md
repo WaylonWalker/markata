@@ -8,9 +8,10 @@ Each image has a canonical `markata-*` name and a `markata-go-*` compatibility a
 
 - Minimal image: `ghcr.io/waylonwalker/markata:<version>` (alias `ghcr.io/waylonwalker/markata-go:<version>`)
 - Builder image: `ghcr.io/waylonwalker/markata-builder:<version>` (alias `ghcr.io/waylonwalker/markata-go-builder:<version>`)
+- Site builder image: `ghcr.io/waylonwalker/markata-site-builder:<version>` (alias `ghcr.io/waylonwalker/markata-go-site-builder:<version>`)
 - Browser-enabled builder: `ghcr.io/waylonwalker/markata-browser-builder:<version>` (alias `ghcr.io/waylonwalker/markata-go-browser-builder:<version>`)
 
-All three images MUST publish a matching `:latest` tag for the most recent stable release.
+All four images MUST publish a matching `:latest` tag for the most recent stable release.
 
 When Chromium mode cannot find a browser, the error MUST name the browser-enabled builder image, because the standard builder image does not include Chromium.
 
@@ -31,8 +32,11 @@ The minimal image is intended for running a single `markata-go` command with the
 ## Builder Image
 
 The builder image is intended for CI pipelines, sidecar builders, and scripts that need shell tooling.
+Its runtime base MUST be a currently supported Alpine stable branch; weekly
+Dependabot updates MUST keep the Dockerfile base tag current. The optional
+site-builder and browser-builder images inherit the same supported base.
 
-The builder base MUST be an Alpine release receiving regular security maintenance. Runtime OS packages MUST be upgraded from the supported Alpine package repositories during builder image builds; CI MUST refresh runtime package layers rather than reuse stale installations. All three image candidates MUST be scanned by immutable digest for every platform before their normal distribution tags and compatibility aliases are promoted. High or critical vulnerabilities and end-of-life operating systems MUST block promotion.
+The builder base MUST be an Alpine release receiving regular security maintenance. Runtime OS packages MUST be upgraded from the supported Alpine package repositories during builder image builds; CI MUST refresh runtime package layers rather than reuse stale installations. All four image candidates MUST be scanned by immutable digest for every platform before their normal distribution tags and compatibility aliases are promoted. High or critical vulnerabilities and end-of-life operating systems MUST block promotion.
 
 ### Required Tools
 
@@ -46,6 +50,11 @@ The builder image MUST include:
 - `openssl` for source archive decryption and related build workflows
 - `rsync` for publish/sync workflows
 - `ca-certificates` for HTTPS access
+
+The site-builder image MUST include the builder image's required tools except
+for the AWS CLI, and MUST include Git, image encoders, Pagefind and Tailwind.
+It is intended for long-running static-site builders whose publish step does
+not use `aws`.
 
 ### Optional Tools
 
@@ -67,11 +76,14 @@ Native Mermaid rendering uses an in-process Go SVG renderer and does not need Ch
 - `docker run --rm <builder-image> sh -c 'aws --version'` MUST succeed.
 - `docker run --rm <builder-image> sh -c 'openssl version'` MUST succeed.
 - `docker run --rm <builder-image> sh -c 'rsync --version'` MUST succeed.
+- The site-builder image MUST pass the same checks except for `aws --version`,
+  and MUST remain below 350 MiB.
+- The site-builder image MUST NOT contain Chromium.
 
 ## Tagging and Versioning
 
 - All container tags MUST follow semantic versioning.
-- All three images MUST use the same tag for a given release.
+- All four images MUST use the same tag for a given release.
 - `:latest` MUST point to the most recent stable release.
 
 ## Helm Site Server

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -544,6 +545,81 @@ func TestBuildDetail_ReturnsBuildAndNotFound(t *testing.T) {
 	}
 }
 
+func TestAPIBuildDetailIncludesBenchmarkAndToleratesMissingArtifact(t *testing.T) {
+	t.Parallel()
+	svc, err := New(Config{SiteDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.leaderLock.Close() })
+	svc.leader = true
+	svc.state.Builds = []BuildRecord{{ID: "build-with-profile", Status: "success"}, {ID: "legacy-build", Status: "success"}}
+	path, err := benchmarkArtifactPath(svc.cfg.HistoryDir, "build-with-profile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ensureBenchmarkArtifactDir(svc.cfg.HistoryDir); err != nil {
+		t.Fatal(err)
+	}
+	contents := `{"posts_processed":42,"benchmark":{"Resources":{"process_cpu":1500000000,"disk_read_bytes":4096},"Hotspots":[{"Stage":"load","Plugin":"load","Duration":2000000000}]},"content":{}}`
+	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct {
+		id          string
+		wantProfile bool
+	}{{id: "build-with-profile", wantProfile: true}, {id: "legacy-build"}} {
+		recorder := httptest.NewRecorder()
+		svc.handleAPIBuildDetail(recorder, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/builds/"+test.id, nil))
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("build %s status=%d, want %d", test.id, recorder.Code, http.StatusOK)
+		}
+		var response map[string]json.RawMessage
+		if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+			t.Fatalf("decode API response: %v", err)
+		}
+		_, hasProfile := response["benchmark"]
+		if hasProfile != test.wantProfile {
+			t.Errorf("build %s benchmark present=%t, want %t", test.id, hasProfile, test.wantProfile)
+		}
+		if test.wantProfile {
+			var artifact BuildBenchmarkArtifact
+			if err := json.Unmarshal(response["benchmark"], &artifact); err != nil {
+				t.Fatalf("decode benchmark: %v", err)
+			}
+			if artifact.PostsProcessed != 42 || artifact.Benchmark.Resources.ProcessCPU != 1500*time.Millisecond || artifact.Benchmark.Resources.DiskReadBytes != 4096 {
+				t.Fatalf("benchmark = %+v", artifact)
+			}
+		}
+	}
+}
+
+func TestPruneBuildHistoryRemovesBenchmarkArtifact(t *testing.T) {
+	t.Parallel()
+	svc, err := New(Config{SiteDir: t.TempDir(), SuccessfulBuildsKeep: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.leaderLock.Close() })
+	svc.state.Builds = []BuildRecord{{ID: "keep", Status: "success"}, {ID: "prune", Status: "success"}}
+	artifactPath, err := benchmarkArtifactPath(svc.cfg.HistoryDir, "prune")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ensureBenchmarkArtifactDir(svc.cfg.HistoryDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(artifactPath, []byte(`{"posts_processed":1}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	svc.pruneBuildHistoryLocked()
+	if _, err := os.Stat(artifactPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("pruned artifact stat error = %v, want not-exist", err)
+	}
+}
+
 func TestReleaseTimestampFromID(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -779,6 +855,13 @@ Delete this post.
 	}
 	svc.cfg.SkipPageWeight = true
 	second := run("build-second")
+	benchmark := svc.loadBuildBenchmark(second.ID)
+	if benchmark == nil {
+		t.Fatal("second build did not retain its structured benchmark")
+	}
+	if benchmark.PostsProcessed != 1 || benchmark.Benchmark.Total <= 0 {
+		t.Fatalf("second build benchmark = %+v", benchmark)
+	}
 	if _, err := os.Stat(filepath.Join(second.ReleasePath, pageWeightReportPath)); !os.IsNotExist(err) {
 		t.Fatalf("second release retained a stale page-weight report: %v", err)
 	}

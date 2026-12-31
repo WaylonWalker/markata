@@ -31,6 +31,7 @@ Use this topic when the task is build speed, local iteration speed, or profiling
 - use `markata-go build -v --benchmark-detailed` when you need stage detail
 - use `markata-go buildlab run --fixture <path>` to check clean, incremental, and deterministic build behavior
 - read the `Slowest requests` footer section before assuming a slow plugin is CPU-bound
+- in Builder Admin, inspect the per-build structured profile for stage time, process CPU, storage bytes, network/disk wait estimates, slow plugin hooks, and HTTP requests; hook time is wall time, and resource estimates are not per-plugin attribution
 
 ## Client-Side Loading
 

@@ -481,8 +481,14 @@ Self-hosted CDN assets must be present in the verified asset cache.
 Then inspect the build row for status, queue wait, build duration, trigger, and release.
 
 Select **Details** on a build to see phase timings, changed paths, parsed performance lines, and
-the raw log. Release pruning runs asynchronously after publication, so a completed build can be live
-before old release files finish deleting; the recorded prune timing updates when cleanup completes.
+the raw log. The detail page and build-detail API also include the compact structured benchmark
+summary when the build produced one: stage wall times, process CPU, sampled network and disk wait
+estimates, Linux storage byte counts, slow plugin-hook timings, and instrumented HTTP requests.
+Plugin-hook times are wall time; resource measurements are not assigned to individual plugins.
+Benchmark summaries are kept beside build history, capped at 2 MiB when read, and removed with
+pruned build records. Older builds and failed builds without a complete summary remain readable.
+Release pruning runs asynchronously after publication, so a completed build can be live before old
+release files finish deleting; the recorded prune timing updates when cleanup completes.
 Raw IDs and filesystem paths are detail data rather than dashboard metrics. On narrow screens,
 each build and release reflows into a labeled record so operators do not need to read a clipped
 desktop table. Release rows keep their raw IDs collapsed until you tap the row, and opened details

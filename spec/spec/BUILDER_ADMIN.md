@@ -123,6 +123,23 @@ The service MUST record phase timings for at least:
 
 The service MUST store the full raw build log and a parsed performance summary that includes any `Duration:` and `Hotspots:` lines emitted by markata-go.
 
+Each invoked Markata build MUST request `--benchmark-summary-json` into a
+Builder Admin-owned sidecar at `.builder-admin/benchmarks/<build-id>.json`.
+The compact artifact MUST stay out of the published release tree, MUST be
+bounded to 2 MiB when read or served, and MUST be removed when its build record
+is pruned. Missing, malformed, oversized, or partial artifacts MUST NOT turn a
+failed build or build-detail request into an error. Older build records without
+an artifact MUST remain readable.
+
+The protected build detail page and build-detail API MUST expose the compact
+artifact when available, including stage timings, plugin-hook wall timings,
+instrumented HTTP requests, and resource estimates. Resource data MUST identify
+process CPU separately from the capped CPU busy-wall estimate. Linux process CPU
+and storage byte counters MAY be zero on platforms without those measurements.
+Network and disk wait values MUST be described as sampled estimates; they are
+not direct blocked-I/O measurements. Plugin-hook timings MUST NOT be presented
+as plugin-specific CPU time.
+
 ## File Watching
 
 When file watching is enabled, the service MUST watch the configured source roots recursively.

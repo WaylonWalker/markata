@@ -155,11 +155,17 @@ Its success does not mean that every logged product observation passed.
 
 ## Docker preview publishing
 
-Docker publication builds run-scoped scan candidates. The candidate digest is scanned on every targeted architecture before the ordinary branch, release, SHA, and compatibility tags are promoted. HIGH or CRITICAL findings or an end-of-life base OS fail the gate. The scan tags are diagnostic candidates, not promoted releases. PRs build and scan all three variants without publishing.
+Docker publication builds run-scoped scan candidates. The candidate digest is
+scanned on every targeted architecture before the ordinary branch, release,
+SHA, and compatibility tags are promoted. HIGH or CRITICAL findings or an
+end-of-life base OS fail the gate. Scan tags are diagnostic candidates, not
+promoted releases. PRs build and scan all four variants without publishing.
 
-Minimal and builder images publish automatically only on `main` pushes and
-`v*` tags. Relevant PR changes still build and validate both images without
-publishing. Tagged builds retain amd64/arm64 images and Trivy scanning.
+Minimal, builder, site-builder, and browser-builder images publish automatically
+only on `main` pushes and `v*` tags. Relevant PR changes still build and
+validate these images without publishing. The site-builder image omits the AWS
+CLI and has a 350 MiB size gate. Docker base image tags are checked weekly by
+Dependabot. Tagged builds retain amd64/arm64 images and Trivy scanning.
 
 PR image builds run only for Docker-specific inputs: `Dockerfile*`,
 `.dockerignore`, `docker.yml`, `go.mod`, `go.sum`, `cmd/markata-wasm/**`,

@@ -92,6 +92,12 @@ Publish the build's `output/` directory (the default `output_dir`); pass `-o pub
 
 The minimal `ghcr.io/waylonwalker/markata` image runs as uid 65532. On a mounted site, run it with `docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/site ghcr.io/waylonwalker/markata:<version> build`; without `--user` it fails with `mkdir /site/output: permission denied`. The image has a writable `/tmp` and `XDG_CACHE_HOME=/tmp/.cache` for the Pagefind auto-installer. The builder images run as root, so pass `--user` to them too to keep files owned by the host user.
 
+Use `ghcr.io/waylonwalker/markata-go-site-builder:<version>` for a smaller
+long-running site builder that does not need the AWS CLI. It keeps Git, rsync,
+image encoders, Pagefind, Tailwind, and offline assets. Use the standard
+`markata-go-builder` when the build workflow needs `aws`, and the
+`markata-go-browser-builder` only for explicit Chromium rendering.
+
 ## Provider Patterns
 
 ### GitHub Pages
@@ -183,6 +189,14 @@ repository. See the Builder Admin deployment guide for Git-provider and Helm set
 When builder-admin preparation dominates warm builds, inspect the workspace mount and prepare/promote timings. A retained node-local workspace skips reseeding only when its successful-release marker matches current. Failed builds and rollbacks reseed safely. Keep published releases on durable storage; a fast workspace does not remove the cross-filesystem promotion copy. Use a persistent hostPath workspace to retain warm output across pod replacement, and verify the physical disk behind its path.
 
 For a page-weight timing trial, set `builderAdmin.pageWeight: false` in Helm or pass `--page-weight=false` to `builder-admin`. Compare warm builds on the same source revision. New releases omit `.markata/page-weight.json` in this mode. The other build diagnostics stay available.
+
+Builder Admin build details retain the compact structured benchmark summary for
+each invoked build. Use it to compare stage timings, plugin-hook wall time,
+instrumented HTTP requests, and resource data. Process CPU can exceed wall time
+on multicore builds; network and disk wait are sampled estimates, while Linux
+storage byte counts are separate work counts. These resource values are build
+or stage totals, not per-plugin CPU attribution. Older builds or interrupted
+builds without a complete summary still have their normal history and logs.
 
 When promotion latency overlaps release pruning, check the deployed engine version. Builder-admin detaches obsolete releases under the publication lock and deletes their trees afterward; internal `.pruning-` and `.staging-` directories are not rollback targets. Interrupted pruning is retried on the next cleanup.
 
