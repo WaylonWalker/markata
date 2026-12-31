@@ -1,0 +1,34 @@
+name: One-off PR 2487 preflight
+on:
+  push:
+    branches: [chore/preflight-2487]
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 820cb96a1d11b2381fc8af12e8222c31056c1902
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install just
+        run: |
+          if ! command -v just; then
+            sudo apt-get update
+            sudo apt-get install -y just || cargo install just --locked
+          fi
+          just --version
+      - name: Run repository preflight on the exact PR head
+        run: |
+          set -euo pipefail
+          git fetch origin main:refs/remotes/origin/main
+          git rev-parse HEAD origin/main
+          test "$(git rev-parse HEAD)" = "820cb96a1d11b2381fc8af12e8222c31056c1902"
+          test -z "$(git status --porcelain)"
+          just pr-check
