@@ -1,0 +1,106 @@
+name: Admonition theme contrast
+on:
+  pull_request:
+    paths:
+      - "pkg/themes/default/static/css/admonitions.css"
+      - "pkg/themes/default/static/css/variables.css"
+      - "pkg/themes/default/static/css/components.css"
+      - "pkg/themes/default/static/css/aesthetic.css"
+      - "pkg/themes/default/static/css/palette*.css"
+      - "scripts/admonition-contrast.browser.test.cjs"
+      - ".github/workflows/admonition-theme-browser.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contrast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Install pinned Chromium test runtime
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx --no-install playwright install --with-deps chromium
+      - name: Reproduce fallback, aliases, custom modes and generic containers
+        run: node --test scripts/admonition-contrast.browser.test.cjs
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build actual Markata fixture with default theme
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/admonition-fixture/posts"
+          cat > "$RUNNER_TEMP/admonition-fixture/markata-go.toml" <<'TOML'
+          [markata-go]
+          title = "Admonition theme fixture"
+          description = "Default theme contrast regression"
+          url = "http://localhost:8765"
+          output_dir = "output"
+          hooks = ["default"]
+          [markata-go.glob]
+          patterns = ["posts/**/*.md"]
+          TOML
+          cat > "$RUNNER_TEMP/admonition-fixture/posts/admonition-theme.md" <<'MD'
+          ---
+          title: "Admonition theme"
+          slug: "admonition-theme"
+          date: 2026-01-01
+          published: true
+          ---
+
+          !!! note "Useful note"
+
+              Actual generated note body. A dark surface must remain readable.
+
+          !!! info "Information"
+
+              Actual generated information.
+
+          !!! warning "Warning"
+
+              Actual generated warning.
+
+          !!! tip "Tip"
+
+              Actual generated tip.
+
+          !!! danger "Danger"
+
+              Actual generated danger.
+          MD
+          go build -o "$RUNNER_TEMP/markata" ./cmd/markata-go
+          cd "$RUNNER_TEMP/admonition-fixture"
+          "$RUNNER_TEMP/markata" build --clean
+          test -s output/admonition-theme/index.html
+          mkdir -p "$GITHUB_WORKSPACE/test-results/admonition-theme/generated-assets"
+          cp output/admonition-theme/index.html "$GITHUB_WORKSPACE/test-results/admonition-theme/generated-assets/index.html"
+          find output -type f -name '*admonitions*.css' -exec cp {} "$GITHUB_WORKSPACE/test-results/admonition-theme/generated-assets/" \;
+          find "$GITHUB_WORKSPACE/test-results/admonition-theme/generated-assets" -maxdepth 1 -type f -printf '%f %s bytes\n'
+      - name: Verify actual generated default page in Chromium
+        env:
+          MARKATA_ADMONITION_SITE_URL: http://127.0.0.1:8765/admonition-theme/
+          SCREENSHOT_DIR: test-results/admonition-theme
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/admonition-fixture/output" &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS "$MARKATA_ADMONITION_SITE_URL" > /dev/null; then break; fi
+            sleep 1
+          done
+          node --test scripts/admonition-contrast.browser.test.cjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: admonition-theme-contrast-proof
+          path: test-results/admonition-theme/
+          if-no-files-found: warn
+          retention-days: 21
