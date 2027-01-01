@@ -1,0 +1,146 @@
+name: Admonition theme contrast
+on:
+  pull_request:
+    paths:
+      - "pkg/themes/default/static/css/admonitions.css"
+      - "pkg/themes/default/static/css/variables.css"
+      - "pkg/themes/default/static/css/components.css"
+      - "scripts/admonition-contrast.browser.test.cjs"
+      - ".github/workflows/admonition-theme-browser.yml"
+  push:
+    branches: [dot/admonition-semantic-surface-20270101]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contrast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Install pinned Chromium test runtime
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx --no-install playwright install --with-deps chromium
+      - name: Reproduce fallback, aliases, custom modes and generic containers
+        run: node --test scripts/admonition-contrast.browser.test.cjs
+      - name: Review-only replay of the reported public generated article
+        if: github.ref == 'refs/heads/dot/admonition-semantic-surface-20270101'
+        run: |
+          set -euo pipefail
+          mkdir -p test-results/admonition-theme
+          curl --fail --silent --show-error --location 'https://ticklemykeys.com/blog/research/cad-benchmark/index.html' -o "$RUNNER_TEMP/tmk-public.html"
+          curl --fail --silent --show-error --location 'https://ticklemykeys.com/blog/blog.css?v=aef3c3766d0209f0' -o "$RUNNER_TEMP/tmk-public-blog.css"
+          git show eb987be05cb73858f00fafd2f8cfe01781395c24:pkg/themes/default/static/css/admonitions.css > "$RUNNER_TEMP/tmk-original.css"
+          node <<'JS'
+          const fs=require('node:fs'), crypto=require('node:crypto'), assert=require('node:assert/strict'), {chromium}=require('playwright');
+          const temp=process.env.RUNNER_TEMP, original=fs.readFileSync(temp+'/tmk-original.css','utf8'), candidate=fs.readFileSync('pkg/themes/default/static/css/admonitions.css','utf8');
+          const article=fs.readFileSync(temp+'/tmk-public.html','utf8'), blog=fs.readFileSync(temp+'/tmk-public-blog.css');
+          const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
+          console.log('Public HTML SHA256',hash(article),'stylesheet SHA256',hash(blog));
+          assert.equal(article.split(original).length,2,'exact affected emitted CSS must still be present once');
+          assert.ok(!/--admonition-note-bg\s*:/.test(article),'same missing component token regression');
+          const report=[];
+          const lum=s=>s.match(/[\d.]+/g).slice(0,3).map(Number).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4}).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
+          const ratio=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
+          (async()=>{
+            const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+            try{
+              for(const state of ['before','after']) for(const scheme of ['dark','light']){
+                const context=await browser.newContext({javaScriptEnabled:false,colorScheme:scheme,viewport:{width:1250,height:850}});
+                const page=await context.newPage();const url='https://ticklemykeys.com/blog/research/cad-benchmark/index.html';
+                await page.route('**/*',route=>{
+                  const u=route.request().url();
+                  if(u===url)return route.fulfill({contentType:'text/html',body:state==='before'?article:article.replace(original,candidate)});
+                  if(u==='https://ticklemykeys.com/blog/blog.css?v=aef3c3766d0209f0')return route.fulfill({contentType:'text/css',body:blog});
+                  return route.abort();
+                });
+                await page.goto(url,{waitUntil:'domcontentloaded'});
+                const el=page.locator('.admonition.note').first();await el.waitFor();
+                const colors=await el.evaluate(e=>({surface:getComputedStyle(e).backgroundColor,foreground:getComputedStyle(e.querySelector('p:not(.admonition-title)')).color,title:getComputedStyle(e.querySelector('.admonition-title')).color}));
+                const row={state,scheme,...colors,contrast:ratio(colors.foreground,colors.surface),titleContrast:ratio(colors.title,colors.surface)};
+                report.push(row);console.log(JSON.stringify(row));
+                await el.screenshot({path:'test-results/admonition-theme/tmk-'+state+'-'+scheme+'.png'});
+                await context.close();
+              }
+              const before=report.find(r=>r.state==='before'&&r.scheme==='dark'),after=report.filter(r=>r.state==='after');
+              assert.ok(before.contrast<4.5,'reproduced reported dark bug');assert.ok(after.every(r=>r.contrast>=4.5&&r.titleContrast>=4.5),'both fixed actual article modes readable');
+            }finally{await browser.close();fs.writeFileSync('test-results/admonition-theme/tmk-computed.json',JSON.stringify(report,null,2));}
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build actual Markata fixture with default theme
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/admonition-fixture/posts"
+          cat > "$RUNNER_TEMP/admonition-fixture/markata-go.toml" <<'TOML'
+          [markata-go]
+          title = "Admonition theme fixture"
+          description = "Default theme contrast regression"
+          url = "http://localhost:8765"
+          output_dir = "output"
+          hooks = ["default"]
+          [markata-go.glob]
+          patterns = ["posts/**/*.md"]
+          TOML
+          cat > "$RUNNER_TEMP/admonition-fixture/posts/admonition-theme.md" <<'MD'
+          ---
+          title: "Admonition theme"
+          slug: "admonition-theme"
+          date: 2026-01-01
+          published: true
+          ---
+
+          !!! note "Useful note"
+
+              Actual generated note body. A dark surface must remain readable.
+
+          !!! info "Information"
+
+              Actual generated information.
+
+          !!! warning "Warning"
+
+              Actual generated warning.
+
+          !!! tip "Tip"
+
+              Actual generated tip.
+
+          !!! danger "Danger"
+
+              Actual generated danger.
+          MD
+          go build -o "$RUNNER_TEMP/markata" ./cmd/markata-go
+          cd "$RUNNER_TEMP/admonition-fixture"
+          "$RUNNER_TEMP/markata" build --clean
+          test -s output/admonition-theme/index.html
+      - name: Verify actual generated default page in Chromium
+        env:
+          MARKATA_ADMONITION_SITE_URL: http://127.0.0.1:8765/admonition-theme/
+          SCREENSHOT_DIR: test-results/admonition-theme
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/admonition-fixture/output" &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS "$MARKATA_ADMONITION_SITE_URL" > /dev/null; then break; fi
+            sleep 1
+          done
+          node --test scripts/admonition-contrast.browser.test.cjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: admonition-theme-contrast-proof
+          path: test-results/admonition-theme/
+          if-no-files-found: warn
+          retention-days: 21
