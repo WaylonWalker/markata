@@ -129,35 +129,57 @@ test('canonical palette component tokens cover aliases; explicit alias override 
     await page.close();
   }finally{await browser.close();}
 });
-test('real generated Markata page renders readable default theme in both schemes',{skip:!process.env.MARKATA_ADMONITION_SITE_URL},async()=>{
+test('real generated Markata page respects balanced and minimal aesthetics in both schemes',{skip:!process.env.MARKATA_ADMONITION_SITE_URL},async()=>{
   const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
   try{
-    for(const scheme of ['dark','light']){
+    for(const scheme of ['dark','light'])for(const aesthetic of ['balanced','minimal']){
       const page=await browser.newPage({colorScheme:scheme,viewport:{width:1100,height:800}});
+      // Existing supported preference keys, not injected candidate CSS.
+      await page.addInitScript(({scheme,aesthetic})=>{
+        localStorage.setItem('color-mode',scheme);
+        localStorage.setItem('theme-aesthetic',aesthetic);
+      },{scheme,aesthetic});
       const requests=[], failures=[];
       page.on('response',r=>{if(/\.css(?:$|\?)/.test(r.url()))requests.push([r.status(),r.url()]);});
       page.on('requestfailed',r=>failures.push([r.url(),r.failure()?.errorText]));
       page.on('pageerror',error=>failures.push(['pageerror',error.message]));
       await page.goto(process.env.MARKATA_ADMONITION_SITE_URL,{waitUntil:'domcontentloaded'});
+      await page.waitForFunction(a=>document.documentElement.dataset.aesthetic===a,aesthetic);
       for(const type of ['note','info','warning','tip','danger']){
-        const el=page.locator('.admonition.'+type).first();
+        const selector='.admonition.'+type,el=page.locator(selector).first();
         await el.waitFor();await el.scrollIntoViewIfNeeded();
-        // Admonition stylesheet is conditionally loaded; don't mistake an
-        // initial transparent unstyled element for its actual theme surface.
         try{
-          await page.waitForFunction(selector=>{
+          await page.waitForFunction(({selector,aesthetic})=>{
             const node=document.querySelector(selector);if(!node)return false;
-            return getComputedStyle(node).backgroundColor!=='rgba(0, 0, 0, 0)';
-          },'.admonition.'+type,{timeout:12000});
+            const style=getComputedStyle(node);
+            return style.getPropertyValue('--admonition-fallback-bg').trim()!==''&&
+              (aesthetic==='minimal'?style.backgroundColor==='rgba(0, 0, 0, 0)':style.backgroundColor!=='rgba(0, 0, 0, 0)');
+          },{selector,aesthetic},{timeout:12000});
         }catch(error){
-          console.log('Generated CSS diagnostics',JSON.stringify({scheme,type,requests,failures,styles:await page.locator('link[rel=stylesheet]').evaluateAll(els=>els.map(e=>[e.href,!!e.sheet]))}));
+          console.log('Generated CSS diagnostics',JSON.stringify({scheme,aesthetic,type,requests,failures,styles:await page.locator('link[rel=stylesheet]').evaluateAll(els=>els.map(e=>[e.href,!!e.sheet]))}));
           throw error;
         }
-        const c=await colorsOf(el);assertReadable(c,scheme+' actual Markata '+type);
-        if(type==='note')console.log('Generated note '+scheme,JSON.stringify({colors:c,requests,failures}));
-        if(process.env.SCREENSHOT_DIR&&type==='note'){
-          fs.mkdirSync(process.env.SCREENSHOT_DIR,{recursive:true});
-          await el.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'generated-'+scheme+'.png')});
+        const c=await colorsOf(el);
+        // Minimal intentionally removes surface fills. Composite the actual
+        // ancestor solid background colors rather than treating transparency
+        // as black. Balanced must retain the ordinary admonition surface.
+        if(aesthetic==='minimal'){
+          assert.equal(c.surface,'rgba(0, 0, 0, 0)');
+          c.effectiveSurface=await el.evaluate(e=>{
+            const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
+            const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,1,1);
+            const chain=[];for(let n=e;n;n=n.parentElement)chain.unshift(n);
+            for(const n of chain){ctx.fillStyle=getComputedStyle(n).backgroundColor;ctx.fillRect(0,0,1,1);}
+            const d=ctx.getImageData(0,0,1,1).data;return 'rgb('+[...d].slice(0,3).join(', ')+')';
+          });
+        }
+        assertReadable({...c,surface:c.effectiveSurface||c.surface},scheme+' '+aesthetic+' actual Markata '+type);
+        if(type==='note'){
+          console.log('Generated note '+scheme+' '+aesthetic,JSON.stringify({colors:c,requests,failures}));
+          if(process.env.SCREENSHOT_DIR){
+            fs.mkdirSync(process.env.SCREENSHOT_DIR,{recursive:true});
+            await el.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'generated-'+scheme+'-'+aesthetic+'.png')});
+          }
         }
       }
       await page.close();
