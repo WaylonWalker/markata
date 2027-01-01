@@ -16,6 +16,15 @@ const (
 	rewriteRenderedPage = `<!doctype html><html><body><img src="https://dropper.waylonwalker.com/file/b.webp" width="160" height="160"></body></html>`
 )
 
+func TestImageOptimizationRewriteInputHashSeparatesPageAndSlug(t *testing.T) {
+	settings := []byte("settings")
+	first := imageOptimizationRewriteInputHash(settings, "page\x00slug:a", "b")
+	second := imageOptimizationRewriteInputHash(settings, "page", "a\x00slug:b")
+	if first == second {
+		t.Fatal("different HTML and slug pairs must produce different rewrite input hashes")
+	}
+}
+
 func newImageOptimizationNoopTest(t *testing.T, cache *buildcache.Cache) (*ImageOptimizationPlugin, *lifecycle.Manager) {
 	t.Helper()
 	plugin := NewImageOptimizationPlugin()
@@ -57,9 +66,9 @@ func TestImageOptimization_NoopCacheSkipsUnchangedPagesWithSameOutput(t *testing
 		t.Fatalf("first build stats = %+v, want 2 scanned pages", firstStats)
 	}
 	second, secondStats := writeRenderedPages(t, cache, pages)
-	// Only the unchanged page is skipped. A rewritten page is processed again.
-	if secondStats.pagesScanned != 1 || secondStats.pagesNoopCached != 1 {
-		t.Fatalf("second build stats = %+v, want 1 scanned and 1 cached page", secondStats)
+	// Both unchanged pages and rewritten pages skip parsing on the warm build.
+	if secondStats.pagesScanned != 0 || secondStats.pagesNoopCached != 1 || secondStats.pagesRewriteCached != 1 || secondStats.rewriteCacheBytesRead == 0 {
+		t.Fatalf("second build stats = %+v, want no scans, 1 no-op hit, and 1 rewrite-cache hit", secondStats)
 	}
 	for path := range pages {
 		for name, run := range map[string]map[string]*models.Post{"first": first, "second": second} {
@@ -73,6 +82,46 @@ func TestImageOptimization_NoopCacheSkipsUnchangedPagesWithSameOutput(t *testing
 	}
 	if second["noop.md"].HTML != noopRenderedPage {
 		t.Fatalf("noop page changed: %s", second["noop.md"].HTML)
+	}
+}
+
+func TestImageOptimization_RewriteCacheRestoresLocalTargetsAndKeysSlug(t *testing.T) {
+	cache := buildcache.New(t.TempDir())
+	plugin, manager := newImageOptimizationNoopTest(t, cache)
+	plugin.availableFormats = []string{formatWebP}
+	plugin.config.Widths = []int{320}
+
+	const page = `<!doctype html><html><body><img src="/images/photo.jpg" alt="photo"></body></html>`
+	first := &models.Post{Path: "posts/photo.md", Slug: "posts/photo", HTML: page}
+	if err := plugin.processRenderedPages(manager, []*models.Post{first}); err != nil {
+		t.Fatal(err)
+	}
+	firstHTML := first.HTML
+	firstTargets := imageOptimizationTargetsFrom(first.Extra["image_optimization"])
+	if len(firstTargets) != 1 || firstTargets[0].PostSlug != "posts/photo" {
+		t.Fatalf("first targets = %#v, want one target for posts/photo", firstTargets)
+	}
+
+	second := &models.Post{Path: "posts/photo.md", Slug: "posts/photo", HTML: page}
+	if err := plugin.processRenderedPages(manager, []*models.Post{second}); err != nil {
+		t.Fatal(err)
+	}
+	secondTargets := imageOptimizationTargetsFrom(second.Extra["image_optimization"])
+	if second.HTML != firstHTML || len(secondTargets) != 1 || secondTargets[0].PostSlug != "posts/photo" {
+		t.Fatalf("cached rewrite result html=%q targets=%#v", second.HTML, secondTargets)
+	}
+	if plugin.stats.pagesRewriteCached != 1 || plugin.stats.pagesScanned != 0 || plugin.stats.rewriteCacheBytesRead == 0 {
+		t.Fatalf("warm stats = %+v, want one restored rewrite without scanning", plugin.stats)
+	}
+
+	// Slug changes alter the output target path even when rendered bytes match.
+	third := &models.Post{Path: "posts/photo.md", Slug: "posts/renamed", HTML: page}
+	if err := plugin.processRenderedPages(manager, []*models.Post{third}); err != nil {
+		t.Fatal(err)
+	}
+	thirdTargets := imageOptimizationTargetsFrom(third.Extra["image_optimization"])
+	if plugin.stats.pagesRewriteCached != 0 || plugin.stats.pagesScanned != 1 || len(thirdTargets) != 1 || thirdTargets[0].PostSlug != "posts/renamed" {
+		t.Fatalf("slug-change stats=%+v targets=%#v", plugin.stats, thirdTargets)
 	}
 }
 

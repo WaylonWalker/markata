@@ -309,6 +309,14 @@ Use this summary to decide what tool to reach for next:
 - if `/tags` or `/garden` hashing is hot, prefer cached per-post semantic hashes over re-deriving the same per-post summaries inside the listing hashers
 - mostly `Idle` -> look for subprocess waits, scheduler gaps, or work that is happening outside the Go process
 
+When `write/image_optimization` is hot, read its page counters before blaming
+image encoding. `rendered_pages_scanned` counts HTML that still needed parsing;
+`rendered_pages_noop_cached` and `rendered_pages_rewrite_cached` are separate
+warm cache paths. `cache_hits` and `encoder_calls` describe image variants.
+Keep `.markata/` between builds so gzip-cached rewritten HTML and variant
+metadata remain available. `rewrite_cache_bytes_read` and
+`rewrite_cache_bytes_written` show the compressed sidecar traffic.
+
 ### Concrete Flow For Real Site Builds
 
 Use this flow when you want to answer "what feature is slowing this build down?"

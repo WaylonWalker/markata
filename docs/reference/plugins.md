@@ -1727,10 +1727,12 @@ cwebp_path = ""
 1. Scans `ArticleHTML` for local `<img>` tags and skips external URLs or data URIs.
 2. Wraps each local image in `<picture>` with AVIF/WebP sources and `srcset` widths.
 3. Writes optimized variants next to the original output file using width suffixes.
-4. Uses a cache key (path, mod time, size, quality, encoder) to skip re-encoding.
+4. Uses a SHA-256 of exact source bytes and encoder settings to skip re-encoding unchanged variants.
 5. Missing encoders emit warnings and skip the format without failing the build.
 6. Preserves every image reference while optimizing each output path once per build with the union of requested widths.
 7. Reports target occurrences separately from unique optimization targets (one per resolved output path).
+8. With the build cache enabled, skips parsing pages that were unchanged on a prior pass and restores exact rewritten HTML plus page-local targets from a versioned gzip cache when the input HTML, rewrite settings, and effective slug match. Missing or invalid cache files fall back to rewriting. Variant source checks still run on every build. The rewrite cache is stored under `.markata/image-optimization-rewrite/v1/`; `cache_dir` above controls image variant metadata, not this page cache.
+9. The write summary separates rewritten-page scans, no-op cache hits, rewrite cache hits, and compressed cache bytes read or written. Compare steady-state warm builds with `.markata/` intact before judging this path.
 
 **HTML output:**
 
