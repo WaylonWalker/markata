@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 4
+          fetch-depth: 8
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -124,6 +124,10 @@ jobs:
           cd "$RUNNER_TEMP/admonition-fixture"
           "$RUNNER_TEMP/markata" build --clean
           test -s output/admonition-theme/index.html
+          mkdir -p "$GITHUB_WORKSPACE/test-results/admonition-theme/generated-assets"
+          cp output/admonition-theme/index.html "$GITHUB_WORKSPACE/test-results/admonition-theme/generated-assets/index.html"
+          find output -type f -name '*admonitions*.css' -exec cp {} "$GITHUB_WORKSPACE/test-results/admonition-theme/generated-assets/" \;
+          find "$GITHUB_WORKSPACE/test-results/admonition-theme/generated-assets" -maxdepth 1 -type f -printf '%f %s bytes\n'
       - name: Verify actual generated default page in Chromium
         env:
           MARKATA_ADMONITION_SITE_URL: http://127.0.0.1:8765/admonition-theme/

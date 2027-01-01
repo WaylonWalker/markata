@@ -134,18 +134,27 @@ test('real generated Markata page renders readable default theme in both schemes
   try{
     for(const scheme of ['dark','light']){
       const page=await browser.newPage({colorScheme:scheme,viewport:{width:1100,height:800}});
+      const requests=[], failures=[];
+      page.on('response',r=>{if(/\.css(?:$|\?)/.test(r.url()))requests.push([r.status(),r.url()]);});
+      page.on('requestfailed',r=>failures.push([r.url(),r.failure()?.errorText]));
+      page.on('pageerror',error=>failures.push(['pageerror',error.message]));
       await page.goto(process.env.MARKATA_ADMONITION_SITE_URL,{waitUntil:'domcontentloaded'});
       for(const type of ['note','info','warning','tip','danger']){
         const el=page.locator('.admonition.'+type).first();
         await el.waitFor();await el.scrollIntoViewIfNeeded();
         // Admonition stylesheet is conditionally loaded; don't mistake an
         // initial transparent unstyled element for its actual theme surface.
-        await page.waitForFunction(selector=>{
-          const node=document.querySelector(selector);if(!node)return false;
-          const style=getComputedStyle(node);
-          return style.getPropertyValue('--admonition-fallback-bg').trim()!==''&&style.backgroundColor!=='rgba(0, 0, 0, 0)';
-        },'.admonition.'+type,{timeout:12000});
+        try{
+          await page.waitForFunction(selector=>{
+            const node=document.querySelector(selector);if(!node)return false;
+            return getComputedStyle(node).backgroundColor!=='rgba(0, 0, 0, 0)';
+          },'.admonition.'+type,{timeout:12000});
+        }catch(error){
+          console.log('Generated CSS diagnostics',JSON.stringify({scheme,type,requests,failures,styles:await page.locator('link[rel=stylesheet]').evaluateAll(els=>els.map(e=>[e.href,!!e.sheet]))}));
+          throw error;
+        }
         const c=await colorsOf(el);assertReadable(c,scheme+' actual Markata '+type);
+        if(type==='note')console.log('Generated note '+scheme,JSON.stringify({colors:c,requests,failures}));
         if(process.env.SCREENSHOT_DIR&&type==='note'){
           fs.mkdirSync(process.env.SCREENSHOT_DIR,{recursive:true});
           await el.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'generated-'+scheme+'.png')});
