@@ -7,7 +7,12 @@
   margin: var(--space-4) 0;
   padding: var(--space-4);
   border-top: 2px solid var(--admonition-color, var(--color-border));
-  background: var(--admonition-bg, var(--color-surface));
+  /* Palette overrides win. Without them, use the active semantic surface
+   * rather than a light-only tint (including when a site sets its own
+   * dark colors without a palette, or the explicit theme differs from OS). */
+  --admonition-fallback-bg: var(--color-surface, #f9fafb);
+  background: var(--admonition-bg, var(--admonition-fallback-bg));
+  color: var(--color-text);
   border-radius: var(--radius);
   border-left: none;
 }
@@ -37,85 +42,85 @@
 /* Type-specific styles - using palette CSS variables with fallbacks */
 .admonition.note {
   --admonition-color: var(--admonition-note-border, #3b82f6);
-  --admonition-bg: var(--admonition-note-bg, #eff6ff);
+  --admonition-bg: var(--admonition-note-bg, var(--admonition-fallback-bg));
   --admonition-icon: "i";
 }
 
 .admonition.info {
-  --admonition-color: var(--admonition-info-border, #3b82f6);
-  --admonition-bg: var(--admonition-info-bg, #eff6ff);
+  --admonition-color: var(--admonition-info-border, var(--admonition-note-border, #3b82f6));
+  --admonition-bg: var(--admonition-info-bg, var(--admonition-note-bg, var(--admonition-fallback-bg)));
   --admonition-icon: "i";
 }
 
 .admonition.tip {
   --admonition-color: var(--admonition-tip-border, #10b981);
-  --admonition-bg: var(--admonition-tip-bg, #ecfdf5);
+  --admonition-bg: var(--admonition-tip-bg, var(--admonition-fallback-bg));
   --admonition-icon: "*";
 }
 
 .admonition.hint {
-  --admonition-color: var(--admonition-hint-border, #10b981);
-  --admonition-bg: var(--admonition-hint-bg, #ecfdf5);
+  --admonition-color: var(--admonition-hint-border, var(--admonition-tip-border, #10b981));
+  --admonition-bg: var(--admonition-hint-bg, var(--admonition-tip-bg, var(--admonition-fallback-bg)));
   --admonition-icon: "*";
 }
 
 .admonition.success {
-  --admonition-color: var(--admonition-success-border, #10b981);
-  --admonition-bg: var(--admonition-success-bg, #ecfdf5);
+  --admonition-color: var(--admonition-success-border, var(--admonition-tip-border, #10b981));
+  --admonition-bg: var(--admonition-success-bg, var(--admonition-tip-bg, var(--admonition-fallback-bg)));
   --admonition-icon: "v";
 }
 
 .admonition.warning {
   --admonition-color: var(--admonition-warn-border, #f59e0b);
-  --admonition-bg: var(--admonition-warn-bg, #fffbeb);
+  --admonition-bg: var(--admonition-warn-bg, var(--admonition-fallback-bg));
   --admonition-icon: "!";
 }
 
 .admonition.caution {
-  --admonition-color: var(--admonition-caution-border, #f59e0b);
-  --admonition-bg: var(--admonition-caution-bg, #fffbeb);
+  --admonition-color: var(--admonition-caution-border, var(--admonition-warn-border, #f59e0b));
+  --admonition-bg: var(--admonition-caution-bg, var(--admonition-warn-bg, var(--admonition-fallback-bg)));
   --admonition-icon: "!";
 }
 
 .admonition.important {
   --admonition-color: var(--admonition-important-border, #8b5cf6);
-  --admonition-bg: var(--admonition-important-bg, #f5f3ff);
+  --admonition-bg: var(--admonition-important-bg, var(--admonition-fallback-bg));
   --admonition-icon: "!";
 }
 
 .admonition.danger {
-  --admonition-color: var(--admonition-danger-border, #ef4444);
-  --admonition-bg: var(--admonition-danger-bg, #fef2f2);
+  --admonition-color: var(--admonition-danger-border, var(--admonition-error-border, #ef4444));
+  --admonition-bg: var(--admonition-danger-bg, var(--admonition-error-bg, var(--admonition-fallback-bg)));
   --admonition-icon: "!!";
 }
 
 .admonition.error {
   --admonition-color: var(--admonition-error-border, #ef4444);
-  --admonition-bg: var(--admonition-error-bg, #fef2f2);
+  --admonition-bg: var(--admonition-error-bg, var(--admonition-fallback-bg));
   --admonition-icon: "x";
 }
 
 .admonition.bug {
-  --admonition-color: var(--admonition-bug-border, #ef4444);
-  --admonition-bg: var(--admonition-bug-bg, #fef2f2);
+  --admonition-color: var(--admonition-bug-border, var(--admonition-error-border, #ef4444));
+  --admonition-bg: var(--admonition-bug-bg, var(--admonition-error-bg, var(--admonition-fallback-bg)));
   --admonition-icon: "@";
 }
 
 .admonition.example {
   --admonition-color: var(--admonition-example-border, #8b5cf6);
-  --admonition-bg: var(--admonition-example-bg, #f5f3ff);
+  --admonition-bg: var(--admonition-example-bg, var(--admonition-fallback-bg));
   --admonition-icon: ">";
 }
 
 .admonition.quote {
   --admonition-color: var(--admonition-quote-border, #6b7280);
-  --admonition-bg: var(--admonition-quote-bg, #f9fafb);
+  --admonition-bg: var(--admonition-quote-bg, var(--admonition-fallback-bg));
   --admonition-icon: "\"";
 }
 
 .admonition.abstract {
   --admonition-color: var(--admonition-abstract-border, #06b6d4);
-  --admonition-bg: var(--admonition-abstract-bg, #ecfeff);
+  --admonition-bg: var(--admonition-abstract-bg, var(--admonition-fallback-bg));
   --admonition-icon: "#";
 }
 
@@ -123,8 +128,8 @@
 /* Asides are positioned in the margin of the article, outside the main content flow */
 
 aside.admonition.aside {
-  --admonition-color: #6b7280;
-  --admonition-bg: #f9fafb;
+  --admonition-color: var(--admonition-aside-border, #6b7280);
+  --admonition-bg: var(--admonition-aside-bg, var(--admonition-fallback-bg));
   position: relative;
   border-left: none;
   border: 1px solid var(--color-border);
@@ -188,13 +193,6 @@ aside.admonition.aside .admonition-title::before {
     width: 100%;
     max-width: 100%;
     margin: var(--space-4) 0;
-  }
-}
-
-/* Dark mode */
-@media (prefers-color-scheme: dark) {
-  aside.admonition.aside {
-    --admonition-bg: #1f2937;
   }
 }
 
@@ -342,7 +340,7 @@ details.admonition[open] > summary::before {
 /* Chat (incoming message) - top border instead of left */
 .admonition.chat {
   --admonition-color: var(--admonition-chat-border, #6b7280);
-  --admonition-bg: var(--admonition-chat-bg, #f3f4f6);
+  --admonition-bg: var(--admonition-chat-bg, var(--admonition-fallback-bg));
   border-top: 2px solid var(--admonition-color);
   border-left: none;
   border-right: none;
@@ -354,7 +352,7 @@ details.admonition[open] > summary::before {
 /* Chat-reply (outgoing message) - right-aligned with bottom border accent */
 .admonition.chat-reply {
   --admonition-color: var(--admonition-chat-reply-border, var(--color-primary, #3b82f6));
-  --admonition-bg: var(--admonition-chat-reply-bg, #dbeafe);
+  --admonition-bg: var(--admonition-chat-reply-bg, var(--admonition-fallback-bg));
   border-left: none;
   border-bottom: 2px solid var(--admonition-color);
   border-radius: var(--radius-lg) var(--radius-lg) var(--radius) var(--radius-lg);
@@ -371,11 +369,11 @@ details.admonition[open] > summary::before {
 }
 
 .admonition.chat .admonition-title {
-  color: var(--admonition-chat-border, #4b5563);
+  color: var(--admonition-chat-title, var(--color-text));
 }
 
 .admonition.chat-reply .admonition-title {
-  color: var(--admonition-chat-reply-border, var(--color-primary, #2563eb));
+  color: var(--admonition-chat-reply-title, var(--color-text));
   text-align: right;
 }
 
@@ -434,27 +432,6 @@ details.admonition[open] > summary::before {
   max-width: 100%;
   border-radius: var(--radius);
   margin-top: var(--space-2);
-}
-
-/* Dark mode for chat admonitions */
-@media (prefers-color-scheme: dark) {
-  .admonition.chat {
-    --admonition-bg: var(--admonition-chat-bg, #374151);
-    --admonition-color: var(--admonition-chat-border, #9ca3af);
-  }
-
-  .admonition.chat-reply {
-    --admonition-bg: var(--admonition-chat-reply-bg, #1e3a5f);
-    --admonition-color: var(--admonition-chat-reply-border, #60a5fa);
-  }
-
-  .admonition.chat .admonition-title {
-    color: #d1d5db;
-  }
-
-  .admonition.chat-reply .admonition-title {
-    color: #93c5fd;
-  }
 }
 
 /* Responsive - full width on small screens */
