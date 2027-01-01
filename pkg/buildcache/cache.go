@@ -27,6 +27,8 @@
 package buildcache
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -284,6 +286,20 @@ type PostCache struct {
 	// HTML plus every setting that decides a rewrite) of the last page that
 	// the Write stage left unchanged. A match means the page needs no rewrite.
 	ImageOptimizationNoopHash string `json:"image_optimization_noop_hash,omitempty"`
+	// ImageOptimizationRewriteInputHash identifies an exact rendered page and
+	// all settings that decide its image markup rewrite.
+	ImageOptimizationRewriteInputHash string `json:"image_optimization_rewrite_input_hash,omitempty"`
+	// ImageOptimizationRewriteOutputHash verifies the gzip sidecar's restored
+	// HTML before it can replace the current page.
+	ImageOptimizationRewriteOutputHash string `json:"image_optimization_rewrite_output_hash,omitempty"`
+	// ImageOptimizationRewriteTargetsHash seals the cached page-local targets.
+	ImageOptimizationRewriteTargetsHash string `json:"image_optimization_rewrite_targets_hash,omitempty"`
+	// ImageOptimizationRewritePath is the versioned gzip sidecar for rewritten
+	// page HTML. Large HTML bodies stay out of build-cache.json.
+	ImageOptimizationRewritePath string `json:"image_optimization_rewrite_path,omitempty"`
+	// ImageOptimizationRewriteTargets restores local image targets on a cache
+	// hit so variant validation still runs for every build.
+	ImageOptimizationRewriteTargets []ImageOptimizationTarget `json:"image_optimization_rewrite_targets,omitempty"`
 
 	// MentionsHash is a hash of the Content input + mention resolution state.
 	// When either the raw content or resolved mention metadata changes, this hash changes.
@@ -291,6 +307,14 @@ type PostCache struct {
 
 	// MentionsContent is the cached Content output after mentions transform processing.
 	MentionsContent string `json:"mentions_content,omitempty"`
+}
+
+// ImageOptimizationTarget stores a page-local image variant target without
+// depending on the plugins package.
+type ImageOptimizationTarget struct {
+	Src      string `json:"src"`
+	PostSlug string `json:"post_slug,omitempty"`
+	Widths   []int  `json:"widths,omitempty"`
 }
 
 // ImageLibraryMediaFingerprint stores the cheap filesystem state and content
@@ -1428,16 +1452,186 @@ func (c *Cache) CacheImageOptimizationNoop(sourcePath, inputHash string) {
 		return
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	var oldRewritePath string
 	if cached, ok := c.Posts[sourcePath]; ok {
-		if cached.ImageOptimizationNoopHash == inputHash {
+		if cached.ImageOptimizationNoopHash == inputHash && cached.ImageOptimizationRewritePath == "" {
+			c.mu.Unlock()
 			return
 		}
 		cached.ImageOptimizationNoopHash = inputHash
+		oldRewritePath = cached.ImageOptimizationRewritePath
+		clearImageOptimizationRewriteCache(cached)
 	} else {
 		c.Posts[sourcePath] = &PostCache{ImageOptimizationNoopHash: inputHash}
 	}
 	c.dirty = true
+	c.mu.Unlock()
+	if oldRewritePath != "" && oldRewritePath == c.imageOptimizationRewritePath(sourcePath) {
+		if root, err := os.OpenRoot(filepath.Dir(c.path)); err == nil {
+			defer root.Close()
+			if removeErr := root.Remove(c.imageOptimizationRewriteRelativePath(sourcePath)); removeErr != nil && !os.IsNotExist(removeErr) {
+				return
+			}
+		}
+	}
+}
+
+// ImageOptimizationRewriteCacheDir is the versioned on-disk cache for exact
+// rewritten HTML results. The body is gzip-compressed and kept out of the
+// build-cache metadata JSON.
+const ImageOptimizationRewriteCacheDir = "image-optimization-rewrite/v1"
+
+const maxImageOptimizationRewriteHTMLBytes = 32 << 20
+
+// GetCachedImageOptimizationRewrite restores a verified rewritten page and
+// its page-local targets. Invalid metadata, a missing sidecar, or corrupt
+// compressed content returns a cache miss.
+func (c *Cache) GetCachedImageOptimizationRewrite(sourcePath, inputHash string) (html string, targets []ImageOptimizationTarget, bytesRead int64, ok bool) {
+	if sourcePath == "" || inputHash == "" {
+		return "", nil, 0, false
+	}
+
+	c.mu.RLock()
+	cached, exists := c.Posts[sourcePath]
+	if !exists || cached == nil || cached.ImageOptimizationRewriteInputHash != inputHash {
+		c.mu.RUnlock()
+		return "", nil, 0, false
+	}
+	path := cached.ImageOptimizationRewritePath
+	wantHTMLHash := cached.ImageOptimizationRewriteOutputHash
+	wantTargetsHash := cached.ImageOptimizationRewriteTargetsHash
+	targets = cloneImageOptimizationTargets(cached.ImageOptimizationRewriteTargets)
+	c.mu.RUnlock()
+
+	if path == "" || path != c.imageOptimizationRewritePath(sourcePath) || wantHTMLHash == "" ||
+		wantTargetsHash == "" || imageOptimizationTargetsHash(targets) != wantTargetsHash {
+		return "", nil, 0, false
+	}
+
+	root, err := os.OpenRoot(filepath.Dir(c.path))
+	if err != nil {
+		return "", nil, 0, false
+	}
+	defer root.Close()
+	compressed, err := root.ReadFile(c.imageOptimizationRewriteRelativePath(sourcePath))
+	if err != nil {
+		return "", nil, 0, false
+	}
+	reader, err := gzip.NewReader(bytes.NewReader(compressed))
+	if err != nil {
+		return "", nil, int64(len(compressed)), false
+	}
+	data, readErr := io.ReadAll(io.LimitReader(reader, maxImageOptimizationRewriteHTMLBytes+1))
+	closeErr := reader.Close()
+	if readErr != nil || closeErr != nil || len(data) > maxImageOptimizationRewriteHTMLBytes {
+		return "", nil, int64(len(compressed)), false
+	}
+	html = string(data)
+	if ContentHash(html) != wantHTMLHash {
+		return "", nil, int64(len(compressed)), false
+	}
+	bytesRead = int64(len(compressed))
+	return html, targets, bytesRead, true
+}
+
+// CacheImageOptimizationRewrite stores a rewritten page and the local image
+// targets discovered while producing it. Cache errors are returned to the
+// caller so the plugin can warn and continue without failing the build.
+// The returned byte count is nonzero only when the gzip sidecar was replaced.
+func (c *Cache) CacheImageOptimizationRewrite(sourcePath, inputHash, html string, targets []ImageOptimizationTarget) (int64, error) {
+	if sourcePath == "" || inputHash == "" || len(html) > maxImageOptimizationRewriteHTMLBytes {
+		return 0, nil
+	}
+	path := c.imageOptimizationRewritePath(sourcePath)
+	root, err := os.OpenRoot(filepath.Dir(c.path))
+	if err != nil {
+		return 0, fmt.Errorf("opening image optimization rewrite cache root: %w", err)
+	}
+	defer root.Close()
+	relative := c.imageOptimizationRewriteRelativePath(sourcePath)
+	if err := root.MkdirAll(filepath.Dir(relative), 0o755); err != nil {
+		return 0, fmt.Errorf("creating image optimization rewrite cache: %w", err)
+	}
+
+	var compressed bytes.Buffer
+	writer, err := gzip.NewWriterLevel(&compressed, gzip.BestSpeed)
+	if err != nil {
+		return 0, fmt.Errorf("creating image optimization rewrite cache writer: %w", err)
+	}
+	if _, err := writer.Write([]byte(html)); err != nil {
+		_ = writer.Close()
+		return 0, fmt.Errorf("compressing image optimization rewrite cache: %w", err)
+	}
+	if err := writer.Close(); err != nil {
+		return 0, fmt.Errorf("closing image optimization rewrite cache: %w", err)
+	}
+	replaced, err := fsutil.RootWriteFileIfChanged(root, relative, compressed.Bytes(), 0o644)
+	if err != nil {
+		return 0, fmt.Errorf("writing image optimization rewrite cache: %w", err)
+	}
+
+	targets = cloneImageOptimizationTargets(targets)
+	htmlHash := ContentHash(html)
+	targetsHash := imageOptimizationTargetsHash(targets)
+	c.mu.Lock()
+	cached, ok := c.Posts[sourcePath]
+	if !ok {
+		cached = &PostCache{}
+		c.Posts[sourcePath] = cached
+	}
+	if cached.ImageOptimizationRewriteInputHash != inputHash || cached.ImageOptimizationRewriteOutputHash != htmlHash ||
+		cached.ImageOptimizationRewriteTargetsHash != targetsHash || cached.ImageOptimizationRewritePath != path ||
+		cached.ImageOptimizationNoopHash != "" {
+		cached.ImageOptimizationNoopHash = ""
+		cached.ImageOptimizationRewriteInputHash = inputHash
+		cached.ImageOptimizationRewriteOutputHash = htmlHash
+		cached.ImageOptimizationRewriteTargetsHash = targetsHash
+		cached.ImageOptimizationRewritePath = path
+		cached.ImageOptimizationRewriteTargets = targets
+		c.dirty = true
+	}
+	c.mu.Unlock()
+
+	if replaced {
+		return int64(compressed.Len()), nil
+	}
+	return 0, nil
+}
+
+func (c *Cache) imageOptimizationRewritePath(sourcePath string) string {
+	return filepath.Join(filepath.Dir(c.path), c.imageOptimizationRewriteRelativePath(sourcePath))
+}
+
+func (c *Cache) imageOptimizationRewriteRelativePath(sourcePath string) string {
+	return filepath.Join(ImageOptimizationRewriteCacheDir, ContentHash(sourcePath)+".html.gz")
+}
+
+func imageOptimizationTargetsHash(targets []ImageOptimizationTarget) string {
+	data, err := json.Marshal(targets)
+	if err != nil {
+		return ""
+	}
+	return ContentHash(string(data))
+}
+
+func cloneImageOptimizationTargets(targets []ImageOptimizationTarget) []ImageOptimizationTarget {
+	if targets == nil {
+		return nil
+	}
+	cloned := make([]ImageOptimizationTarget, len(targets))
+	for i, target := range targets {
+		cloned[i] = target
+		cloned[i].Widths = append([]int(nil), target.Widths...)
+	}
+	return cloned
+}
+
+func clearImageOptimizationRewriteCache(cached *PostCache) {
+	cached.ImageOptimizationRewriteInputHash = ""
+	cached.ImageOptimizationRewriteOutputHash = ""
+	cached.ImageOptimizationRewriteTargetsHash = ""
+	cached.ImageOptimizationRewritePath = ""
+	cached.ImageOptimizationRewriteTargets = nil
 }
 
 // GetTailwindManifestHash returns the cached Tailwind manifest hash.
