@@ -137,7 +137,15 @@ test('real generated Markata page renders readable default theme in both schemes
       await page.goto(process.env.MARKATA_ADMONITION_SITE_URL,{waitUntil:'domcontentloaded'});
       for(const type of ['note','info','warning','tip','danger']){
         const el=page.locator('.admonition.'+type).first();
-        await el.waitFor();const c=await colorsOf(el);assertReadable(c,scheme+' actual Markata '+type);
+        await el.waitFor();await el.scrollIntoViewIfNeeded();
+        // Admonition stylesheet is conditionally loaded; don't mistake an
+        // initial transparent unstyled element for its actual theme surface.
+        await page.waitForFunction(selector=>{
+          const node=document.querySelector(selector);if(!node)return false;
+          const style=getComputedStyle(node);
+          return style.getPropertyValue('--admonition-fallback-bg').trim()!==''&&style.backgroundColor!=='rgba(0, 0, 0, 0)';
+        },'.admonition.'+type,{timeout:12000});
+        const c=await colorsOf(el);assertReadable(c,scheme+' actual Markata '+type);
         if(process.env.SCREENSHOT_DIR&&type==='note'){
           fs.mkdirSync(process.env.SCREENSHOT_DIR,{recursive:true});
           await el.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'generated-'+scheme+'.png')});
