@@ -6,23 +6,27 @@ date: 2026-11-02
 published: true
 tags: [documentation, getting-started]
 hero:
-  title: "Your words. On your web."
+  title: "Write anywhere."
   title_lines:
-    - "Your words."
-    - "On your web."
+    - "Write anywhere."
   eyebrow: "Markdown to website"
-  subtitle: "A fast static site generator for people and their agents."
+  subtitle: "Keep your Markdown. Publish everywhere. Own everything."
   cta_primary:
     text: "Install Markata"
     href: "#install"
-  cta_secondary:
-    text: "Read the quickstart"
-    href: "/docs/quickstart/"
 ---
 
-## One command to start {#install}
+## Install Markata {#install}
 
-Choose an install method. Markata is a single Go binary—Python is not required to run it.
+```bash title="Linux and macOS"
+curl -fsSL https://markata.dev/install.sh | bash
+markata version
+markata --skill
+```
+
+Need a place to start? Follow the [local quickstart](/docs/quickstart/) to create and preview a site. The [installer source](https://github.com/WaylonWalker/markata/blob/main/install.sh) is available to inspect.
+
+Choose another install method:
 
 ::: md-tabs {data-label="Installation methods" style="boxed"}
 
