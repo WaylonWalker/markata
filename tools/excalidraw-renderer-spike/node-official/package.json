@@ -2,7 +2,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@excalidraw/utils": "0.1.8",
+    "@excalidraw/utils": "0.1.10",
     "jsdom": "24.1.3"
   },
   "overrides": {
