@@ -1,0 +1,5049 @@
+{
+  "schema_version": 1,
+  "repository_revision": "6b19732d8689a41d7631d2617e4d68889b3f003b",
+  "test_kind": "chromium-headless-workbench-baseline",
+  "note": "This is a standalone Chromium app-window baseline, not an installed OS PWA. The app and Workbench use the existing CodeMirror and Go renderer.",
+  "host": {
+    "kernel": "7.3.11-2-omarchy",
+    "platform": "linux-x64",
+    "cpu_model": "AMD Ryzen 5 3600 6-Core Processor",
+    "logical_cpus": 12,
+    "memory_bytes": 50422718464,
+    "node": "v26.13.0",
+    "go": "go version go1.27.5 linux/amd64",
+    "rustc": "rustc 1.92.0 (ded5c06cf 2025-12-08)",
+    "chromium": "Chromium 159.0.8154.112",
+    "webkitgtk_4_1": "2.54.3",
+    "gtk3": "3.24.52",
+    "libsoup3": "3.8.1",
+    "display": false,
+    "battery_devices": 0,
+    "perf_available": false,
+    "platform_tools": {
+      "adb": null,
+      "emulator": null,
+      "sdkmanager": null,
+      "java": null,
+      "xcrun": null,
+      "codesign": null,
+      "Xvfb": null,
+      "xvfb-run": null,
+      "wails": null,
+      "tauri": null
+    }
+  },
+  "fixture": {
+    "markdown_files": 3001,
+    "generated_markdown_files": 3000,
+    "generated_content_bytes": 745094
+  },
+  "server": {
+    "command": [
+      "/tmp/markata-go-native-client-bench",
+      "editor",
+      "--workspace",
+      "<temp-site>",
+      "--listen",
+      "127.0.0.1:39167"
+    ],
+    "executable_bytes": 107644288,
+    "spawn_to_ready_ms": 344.60357600000003
+  },
+  "chromium": {
+    "executable": "/usr/lib/chromium/chromium",
+    "version": "Chromium 159.0.8154.112"
+  },
+  "measurements": [
+    {
+      "run": 1,
+      "browser_spawn_to_edit_ready_ms": 320.808006,
+      "editor_ready_to_first_preview_ms": 220.80000001192093,
+      "workbench_startup": {
+        "editor_ready_ms": 63.80000001192093,
+        "workspace_ready_ms": 164.60000002384186,
+        "first_preview_ms": 284.60000002384186,
+        "metadata_request_ms": null,
+        "site_feeds_ms": null,
+        "site_index": {
+          "phase": "queued",
+          "files": 3001,
+          "indexed": 0,
+          "pending": 3001,
+          "ready": false,
+          "elapsed_ms": 0,
+          "last_load_ms": 0,
+          "frontmatter_ms": 0,
+          "links_ms": 0,
+          "glob_scans": 1,
+          "metadata_loads": 0
+        }
+      },
+      "process_tree_at_edit_ready": {
+        "process_count": 12,
+        "pss_kb": 598591,
+        "by_process": {
+          "markata-go-nati": {
+            "count": 1,
+            "pss_kb": 174141
+          },
+          "chromium": {
+            "count": 11,
+            "pss_kb": 424450
+          }
+        }
+      },
+      "resources": [
+        {
+          "name": "/editor/codemirror/lib/codemirror.css",
+          "transfer_size": 2777,
+          "duration_ms": 6.699999988079071
+        },
+        {
+          "name": "/editor/codemirror/addon/hint/show-hint.css",
+          "transfer_size": 949,
+          "duration_ms": 7.200000017881393
+        },
+        {
+          "name": "/editor/codemirror/addon/dialog/dialog.css",
+          "transfer_size": 807,
+          "duration_ms": 7.4000000059604645
+        },
+        {
+          "name": "/editor/lsp.css",
+          "transfer_size": 1044,
+          "duration_ms": 7.700000017881393
+        },
+        {
+          "name": "/editor/lsp.js",
+          "transfer_size": 4578,
+          "duration_ms": 26.900000005960464
+        },
+        {
+          "name": "/editor/codemirror/lib/codemirror.js",
+          "transfer_size": 106272,
+          "duration_ms": 67.90000000596046
+        },
+        {
+          "name": "/editor/codemirror/mode/xml/xml.js",
+          "transfer_size": 3603,
+          "duration_ms": 28.5
+        },
+        {
+          "name": "/editor/codemirror/mode/gfm/gfm.js",
+          "transfer_size": 2503,
+          "duration_ms": 28.799999982118607
+        },
+        {
+          "name": "/editor/codemirror/mode/markdown/markdown.js",
+          "transfer_size": 8219,
+          "duration_ms": 30.599999994039536
+        },
+        {
+          "name": "/editor/codemirror/mode/python/python.js",
+          "transfer_size": 4398,
+          "duration_ms": 32.5
+        },
+        {
+          "name": "/editor/codemirror/mode/javascript/javascript.js",
+          "transfer_size": 8891,
+          "duration_ms": 32.19999998807907
+        },
+        {
+          "name": "/editor/codemirror/mode/htmlmixed/htmlmixed.js",
+          "transfer_size": 2170,
+          "duration_ms": 33.5
+        },
+        {
+          "name": "/editor/codemirror/mode/css/css.js",
+          "transfer_size": 10177,
+          "duration_ms": 34.19999998807907
+        },
+        {
+          "name": "/editor/codemirror/addon/mode/overlay.js",
+          "transfer_size": 1399,
+          "duration_ms": 33.19999998807907
+        },
+        {
+          "name": "/editor/codemirror/addon/edit/matchbrackets.js",
+          "transfer_size": 2613,
+          "duration_ms": 34.19999998807907
+        },
+        {
+          "name": "/editor/codemirror/addon/hint/show-hint.js",
+          "transfer_size": 5810,
+          "duration_ms": 38
+        },
+        {
+          "name": "/editor/codemirror/addon/search/searchcursor.js",
+          "transfer_size": 3358,
+          "duration_ms": 38.5
+        },
+        {
+          "name": "/editor/codemirror/addon/dialog/dialog.js",
+          "transfer_size": 1895,
+          "duration_ms": 36.400000005960464
+        },
+        {
+          "name": "/appearance/css/variables.css",
+          "transfer_size": 2752,
+          "duration_ms": 7.4000000059604645
+        },
+        {
+          "name": "/appearance/css/aesthetic.css",
+          "transfer_size": 4101,
+          "duration_ms": 15.5
+        },
+        {
+          "name": "/appearance/css/palette.css",
+          "transfer_size": 25505,
+          "duration_ms": 21.900000005960464
+        },
+        {
+          "name": "/editor/codemirror/keymap/emacs.js",
+          "transfer_size": 4935,
+          "duration_ms": 40.70000001788139
+        },
+        {
+          "name": "/editor/codemirror/keymap/sublime.js",
+          "transfer_size": 6377,
+          "duration_ms": 41
+        },
+        {
+          "name": "/editor/codemirror/keymap/vim.js",
+          "transfer_size": 51477,
+          "duration_ms": 60.10000002384186
+        },
+        {
+          "name": "/appearance/css/text-size.css",
+          "transfer_size": 908,
+          "duration_ms": 14.099999994039536
+        },
+        {
+          "name": "/appearance/css/fonts.css",
+          "transfer_size": 6295,
+          "duration_ms": 16.099999994039536
+        },
+        {
+          "name": "/appearance/css/palette-switcher.css",
+          "transfer_size": 6409,
+          "duration_ms": 16.30000001192093
+        },
+        {
+          "name": "/appearance/css/standalone-appearance.css",
+          "transfer_size": 827,
+          "duration_ms": 14.400000005960464
+        },
+        {
+          "name": "/editor/editor-settings.css",
+          "transfer_size": 2005,
+          "duration_ms": 16.700000017881393
+        },
+        {
+          "name": "/editor/command-palette.css",
+          "transfer_size": 2609,
+          "duration_ms": 17.599999994039536
+        },
+        {
+          "name": "/editor/excalidraw-workbench.css",
+          "transfer_size": 2109,
+          "duration_ms": 18.700000017881393
+        },
+        {
+          "name": "/editor/editor-settings.js",
+          "transfer_size": 3753,
+          "duration_ms": 39.69999998807907
+        },
+        {
+          "name": "/editor/editor-diagnostics.js",
+          "transfer_size": 3617,
+          "duration_ms": 39.79999998211861
+        },
+        {
+          "name": "/editor/command-catalog.js",
+          "transfer_size": 14525,
+          "duration_ms": 44.599999994039536
+        },
+        {
+          "name": "/editor/writing-prompt-calendar.js",
+          "transfer_size": 2715,
+          "duration_ms": 42
+        },
+        {
+          "name": "/editor/writing-prompt-families.js",
+          "transfer_size": 4271,
+          "duration_ms": 42.099999994039536
+        },
+        {
+          "name": "/editor/writing-prompts.js",
+          "transfer_size": 9787,
+          "duration_ms": 44.30000001192093
+        },
+        {
+          "name": "/editor/shortcuts.css",
+          "transfer_size": 1343,
+          "duration_ms": 17.700000017881393
+        },
+        {
+          "name": "/editor/shortcuts.js",
+          "transfer_size": 4352,
+          "duration_ms": 44.5
+        },
+        {
+          "name": "/editor/publish-review.css",
+          "transfer_size": 6045,
+          "duration_ms": 21.5
+        },
+        {
+          "name": "/editor/frontmatter-editor.css",
+          "transfer_size": 3084,
+          "duration_ms": 19.899999976158142
+        },
+        {
+          "name": "/editor/command-palette.js",
+          "transfer_size": 3966,
+          "duration_ms": 46.19999998807907
+        },
+        {
+          "name": "/editor/file-finder.js",
+          "transfer_size": 2938,
+          "duration_ms": 47.5
+        },
+        {
+          "name": "/editor/frontmatter-editor.js",
+          "transfer_size": 7648,
+          "duration_ms": 48.099999994039536
+        },
+        {
+          "name": "/editor/conflict-compare.css",
+          "transfer_size": 992,
+          "duration_ms": 20
+        },
+        {
+          "name": "/editor/buttons.css",
+          "transfer_size": 1677,
+          "duration_ms": 20.19999998807907
+        },
+        {
+          "name": "/editor/publish-rich-diff.js",
+          "transfer_size": 2407,
+          "duration_ms": 46.900000005960464
+        },
+        {
+          "name": "/editor/publish-review.js",
+          "transfer_size": 27933,
+          "duration_ms": 56.69999998807907
+        },
+        {
+          "name": "/editor/site-tree.css",
+          "transfer_size": 1458,
+          "duration_ms": 20.19999998807907
+        },
+        {
+          "name": "/editor/startup-status.css",
+          "transfer_size": 1297,
+          "duration_ms": 21
+        },
+        {
+          "name": "/editor/recent-files.css",
+          "transfer_size": 801,
+          "duration_ms": 22.099999994039536
+        },
+        {
+          "name": "/editor/cms-shell.css",
+          "transfer_size": 7993,
+          "duration_ms": 24.700000017881393
+        },
+        {
+          "name": "/editor/workspace-tabs.js",
+          "transfer_size": 1751,
+          "duration_ms": 49
+        },
+        {
+          "name": "/editor/site-tree.js",
+          "transfer_size": 90862,
+          "duration_ms": 63
+        },
+        {
+          "name": "/editor/buttons.js",
+          "transfer_size": 1583,
+          "duration_ms": 49.80000001192093
+        },
+        {
+          "name": "/editor/starter-template.js",
+          "transfer_size": 2259,
+          "duration_ms": 51.099999994039536
+        },
+        {
+          "name": "/editor/scroll-sync.js",
+          "transfer_size": 3711,
+          "duration_ms": 51.19999998807907
+        },
+        {
+          "name": "/editor/recent-files.js",
+          "transfer_size": 1532,
+          "duration_ms": 52.5
+        },
+        {
+          "name": "/editor/startup-status.js",
+          "transfer_size": 2333,
+          "duration_ms": 52.599999994039536
+        },
+        {
+          "name": "/editor/conflict-compare.js",
+          "transfer_size": 2070,
+          "duration_ms": 53.69999998807907
+        },
+        {
+          "name": "/editor/preview-contract.js",
+          "transfer_size": 2122,
+          "duration_ms": 54.5
+        },
+        {
+          "name": "/editor/excalidraw-workbench.js",
+          "transfer_size": 8358,
+          "duration_ms": 55.400000005960464
+        },
+        {
+          "name": "/editor/wasm-preview.js",
+          "transfer_size": 1879,
+          "duration_ms": 55.599999994039536
+        },
+        {
+          "name": "/editor/app.js",
+          "transfer_size": 21637,
+          "duration_ms": 59.900000005960464
+        },
+        {
+          "name": "/appearance/js/standalone-appearance.js",
+          "transfer_size": 1651,
+          "duration_ms": 22.80000001192093
+        },
+        {
+          "name": "/editor/cms-shell.js",
+          "transfer_size": 8583,
+          "duration_ms": 59
+        },
+        {
+          "name": "/editor/cms-flows.js",
+          "transfer_size": 10381,
+          "duration_ms": 60
+        },
+        {
+          "name": "/appearance/js/text-size.js",
+          "transfer_size": 1154,
+          "duration_ms": 22.5
+        },
+        {
+          "name": "/appearance/js/adaptive-loading.js",
+          "transfer_size": 4433,
+          "duration_ms": 23.5
+        },
+        {
+          "name": "/appearance/js/palette-switcher.js",
+          "transfer_size": 16545,
+          "duration_ms": 28
+        },
+        {
+          "name": "/manifest.webmanifest",
+          "transfer_size": 894,
+          "duration_ms": 2.199999988079071
+        },
+        {
+          "name": "/workspace/index-status",
+          "transfer_size": 440,
+          "duration_ms": 1.199999988079071
+        },
+        {
+          "name": "/workspace/changes",
+          "transfer_size": 374,
+          "duration_ms": 3
+        },
+        {
+          "name": "/lsp/config",
+          "transfer_size": 419,
+          "duration_ms": 0.699999988079071
+        },
+        {
+          "name": "/workspace",
+          "transfer_size": 7905,
+          "duration_ms": 6.5
+        },
+        {
+          "name": "/workspace/file",
+          "transfer_size": 514,
+          "duration_ms": 2
+        },
+        {
+          "name": "/favicon.ico",
+          "transfer_size": 15386,
+          "duration_ms": 1.4000000059604645
+        },
+        {
+          "name": "/pwa-icon.svg",
+          "transfer_size": 540,
+          "duration_ms": 4
+        },
+        {
+          "name": "/workspace/frontmatter/inspect",
+          "transfer_size": 448,
+          "duration_ms": 11.5
+        },
+        {
+          "name": "/workspace",
+          "transfer_size": 32197,
+          "duration_ms": 129.5
+        },
+        {
+          "name": "/render",
+          "transfer_size": 152857,
+          "duration_ms": 40.599999994039536
+        }
+      ],
+      "navigation_transfer_bytes": 13013,
+      "resource_transfer_bytes": 795192,
+      "transfer_bytes": 808205,
+      "storage_estimate": {
+        "quota": 10737426643,
+        "usage": 8403,
+        "usageDetails": {
+          "indexedDB": 1307,
+          "serviceWorkerRegistrations": 7096
+        }
+      },
+      "service_worker": {
+        "supported": true,
+        "registrations": 1,
+        "controlled": true
+      },
+      "site_index_ready_at_snapshot": false,
+      "preview_samples": [
+        {
+          "edit_to_preview_ms": 58.099999994039536,
+          "stages": {
+            "waiting_ms": 49.599999994039536,
+            "rendering_ms": 0.558,
+            "network_ms": 2.7419999821186067,
+            "display_ms": 5.200000017881393
+          },
+          "renderer": "go",
+          "go_render_ms": 0.468,
+          "server_queue_ms": 0.09,
+          "input_bytes": 194,
+          "html_bytes": 335
+        },
+        {
+          "edit_to_preview_ms": 57.099999994039536,
+          "stages": {
+            "waiting_ms": 49.5,
+            "rendering_ms": 0.752,
+            "network_ms": 3.8479999940395357,
+            "display_ms": 3
+          },
+          "renderer": "go",
+          "go_render_ms": 0.681,
+          "server_queue_ms": 0.071,
+          "input_bytes": 223,
+          "html_bytes": 397
+        }
+      ],
+      "site_index_completed_in_page": {
+        "phase": "ready",
+        "files": 3001,
+        "indexed": 3001,
+        "pending": 0,
+        "ready": true,
+        "elapsed_ms": 125,
+        "last_load_ms": 125,
+        "frontmatter_ms": 118,
+        "links_ms": 6,
+        "glob_scans": 1,
+        "metadata_loads": 3001
+      }
+    },
+    {
+      "run": 2,
+      "browser_spawn_to_edit_ready_ms": 298.3652440000001,
+      "editor_ready_to_first_preview_ms": 198.89999997615814,
+      "workbench_startup": {
+        "editor_ready_ms": 69.2000000178814,
+        "workspace_ready_ms": 168.40000000596046,
+        "first_preview_ms": 268.09999999403954,
+        "metadata_request_ms": 42.30000001192093,
+        "site_feeds_ms": 23.9,
+        "site_index": {
+          "phase": "ready",
+          "files": 3001,
+          "indexed": 3001,
+          "pending": 0,
+          "ready": true,
+          "elapsed_ms": 125,
+          "last_load_ms": 125,
+          "frontmatter_ms": 118,
+          "links_ms": 6,
+          "glob_scans": 1,
+          "metadata_loads": 3001
+        }
+      },
+      "process_tree_at_edit_ready": {
+        "process_count": 12,
+        "pss_kb": 619073,
+        "by_process": {
+          "markata-go-nati": {
+            "count": 1,
+            "pss_kb": 190341
+          },
+          "chromium": {
+            "count": 11,
+            "pss_kb": 428732
+          }
+        }
+      },
+      "resources": [
+        {
+          "name": "/editor/codemirror/lib/codemirror.css",
+          "transfer_size": 2777,
+          "duration_ms": 3.4000000059604645
+        },
+        {
+          "name": "/editor/codemirror/addon/hint/show-hint.css",
+          "transfer_size": 949,
+          "duration_ms": 7.4000000059604645
+        },
+        {
+          "name": "/editor/codemirror/addon/dialog/dialog.css",
+          "transfer_size": 807,
+          "duration_ms": 6.300000011920929
+        },
+        {
+          "name": "/editor/lsp.css",
+          "transfer_size": 1044,
+          "duration_ms": 6.600000023841858
+        },
+        {
+          "name": "/editor/lsp.js",
+          "transfer_size": 4578,
+          "duration_ms": 20.5
+        },
+        {
+          "name": "/editor/codemirror/mode/xml/xml.js",
+          "transfer_size": 3603,
+          "duration_ms": 21.899999976158142
+        },
+        {
+          "name": "/editor/codemirror/lib/codemirror.js",
+          "transfer_size": 106272,
+          "duration_ms": 27.099999994039536
+        },
+        {
+          "name": "/editor/codemirror/mode/markdown/markdown.js",
+          "transfer_size": 8219,
+          "duration_ms": 23.19999998807907
+        },
+        {
+          "name": "/editor/codemirror/mode/gfm/gfm.js",
+          "transfer_size": 2503,
+          "duration_ms": 24
+        },
+        {
+          "name": "/editor/codemirror/mode/javascript/javascript.js",
+          "transfer_size": 8891,
+          "duration_ms": 24.599999994039536
+        },
+        {
+          "name": "/editor/codemirror/mode/python/python.js",
+          "transfer_size": 4398,
+          "duration_ms": 25.799999982118607
+        },
+        {
+          "name": "/editor/codemirror/mode/css/css.js",
+          "transfer_size": 10177,
+          "duration_ms": 27.099999994039536
+        },
+        {
+          "name": "/editor/codemirror/addon/mode/overlay.js",
+          "transfer_size": 1399,
+          "duration_ms": 27.099999994039536
+        },
+        {
+          "name": "/editor/codemirror/mode/htmlmixed/htmlmixed.js",
+          "transfer_size": 2170,
+          "duration_ms": 27.30000001192093
+        },
+        {
+          "name": "/editor/codemirror/addon/edit/matchbrackets.js",
+          "transfer_size": 2613,
+          "duration_ms": 27.30000001192093
+        },
+        {
+          "name": "/editor/codemirror/addon/hint/show-hint.js",
+          "transfer_size": 5810,
+          "duration_ms": 29
+        },
+        {
+          "name": "/editor/codemirror/addon/search/searchcursor.js",
+          "transfer_size": 3358,
+          "duration_ms": 30.400000005960464
+        },
+        {
+          "name": "/editor/codemirror/addon/dialog/dialog.js",
+          "transfer_size": 1895,
+          "duration_ms": 30.599999994039536
+        },
+        {
+          "name": "/editor/codemirror/keymap/emacs.js",
+          "transfer_size": 4935,
+          "duration_ms": 31.600000023841858
+        },
+        {
+          "name": "/editor/codemirror/keymap/sublime.js",
+          "transfer_size": 6377,
+          "duration_ms": 32.5
+        },
+        {
+          "name": "/editor/codemirror/keymap/vim.js",
+          "transfer_size": 51477,
+          "duration_ms": 34.10000002384186
+        },
+        {
+          "name": "/appearance/css/variables.css",
+          "transfer_size": 2752,
+          "duration_ms": 6.0999999940395355
+        },
+        {
+          "name": "/appearance/css/palette.css",
+          "transfer_size": 25505,
+          "duration_ms": 8
+        },
+        {
+          "name": "/appearance/css/aesthetic.css",
+          "transfer_size": 4101,
+          "duration_ms": 8.400000005960464
+        },
+        {
+          "name": "/appearance/css/fonts.css",
+          "transfer_size": 6295,
+          "duration_ms": 12.299999982118607
+        },
+        {
+          "name": "/appearance/css/text-size.css",
+          "transfer_size": 908,
+          "duration_ms": 7.699999988079071
+        },
+        {
+          "name": "/appearance/css/palette-switcher.css",
+          "transfer_size": 6409,
+          "duration_ms": 12.400000005960464
+        },
+        {
+          "name": "/appearance/css/standalone-appearance.css",
+          "transfer_size": 827,
+          "duration_ms": 8.699999988079071
+        },
+        {
+          "name": "/editor/command-palette.css",
+          "transfer_size": 2609,
+          "duration_ms": 10.300000011920929
+        },
+        {
+          "name": "/editor/editor-settings.css",
+          "transfer_size": 2005,
+          "duration_ms": 10.800000011920929
+        },
+        {
+          "name": "/editor/excalidraw-workbench.css",
+          "transfer_size": 2109,
+          "duration_ms": 11.699999988079071
+        },
+        {
+          "name": "/editor/editor-diagnostics.js",
+          "transfer_size": 3617,
+          "duration_ms": 32.900000005960464
+        },
+        {
+          "name": "/editor/editor-settings.js",
+          "transfer_size": 3753,
+          "duration_ms": 33.5
+        },
+        {
+          "name": "/editor/command-catalog.js",
+          "transfer_size": 14525,
+          "duration_ms": 36
+        },
+        {
+          "name": "/editor/writing-prompt-calendar.js",
+          "transfer_size": 2715,
+          "duration_ms": 35.5
+        },
+        {
+          "name": "/editor/shortcuts.css",
+          "transfer_size": 1343,
+          "duration_ms": 11.599999994039536
+        },
+        {
+          "name": "/editor/command-palette.js",
+          "transfer_size": 3966,
+          "duration_ms": 38.099999994039536
+        },
+        {
+          "name": "/editor/writing-prompt-families.js",
+          "transfer_size": 4271,
+          "duration_ms": 38.29999998211861
+        },
+        {
+          "name": "/editor/shortcuts.js",
+          "transfer_size": 4352,
+          "duration_ms": 38.89999997615814
+        },
+        {
+          "name": "/editor/writing-prompts.js",
+          "transfer_size": 9787,
+          "duration_ms": 38.599999994039536
+        },
+        {
+          "name": "/editor/file-finder.js",
+          "transfer_size": 2938,
+          "duration_ms": 39.5
+        },
+        {
+          "name": "/editor/frontmatter-editor.css",
+          "transfer_size": 3084,
+          "duration_ms": 12.400000005960464
+        },
+        {
+          "name": "/editor/conflict-compare.css",
+          "transfer_size": 992,
+          "duration_ms": 12.699999988079071
+        },
+        {
+          "name": "/editor/publish-review.css",
+          "transfer_size": 6045,
+          "duration_ms": 14.599999994039536
+        },
+        {
+          "name": "/editor/buttons.css",
+          "transfer_size": 1677,
+          "duration_ms": 13.099999994039536
+        },
+        {
+          "name": "/editor/publish-rich-diff.js",
+          "transfer_size": 2407,
+          "duration_ms": 40.69999998807907
+        },
+        {
+          "name": "/editor/frontmatter-editor.js",
+          "transfer_size": 7648,
+          "duration_ms": 40.900000005960464
+        },
+        {
+          "name": "/editor/publish-review.js",
+          "transfer_size": 27933,
+          "duration_ms": 41.20000001788139
+        },
+        {
+          "name": "/editor/site-tree.css",
+          "transfer_size": 1458,
+          "duration_ms": 13.199999988079071
+        },
+        {
+          "name": "/editor/startup-status.css",
+          "transfer_size": 1297,
+          "duration_ms": 13.399999976158142
+        },
+        {
+          "name": "/editor/recent-files.css",
+          "transfer_size": 801,
+          "duration_ms": 13.799999982118607
+        },
+        {
+          "name": "/editor/cms-shell.css",
+          "transfer_size": 7993,
+          "duration_ms": 15.900000005960464
+        },
+        {
+          "name": "/editor/workspace-tabs.js",
+          "transfer_size": 1751,
+          "duration_ms": 41.5
+        },
+        {
+          "name": "/editor/buttons.js",
+          "transfer_size": 1583,
+          "duration_ms": 41.900000005960464
+        },
+        {
+          "name": "/editor/site-tree.js",
+          "transfer_size": 90862,
+          "duration_ms": 43.900000005960464
+        },
+        {
+          "name": "/editor/recent-files.js",
+          "transfer_size": 1532,
+          "duration_ms": 42.89999997615814
+        },
+        {
+          "name": "/editor/scroll-sync.js",
+          "transfer_size": 3711,
+          "duration_ms": 43
+        },
+        {
+          "name": "/editor/starter-template.js",
+          "transfer_size": 2259,
+          "duration_ms": 43.19999998807907
+        },
+        {
+          "name": "/editor/startup-status.js",
+          "transfer_size": 2333,
+          "duration_ms": 44
+        },
+        {
+          "name": "/editor/conflict-compare.js",
+          "transfer_size": 2070,
+          "duration_ms": 44.19999998807907
+        },
+        {
+          "name": "/editor/preview-contract.js",
+          "transfer_size": 2122,
+          "duration_ms": 45.400000005960464
+        },
+        {
+          "name": "/editor/excalidraw-workbench.js",
+          "transfer_size": 8358,
+          "duration_ms": 46
+        },
+        {
+          "name": "/editor/wasm-preview.js",
+          "transfer_size": 1879,
+          "duration_ms": 46.099999994039536
+        },
+        {
+          "name": "/editor/app.js",
+          "transfer_size": 21637,
+          "duration_ms": 46.400000005960464
+        },
+        {
+          "name": "/appearance/js/standalone-appearance.js",
+          "transfer_size": 1651,
+          "duration_ms": 14.400000005960464
+        },
+        {
+          "name": "/editor/cms-flows.js",
+          "transfer_size": 10381,
+          "duration_ms": 46.60000002384186
+        },
+        {
+          "name": "/editor/cms-shell.js",
+          "transfer_size": 8583,
+          "duration_ms": 46.20000001788139
+        },
+        {
+          "name": "/appearance/js/text-size.js",
+          "transfer_size": 1154,
+          "duration_ms": 14.5
+        },
+        {
+          "name": "/appearance/js/adaptive-loading.js",
+          "transfer_size": 4433,
+          "duration_ms": 17.19999998807907
+        },
+        {
+          "name": "/appearance/js/palette-switcher.js",
+          "transfer_size": 16545,
+          "duration_ms": 17.900000005960464
+        },
+        {
+          "name": "/manifest.webmanifest",
+          "transfer_size": 894,
+          "duration_ms": 1.0999999940395355
+        },
+        {
+          "name": "/workspace/index-status",
+          "transfer_size": 446,
+          "duration_ms": 1.199999988079071
+        },
+        {
+          "name": "/workspace/changes",
+          "transfer_size": 374,
+          "duration_ms": 3.199999988079071
+        },
+        {
+          "name": "/lsp/config",
+          "transfer_size": 419,
+          "duration_ms": 0.800000011920929
+        },
+        {
+          "name": "/workspace",
+          "transfer_size": 7905,
+          "duration_ms": 6.5
+        },
+        {
+          "name": "/workspace/file",
+          "transfer_size": 514,
+          "duration_ms": 2
+        },
+        {
+          "name": "/favicon.ico",
+          "transfer_size": 15386,
+          "duration_ms": 1
+        },
+        {
+          "name": "/pwa-icon.svg",
+          "transfer_size": 540,
+          "duration_ms": 4
+        },
+        {
+          "name": "/workspace/frontmatter/inspect",
+          "transfer_size": 448,
+          "duration_ms": 2.0999999940395355
+        },
+        {
+          "name": "/workspace",
+          "transfer_size": 32197,
+          "duration_ms": 42.30000001192093
+        },
+        {
+          "name": "/render",
+          "transfer_size": 152859,
+          "duration_ms": 27.799999982118607
+        }
+      ],
+      "navigation_transfer_bytes": 13013,
+      "resource_transfer_bytes": 795200,
+      "transfer_bytes": 808213,
+      "storage_estimate": {
+        "quota": 10737426643,
+        "usage": 8403,
+        "usageDetails": {
+          "indexedDB": 1307,
+          "serviceWorkerRegistrations": 7096
+        }
+      },
+      "service_worker": {
+        "supported": true,
+        "registrations": 1,
+        "controlled": true
+      },
+      "site_index_ready_at_snapshot": true,
+      "preview_samples": [
+        {
+          "edit_to_preview_ms": 60,
+          "stages": {
+            "waiting_ms": 49.599999994039536,
+            "rendering_ms": 1.371,
+            "network_ms": 3.029000005960464,
+            "display_ms": 6
+          },
+          "renderer": "go",
+          "go_render_ms": 1.282,
+          "server_queue_ms": 0.089,
+          "input_bytes": 194,
+          "html_bytes": 335
+        },
+        {
+          "edit_to_preview_ms": 56.20000001788139,
+          "stages": {
+            "waiting_ms": 49.5,
+            "rendering_ms": 0.6779999999999999,
+            "network_ms": 2.4219999940395356,
+            "display_ms": 3.600000023841858
+          },
+          "renderer": "go",
+          "go_render_ms": 0.59,
+          "server_queue_ms": 0.088,
+          "input_bytes": 223,
+          "html_bytes": 397
+        }
+      ]
+    },
+    {
+      "run": 3,
+      "browser_spawn_to_edit_ready_ms": 294.8256879999999,
+      "editor_ready_to_first_preview_ms": 182.60000002384186,
+      "workbench_startup": {
+        "editor_ready_ms": 73,
+        "workspace_ready_ms": 162.5,
+        "first_preview_ms": 255.60000002384186,
+        "metadata_request_ms": 28.80000001192093,
+        "site_feeds_ms": 18.2,
+        "site_index": {
+          "phase": "ready",
+          "files": 3001,
+          "indexed": 3001,
+          "pending": 0,
+          "ready": true,
+          "elapsed_ms": 125,
+          "last_load_ms": 125,
+          "frontmatter_ms": 118,
+          "links_ms": 6,
+          "glob_scans": 1,
+          "metadata_loads": 3001
+        }
+      },
+      "process_tree_at_edit_ready": {
+        "process_count": 12,
+        "pss_kb": 614430,
+        "by_process": {
+          "markata-go-nati": {
+            "count": 1,
+            "pss_kb": 189749
+          },
+          "chromium": {
+            "count": 11,
+            "pss_kb": 424681
+          }
+        }
+      },
+      "resources": [
+        {
+          "name": "/editor/codemirror/lib/codemirror.css",
+          "transfer_size": 2777,
+          "duration_ms": 11.600000023841858
+        },
+        {
+          "name": "/editor/codemirror/addon/hint/show-hint.css",
+          "transfer_size": 949,
+          "duration_ms": 11.599999994039536
+        },
+        {
+          "name": "/editor/codemirror/addon/dialog/dialog.css",
+          "transfer_size": 807,
+          "duration_ms": 9.800000011920929
+        },
+        {
+          "name": "/editor/lsp.css",
+          "transfer_size": 1044,
+          "duration_ms": 10.099999994039536
+        },
+        {
+          "name": "/editor/lsp.js",
+          "transfer_size": 4578,
+          "duration_ms": 21.5
+        },
+        {
+          "name": "/editor/codemirror/lib/codemirror.js",
+          "transfer_size": 106272,
+          "duration_ms": 24.5
+        },
+        {
+          "name": "/editor/codemirror/mode/xml/xml.js",
+          "transfer_size": 3603,
+          "duration_ms": 20.700000017881393
+        },
+        {
+          "name": "/editor/codemirror/mode/gfm/gfm.js",
+          "transfer_size": 2503,
+          "duration_ms": 22.399999976158142
+        },
+        {
+          "name": "/editor/codemirror/mode/markdown/markdown.js",
+          "transfer_size": 8219,
+          "duration_ms": 23.299999982118607
+        },
+        {
+          "name": "/editor/codemirror/mode/javascript/javascript.js",
+          "transfer_size": 8891,
+          "duration_ms": 23
+        },
+        {
+          "name": "/editor/codemirror/mode/python/python.js",
+          "transfer_size": 4398,
+          "duration_ms": 24.099999994039536
+        },
+        {
+          "name": "/editor/codemirror/mode/css/css.js",
+          "transfer_size": 10177,
+          "duration_ms": 25.099999994039536
+        },
+        {
+          "name": "/editor/codemirror/mode/htmlmixed/htmlmixed.js",
+          "transfer_size": 2170,
+          "duration_ms": 25.399999976158142
+        },
+        {
+          "name": "/editor/codemirror/addon/mode/overlay.js",
+          "transfer_size": 1399,
+          "duration_ms": 24.900000005960464
+        },
+        {
+          "name": "/editor/codemirror/addon/edit/matchbrackets.js",
+          "transfer_size": 2613,
+          "duration_ms": 26.5
+        },
+        {
+          "name": "/editor/codemirror/addon/search/searchcursor.js",
+          "transfer_size": 3358,
+          "duration_ms": 26.5
+        },
+        {
+          "name": "/editor/codemirror/addon/hint/show-hint.js",
+          "transfer_size": 5810,
+          "duration_ms": 27.599999994039536
+        },
+        {
+          "name": "/editor/codemirror/addon/dialog/dialog.js",
+          "transfer_size": 1895,
+          "duration_ms": 28.099999994039536
+        },
+        {
+          "name": "/editor/codemirror/keymap/emacs.js",
+          "transfer_size": 4935,
+          "duration_ms": 28.80000001192093
+        },
+        {
+          "name": "/editor/codemirror/keymap/sublime.js",
+          "transfer_size": 6377,
+          "duration_ms": 29.900000005960464
+        },
+        {
+          "name": "/editor/codemirror/keymap/vim.js",
+          "transfer_size": 51477,
+          "duration_ms": 31.5
+        },
+        {
+          "name": "/appearance/css/variables.css",
+          "transfer_size": 2752,
+          "duration_ms": 10
+        },
+        {
+          "name": "/appearance/css/palette.css",
+          "transfer_size": 25505,
+          "duration_ms": 12.700000017881393
+        },
+        {
+          "name": "/appearance/css/aesthetic.css",
+          "transfer_size": 4101,
+          "duration_ms": 12.900000005960464
+        },
+        {
+          "name": "/appearance/css/fonts.css",
+          "transfer_size": 6295,
+          "duration_ms": 13.5
+        },
+        {
+          "name": "/appearance/css/text-size.css",
+          "transfer_size": 908,
+          "duration_ms": 11.700000017881393
+        },
+        {
+          "name": "/appearance/css/palette-switcher.css",
+          "transfer_size": 6409,
+          "duration_ms": 14.400000005960464
+        },
+        {
+          "name": "/appearance/css/standalone-appearance.css",
+          "transfer_size": 827,
+          "duration_ms": 12.5
+        },
+        {
+          "name": "/editor/command-palette.css",
+          "transfer_size": 2609,
+          "duration_ms": 13.099999994039536
+        },
+        {
+          "name": "/editor/editor-settings.css",
+          "transfer_size": 2005,
+          "duration_ms": 13.799999982118607
+        },
+        {
+          "name": "/editor/excalidraw-workbench.css",
+          "transfer_size": 2109,
+          "duration_ms": 13.900000005960464
+        },
+        {
+          "name": "/editor/editor-settings.js",
+          "transfer_size": 3753,
+          "duration_ms": 28.599999994039536
+        },
+        {
+          "name": "/editor/editor-diagnostics.js",
+          "transfer_size": 3617,
+          "duration_ms": 30.799999982118607
+        },
+        {
+          "name": "/editor/shortcuts.css",
+          "transfer_size": 1343,
+          "duration_ms": 14.599999994039536
+        },
+        {
+          "name": "/editor/writing-prompt-calendar.js",
+          "transfer_size": 2715,
+          "duration_ms": 31.80000001192093
+        },
+        {
+          "name": "/editor/writing-prompt-families.js",
+          "transfer_size": 4271,
+          "duration_ms": 32
+        },
+        {
+          "name": "/editor/command-catalog.js",
+          "transfer_size": 14525,
+          "duration_ms": 32.19999998807907
+        },
+        {
+          "name": "/editor/writing-prompts.js",
+          "transfer_size": 9787,
+          "duration_ms": 34.30000001192093
+        },
+        {
+          "name": "/editor/frontmatter-editor.css",
+          "transfer_size": 3084,
+          "duration_ms": 14.400000005960464
+        },
+        {
+          "name": "/editor/shortcuts.js",
+          "transfer_size": 4352,
+          "duration_ms": 33.60000002384186
+        },
+        {
+          "name": "/editor/command-palette.js",
+          "transfer_size": 3966,
+          "duration_ms": 34.5
+        },
+        {
+          "name": "/editor/file-finder.js",
+          "transfer_size": 2938,
+          "duration_ms": 34.5
+        },
+        {
+          "name": "/editor/frontmatter-editor.js",
+          "transfer_size": 7648,
+          "duration_ms": 35.20000001788139
+        },
+        {
+          "name": "/editor/publish-review.css",
+          "transfer_size": 6045,
+          "duration_ms": 16.799999982118607
+        },
+        {
+          "name": "/editor/conflict-compare.css",
+          "transfer_size": 992,
+          "duration_ms": 15
+        },
+        {
+          "name": "/editor/buttons.css",
+          "transfer_size": 1677,
+          "duration_ms": 15
+        },
+        {
+          "name": "/editor/publish-rich-diff.js",
+          "transfer_size": 2407,
+          "duration_ms": 33.900000005960464
+        },
+        {
+          "name": "/editor/publish-review.js",
+          "transfer_size": 27933,
+          "duration_ms": 37.599999994039536
+        },
+        {
+          "name": "/editor/site-tree.css",
+          "transfer_size": 1458,
+          "duration_ms": 15.099999994039536
+        },
+        {
+          "name": "/editor/startup-status.css",
+          "transfer_size": 1297,
+          "duration_ms": 15.400000005960464
+        },
+        {
+          "name": "/editor/recent-files.css",
+          "transfer_size": 801,
+          "duration_ms": 15.5
+        },
+        {
+          "name": "/editor/cms-shell.css",
+          "transfer_size": 7993,
+          "duration_ms": 17.19999998807907
+        },
+        {
+          "name": "/editor/site-tree.js",
+          "transfer_size": 90862,
+          "duration_ms": 40.29999998211861
+        },
+        {
+          "name": "/editor/buttons.js",
+          "transfer_size": 1583,
+          "duration_ms": 35.900000005960464
+        },
+        {
+          "name": "/editor/workspace-tabs.js",
+          "transfer_size": 1751,
+          "duration_ms": 36.400000005960464
+        },
+        {
+          "name": "/editor/scroll-sync.js",
+          "transfer_size": 3711,
+          "duration_ms": 37
+        },
+        {
+          "name": "/editor/starter-template.js",
+          "transfer_size": 2259,
+          "duration_ms": 38.099999994039536
+        },
+        {
+          "name": "/editor/recent-files.js",
+          "transfer_size": 1532,
+          "duration_ms": 37.80000001192093
+        },
+        {
+          "name": "/editor/startup-status.js",
+          "transfer_size": 2333,
+          "duration_ms": 39.80000001192093
+        },
+        {
+          "name": "/editor/conflict-compare.js",
+          "transfer_size": 2070,
+          "duration_ms": 40
+        },
+        {
+          "name": "/editor/excalidraw-workbench.js",
+          "transfer_size": 8358,
+          "duration_ms": 40.599999994039536
+        },
+        {
+          "name": "/editor/preview-contract.js",
+          "transfer_size": 2122,
+          "duration_ms": 40.80000001192093
+        },
+        {
+          "name": "/editor/wasm-preview.js",
+          "transfer_size": 1879,
+          "duration_ms": 41.20000001788139
+        },
+        {
+          "name": "/editor/app.js",
+          "transfer_size": 21637,
+          "duration_ms": 43.099999994039536
+        },
+        {
+          "name": "/editor/cms-shell.js",
+          "transfer_size": 8583,
+          "duration_ms": 42.80000001192093
+        },
+        {
+          "name": "/editor/cms-flows.js",
+          "transfer_size": 10381,
+          "duration_ms": 43.400000005960464
+        },
+        {
+          "name": "/appearance/js/standalone-appearance.js",
+          "transfer_size": 1651,
+          "duration_ms": 16.399999976158142
+        },
+        {
+          "name": "/appearance/js/text-size.js",
+          "transfer_size": 1154,
+          "duration_ms": 16.5
+        },
+        {
+          "name": "/appearance/js/adaptive-loading.js",
+          "transfer_size": 4433,
+          "duration_ms": 18.299999982118607
+        },
+        {
+          "name": "/appearance/js/palette-switcher.js",
+          "transfer_size": 16545,
+          "duration_ms": 18.399999976158142
+        },
+        {
+          "name": "/manifest.webmanifest",
+          "transfer_size": 894,
+          "duration_ms": 1.2999999821186066
+        },
+        {
+          "name": "/workspace/index-status",
+          "transfer_size": 446,
+          "duration_ms": 1
+        },
+        {
+          "name": "/workspace/changes",
+          "transfer_size": 374,
+          "duration_ms": 3.5
+        },
+        {
+          "name": "/lsp/config",
+          "transfer_size": 419,
+          "duration_ms": 1.5
+        },
+        {
+          "name": "/workspace",
+          "transfer_size": 7905,
+          "duration_ms": 5.100000023841858
+        },
+        {
+          "name": "/workspace/file",
+          "transfer_size": 514,
+          "duration_ms": 1.9000000059604645
+        },
+        {
+          "name": "/favicon.ico",
+          "transfer_size": 15386,
+          "duration_ms": 4.0999999940395355
+        },
+        {
+          "name": "/pwa-icon.svg",
+          "transfer_size": 540,
+          "duration_ms": 2.5999999940395355
+        },
+        {
+          "name": "/workspace/frontmatter/inspect",
+          "transfer_size": 448,
+          "duration_ms": 1.5
+        },
+        {
+          "name": "/workspace",
+          "transfer_size": 32197,
+          "duration_ms": 28.80000001192093
+        },
+        {
+          "name": "/render",
+          "transfer_size": 152862,
+          "duration_ms": 16.5
+        }
+      ],
+      "navigation_transfer_bytes": 13013,
+      "resource_transfer_bytes": 795203,
+      "transfer_bytes": 808216,
+      "storage_estimate": {
+        "quota": 10737426643,
+        "usage": 8403,
+        "usageDetails": {
+          "indexedDB": 1307,
+          "serviceWorkerRegistrations": 7096
+        }
+      },
+      "service_worker": {
+        "supported": true,
+        "registrations": 1,
+        "controlled": true
+      },
+      "site_index_ready_at_snapshot": true,
+      "preview_samples": [
+        {
+          "edit_to_preview_ms": 59.80000001192093,
+          "stages": {
+            "waiting_ms": 49.599999994039536,
+            "rendering_ms": 0.508,
+            "network_ms": 2.292000011920929,
+            "display_ms": 7.4000000059604645
+          },
+          "renderer": "go",
+          "go_render_ms": 0.417,
+          "server_queue_ms": 0.091,
+          "input_bytes": 194,
+          "html_bytes": 335
+        },
+        {
+          "edit_to_preview_ms": 55.19999998807907,
+          "stages": {
+            "waiting_ms": 49.79999998211861,
+            "rendering_ms": 0.396,
+            "network_ms": 2.8040000178813935,
+            "display_ms": 2.199999988079071
+          },
+          "renderer": "go",
+          "go_render_ms": 0.342,
+          "server_queue_ms": 0.054,
+          "input_bytes": 223,
+          "html_bytes": 397
+        }
+      ]
+    },
+    {
+      "run": 4,
+      "browser_spawn_to_edit_ready_ms": 288.09693500000003,
+      "editor_ready_to_first_preview_ms": 204.80000001192093,
+      "workbench_startup": {
+        "editor_ready_ms": 66.30000001192093,
+        "workspace_ready_ms": 157.90000000596046,
+        "first_preview_ms": 271.10000002384186,
+        "metadata_request_ms": 38.900000005960464,
+        "site_feeds_ms": 24.1,
+        "site_index": {
+          "phase": "ready",
+          "files": 3001,
+          "indexed": 3001,
+          "pending": 0,
+          "ready": true,
+          "elapsed_ms": 125,
+          "last_load_ms": 125,
+          "frontmatter_ms": 118,
+          "links_ms": 6,
+          "glob_scans": 1,
+          "metadata_loads": 3001
+        }
+      },
+      "process_tree_at_edit_ready": {
+        "process_count": 12,
+        "pss_kb": 589400,
+        "by_process": {
+          "markata-go-nati": {
+            "count": 1,
+            "pss_kb": 165325
+          },
+          "chromium": {
+            "count": 11,
+            "pss_kb": 424075
+          }
+        }
+      },
+      "resources": [
+        {
+          "name": "/editor/codemirror/lib/codemirror.css",
+          "transfer_size": 2777,
+          "duration_ms": 6.799999982118607
+        },
+        {
+          "name": "/editor/lsp.css",
+          "transfer_size": 1044,
+          "duration_ms": 7
+        },
+        {
+          "name": "/editor/codemirror/addon/dialog/dialog.css",
+          "transfer_size": 807,
+          "duration_ms": 7.200000017881393
+        },
+        {
+          "name": "/editor/codemirror/addon/hint/show-hint.css",
+          "transfer_size": 949,
+          "duration_ms": 7.600000023841858
+        },
+        {
+          "name": "/editor/lsp.js",
+          "transfer_size": 4578,
+          "duration_ms": 22.799999982118607
+        },
+        {
+          "name": "/editor/codemirror/mode/xml/xml.js",
+          "transfer_size": 3603,
+          "duration_ms": 23.69999998807907
+        },
+        {
+          "name": "/editor/codemirror/mode/markdown/markdown.js",
+          "transfer_size": 8219,
+          "duration_ms": 24.69999998807907
+        },
+        {
+          "name": "/editor/codemirror/lib/codemirror.js",
+          "transfer_size": 106272,
+          "duration_ms": 26.399999976158142
+        },
+        {
+          "name": "/editor/codemirror/mode/gfm/gfm.js",
+          "transfer_size": 2503,
+          "duration_ms": 24.099999994039536
+        },
+        {
+          "name": "/editor/codemirror/mode/javascript/javascript.js",
+          "transfer_size": 8891,
+          "duration_ms": 26
+        },
+        {
+          "name": "/editor/codemirror/mode/python/python.js",
+          "transfer_size": 4398,
+          "duration_ms": 27.900000005960464
+        },
+        {
+          "name": "/editor/codemirror/mode/css/css.js",
+          "transfer_size": 10177,
+          "duration_ms": 28.599999994039536
+        },
+        {
+          "name": "/editor/codemirror/mode/htmlmixed/htmlmixed.js",
+          "transfer_size": 2170,
+          "duration_ms": 27.5
+        },
+        {
+          "name": "/editor/codemirror/addon/mode/overlay.js",
+          "transfer_size": 1399,
+          "duration_ms": 29.5
+        },
+        {
+          "name": "/editor/codemirror/addon/edit/matchbrackets.js",
+          "transfer_size": 2613,
+          "duration_ms": 29.69999998807907
+        },
+        {
+          "name": "/editor/codemirror/addon/hint/show-hint.js",
+          "transfer_size": 5810,
+          "duration_ms": 30.099999994039536
+        },
+        {
+          "name": "/editor/codemirror/addon/search/searchcursor.js",
+          "transfer_size": 3358,
+          "duration_ms": 31.200000017881393
+        },
+        {
+          "name": "/editor/codemirror/addon/dialog/dialog.js",
+          "transfer_size": 1895,
+          "duration_ms": 31.5
+        },
+        {
+          "name": "/appearance/css/variables.css",
+          "transfer_size": 2752,
+          "duration_ms": 6.700000017881393
+        },
+        {
+          "name": "/editor/codemirror/keymap/emacs.js",
+          "transfer_size": 4935,
+          "duration_ms": 33.70000001788139
+        },
+        {
+          "name": "/editor/codemirror/keymap/sublime.js",
+          "transfer_size": 6377,
+          "duration_ms": 33.80000001192093
+        },
+        {
+          "name": "/editor/codemirror/keymap/vim.js",
+          "transfer_size": 51477,
+          "duration_ms": 33.900000005960464
+        },
+        {
+          "name": "/appearance/css/palette.css",
+          "transfer_size": 25505,
+          "duration_ms": 7.899999976158142
+        },
+        {
+          "name": "/appearance/css/aesthetic.css",
+          "transfer_size": 4101,
+          "duration_ms": 14.599999994039536
+        },
+        {
+          "name": "/appearance/css/text-size.css",
+          "transfer_size": 908,
+          "duration_ms": 8.699999988079071
+        },
+        {
+          "name": "/appearance/css/fonts.css",
+          "transfer_size": 6295,
+          "duration_ms": 14.599999994039536
+        },
+        {
+          "name": "/appearance/css/palette-switcher.css",
+          "transfer_size": 6409,
+          "duration_ms": 15
+        },
+        {
+          "name": "/appearance/css/standalone-appearance.css",
+          "transfer_size": 827,
+          "duration_ms": 10.400000005960464
+        },
+        {
+          "name": "/editor/command-palette.css",
+          "transfer_size": 2609,
+          "duration_ms": 12.900000005960464
+        },
+        {
+          "name": "/editor/editor-settings.css",
+          "transfer_size": 2005,
+          "duration_ms": 13.800000011920929
+        },
+        {
+          "name": "/editor/excalidraw-workbench.css",
+          "transfer_size": 2109,
+          "duration_ms": 14.200000017881393
+        },
+        {
+          "name": "/editor/editor-settings.js",
+          "transfer_size": 3753,
+          "duration_ms": 33.5
+        },
+        {
+          "name": "/editor/editor-diagnostics.js",
+          "transfer_size": 3617,
+          "duration_ms": 33.70000001788139
+        },
+        {
+          "name": "/editor/writing-prompt-calendar.js",
+          "transfer_size": 2715,
+          "duration_ms": 35.599999994039536
+        },
+        {
+          "name": "/editor/writing-prompt-families.js",
+          "transfer_size": 4271,
+          "duration_ms": 36
+        },
+        {
+          "name": "/editor/command-catalog.js",
+          "transfer_size": 14525,
+          "duration_ms": 35
+        },
+        {
+          "name": "/editor/writing-prompts.js",
+          "transfer_size": 9787,
+          "duration_ms": 35.599999994039536
+        },
+        {
+          "name": "/editor/shortcuts.css",
+          "transfer_size": 1343,
+          "duration_ms": 14.699999988079071
+        },
+        {
+          "name": "/editor/frontmatter-editor.css",
+          "transfer_size": 3084,
+          "duration_ms": 15.400000005960464
+        },
+        {
+          "name": "/editor/command-palette.js",
+          "transfer_size": 3966,
+          "duration_ms": 36.5
+        },
+        {
+          "name": "/editor/shortcuts.js",
+          "transfer_size": 4352,
+          "duration_ms": 36.69999998807907
+        },
+        {
+          "name": "/editor/file-finder.js",
+          "transfer_size": 2938,
+          "duration_ms": 37.69999998807907
+        },
+        {
+          "name": "/editor/frontmatter-editor.js",
+          "transfer_size": 7648,
+          "duration_ms": 38.70000001788139
+        },
+        {
+          "name": "/editor/publish-review.css",
+          "transfer_size": 6045,
+          "duration_ms": 17.400000005960464
+        },
+        {
+          "name": "/editor/conflict-compare.css",
+          "transfer_size": 992,
+          "duration_ms": 15.700000017881393
+        },
+        {
+          "name": "/editor/buttons.css",
+          "transfer_size": 1677,
+          "duration_ms": 15.900000005960464
+        },
+        {
+          "name": "/editor/publish-rich-diff.js",
+          "transfer_size": 2407,
+          "duration_ms": 38
+        },
+        {
+          "name": "/editor/site-tree.css",
+          "transfer_size": 1458,
+          "duration_ms": 16
+        },
+        {
+          "name": "/editor/startup-status.css",
+          "transfer_size": 1297,
+          "duration_ms": 16.299999982118607
+        },
+        {
+          "name": "/editor/publish-review.js",
+          "transfer_size": 27933,
+          "duration_ms": 39.5
+        },
+        {
+          "name": "/editor/recent-files.css",
+          "transfer_size": 801,
+          "duration_ms": 16.599999994039536
+        },
+        {
+          "name": "/editor/cms-shell.css",
+          "transfer_size": 7993,
+          "duration_ms": 18.099999994039536
+        },
+        {
+          "name": "/editor/workspace-tabs.js",
+          "transfer_size": 1751,
+          "duration_ms": 41
+        },
+        {
+          "name": "/editor/site-tree.js",
+          "transfer_size": 90862,
+          "duration_ms": 43.30000001192093
+        },
+        {
+          "name": "/editor/starter-template.js",
+          "transfer_size": 2259,
+          "duration_ms": 41.10000002384186
+        },
+        {
+          "name": "/editor/buttons.js",
+          "transfer_size": 1583,
+          "duration_ms": 41.20000001788139
+        },
+        {
+          "name": "/editor/scroll-sync.js",
+          "transfer_size": 3711,
+          "duration_ms": 41.60000002384186
+        },
+        {
+          "name": "/editor/recent-files.js",
+          "transfer_size": 1532,
+          "duration_ms": 42.5
+        },
+        {
+          "name": "/editor/startup-status.js",
+          "transfer_size": 2333,
+          "duration_ms": 43.29999998211861
+        },
+        {
+          "name": "/editor/wasm-preview.js",
+          "transfer_size": 1879,
+          "duration_ms": 44.79999998211861
+        },
+        {
+          "name": "/editor/conflict-compare.js",
+          "transfer_size": 2070,
+          "duration_ms": 44.5
+        },
+        {
+          "name": "/editor/preview-contract.js",
+          "transfer_size": 2122,
+          "duration_ms": 45
+        },
+        {
+          "name": "/editor/excalidraw-workbench.js",
+          "transfer_size": 8358,
+          "duration_ms": 45.400000005960464
+        },
+        {
+          "name": "/editor/app.js",
+          "transfer_size": 21637,
+          "duration_ms": 46.19999998807907
+        },
+        {
+          "name": "/editor/cms-shell.js",
+          "transfer_size": 8583,
+          "duration_ms": 46.70000001788139
+        },
+        {
+          "name": "/editor/cms-flows.js",
+          "transfer_size": 10381,
+          "duration_ms": 47
+        },
+        {
+          "name": "/appearance/js/standalone-appearance.js",
+          "transfer_size": 1651,
+          "duration_ms": 17.100000023841858
+        },
+        {
+          "name": "/appearance/js/text-size.js",
+          "transfer_size": 1154,
+          "duration_ms": 18.100000023841858
+        },
+        {
+          "name": "/appearance/js/adaptive-loading.js",
+          "transfer_size": 4433,
+          "duration_ms": 18.299999982118607
+        },
+        {
+          "name": "/appearance/js/palette-switcher.js",
+          "transfer_size": 16545,
+          "duration_ms": 19.799999982118607
+        },
+        {
+          "name": "/manifest.webmanifest",
+          "transfer_size": 894,
+          "duration_ms": 1.5999999940395355
+        },
+        {
+          "name": "/workspace/index-status",
+          "transfer_size": 446,
+          "duration_ms": 0.9000000059604645
+        },
+        {
+          "name": "/workspace/changes",
+          "transfer_size": 374,
+          "duration_ms": 3.5
+        },
+        {
+          "name": "/lsp/config",
+          "transfer_size": 419,
+          "duration_ms": 0.699999988079071
+        },
+        {
+          "name": "/workspace",
+          "transfer_size": 7905,
+          "duration_ms": 4.100000023841858
+        },
+        {
+          "name": "/workspace/file",
+          "transfer_size": 514,
+          "duration_ms": 1.7999999821186066
+        },
+        {
+          "name": "/favicon.ico",
+          "transfer_size": 15386,
+          "duration_ms": 1.5
+        },
+        {
+          "name": "/pwa-icon.svg",
+          "transfer_size": 540,
+          "duration_ms": 5.399999976158142
+        },
+        {
+          "name": "/workspace/frontmatter/inspect",
+          "transfer_size": 448,
+          "duration_ms": 1.4000000059604645
+        },
+        {
+          "name": "/workspace",
+          "transfer_size": 32197,
+          "duration_ms": 38.900000005960464
+        },
+        {
+          "name": "/render",
+          "transfer_size": 152862,
+          "duration_ms": 20.599999994039536
+        }
+      ],
+      "navigation_transfer_bytes": 13013,
+      "resource_transfer_bytes": 795203,
+      "transfer_bytes": 808216,
+      "storage_estimate": {
+        "quota": 10737426643,
+        "usage": 8403,
+        "usageDetails": {
+          "indexedDB": 1307,
+          "serviceWorkerRegistrations": 7096
+        }
+      },
+      "service_worker": {
+        "supported": true,
+        "registrations": 1,
+        "controlled": true
+      },
+      "site_index_ready_at_snapshot": true,
+      "preview_samples": [
+        {
+          "edit_to_preview_ms": 59.19999998807907,
+          "stages": {
+            "waiting_ms": 49.79999998211861,
+            "rendering_ms": 0.551,
+            "network_ms": 2.449,
+            "display_ms": 6.4000000059604645
+          },
+          "renderer": "go",
+          "go_render_ms": 0.464,
+          "server_queue_ms": 0.087,
+          "input_bytes": 194,
+          "html_bytes": 335
+        },
+        {
+          "edit_to_preview_ms": 62.80000001192093,
+          "stages": {
+            "waiting_ms": 57.10000002384186,
+            "rendering_ms": 0.504,
+            "network_ms": 2.395999976158142,
+            "display_ms": 2.800000011920929
+          },
+          "renderer": "go",
+          "go_render_ms": 0.436,
+          "server_queue_ms": 0.068,
+          "input_bytes": 223,
+          "html_bytes": 397
+        }
+      ]
+    },
+    {
+      "run": 5,
+      "browser_spawn_to_edit_ready_ms": 303.06045500000073,
+      "editor_ready_to_first_preview_ms": 179.2999999821186,
+      "workbench_startup": {
+        "editor_ready_ms": 65.40000000596046,
+        "workspace_ready_ms": 157.90000000596046,
+        "first_preview_ms": 244.69999998807907,
+        "metadata_request_ms": 29.30000001192093,
+        "site_feeds_ms": 19.3,
+        "site_index": {
+          "phase": "ready",
+          "files": 3001,
+          "indexed": 3001,
+          "pending": 0,
+          "ready": true,
+          "elapsed_ms": 125,
+          "last_load_ms": 125,
+          "frontmatter_ms": 118,
+          "links_ms": 6,
+          "glob_scans": 1,
+          "metadata_loads": 3001
+        }
+      },
+      "process_tree_at_edit_ready": {
+        "process_count": 12,
+        "pss_kb": 590004,
+        "by_process": {
+          "markata-go-nati": {
+            "count": 1,
+            "pss_kb": 165969
+          },
+          "chromium": {
+            "count": 11,
+            "pss_kb": 424035
+          }
+        }
+      },
+      "resources": [
+        {
+          "name": "/editor/codemirror/lib/codemirror.css",
+          "transfer_size": 2777,
+          "duration_ms": 3.9000000059604645
+        },
+        {
+          "name": "/editor/codemirror/addon/hint/show-hint.css",
+          "transfer_size": 949,
+          "duration_ms": 9.600000023841858
+        },
+        {
+          "name": "/editor/codemirror/addon/dialog/dialog.css",
+          "transfer_size": 807,
+          "duration_ms": 7.5
+        },
+        {
+          "name": "/editor/lsp.css",
+          "transfer_size": 1044,
+          "duration_ms": 8.099999994039536
+        },
+        {
+          "name": "/editor/codemirror/mode/xml/xml.js",
+          "transfer_size": 3603,
+          "duration_ms": 23.400000005960464
+        },
+        {
+          "name": "/editor/lsp.js",
+          "transfer_size": 4578,
+          "duration_ms": 23.69999998807907
+        },
+        {
+          "name": "/editor/codemirror/mode/markdown/markdown.js",
+          "transfer_size": 8219,
+          "duration_ms": 24.099999994039536
+        },
+        {
+          "name": "/editor/codemirror/lib/codemirror.js",
+          "transfer_size": 106272,
+          "duration_ms": 27.400000005960464
+        },
+        {
+          "name": "/editor/codemirror/mode/gfm/gfm.js",
+          "transfer_size": 2503,
+          "duration_ms": 24.69999998807907
+        },
+        {
+          "name": "/editor/codemirror/mode/javascript/javascript.js",
+          "transfer_size": 8891,
+          "duration_ms": 25.5
+        },
+        {
+          "name": "/editor/codemirror/mode/python/python.js",
+          "transfer_size": 4398,
+          "duration_ms": 26.5
+        },
+        {
+          "name": "/editor/codemirror/mode/htmlmixed/htmlmixed.js",
+          "transfer_size": 2170,
+          "duration_ms": 25.900000005960464
+        },
+        {
+          "name": "/editor/codemirror/mode/css/css.js",
+          "transfer_size": 10177,
+          "duration_ms": 26.700000017881393
+        },
+        {
+          "name": "/editor/codemirror/addon/mode/overlay.js",
+          "transfer_size": 1399,
+          "duration_ms": 27.599999994039536
+        },
+        {
+          "name": "/editor/codemirror/addon/edit/matchbrackets.js",
+          "transfer_size": 2613,
+          "duration_ms": 27.80000001192093
+        },
+        {
+          "name": "/editor/codemirror/addon/hint/show-hint.js",
+          "transfer_size": 5810,
+          "duration_ms": 28.100000023841858
+        },
+        {
+          "name": "/editor/codemirror/addon/search/searchcursor.js",
+          "transfer_size": 3358,
+          "duration_ms": 28.30000001192093
+        },
+        {
+          "name": "/editor/codemirror/addon/dialog/dialog.js",
+          "transfer_size": 1895,
+          "duration_ms": 29.100000023841858
+        },
+        {
+          "name": "/editor/codemirror/keymap/emacs.js",
+          "transfer_size": 4935,
+          "duration_ms": 30
+        },
+        {
+          "name": "/editor/codemirror/keymap/sublime.js",
+          "transfer_size": 6377,
+          "duration_ms": 31.30000001192093
+        },
+        {
+          "name": "/editor/codemirror/keymap/vim.js",
+          "transfer_size": 51477,
+          "duration_ms": 32.60000002384186
+        },
+        {
+          "name": "/appearance/css/palette.css",
+          "transfer_size": 25505,
+          "duration_ms": 13.799999982118607
+        },
+        {
+          "name": "/appearance/css/variables.css",
+          "transfer_size": 2752,
+          "duration_ms": 7.799999982118607
+        },
+        {
+          "name": "/appearance/css/aesthetic.css",
+          "transfer_size": 4101,
+          "duration_ms": 14.299999982118607
+        },
+        {
+          "name": "/appearance/css/fonts.css",
+          "transfer_size": 6295,
+          "duration_ms": 14.900000005960464
+        },
+        {
+          "name": "/appearance/css/text-size.css",
+          "transfer_size": 908,
+          "duration_ms": 13.300000011920929
+        },
+        {
+          "name": "/appearance/css/palette-switcher.css",
+          "transfer_size": 6409,
+          "duration_ms": 15.800000011920929
+        },
+        {
+          "name": "/appearance/css/standalone-appearance.css",
+          "transfer_size": 827,
+          "duration_ms": 14.199999988079071
+        },
+        {
+          "name": "/editor/command-palette.css",
+          "transfer_size": 2609,
+          "duration_ms": 15.200000017881393
+        },
+        {
+          "name": "/editor/editor-settings.css",
+          "transfer_size": 2005,
+          "duration_ms": 15.5
+        },
+        {
+          "name": "/editor/excalidraw-workbench.css",
+          "transfer_size": 2109,
+          "duration_ms": 15
+        },
+        {
+          "name": "/editor/editor-settings.js",
+          "transfer_size": 3753,
+          "duration_ms": 29.900000005960464
+        },
+        {
+          "name": "/editor/editor-diagnostics.js",
+          "transfer_size": 3617,
+          "duration_ms": 29.200000017881393
+        },
+        {
+          "name": "/editor/command-catalog.js",
+          "transfer_size": 14525,
+          "duration_ms": 32.20000001788139
+        },
+        {
+          "name": "/editor/writing-prompt-calendar.js",
+          "transfer_size": 2715,
+          "duration_ms": 30.900000005960464
+        },
+        {
+          "name": "/editor/shortcuts.css",
+          "transfer_size": 1343,
+          "duration_ms": 14.899999976158142
+        },
+        {
+          "name": "/editor/writing-prompt-families.js",
+          "transfer_size": 4271,
+          "duration_ms": 32.5
+        },
+        {
+          "name": "/editor/writing-prompts.js",
+          "transfer_size": 9787,
+          "duration_ms": 32.79999998211861
+        },
+        {
+          "name": "/editor/shortcuts.js",
+          "transfer_size": 4352,
+          "duration_ms": 32.5
+        },
+        {
+          "name": "/editor/command-palette.js",
+          "transfer_size": 3966,
+          "duration_ms": 33.599999994039536
+        },
+        {
+          "name": "/editor/file-finder.js",
+          "transfer_size": 2938,
+          "duration_ms": 33.80000001192093
+        },
+        {
+          "name": "/editor/frontmatter-editor.css",
+          "transfer_size": 3084,
+          "duration_ms": 16.200000017881393
+        },
+        {
+          "name": "/editor/publish-review.css",
+          "transfer_size": 6045,
+          "duration_ms": 17.099999994039536
+        },
+        {
+          "name": "/editor/frontmatter-editor.js",
+          "transfer_size": 7648,
+          "duration_ms": 34.29999998211861
+        },
+        {
+          "name": "/editor/buttons.css",
+          "transfer_size": 1677,
+          "duration_ms": 15.099999994039536
+        },
+        {
+          "name": "/editor/conflict-compare.css",
+          "transfer_size": 992,
+          "duration_ms": 15.699999988079071
+        },
+        {
+          "name": "/editor/publish-rich-diff.js",
+          "transfer_size": 2407,
+          "duration_ms": 34.69999998807907
+        },
+        {
+          "name": "/editor/publish-review.js",
+          "transfer_size": 27933,
+          "duration_ms": 35.599999994039536
+        },
+        {
+          "name": "/editor/site-tree.css",
+          "transfer_size": 1458,
+          "duration_ms": 15.800000011920929
+        },
+        {
+          "name": "/editor/startup-status.css",
+          "transfer_size": 1297,
+          "duration_ms": 16.100000023841858
+        },
+        {
+          "name": "/editor/recent-files.css",
+          "transfer_size": 801,
+          "duration_ms": 16.5
+        },
+        {
+          "name": "/editor/cms-shell.css",
+          "transfer_size": 7993,
+          "duration_ms": 18.30000001192093
+        },
+        {
+          "name": "/editor/site-tree.js",
+          "transfer_size": 90862,
+          "duration_ms": 38.60000002384186
+        },
+        {
+          "name": "/editor/buttons.js",
+          "transfer_size": 1583,
+          "duration_ms": 35.099999994039536
+        },
+        {
+          "name": "/editor/workspace-tabs.js",
+          "transfer_size": 1751,
+          "duration_ms": 35.599999994039536
+        },
+        {
+          "name": "/editor/scroll-sync.js",
+          "transfer_size": 3711,
+          "duration_ms": 36.29999998211861
+        },
+        {
+          "name": "/editor/starter-template.js",
+          "transfer_size": 2259,
+          "duration_ms": 37.29999998211861
+        },
+        {
+          "name": "/editor/recent-files.js",
+          "transfer_size": 1532,
+          "duration_ms": 37.39999997615814
+        },
+        {
+          "name": "/editor/startup-status.js",
+          "transfer_size": 2333,
+          "duration_ms": 37.69999998807907
+        },
+        {
+          "name": "/editor/conflict-compare.js",
+          "transfer_size": 2070,
+          "duration_ms": 38.099999994039536
+        },
+        {
+          "name": "/editor/excalidraw-workbench.js",
+          "transfer_size": 8358,
+          "duration_ms": 39.79999998211861
+        },
+        {
+          "name": "/editor/preview-contract.js",
+          "transfer_size": 2122,
+          "duration_ms": 38.80000001192093
+        },
+        {
+          "name": "/editor/wasm-preview.js",
+          "transfer_size": 1879,
+          "duration_ms": 39.5
+        },
+        {
+          "name": "/editor/cms-shell.js",
+          "transfer_size": 8583,
+          "duration_ms": 40.20000001788139
+        },
+        {
+          "name": "/editor/app.js",
+          "transfer_size": 21637,
+          "duration_ms": 40.30000001192093
+        },
+        {
+          "name": "/appearance/js/standalone-appearance.js",
+          "transfer_size": 1651,
+          "duration_ms": 17
+        },
+        {
+          "name": "/appearance/js/text-size.js",
+          "transfer_size": 1154,
+          "duration_ms": 17.600000023841858
+        },
+        {
+          "name": "/appearance/js/adaptive-loading.js",
+          "transfer_size": 4433,
+          "duration_ms": 18.30000001192093
+        },
+        {
+          "name": "/editor/cms-flows.js",
+          "transfer_size": 10381,
+          "duration_ms": 40.5
+        },
+        {
+          "name": "/appearance/js/palette-switcher.js",
+          "transfer_size": 16545,
+          "duration_ms": 18.399999976158142
+        },
+        {
+          "name": "/manifest.webmanifest",
+          "transfer_size": 894,
+          "duration_ms": 1.2000000178813934
+        },
+        {
+          "name": "/workspace/index-status",
+          "transfer_size": 446,
+          "duration_ms": 0.7999999821186066
+        },
+        {
+          "name": "/workspace/changes",
+          "transfer_size": 374,
+          "duration_ms": 3.5
+        },
+        {
+          "name": "/lsp/config",
+          "transfer_size": 419,
+          "duration_ms": 0.800000011920929
+        },
+        {
+          "name": "/workspace",
+          "transfer_size": 7905,
+          "duration_ms": 5.5999999940395355
+        },
+        {
+          "name": "/workspace/file",
+          "transfer_size": 514,
+          "duration_ms": 1.800000011920929
+        },
+        {
+          "name": "/favicon.ico",
+          "transfer_size": 15386,
+          "duration_ms": 1.2999999821186066
+        },
+        {
+          "name": "/pwa-icon.svg",
+          "transfer_size": 540,
+          "duration_ms": 2.5
+        },
+        {
+          "name": "/workspace/frontmatter/inspect",
+          "transfer_size": 448,
+          "duration_ms": 1.699999988079071
+        },
+        {
+          "name": "/workspace",
+          "transfer_size": 32197,
+          "duration_ms": 29.30000001192093
+        },
+        {
+          "name": "/render",
+          "transfer_size": 152862,
+          "duration_ms": 14.699999988079071
+        }
+      ],
+      "navigation_transfer_bytes": 13013,
+      "resource_transfer_bytes": 795203,
+      "transfer_bytes": 808216,
+      "storage_estimate": {
+        "quota": 10737426643,
+        "usage": 8403,
+        "usageDetails": {
+          "indexedDB": 1307,
+          "serviceWorkerRegistrations": 7096
+        }
+      },
+      "service_worker": {
+        "supported": true,
+        "registrations": 1,
+        "controlled": true
+      },
+      "site_index_ready_at_snapshot": true,
+      "preview_samples": [
+        {
+          "edit_to_preview_ms": 59.20000001788139,
+          "stages": {
+            "waiting_ms": 49.80000001192093,
+            "rendering_ms": 0.55,
+            "network_ms": 2.2499999821186067,
+            "display_ms": 6.600000023841858
+          },
+          "renderer": "go",
+          "go_render_ms": 0.465,
+          "server_queue_ms": 0.085,
+          "input_bytes": 194,
+          "html_bytes": 335
+        },
+        {
+          "edit_to_preview_ms": 55.900000005960464,
+          "stages": {
+            "waiting_ms": 49.5,
+            "rendering_ms": 0.527,
+            "network_ms": 2.0730000238418578,
+            "display_ms": 3.7999999821186066
+          },
+          "renderer": "go",
+          "go_render_ms": 0.455,
+          "server_queue_ms": 0.072,
+          "input_bytes": 223,
+          "html_bytes": 397
+        }
+      ]
+    },
+    {
+      "run": 6,
+      "browser_spawn_to_edit_ready_ms": 290.88891499999954,
+      "editor_ready_to_first_preview_ms": 187.5,
+      "workbench_startup": {
+        "editor_ready_ms": 68.90000000596046,
+        "workspace_ready_ms": 165.19999998807907,
+        "first_preview_ms": 256.40000000596046,
+        "metadata_request_ms": 44.099999994039536,
+        "site_feeds_ms": 26.9,
+        "site_index": {
+          "phase": "ready",
+          "files": 3001,
+          "indexed": 3001,
+          "pending": 0,
+          "ready": true,
+          "elapsed_ms": 125,
+          "last_load_ms": 125,
+          "frontmatter_ms": 118,
+          "links_ms": 6,
+          "glob_scans": 1,
+          "metadata_loads": 3001
+        }
+      },
+      "process_tree_at_edit_ready": {
+        "process_count": 12,
+        "pss_kb": 594870,
+        "by_process": {
+          "markata-go-nati": {
+            "count": 1,
+            "pss_kb": 171869
+          },
+          "chromium": {
+            "count": 11,
+            "pss_kb": 423001
+          }
+        }
+      },
+      "resources": [
+        {
+          "name": "/editor/codemirror/lib/codemirror.css",
+          "transfer_size": 2777,
+          "duration_ms": 6.4000000059604645
+        },
+        {
+          "name": "/editor/codemirror/addon/dialog/dialog.css",
+          "transfer_size": 807,
+          "duration_ms": 5.199999988079071
+        },
+        {
+          "name": "/editor/codemirror/addon/hint/show-hint.css",
+          "transfer_size": 949,
+          "duration_ms": 7.5
+        },
+        {
+          "name": "/editor/lsp.css",
+          "transfer_size": 1044,
+          "duration_ms": 5.5999999940395355
+        },
+        {
+          "name": "/editor/lsp.js",
+          "transfer_size": 4578,
+          "duration_ms": 19.5
+        },
+        {
+          "name": "/editor/codemirror/mode/xml/xml.js",
+          "transfer_size": 3603,
+          "duration_ms": 20.19999998807907
+        },
+        {
+          "name": "/editor/codemirror/mode/markdown/markdown.js",
+          "transfer_size": 8219,
+          "duration_ms": 21.099999994039536
+        },
+        {
+          "name": "/editor/codemirror/mode/gfm/gfm.js",
+          "transfer_size": 2503,
+          "duration_ms": 21.69999998807907
+        },
+        {
+          "name": "/editor/codemirror/mode/javascript/javascript.js",
+          "transfer_size": 8891,
+          "duration_ms": 22
+        },
+        {
+          "name": "/editor/codemirror/lib/codemirror.js",
+          "transfer_size": 106272,
+          "duration_ms": 24.5
+        },
+        {
+          "name": "/editor/codemirror/mode/python/python.js",
+          "transfer_size": 4398,
+          "duration_ms": 23.099999994039536
+        },
+        {
+          "name": "/editor/codemirror/mode/htmlmixed/htmlmixed.js",
+          "transfer_size": 2170,
+          "duration_ms": 24.099999994039536
+        },
+        {
+          "name": "/editor/codemirror/addon/mode/overlay.js",
+          "transfer_size": 1399,
+          "duration_ms": 24.30000001192093
+        },
+        {
+          "name": "/editor/codemirror/mode/css/css.js",
+          "transfer_size": 10177,
+          "duration_ms": 24
+        },
+        {
+          "name": "/editor/codemirror/addon/edit/matchbrackets.js",
+          "transfer_size": 2613,
+          "duration_ms": 25.099999994039536
+        },
+        {
+          "name": "/editor/codemirror/addon/hint/show-hint.js",
+          "transfer_size": 5810,
+          "duration_ms": 26.400000005960464
+        },
+        {
+          "name": "/editor/codemirror/addon/dialog/dialog.js",
+          "transfer_size": 1895,
+          "duration_ms": 26.099999994039536
+        },
+        {
+          "name": "/editor/codemirror/addon/search/searchcursor.js",
+          "transfer_size": 3358,
+          "duration_ms": 26
+        },
+        {
+          "name": "/editor/codemirror/keymap/emacs.js",
+          "transfer_size": 4935,
+          "duration_ms": 26.799999982118607
+        },
+        {
+          "name": "/editor/codemirror/keymap/sublime.js",
+          "transfer_size": 6377,
+          "duration_ms": 28.19999998807907
+        },
+        {
+          "name": "/editor/codemirror/keymap/vim.js",
+          "transfer_size": 51477,
+          "duration_ms": 27.899999976158142
+        },
+        {
+          "name": "/appearance/css/variables.css",
+          "transfer_size": 2752,
+          "duration_ms": 5.9000000059604645
+        },
+        {
+          "name": "/appearance/css/palette.css",
+          "transfer_size": 25505,
+          "duration_ms": 9.799999982118607
+        },
+        {
+          "name": "/appearance/css/aesthetic.css",
+          "transfer_size": 4101,
+          "duration_ms": 12.099999994039536
+        },
+        {
+          "name": "/appearance/css/fonts.css",
+          "transfer_size": 6295,
+          "duration_ms": 13.099999994039536
+        },
+        {
+          "name": "/appearance/css/text-size.css",
+          "transfer_size": 908,
+          "duration_ms": 7.800000011920929
+        },
+        {
+          "name": "/appearance/css/palette-switcher.css",
+          "transfer_size": 6409,
+          "duration_ms": 13.200000017881393
+        },
+        {
+          "name": "/appearance/css/standalone-appearance.css",
+          "transfer_size": 827,
+          "duration_ms": 8.800000011920929
+        },
+        {
+          "name": "/editor/command-palette.css",
+          "transfer_size": 2609,
+          "duration_ms": 12.5
+        },
+        {
+          "name": "/editor/editor-settings.css",
+          "transfer_size": 2005,
+          "duration_ms": 12.5
+        },
+        {
+          "name": "/editor/excalidraw-workbench.css",
+          "transfer_size": 2109,
+          "duration_ms": 12.699999988079071
+        },
+        {
+          "name": "/editor/editor-settings.js",
+          "transfer_size": 3753,
+          "duration_ms": 27.899999976158142
+        },
+        {
+          "name": "/editor/editor-diagnostics.js",
+          "transfer_size": 3617,
+          "duration_ms": 28
+        },
+        {
+          "name": "/editor/writing-prompt-calendar.js",
+          "transfer_size": 2715,
+          "duration_ms": 28.5
+        },
+        {
+          "name": "/editor/command-catalog.js",
+          "transfer_size": 14525,
+          "duration_ms": 29.099999994039536
+        },
+        {
+          "name": "/editor/writing-prompt-families.js",
+          "transfer_size": 4271,
+          "duration_ms": 29.900000005960464
+        },
+        {
+          "name": "/editor/shortcuts.css",
+          "transfer_size": 1343,
+          "duration_ms": 13.200000017881393
+        },
+        {
+          "name": "/editor/shortcuts.js",
+          "transfer_size": 4352,
+          "duration_ms": 30.099999994039536
+        },
+        {
+          "name": "/editor/writing-prompts.js",
+          "transfer_size": 9787,
+          "duration_ms": 29.900000005960464
+        },
+        {
+          "name": "/editor/frontmatter-editor.css",
+          "transfer_size": 3084,
+          "duration_ms": 13.5
+        },
+        {
+          "name": "/editor/command-palette.js",
+          "transfer_size": 3966,
+          "duration_ms": 29.400000005960464
+        },
+        {
+          "name": "/editor/file-finder.js",
+          "transfer_size": 2938,
+          "duration_ms": 30.5
+        },
+        {
+          "name": "/editor/publish-review.css",
+          "transfer_size": 6045,
+          "duration_ms": 15.299999982118607
+        },
+        {
+          "name": "/editor/frontmatter-editor.js",
+          "transfer_size": 7648,
+          "duration_ms": 31.5
+        },
+        {
+          "name": "/editor/conflict-compare.css",
+          "transfer_size": 992,
+          "duration_ms": 14
+        },
+        {
+          "name": "/editor/buttons.css",
+          "transfer_size": 1677,
+          "duration_ms": 14.099999994039536
+        },
+        {
+          "name": "/editor/site-tree.css",
+          "transfer_size": 1458,
+          "duration_ms": 14.299999982118607
+        },
+        {
+          "name": "/editor/publish-rich-diff.js",
+          "transfer_size": 2407,
+          "duration_ms": 31.5
+        },
+        {
+          "name": "/editor/publish-review.js",
+          "transfer_size": 27933,
+          "duration_ms": 33.599999994039536
+        },
+        {
+          "name": "/editor/startup-status.css",
+          "transfer_size": 1297,
+          "duration_ms": 14.5
+        },
+        {
+          "name": "/editor/recent-files.css",
+          "transfer_size": 801,
+          "duration_ms": 14.599999994039536
+        },
+        {
+          "name": "/editor/cms-shell.css",
+          "transfer_size": 7993,
+          "duration_ms": 16
+        },
+        {
+          "name": "/editor/site-tree.js",
+          "transfer_size": 90862,
+          "duration_ms": 36.900000005960464
+        },
+        {
+          "name": "/editor/workspace-tabs.js",
+          "transfer_size": 1751,
+          "duration_ms": 32.70000001788139
+        },
+        {
+          "name": "/editor/scroll-sync.js",
+          "transfer_size": 3711,
+          "duration_ms": 33.70000001788139
+        },
+        {
+          "name": "/editor/buttons.js",
+          "transfer_size": 1583,
+          "duration_ms": 34.400000005960464
+        },
+        {
+          "name": "/editor/starter-template.js",
+          "transfer_size": 2259,
+          "duration_ms": 33.79999998211861
+        },
+        {
+          "name": "/editor/recent-files.js",
+          "transfer_size": 1532,
+          "duration_ms": 36.79999998211861
+        },
+        {
+          "name": "/editor/conflict-compare.js",
+          "transfer_size": 2070,
+          "duration_ms": 37
+        },
+        {
+          "name": "/editor/preview-contract.js",
+          "transfer_size": 2122,
+          "duration_ms": 37.099999994039536
+        },
+        {
+          "name": "/editor/startup-status.js",
+          "transfer_size": 2333,
+          "duration_ms": 37.5
+        },
+        {
+          "name": "/editor/excalidraw-workbench.js",
+          "transfer_size": 8358,
+          "duration_ms": 37.900000005960464
+        },
+        {
+          "name": "/editor/wasm-preview.js",
+          "transfer_size": 1879,
+          "duration_ms": 38.900000005960464
+        },
+        {
+          "name": "/editor/app.js",
+          "transfer_size": 21637,
+          "duration_ms": 39.599999994039536
+        },
+        {
+          "name": "/appearance/js/standalone-appearance.js",
+          "transfer_size": 1651,
+          "duration_ms": 15.300000011920929
+        },
+        {
+          "name": "/appearance/js/text-size.js",
+          "transfer_size": 1154,
+          "duration_ms": 15.400000005960464
+        },
+        {
+          "name": "/editor/cms-shell.js",
+          "transfer_size": 8583,
+          "duration_ms": 39.599999994039536
+        },
+        {
+          "name": "/editor/cms-flows.js",
+          "transfer_size": 10381,
+          "duration_ms": 39.5
+        },
+        {
+          "name": "/appearance/js/adaptive-loading.js",
+          "transfer_size": 4433,
+          "duration_ms": 16.5
+        },
+        {
+          "name": "/appearance/js/palette-switcher.js",
+          "transfer_size": 16545,
+          "duration_ms": 16.80000001192093
+        },
+        {
+          "name": "/manifest.webmanifest",
+          "transfer_size": 894,
+          "duration_ms": 1.5
+        },
+        {
+          "name": "/workspace/index-status",
+          "transfer_size": 446,
+          "duration_ms": 0.800000011920929
+        },
+        {
+          "name": "/workspace/changes",
+          "transfer_size": 374,
+          "duration_ms": 2.5999999940395355
+        },
+        {
+          "name": "/lsp/config",
+          "transfer_size": 419,
+          "duration_ms": 0.7999999821186066
+        },
+        {
+          "name": "/workspace",
+          "transfer_size": 7905,
+          "duration_ms": 6.9000000059604645
+        },
+        {
+          "name": "/workspace/file",
+          "transfer_size": 514,
+          "duration_ms": 2
+        },
+        {
+          "name": "/favicon.ico",
+          "transfer_size": 15386,
+          "duration_ms": 3
+        },
+        {
+          "name": "/pwa-icon.svg",
+          "transfer_size": 540,
+          "duration_ms": 1.199999988079071
+        },
+        {
+          "name": "/workspace/frontmatter/inspect",
+          "transfer_size": 448,
+          "duration_ms": 1.5
+        },
+        {
+          "name": "/workspace",
+          "transfer_size": 32197,
+          "duration_ms": 44.099999994039536
+        },
+        {
+          "name": "/render",
+          "transfer_size": 152860,
+          "duration_ms": 26.69999998807907
+        }
+      ],
+      "navigation_transfer_bytes": 13013,
+      "resource_transfer_bytes": 795201,
+      "transfer_bytes": 808214,
+      "storage_estimate": {
+        "quota": 10737426643,
+        "usage": 8403,
+        "usageDetails": {
+          "indexedDB": 1307,
+          "serviceWorkerRegistrations": 7096
+        }
+      },
+      "service_worker": {
+        "supported": true,
+        "registrations": 1,
+        "controlled": true
+      },
+      "site_index_ready_at_snapshot": true,
+      "preview_samples": [
+        {
+          "edit_to_preview_ms": 66.7999999821186,
+          "stages": {
+            "waiting_ms": 56.599999994039536,
+            "rendering_ms": 0.664,
+            "network_ms": 2.7360000059604648,
+            "display_ms": 6.799999982118607
+          },
+          "renderer": "go",
+          "go_render_ms": 0.562,
+          "server_queue_ms": 0.102,
+          "input_bytes": 194,
+          "html_bytes": 335
+        },
+        {
+          "edit_to_preview_ms": 63.29999998211861,
+          "stages": {
+            "waiting_ms": 55.39999997615814,
+            "rendering_ms": 0.539,
+            "network_ms": 2.261000011920929,
+            "display_ms": 5.0999999940395355
+          },
+          "renderer": "go",
+          "go_render_ms": 0.454,
+          "server_queue_ms": 0.085,
+          "input_bytes": 223,
+          "html_bytes": 397
+        }
+      ]
+    },
+    {
+      "run": 7,
+      "browser_spawn_to_edit_ready_ms": 284.05812200000037,
+      "editor_ready_to_first_preview_ms": 187.69999998807907,
+      "workbench_startup": {
+        "editor_ready_ms": 67.80000001192093,
+        "workspace_ready_ms": 164.59999999403954,
+        "first_preview_ms": 255.5,
+        "metadata_request_ms": 32.900000005960464,
+        "site_feeds_ms": 19.7,
+        "site_index": {
+          "phase": "ready",
+          "files": 3001,
+          "indexed": 3001,
+          "pending": 0,
+          "ready": true,
+          "elapsed_ms": 125,
+          "last_load_ms": 125,
+          "frontmatter_ms": 118,
+          "links_ms": 6,
+          "glob_scans": 1,
+          "metadata_loads": 3001
+        }
+      },
+      "process_tree_at_edit_ready": {
+        "process_count": 12,
+        "pss_kb": 594207,
+        "by_process": {
+          "markata-go-nati": {
+            "count": 1,
+            "pss_kb": 166341
+          },
+          "chromium": {
+            "count": 11,
+            "pss_kb": 427866
+          }
+        }
+      },
+      "resources": [
+        {
+          "name": "/editor/codemirror/lib/codemirror.css",
+          "transfer_size": 2777,
+          "duration_ms": 5.700000017881393
+        },
+        {
+          "name": "/editor/codemirror/addon/hint/show-hint.css",
+          "transfer_size": 949,
+          "duration_ms": 6.5
+        },
+        {
+          "name": "/editor/codemirror/addon/dialog/dialog.css",
+          "transfer_size": 807,
+          "duration_ms": 6
+        },
+        {
+          "name": "/editor/lsp.css",
+          "transfer_size": 1044,
+          "duration_ms": 6.0999999940395355
+        },
+        {
+          "name": "/editor/lsp.js",
+          "transfer_size": 4578,
+          "duration_ms": 18.899999976158142
+        },
+        {
+          "name": "/editor/codemirror/lib/codemirror.js",
+          "transfer_size": 106272,
+          "duration_ms": 22.599999994039536
+        },
+        {
+          "name": "/editor/codemirror/mode/xml/xml.js",
+          "transfer_size": 3603,
+          "duration_ms": 20.400000005960464
+        },
+        {
+          "name": "/editor/codemirror/mode/markdown/markdown.js",
+          "transfer_size": 8219,
+          "duration_ms": 20.599999994039536
+        },
+        {
+          "name": "/editor/codemirror/mode/gfm/gfm.js",
+          "transfer_size": 2503,
+          "duration_ms": 21.099999994039536
+        },
+        {
+          "name": "/editor/codemirror/mode/python/python.js",
+          "transfer_size": 4398,
+          "duration_ms": 22.69999998807907
+        },
+        {
+          "name": "/editor/codemirror/mode/javascript/javascript.js",
+          "transfer_size": 8891,
+          "duration_ms": 21.900000005960464
+        },
+        {
+          "name": "/editor/codemirror/mode/htmlmixed/htmlmixed.js",
+          "transfer_size": 2170,
+          "duration_ms": 23
+        },
+        {
+          "name": "/editor/codemirror/addon/edit/matchbrackets.js",
+          "transfer_size": 2613,
+          "duration_ms": 23.80000001192093
+        },
+        {
+          "name": "/editor/codemirror/mode/css/css.js",
+          "transfer_size": 10177,
+          "duration_ms": 23.599999994039536
+        },
+        {
+          "name": "/editor/codemirror/addon/mode/overlay.js",
+          "transfer_size": 1399,
+          "duration_ms": 24
+        },
+        {
+          "name": "/editor/codemirror/addon/hint/show-hint.js",
+          "transfer_size": 5810,
+          "duration_ms": 25.80000001192093
+        },
+        {
+          "name": "/editor/codemirror/addon/search/searchcursor.js",
+          "transfer_size": 3358,
+          "duration_ms": 24.900000005960464
+        },
+        {
+          "name": "/editor/codemirror/keymap/emacs.js",
+          "transfer_size": 4935,
+          "duration_ms": 26.5
+        },
+        {
+          "name": "/editor/codemirror/addon/dialog/dialog.js",
+          "transfer_size": 1895,
+          "duration_ms": 26.400000005960464
+        },
+        {
+          "name": "/editor/codemirror/keymap/vim.js",
+          "transfer_size": 51477,
+          "duration_ms": 28.100000023841858
+        },
+        {
+          "name": "/appearance/css/variables.css",
+          "transfer_size": 2752,
+          "duration_ms": 5.5
+        },
+        {
+          "name": "/appearance/css/palette.css",
+          "transfer_size": 25505,
+          "duration_ms": 9.5
+        },
+        {
+          "name": "/appearance/css/aesthetic.css",
+          "transfer_size": 4101,
+          "duration_ms": 11.199999988079071
+        },
+        {
+          "name": "/editor/codemirror/keymap/sublime.js",
+          "transfer_size": 6377,
+          "duration_ms": 27.899999976158142
+        },
+        {
+          "name": "/appearance/css/text-size.css",
+          "transfer_size": 908,
+          "duration_ms": 6.699999988079071
+        },
+        {
+          "name": "/appearance/css/fonts.css",
+          "transfer_size": 6295,
+          "duration_ms": 11.299999982118607
+        },
+        {
+          "name": "/appearance/css/palette-switcher.css",
+          "transfer_size": 6409,
+          "duration_ms": 11.300000011920929
+        },
+        {
+          "name": "/appearance/css/standalone-appearance.css",
+          "transfer_size": 827,
+          "duration_ms": 8.900000005960464
+        },
+        {
+          "name": "/editor/editor-settings.css",
+          "transfer_size": 2005,
+          "duration_ms": 10.200000017881393
+        },
+        {
+          "name": "/editor/command-palette.css",
+          "transfer_size": 2609,
+          "duration_ms": 10.600000023841858
+        },
+        {
+          "name": "/editor/excalidraw-workbench.css",
+          "transfer_size": 2109,
+          "duration_ms": 10.700000017881393
+        },
+        {
+          "name": "/editor/editor-settings.js",
+          "transfer_size": 3753,
+          "duration_ms": 27.100000023841858
+        },
+        {
+          "name": "/editor/editor-diagnostics.js",
+          "transfer_size": 3617,
+          "duration_ms": 26.69999998807907
+        },
+        {
+          "name": "/editor/shortcuts.css",
+          "transfer_size": 1343,
+          "duration_ms": 11.699999988079071
+        },
+        {
+          "name": "/editor/writing-prompt-calendar.js",
+          "transfer_size": 2715,
+          "duration_ms": 28.599999994039536
+        },
+        {
+          "name": "/editor/writing-prompt-families.js",
+          "transfer_size": 4271,
+          "duration_ms": 29.19999998807907
+        },
+        {
+          "name": "/editor/command-catalog.js",
+          "transfer_size": 14525,
+          "duration_ms": 27.900000005960464
+        },
+        {
+          "name": "/editor/writing-prompts.js",
+          "transfer_size": 9787,
+          "duration_ms": 29.5
+        },
+        {
+          "name": "/editor/shortcuts.js",
+          "transfer_size": 4352,
+          "duration_ms": 29.599999994039536
+        },
+        {
+          "name": "/editor/frontmatter-editor.css",
+          "transfer_size": 3084,
+          "duration_ms": 11.300000011920929
+        },
+        {
+          "name": "/editor/command-palette.js",
+          "transfer_size": 3966,
+          "duration_ms": 29.80000001192093
+        },
+        {
+          "name": "/editor/file-finder.js",
+          "transfer_size": 2938,
+          "duration_ms": 30.400000005960464
+        },
+        {
+          "name": "/editor/publish-review.css",
+          "transfer_size": 6045,
+          "duration_ms": 14.099999994039536
+        },
+        {
+          "name": "/editor/conflict-compare.css",
+          "transfer_size": 992,
+          "duration_ms": 12.399999976158142
+        },
+        {
+          "name": "/editor/frontmatter-editor.js",
+          "transfer_size": 7648,
+          "duration_ms": 32.79999998211861
+        },
+        {
+          "name": "/editor/buttons.css",
+          "transfer_size": 1677,
+          "duration_ms": 12.400000005960464
+        },
+        {
+          "name": "/editor/site-tree.css",
+          "transfer_size": 1458,
+          "duration_ms": 12.900000005960464
+        },
+        {
+          "name": "/editor/publish-rich-diff.js",
+          "transfer_size": 2407,
+          "duration_ms": 32.19999998807907
+        },
+        {
+          "name": "/editor/publish-review.js",
+          "transfer_size": 27933,
+          "duration_ms": 33.79999998211861
+        },
+        {
+          "name": "/editor/startup-status.css",
+          "transfer_size": 1297,
+          "duration_ms": 13.199999988079071
+        },
+        {
+          "name": "/editor/recent-files.css",
+          "transfer_size": 801,
+          "duration_ms": 13.300000011920929
+        },
+        {
+          "name": "/editor/cms-shell.css",
+          "transfer_size": 7993,
+          "duration_ms": 14.400000005960464
+        },
+        {
+          "name": "/editor/workspace-tabs.js",
+          "transfer_size": 1751,
+          "duration_ms": 31.30000001192093
+        },
+        {
+          "name": "/editor/buttons.js",
+          "transfer_size": 1583,
+          "duration_ms": 35.30000001192093
+        },
+        {
+          "name": "/editor/scroll-sync.js",
+          "transfer_size": 3711,
+          "duration_ms": 35.599999994039536
+        },
+        {
+          "name": "/editor/site-tree.js",
+          "transfer_size": 90862,
+          "duration_ms": 37.30000001192093
+        },
+        {
+          "name": "/editor/recent-files.js",
+          "transfer_size": 1532,
+          "duration_ms": 35.400000005960464
+        },
+        {
+          "name": "/editor/starter-template.js",
+          "transfer_size": 2259,
+          "duration_ms": 35.70000001788139
+        },
+        {
+          "name": "/editor/startup-status.js",
+          "transfer_size": 2333,
+          "duration_ms": 36.60000002384186
+        },
+        {
+          "name": "/editor/conflict-compare.js",
+          "transfer_size": 2070,
+          "duration_ms": 37.400000005960464
+        },
+        {
+          "name": "/editor/excalidraw-workbench.js",
+          "transfer_size": 8358,
+          "duration_ms": 37.79999998211861
+        },
+        {
+          "name": "/editor/preview-contract.js",
+          "transfer_size": 2122,
+          "duration_ms": 38.099999994039536
+        },
+        {
+          "name": "/editor/wasm-preview.js",
+          "transfer_size": 1879,
+          "duration_ms": 38.79999998211861
+        },
+        {
+          "name": "/editor/app.js",
+          "transfer_size": 21637,
+          "duration_ms": 39.29999998211861
+        },
+        {
+          "name": "/editor/cms-shell.js",
+          "transfer_size": 8583,
+          "duration_ms": 39.099999994039536
+        },
+        {
+          "name": "/editor/cms-flows.js",
+          "transfer_size": 10381,
+          "duration_ms": 39.599999994039536
+        },
+        {
+          "name": "/appearance/js/standalone-appearance.js",
+          "transfer_size": 1651,
+          "duration_ms": 15
+        },
+        {
+          "name": "/appearance/js/text-size.js",
+          "transfer_size": 1154,
+          "duration_ms": 15.800000011920929
+        },
+        {
+          "name": "/appearance/js/adaptive-loading.js",
+          "transfer_size": 4433,
+          "duration_ms": 16
+        },
+        {
+          "name": "/appearance/js/palette-switcher.js",
+          "transfer_size": 16545,
+          "duration_ms": 16.30000001192093
+        },
+        {
+          "name": "/manifest.webmanifest",
+          "transfer_size": 894,
+          "duration_ms": 1.199999988079071
+        },
+        {
+          "name": "/workspace/index-status",
+          "transfer_size": 446,
+          "duration_ms": 0.7999999821186066
+        },
+        {
+          "name": "/workspace/changes",
+          "transfer_size": 374,
+          "duration_ms": 3.4000000059604645
+        },
+        {
+          "name": "/lsp/config",
+          "transfer_size": 419,
+          "duration_ms": 0.5999999940395355
+        },
+        {
+          "name": "/workspace",
+          "transfer_size": 7905,
+          "duration_ms": 3.9000000059604645
+        },
+        {
+          "name": "/workspace/file",
+          "transfer_size": 514,
+          "duration_ms": 1.7999999821186066
+        },
+        {
+          "name": "/favicon.ico",
+          "transfer_size": 15386,
+          "duration_ms": 1.699999988079071
+        },
+        {
+          "name": "/pwa-icon.svg",
+          "transfer_size": 540,
+          "duration_ms": 2.5999999940395355
+        },
+        {
+          "name": "/workspace/frontmatter/inspect",
+          "transfer_size": 448,
+          "duration_ms": 1.5
+        },
+        {
+          "name": "/workspace",
+          "transfer_size": 32197,
+          "duration_ms": 32.900000005960464
+        },
+        {
+          "name": "/render",
+          "transfer_size": 152860,
+          "duration_ms": 18.5
+        }
+      ],
+      "navigation_transfer_bytes": 13013,
+      "resource_transfer_bytes": 795201,
+      "transfer_bytes": 808214,
+      "storage_estimate": {
+        "quota": 10737426643,
+        "usage": 8403,
+        "usageDetails": {
+          "indexedDB": 1307,
+          "serviceWorkerRegistrations": 7096
+        }
+      },
+      "service_worker": {
+        "supported": true,
+        "registrations": 1,
+        "controlled": true
+      },
+      "site_index_ready_at_snapshot": true,
+      "preview_samples": [
+        {
+          "edit_to_preview_ms": 65.90000000596046,
+          "stages": {
+            "waiting_ms": 56.5,
+            "rendering_ms": 0.5509999999999999,
+            "network_ms": 2.4490000000000003,
+            "display_ms": 6.4000000059604645
+          },
+          "renderer": "go",
+          "go_render_ms": 0.469,
+          "server_queue_ms": 0.082,
+          "input_bytes": 194,
+          "html_bytes": 335
+        },
+        {
+          "edit_to_preview_ms": 54.900000005960464,
+          "stages": {
+            "waiting_ms": 49.599999994039536,
+            "rendering_ms": 0.5599999999999999,
+            "network_ms": 2.240000011920929,
+            "display_ms": 2.5
+          },
+          "renderer": "go",
+          "go_render_ms": 0.488,
+          "server_queue_ms": 0.072,
+          "input_bytes": 223,
+          "html_bytes": 397
+        }
+      ]
+    },
+    {
+      "run": 8,
+      "browser_spawn_to_edit_ready_ms": 286.86995000000024,
+      "editor_ready_to_first_preview_ms": 181.59999999403954,
+      "workbench_startup": {
+        "editor_ready_ms": 65.90000000596046,
+        "workspace_ready_ms": 156.09999999403954,
+        "first_preview_ms": 247.5,
+        "metadata_request_ms": 28.19999998807907,
+        "site_feeds_ms": 15.5,
+        "site_index": {
+          "phase": "ready",
+          "files": 3001,
+          "indexed": 3001,
+          "pending": 0,
+          "ready": true,
+          "elapsed_ms": 125,
+          "last_load_ms": 125,
+          "frontmatter_ms": 118,
+          "links_ms": 6,
+          "glob_scans": 1,
+          "metadata_loads": 3001
+        }
+      },
+      "process_tree_at_edit_ready": {
+        "process_count": 12,
+        "pss_kb": 594152,
+        "by_process": {
+          "markata-go-nati": {
+            "count": 1,
+            "pss_kb": 172569
+          },
+          "chromium": {
+            "count": 11,
+            "pss_kb": 421583
+          }
+        }
+      },
+      "resources": [
+        {
+          "name": "/editor/codemirror/lib/codemirror.css",
+          "transfer_size": 2777,
+          "duration_ms": 5.699999988079071
+        },
+        {
+          "name": "/editor/codemirror/addon/hint/show-hint.css",
+          "transfer_size": 949,
+          "duration_ms": 11
+        },
+        {
+          "name": "/editor/codemirror/addon/dialog/dialog.css",
+          "transfer_size": 807,
+          "duration_ms": 7.299999982118607
+        },
+        {
+          "name": "/editor/lsp.css",
+          "transfer_size": 1044,
+          "duration_ms": 7.699999988079071
+        },
+        {
+          "name": "/editor/lsp.js",
+          "transfer_size": 4578,
+          "duration_ms": 22.400000005960464
+        },
+        {
+          "name": "/editor/codemirror/mode/xml/xml.js",
+          "transfer_size": 3603,
+          "duration_ms": 22.5
+        },
+        {
+          "name": "/editor/codemirror/lib/codemirror.js",
+          "transfer_size": 106272,
+          "duration_ms": 25.900000005960464
+        },
+        {
+          "name": "/editor/codemirror/mode/gfm/gfm.js",
+          "transfer_size": 2503,
+          "duration_ms": 23.900000005960464
+        },
+        {
+          "name": "/editor/codemirror/mode/markdown/markdown.js",
+          "transfer_size": 8219,
+          "duration_ms": 24.5
+        },
+        {
+          "name": "/editor/codemirror/mode/javascript/javascript.js",
+          "transfer_size": 8891,
+          "duration_ms": 25.599999994039536
+        },
+        {
+          "name": "/editor/codemirror/mode/python/python.js",
+          "transfer_size": 4398,
+          "duration_ms": 25.69999998807907
+        },
+        {
+          "name": "/editor/codemirror/mode/htmlmixed/htmlmixed.js",
+          "transfer_size": 2170,
+          "duration_ms": 26.5
+        },
+        {
+          "name": "/editor/codemirror/addon/mode/overlay.js",
+          "transfer_size": 1399,
+          "duration_ms": 26.599999994039536
+        },
+        {
+          "name": "/editor/codemirror/mode/css/css.js",
+          "transfer_size": 10177,
+          "duration_ms": 27
+        },
+        {
+          "name": "/editor/codemirror/addon/search/searchcursor.js",
+          "transfer_size": 3358,
+          "duration_ms": 27.700000017881393
+        },
+        {
+          "name": "/editor/codemirror/addon/edit/matchbrackets.js",
+          "transfer_size": 2613,
+          "duration_ms": 27.80000001192093
+        },
+        {
+          "name": "/editor/codemirror/addon/hint/show-hint.js",
+          "transfer_size": 5810,
+          "duration_ms": 28.400000005960464
+        },
+        {
+          "name": "/editor/codemirror/addon/dialog/dialog.js",
+          "transfer_size": 1895,
+          "duration_ms": 28.700000017881393
+        },
+        {
+          "name": "/appearance/css/variables.css",
+          "transfer_size": 2752,
+          "duration_ms": 7.699999988079071
+        },
+        {
+          "name": "/editor/codemirror/keymap/sublime.js",
+          "transfer_size": 6377,
+          "duration_ms": 29.5
+        },
+        {
+          "name": "/editor/codemirror/keymap/emacs.js",
+          "transfer_size": 4935,
+          "duration_ms": 29.69999998807907
+        },
+        {
+          "name": "/editor/codemirror/keymap/vim.js",
+          "transfer_size": 51477,
+          "duration_ms": 30.900000005960464
+        },
+        {
+          "name": "/appearance/css/standalone-appearance.css",
+          "transfer_size": 827,
+          "duration_ms": 11.300000011920929
+        },
+        {
+          "name": "/appearance/css/text-size.css",
+          "transfer_size": 908,
+          "duration_ms": 11.400000005960464
+        },
+        {
+          "name": "/appearance/css/palette.css",
+          "transfer_size": 25505,
+          "duration_ms": 12.300000011920929
+        },
+        {
+          "name": "/appearance/css/aesthetic.css",
+          "transfer_size": 4101,
+          "duration_ms": 12.400000005960464
+        },
+        {
+          "name": "/appearance/css/fonts.css",
+          "transfer_size": 6295,
+          "duration_ms": 12.800000011920929
+        },
+        {
+          "name": "/appearance/css/palette-switcher.css",
+          "transfer_size": 6409,
+          "duration_ms": 13.900000005960464
+        },
+        {
+          "name": "/editor/command-palette.css",
+          "transfer_size": 2609,
+          "duration_ms": 13.100000023841858
+        },
+        {
+          "name": "/editor/editor-settings.css",
+          "transfer_size": 2005,
+          "duration_ms": 13.300000011920929
+        },
+        {
+          "name": "/editor/excalidraw-workbench.css",
+          "transfer_size": 2109,
+          "duration_ms": 14.400000005960464
+        },
+        {
+          "name": "/editor/editor-diagnostics.js",
+          "transfer_size": 3617,
+          "duration_ms": 30.5
+        },
+        {
+          "name": "/editor/editor-settings.js",
+          "transfer_size": 3753,
+          "duration_ms": 30.399999976158142
+        },
+        {
+          "name": "/editor/command-catalog.js",
+          "transfer_size": 14525,
+          "duration_ms": 31.69999998807907
+        },
+        {
+          "name": "/editor/shortcuts.css",
+          "transfer_size": 1343,
+          "duration_ms": 13.799999982118607
+        },
+        {
+          "name": "/editor/frontmatter-editor.css",
+          "transfer_size": 3084,
+          "duration_ms": 14.699999988079071
+        },
+        {
+          "name": "/editor/writing-prompt-calendar.js",
+          "transfer_size": 2715,
+          "duration_ms": 31.69999998807907
+        },
+        {
+          "name": "/editor/writing-prompt-families.js",
+          "transfer_size": 4271,
+          "duration_ms": 32.400000005960464
+        },
+        {
+          "name": "/editor/shortcuts.js",
+          "transfer_size": 4352,
+          "duration_ms": 33.900000005960464
+        },
+        {
+          "name": "/editor/command-palette.js",
+          "transfer_size": 3966,
+          "duration_ms": 33.900000005960464
+        },
+        {
+          "name": "/editor/writing-prompts.js",
+          "transfer_size": 9787,
+          "duration_ms": 33.79999998211861
+        },
+        {
+          "name": "/editor/file-finder.js",
+          "transfer_size": 2938,
+          "duration_ms": 34.599999994039536
+        },
+        {
+          "name": "/editor/publish-review.css",
+          "transfer_size": 6045,
+          "duration_ms": 17.30000001192093
+        },
+        {
+          "name": "/editor/frontmatter-editor.js",
+          "transfer_size": 7648,
+          "duration_ms": 35.099999994039536
+        },
+        {
+          "name": "/editor/buttons.css",
+          "transfer_size": 1677,
+          "duration_ms": 15.599999994039536
+        },
+        {
+          "name": "/editor/conflict-compare.css",
+          "transfer_size": 992,
+          "duration_ms": 15.900000005960464
+        },
+        {
+          "name": "/editor/site-tree.css",
+          "transfer_size": 1458,
+          "duration_ms": 16
+        },
+        {
+          "name": "/editor/startup-status.css",
+          "transfer_size": 1297,
+          "duration_ms": 16.400000005960464
+        },
+        {
+          "name": "/editor/publish-rich-diff.js",
+          "transfer_size": 2407,
+          "duration_ms": 34.70000001788139
+        },
+        {
+          "name": "/editor/publish-review.js",
+          "transfer_size": 27933,
+          "duration_ms": 37
+        },
+        {
+          "name": "/editor/recent-files.css",
+          "transfer_size": 801,
+          "duration_ms": 16.600000023841858
+        },
+        {
+          "name": "/editor/cms-shell.css",
+          "transfer_size": 7993,
+          "duration_ms": 18.400000005960464
+        },
+        {
+          "name": "/editor/workspace-tabs.js",
+          "transfer_size": 1751,
+          "duration_ms": 37.10000002384186
+        },
+        {
+          "name": "/editor/buttons.js",
+          "transfer_size": 1583,
+          "duration_ms": 37.10000002384186
+        },
+        {
+          "name": "/editor/site-tree.js",
+          "transfer_size": 90862,
+          "duration_ms": 39
+        },
+        {
+          "name": "/editor/scroll-sync.js",
+          "transfer_size": 3711,
+          "duration_ms": 37.099999994039536
+        },
+        {
+          "name": "/editor/starter-template.js",
+          "transfer_size": 2259,
+          "duration_ms": 37.39999997615814
+        },
+        {
+          "name": "/editor/recent-files.js",
+          "transfer_size": 1532,
+          "duration_ms": 38.599999994039536
+        },
+        {
+          "name": "/editor/startup-status.js",
+          "transfer_size": 2333,
+          "duration_ms": 38.79999998211861
+        },
+        {
+          "name": "/editor/conflict-compare.js",
+          "transfer_size": 2070,
+          "duration_ms": 39.599999994039536
+        },
+        {
+          "name": "/editor/excalidraw-workbench.js",
+          "transfer_size": 8358,
+          "duration_ms": 40.19999998807907
+        },
+        {
+          "name": "/editor/preview-contract.js",
+          "transfer_size": 2122,
+          "duration_ms": 39.69999998807907
+        },
+        {
+          "name": "/editor/wasm-preview.js",
+          "transfer_size": 1879,
+          "duration_ms": 40.5
+        },
+        {
+          "name": "/editor/cms-shell.js",
+          "transfer_size": 8583,
+          "duration_ms": 41.20000001788139
+        },
+        {
+          "name": "/editor/app.js",
+          "transfer_size": 21637,
+          "duration_ms": 41.099999994039536
+        },
+        {
+          "name": "/appearance/js/standalone-appearance.js",
+          "transfer_size": 1651,
+          "duration_ms": 17.299999982118607
+        },
+        {
+          "name": "/appearance/js/text-size.js",
+          "transfer_size": 1154,
+          "duration_ms": 17.5
+        },
+        {
+          "name": "/appearance/js/adaptive-loading.js",
+          "transfer_size": 4433,
+          "duration_ms": 18.099999994039536
+        },
+        {
+          "name": "/editor/cms-flows.js",
+          "transfer_size": 10381,
+          "duration_ms": 41.29999998211861
+        },
+        {
+          "name": "/appearance/js/palette-switcher.js",
+          "transfer_size": 16545,
+          "duration_ms": 20
+        },
+        {
+          "name": "/manifest.webmanifest",
+          "transfer_size": 894,
+          "duration_ms": 1.0999999940395355
+        },
+        {
+          "name": "/workspace/index-status",
+          "transfer_size": 446,
+          "duration_ms": 0.9000000059604645
+        },
+        {
+          "name": "/workspace/changes",
+          "transfer_size": 374,
+          "duration_ms": 3.5
+        },
+        {
+          "name": "/lsp/config",
+          "transfer_size": 419,
+          "duration_ms": 0.7999999821186066
+        },
+        {
+          "name": "/workspace",
+          "transfer_size": 7905,
+          "duration_ms": 7.899999976158142
+        },
+        {
+          "name": "/workspace/file",
+          "transfer_size": 514,
+          "duration_ms": 1.699999988079071
+        },
+        {
+          "name": "/favicon.ico",
+          "transfer_size": 15386,
+          "duration_ms": 1.899999976158142
+        },
+        {
+          "name": "/pwa-icon.svg",
+          "transfer_size": 540,
+          "duration_ms": 3.699999988079071
+        },
+        {
+          "name": "/workspace/frontmatter/inspect",
+          "transfer_size": 448,
+          "duration_ms": 1.2000000178813934
+        },
+        {
+          "name": "/workspace",
+          "transfer_size": 32197,
+          "duration_ms": 28.19999998807907
+        },
+        {
+          "name": "/render",
+          "transfer_size": 152861,
+          "duration_ms": 16.799999982118607
+        }
+      ],
+      "navigation_transfer_bytes": 13013,
+      "resource_transfer_bytes": 795202,
+      "transfer_bytes": 808215,
+      "storage_estimate": {
+        "quota": 10737426643,
+        "usage": 8403,
+        "usageDetails": {
+          "indexedDB": 1307,
+          "serviceWorkerRegistrations": 7096
+        }
+      },
+      "service_worker": {
+        "supported": true,
+        "registrations": 1,
+        "controlled": true
+      },
+      "site_index_ready_at_snapshot": true,
+      "preview_samples": [
+        {
+          "edit_to_preview_ms": 63.900000005960464,
+          "stages": {
+            "waiting_ms": 55.60000002384186,
+            "rendering_ms": 0.523,
+            "network_ms": 2.5769999940395354,
+            "display_ms": 5.199999988079071
+          },
+          "renderer": "go",
+          "go_render_ms": 0.438,
+          "server_queue_ms": 0.085,
+          "input_bytes": 194,
+          "html_bytes": 335
+        },
+        {
+          "edit_to_preview_ms": 64,
+          "stages": {
+            "waiting_ms": 57.19999998807907,
+            "rendering_ms": 0.555,
+            "network_ms": 2.3450000059604643,
+            "display_ms": 3.9000000059604645
+          },
+          "renderer": "go",
+          "go_render_ms": 0.46,
+          "server_queue_ms": 0.095,
+          "input_bytes": 223,
+          "html_bytes": 397
+        }
+      ]
+    },
+    {
+      "run": 9,
+      "browser_spawn_to_edit_ready_ms": 281.9825069999997,
+      "editor_ready_to_first_preview_ms": 179.2000000178814,
+      "workbench_startup": {
+        "editor_ready_ms": 67.40000000596046,
+        "workspace_ready_ms": 159.7000000178814,
+        "first_preview_ms": 246.60000002384186,
+        "metadata_request_ms": 29.69999998807907,
+        "site_feeds_ms": 19.1,
+        "site_index": {
+          "phase": "ready",
+          "files": 3001,
+          "indexed": 3001,
+          "pending": 0,
+          "ready": true,
+          "elapsed_ms": 125,
+          "last_load_ms": 125,
+          "frontmatter_ms": 118,
+          "links_ms": 6,
+          "glob_scans": 1,
+          "metadata_loads": 3001
+        }
+      },
+      "process_tree_at_edit_ready": {
+        "process_count": 12,
+        "pss_kb": 585679,
+        "by_process": {
+          "markata-go-nati": {
+            "count": 1,
+            "pss_kb": 164017
+          },
+          "chromium": {
+            "count": 11,
+            "pss_kb": 421662
+          }
+        }
+      },
+      "resources": [
+        {
+          "name": "/editor/codemirror/lib/codemirror.css",
+          "transfer_size": 2777,
+          "duration_ms": 2.9000000059604645
+        },
+        {
+          "name": "/editor/codemirror/addon/dialog/dialog.css",
+          "transfer_size": 807,
+          "duration_ms": 6.799999982118607
+        },
+        {
+          "name": "/editor/codemirror/addon/hint/show-hint.css",
+          "transfer_size": 949,
+          "duration_ms": 8.399999976158142
+        },
+        {
+          "name": "/editor/lsp.css",
+          "transfer_size": 1044,
+          "duration_ms": 7.5999999940395355
+        },
+        {
+          "name": "/editor/lsp.js",
+          "transfer_size": 4578,
+          "duration_ms": 23.19999998807907
+        },
+        {
+          "name": "/editor/codemirror/mode/xml/xml.js",
+          "transfer_size": 3603,
+          "duration_ms": 22.400000005960464
+        },
+        {
+          "name": "/editor/codemirror/mode/markdown/markdown.js",
+          "transfer_size": 8219,
+          "duration_ms": 24.099999994039536
+        },
+        {
+          "name": "/editor/codemirror/lib/codemirror.js",
+          "transfer_size": 106272,
+          "duration_ms": 27.5
+        },
+        {
+          "name": "/editor/codemirror/mode/gfm/gfm.js",
+          "transfer_size": 2503,
+          "duration_ms": 24.400000005960464
+        },
+        {
+          "name": "/editor/codemirror/mode/javascript/javascript.js",
+          "transfer_size": 8891,
+          "duration_ms": 25.700000017881393
+        },
+        {
+          "name": "/editor/codemirror/mode/python/python.js",
+          "transfer_size": 4398,
+          "duration_ms": 26.5
+        },
+        {
+          "name": "/editor/codemirror/addon/mode/overlay.js",
+          "transfer_size": 1399,
+          "duration_ms": 26.600000023841858
+        },
+        {
+          "name": "/editor/codemirror/mode/htmlmixed/htmlmixed.js",
+          "transfer_size": 2170,
+          "duration_ms": 27.100000023841858
+        },
+        {
+          "name": "/editor/codemirror/mode/css/css.js",
+          "transfer_size": 10177,
+          "duration_ms": 27.600000023841858
+        },
+        {
+          "name": "/editor/codemirror/addon/edit/matchbrackets.js",
+          "transfer_size": 2613,
+          "duration_ms": 28.30000001192093
+        },
+        {
+          "name": "/editor/codemirror/addon/search/searchcursor.js",
+          "transfer_size": 3358,
+          "duration_ms": 29.400000005960464
+        },
+        {
+          "name": "/editor/codemirror/addon/hint/show-hint.js",
+          "transfer_size": 5810,
+          "duration_ms": 29.700000017881393
+        },
+        {
+          "name": "/editor/codemirror/addon/dialog/dialog.js",
+          "transfer_size": 1895,
+          "duration_ms": 29.099999994039536
+        },
+        {
+          "name": "/editor/codemirror/keymap/emacs.js",
+          "transfer_size": 4935,
+          "duration_ms": 30.299999982118607
+        },
+        {
+          "name": "/editor/codemirror/keymap/vim.js",
+          "transfer_size": 51477,
+          "duration_ms": 31.599999994039536
+        },
+        {
+          "name": "/appearance/css/variables.css",
+          "transfer_size": 2752,
+          "duration_ms": 7
+        },
+        {
+          "name": "/appearance/css/palette.css",
+          "transfer_size": 25505,
+          "duration_ms": 13.400000005960464
+        },
+        {
+          "name": "/editor/codemirror/keymap/sublime.js",
+          "transfer_size": 6377,
+          "duration_ms": 31.599999994039536
+        },
+        {
+          "name": "/appearance/css/aesthetic.css",
+          "transfer_size": 4101,
+          "duration_ms": 13.400000005960464
+        },
+        {
+          "name": "/appearance/css/fonts.css",
+          "transfer_size": 6295,
+          "duration_ms": 13.699999988079071
+        },
+        {
+          "name": "/appearance/css/text-size.css",
+          "transfer_size": 908,
+          "duration_ms": 12.300000011920929
+        },
+        {
+          "name": "/appearance/css/palette-switcher.css",
+          "transfer_size": 6409,
+          "duration_ms": 14.800000011920929
+        },
+        {
+          "name": "/appearance/css/standalone-appearance.css",
+          "transfer_size": 827,
+          "duration_ms": 13.699999988079071
+        },
+        {
+          "name": "/editor/command-palette.css",
+          "transfer_size": 2609,
+          "duration_ms": 14.099999994039536
+        },
+        {
+          "name": "/editor/editor-settings.css",
+          "transfer_size": 2005,
+          "duration_ms": 14.299999982118607
+        },
+        {
+          "name": "/editor/excalidraw-workbench.css",
+          "transfer_size": 2109,
+          "duration_ms": 14.799999982118607
+        },
+        {
+          "name": "/editor/editor-settings.js",
+          "transfer_size": 3753,
+          "duration_ms": 30.30000001192093
+        },
+        {
+          "name": "/editor/editor-diagnostics.js",
+          "transfer_size": 3617,
+          "duration_ms": 31
+        },
+        {
+          "name": "/editor/writing-prompt-calendar.js",
+          "transfer_size": 2715,
+          "duration_ms": 32.099999994039536
+        },
+        {
+          "name": "/editor/writing-prompt-families.js",
+          "transfer_size": 4271,
+          "duration_ms": 32.5
+        },
+        {
+          "name": "/editor/command-catalog.js",
+          "transfer_size": 14525,
+          "duration_ms": 32.30000001192093
+        },
+        {
+          "name": "/editor/shortcuts.css",
+          "transfer_size": 1343,
+          "duration_ms": 16.30000001192093
+        },
+        {
+          "name": "/editor/writing-prompts.js",
+          "transfer_size": 9787,
+          "duration_ms": 33.5
+        },
+        {
+          "name": "/editor/shortcuts.js",
+          "transfer_size": 4352,
+          "duration_ms": 33.69999998807907
+        },
+        {
+          "name": "/editor/command-palette.js",
+          "transfer_size": 3966,
+          "duration_ms": 32.900000005960464
+        },
+        {
+          "name": "/editor/frontmatter-editor.css",
+          "transfer_size": 3084,
+          "duration_ms": 15.100000023841858
+        },
+        {
+          "name": "/editor/file-finder.js",
+          "transfer_size": 2938,
+          "duration_ms": 33.900000005960464
+        },
+        {
+          "name": "/editor/frontmatter-editor.js",
+          "transfer_size": 7648,
+          "duration_ms": 34.400000005960464
+        },
+        {
+          "name": "/editor/buttons.css",
+          "transfer_size": 1677,
+          "duration_ms": 15.799999982118607
+        },
+        {
+          "name": "/editor/publish-review.css",
+          "transfer_size": 6045,
+          "duration_ms": 17
+        },
+        {
+          "name": "/editor/conflict-compare.css",
+          "transfer_size": 992,
+          "duration_ms": 16
+        },
+        {
+          "name": "/editor/site-tree.css",
+          "transfer_size": 1458,
+          "duration_ms": 15.799999982118607
+        },
+        {
+          "name": "/editor/startup-status.css",
+          "transfer_size": 1297,
+          "duration_ms": 16.299999982118607
+        },
+        {
+          "name": "/editor/recent-files.css",
+          "transfer_size": 801,
+          "duration_ms": 16.69999998807907
+        },
+        {
+          "name": "/editor/cms-shell.css",
+          "transfer_size": 7993,
+          "duration_ms": 17.599999994039536
+        },
+        {
+          "name": "/editor/publish-rich-diff.js",
+          "transfer_size": 2407,
+          "duration_ms": 33.5
+        },
+        {
+          "name": "/editor/publish-review.js",
+          "transfer_size": 27933,
+          "duration_ms": 36
+        },
+        {
+          "name": "/editor/workspace-tabs.js",
+          "transfer_size": 1751,
+          "duration_ms": 35.30000001192093
+        },
+        {
+          "name": "/editor/site-tree.js",
+          "transfer_size": 90862,
+          "duration_ms": 38.69999998807907
+        },
+        {
+          "name": "/editor/buttons.js",
+          "transfer_size": 1583,
+          "duration_ms": 35.5
+        },
+        {
+          "name": "/editor/scroll-sync.js",
+          "transfer_size": 3711,
+          "duration_ms": 36.5
+        },
+        {
+          "name": "/editor/starter-template.js",
+          "transfer_size": 2259,
+          "duration_ms": 36.70000001788139
+        },
+        {
+          "name": "/editor/conflict-compare.js",
+          "transfer_size": 2070,
+          "duration_ms": 37.60000002384186
+        },
+        {
+          "name": "/editor/recent-files.js",
+          "transfer_size": 1532,
+          "duration_ms": 37.900000005960464
+        },
+        {
+          "name": "/editor/startup-status.js",
+          "transfer_size": 2333,
+          "duration_ms": 38.10000002384186
+        },
+        {
+          "name": "/editor/preview-contract.js",
+          "transfer_size": 2122,
+          "duration_ms": 39.099999994039536
+        },
+        {
+          "name": "/editor/excalidraw-workbench.js",
+          "transfer_size": 8358,
+          "duration_ms": 39.39999997615814
+        },
+        {
+          "name": "/editor/wasm-preview.js",
+          "transfer_size": 1879,
+          "duration_ms": 40.19999998807907
+        },
+        {
+          "name": "/editor/app.js",
+          "transfer_size": 21637,
+          "duration_ms": 40.79999998211861
+        },
+        {
+          "name": "/editor/cms-shell.js",
+          "transfer_size": 8583,
+          "duration_ms": 40.5
+        },
+        {
+          "name": "/editor/cms-flows.js",
+          "transfer_size": 10381,
+          "duration_ms": 40.900000005960464
+        },
+        {
+          "name": "/appearance/js/standalone-appearance.js",
+          "transfer_size": 1651,
+          "duration_ms": 17.30000001192093
+        },
+        {
+          "name": "/appearance/js/text-size.js",
+          "transfer_size": 1154,
+          "duration_ms": 18
+        },
+        {
+          "name": "/appearance/js/adaptive-loading.js",
+          "transfer_size": 4433,
+          "duration_ms": 18.400000005960464
+        },
+        {
+          "name": "/appearance/js/palette-switcher.js",
+          "transfer_size": 16545,
+          "duration_ms": 18.599999994039536
+        },
+        {
+          "name": "/manifest.webmanifest",
+          "transfer_size": 894,
+          "duration_ms": 1.199999988079071
+        },
+        {
+          "name": "/workspace/index-status",
+          "transfer_size": 446,
+          "duration_ms": 1.2000000178813934
+        },
+        {
+          "name": "/workspace/changes",
+          "transfer_size": 374,
+          "duration_ms": 3
+        },
+        {
+          "name": "/lsp/config",
+          "transfer_size": 419,
+          "duration_ms": 0.6000000238418579
+        },
+        {
+          "name": "/workspace",
+          "transfer_size": 7905,
+          "duration_ms": 6.5999999940395355
+        },
+        {
+          "name": "/workspace/file",
+          "transfer_size": 514,
+          "duration_ms": 1.9000000059604645
+        },
+        {
+          "name": "/favicon.ico",
+          "transfer_size": 15386,
+          "duration_ms": 1.4000000059604645
+        },
+        {
+          "name": "/pwa-icon.svg",
+          "transfer_size": 540,
+          "duration_ms": 1.4000000059604645
+        },
+        {
+          "name": "/workspace/frontmatter/inspect",
+          "transfer_size": 448,
+          "duration_ms": 1.899999976158142
+        },
+        {
+          "name": "/workspace",
+          "transfer_size": 32197,
+          "duration_ms": 29.69999998807907
+        },
+        {
+          "name": "/render",
+          "transfer_size": 152862,
+          "duration_ms": 22
+        }
+      ],
+      "navigation_transfer_bytes": 13013,
+      "resource_transfer_bytes": 795203,
+      "transfer_bytes": 808216,
+      "storage_estimate": {
+        "quota": 10737426643,
+        "usage": 8403,
+        "usageDetails": {
+          "indexedDB": 1307,
+          "serviceWorkerRegistrations": 7096
+        }
+      },
+      "service_worker": {
+        "supported": true,
+        "registrations": 1,
+        "controlled": true
+      },
+      "site_index_ready_at_snapshot": true,
+      "preview_samples": [
+        {
+          "edit_to_preview_ms": 58.400000005960464,
+          "stages": {
+            "waiting_ms": 49.70000001788139,
+            "rendering_ms": 0.555,
+            "network_ms": 2.5449999940395354,
+            "display_ms": 5.5999999940395355
+          },
+          "renderer": "go",
+          "go_render_ms": 0.458,
+          "server_queue_ms": 0.097,
+          "input_bytes": 194,
+          "html_bytes": 335
+        },
+        {
+          "edit_to_preview_ms": 62.39999997615814,
+          "stages": {
+            "waiting_ms": 56.69999998807907,
+            "rendering_ms": 0.615,
+            "network_ms": 2.1850000119209287,
+            "display_ms": 2.899999976158142
+          },
+          "renderer": "go",
+          "go_render_ms": 0.535,
+          "server_queue_ms": 0.08,
+          "input_bytes": 223,
+          "html_bytes": 397
+        }
+      ]
+    },
+    {
+      "run": 10,
+      "browser_spawn_to_edit_ready_ms": 284.418552000001,
+      "editor_ready_to_first_preview_ms": 189,
+      "workbench_startup": {
+        "editor_ready_ms": 68.40000000596046,
+        "workspace_ready_ms": 164.10000002384186,
+        "first_preview_ms": 257.40000000596046,
+        "metadata_request_ms": 34.5,
+        "site_feeds_ms": 20.7,
+        "site_index": {
+          "phase": "ready",
+          "files": 3001,
+          "indexed": 3001,
+          "pending": 0,
+          "ready": true,
+          "elapsed_ms": 125,
+          "last_load_ms": 125,
+          "frontmatter_ms": 118,
+          "links_ms": 6,
+          "glob_scans": 1,
+          "metadata_loads": 3001
+        }
+      },
+      "process_tree_at_edit_ready": {
+        "process_count": 12,
+        "pss_kb": 592537,
+        "by_process": {
+          "markata-go-nati": {
+            "count": 1,
+            "pss_kb": 164701
+          },
+          "chromium": {
+            "count": 11,
+            "pss_kb": 427836
+          }
+        }
+      },
+      "resources": [
+        {
+          "name": "/editor/codemirror/lib/codemirror.css",
+          "transfer_size": 2777,
+          "duration_ms": 6.700000017881393
+        },
+        {
+          "name": "/editor/codemirror/addon/hint/show-hint.css",
+          "transfer_size": 949,
+          "duration_ms": 2.2000000178813934
+        },
+        {
+          "name": "/editor/codemirror/addon/dialog/dialog.css",
+          "transfer_size": 807,
+          "duration_ms": 6.200000017881393
+        },
+        {
+          "name": "/editor/lsp.css",
+          "transfer_size": 1044,
+          "duration_ms": 7.600000023841858
+        },
+        {
+          "name": "/editor/lsp.js",
+          "transfer_size": 4578,
+          "duration_ms": 20
+        },
+        {
+          "name": "/editor/codemirror/mode/xml/xml.js",
+          "transfer_size": 3603,
+          "duration_ms": 22.19999998807907
+        },
+        {
+          "name": "/editor/codemirror/lib/codemirror.js",
+          "transfer_size": 106272,
+          "duration_ms": 26.099999994039536
+        },
+        {
+          "name": "/editor/codemirror/mode/markdown/markdown.js",
+          "transfer_size": 8219,
+          "duration_ms": 22.700000017881393
+        },
+        {
+          "name": "/editor/codemirror/mode/gfm/gfm.js",
+          "transfer_size": 2503,
+          "duration_ms": 22
+        },
+        {
+          "name": "/editor/codemirror/mode/python/python.js",
+          "transfer_size": 4398,
+          "duration_ms": 23.900000005960464
+        },
+        {
+          "name": "/editor/codemirror/mode/javascript/javascript.js",
+          "transfer_size": 8891,
+          "duration_ms": 23.599999994039536
+        },
+        {
+          "name": "/editor/codemirror/addon/mode/overlay.js",
+          "transfer_size": 1399,
+          "duration_ms": 24.900000005960464
+        },
+        {
+          "name": "/editor/codemirror/mode/htmlmixed/htmlmixed.js",
+          "transfer_size": 2170,
+          "duration_ms": 25.19999998807907
+        },
+        {
+          "name": "/editor/codemirror/mode/css/css.js",
+          "transfer_size": 10177,
+          "duration_ms": 26.099999994039536
+        },
+        {
+          "name": "/editor/codemirror/addon/edit/matchbrackets.js",
+          "transfer_size": 2613,
+          "duration_ms": 26.599999994039536
+        },
+        {
+          "name": "/editor/codemirror/addon/search/searchcursor.js",
+          "transfer_size": 3358,
+          "duration_ms": 27.700000017881393
+        },
+        {
+          "name": "/editor/codemirror/addon/dialog/dialog.js",
+          "transfer_size": 1895,
+          "duration_ms": 28.100000023841858
+        },
+        {
+          "name": "/editor/codemirror/addon/hint/show-hint.js",
+          "transfer_size": 5810,
+          "duration_ms": 28.100000023841858
+        },
+        {
+          "name": "/editor/codemirror/keymap/emacs.js",
+          "transfer_size": 4935,
+          "duration_ms": 30
+        },
+        {
+          "name": "/editor/codemirror/keymap/vim.js",
+          "transfer_size": 51477,
+          "duration_ms": 30.5
+        },
+        {
+          "name": "/appearance/css/variables.css",
+          "transfer_size": 2752,
+          "duration_ms": 7.699999988079071
+        },
+        {
+          "name": "/editor/codemirror/keymap/sublime.js",
+          "transfer_size": 6377,
+          "duration_ms": 30.299999982118607
+        },
+        {
+          "name": "/appearance/css/palette.css",
+          "transfer_size": 25505,
+          "duration_ms": 11.900000005960464
+        },
+        {
+          "name": "/appearance/css/aesthetic.css",
+          "transfer_size": 4101,
+          "duration_ms": 12
+        },
+        {
+          "name": "/appearance/css/fonts.css",
+          "transfer_size": 6295,
+          "duration_ms": 13.199999988079071
+        },
+        {
+          "name": "/appearance/css/text-size.css",
+          "transfer_size": 908,
+          "duration_ms": 6.5
+        },
+        {
+          "name": "/editor/command-palette.css",
+          "transfer_size": 2609,
+          "duration_ms": 11.199999988079071
+        },
+        {
+          "name": "/appearance/css/standalone-appearance.css",
+          "transfer_size": 827,
+          "duration_ms": 11.300000011920929
+        },
+        {
+          "name": "/appearance/css/palette-switcher.css",
+          "transfer_size": 6409,
+          "duration_ms": 13.300000011920929
+        },
+        {
+          "name": "/editor/editor-settings.css",
+          "transfer_size": 2005,
+          "duration_ms": 12.400000005960464
+        },
+        {
+          "name": "/editor/excalidraw-workbench.css",
+          "transfer_size": 2109,
+          "duration_ms": 12.800000011920929
+        },
+        {
+          "name": "/editor/editor-settings.js",
+          "transfer_size": 3753,
+          "duration_ms": 29.5
+        },
+        {
+          "name": "/editor/editor-diagnostics.js",
+          "transfer_size": 3617,
+          "duration_ms": 30.200000017881393
+        },
+        {
+          "name": "/editor/writing-prompt-calendar.js",
+          "transfer_size": 2715,
+          "duration_ms": 32.10000002384186
+        },
+        {
+          "name": "/editor/command-catalog.js",
+          "transfer_size": 14525,
+          "duration_ms": 31.900000005960464
+        },
+        {
+          "name": "/editor/writing-prompt-families.js",
+          "transfer_size": 4271,
+          "duration_ms": 32.60000002384186
+        },
+        {
+          "name": "/editor/shortcuts.css",
+          "transfer_size": 1343,
+          "duration_ms": 12.699999988079071
+        },
+        {
+          "name": "/editor/command-palette.js",
+          "transfer_size": 3966,
+          "duration_ms": 32.19999998807907
+        },
+        {
+          "name": "/editor/writing-prompts.js",
+          "transfer_size": 9787,
+          "duration_ms": 32.69999998807907
+        },
+        {
+          "name": "/editor/shortcuts.js",
+          "transfer_size": 4352,
+          "duration_ms": 33.099999994039536
+        },
+        {
+          "name": "/editor/frontmatter-editor.css",
+          "transfer_size": 3084,
+          "duration_ms": 13.199999988079071
+        },
+        {
+          "name": "/editor/publish-review.css",
+          "transfer_size": 6045,
+          "duration_ms": 15.400000005960464
+        },
+        {
+          "name": "/editor/conflict-compare.css",
+          "transfer_size": 992,
+          "duration_ms": 13.900000005960464
+        },
+        {
+          "name": "/editor/file-finder.js",
+          "transfer_size": 2938,
+          "duration_ms": 33.29999998211861
+        },
+        {
+          "name": "/editor/frontmatter-editor.js",
+          "transfer_size": 7648,
+          "duration_ms": 34.69999998807907
+        },
+        {
+          "name": "/editor/buttons.css",
+          "transfer_size": 1677,
+          "duration_ms": 14.099999994039536
+        },
+        {
+          "name": "/editor/publish-rich-diff.js",
+          "transfer_size": 2407,
+          "duration_ms": 34.400000005960464
+        },
+        {
+          "name": "/editor/site-tree.css",
+          "transfer_size": 1458,
+          "duration_ms": 14.099999994039536
+        },
+        {
+          "name": "/editor/recent-files.css",
+          "transfer_size": 801,
+          "duration_ms": 14.700000017881393
+        },
+        {
+          "name": "/editor/startup-status.css",
+          "transfer_size": 1297,
+          "duration_ms": 14.900000005960464
+        },
+        {
+          "name": "/editor/cms-shell.css",
+          "transfer_size": 7993,
+          "duration_ms": 16.900000005960464
+        },
+        {
+          "name": "/editor/publish-review.js",
+          "transfer_size": 27933,
+          "duration_ms": 35.20000001788139
+        },
+        {
+          "name": "/editor/site-tree.js",
+          "transfer_size": 90862,
+          "duration_ms": 38.80000001192093
+        },
+        {
+          "name": "/editor/workspace-tabs.js",
+          "transfer_size": 1751,
+          "duration_ms": 35.20000001788139
+        },
+        {
+          "name": "/editor/buttons.js",
+          "transfer_size": 1583,
+          "duration_ms": 35.39999997615814
+        },
+        {
+          "name": "/editor/scroll-sync.js",
+          "transfer_size": 3711,
+          "duration_ms": 36.79999998211861
+        },
+        {
+          "name": "/editor/recent-files.js",
+          "transfer_size": 1532,
+          "duration_ms": 37
+        },
+        {
+          "name": "/editor/startup-status.js",
+          "transfer_size": 2333,
+          "duration_ms": 37.19999998807907
+        },
+        {
+          "name": "/editor/starter-template.js",
+          "transfer_size": 2259,
+          "duration_ms": 37.39999997615814
+        },
+        {
+          "name": "/editor/conflict-compare.js",
+          "transfer_size": 2070,
+          "duration_ms": 39
+        },
+        {
+          "name": "/editor/excalidraw-workbench.js",
+          "transfer_size": 8358,
+          "duration_ms": 39.19999998807907
+        },
+        {
+          "name": "/editor/preview-contract.js",
+          "transfer_size": 2122,
+          "duration_ms": 38.80000001192093
+        },
+        {
+          "name": "/editor/wasm-preview.js",
+          "transfer_size": 1879,
+          "duration_ms": 39.5
+        },
+        {
+          "name": "/editor/cms-shell.js",
+          "transfer_size": 8583,
+          "duration_ms": 40.400000005960464
+        },
+        {
+          "name": "/editor/app.js",
+          "transfer_size": 21637,
+          "duration_ms": 40.29999998211861
+        },
+        {
+          "name": "/appearance/js/standalone-appearance.js",
+          "transfer_size": 1651,
+          "duration_ms": 15.5
+        },
+        {
+          "name": "/appearance/js/text-size.js",
+          "transfer_size": 1154,
+          "duration_ms": 15.800000011920929
+        },
+        {
+          "name": "/editor/cms-flows.js",
+          "transfer_size": 10381,
+          "duration_ms": 40.80000001192093
+        },
+        {
+          "name": "/appearance/js/adaptive-loading.js",
+          "transfer_size": 4433,
+          "duration_ms": 16.099999994039536
+        },
+        {
+          "name": "/appearance/js/palette-switcher.js",
+          "transfer_size": 16545,
+          "duration_ms": 17.400000005960464
+        },
+        {
+          "name": "/manifest.webmanifest",
+          "transfer_size": 894,
+          "duration_ms": 1.0999999940395355
+        },
+        {
+          "name": "/workspace/index-status",
+          "transfer_size": 446,
+          "duration_ms": 0.800000011920929
+        },
+        {
+          "name": "/workspace/changes",
+          "transfer_size": 374,
+          "duration_ms": 3.300000011920929
+        },
+        {
+          "name": "/lsp/config",
+          "transfer_size": 419,
+          "duration_ms": 0.800000011920929
+        },
+        {
+          "name": "/workspace",
+          "transfer_size": 7905,
+          "duration_ms": 6.699999988079071
+        },
+        {
+          "name": "/workspace/file",
+          "transfer_size": 514,
+          "duration_ms": 2.0999999940395355
+        },
+        {
+          "name": "/favicon.ico",
+          "transfer_size": 15386,
+          "duration_ms": 1
+        },
+        {
+          "name": "/pwa-icon.svg",
+          "transfer_size": 540,
+          "duration_ms": 2
+        },
+        {
+          "name": "/workspace/frontmatter/inspect",
+          "transfer_size": 448,
+          "duration_ms": 1.2999999821186066
+        },
+        {
+          "name": "/workspace",
+          "transfer_size": 32197,
+          "duration_ms": 34.5
+        },
+        {
+          "name": "/render",
+          "transfer_size": 152862,
+          "duration_ms": 24.900000005960464
+        }
+      ],
+      "navigation_transfer_bytes": 13013,
+      "resource_transfer_bytes": 795203,
+      "transfer_bytes": 808216,
+      "storage_estimate": {
+        "quota": 10737426644,
+        "usage": 8404,
+        "usageDetails": {
+          "indexedDB": 1308,
+          "serviceWorkerRegistrations": 7096
+        }
+      },
+      "service_worker": {
+        "supported": true,
+        "registrations": 1,
+        "controlled": true
+      },
+      "site_index_ready_at_snapshot": true,
+      "preview_samples": [
+        {
+          "edit_to_preview_ms": 66.7999999821186,
+          "stages": {
+            "waiting_ms": 57.69999998807907,
+            "rendering_ms": 0.527,
+            "network_ms": 2.5729999940395354,
+            "display_ms": 6
+          },
+          "renderer": "go",
+          "go_render_ms": 0.443,
+          "server_queue_ms": 0.084,
+          "input_bytes": 195,
+          "html_bytes": 337
+        },
+        {
+          "edit_to_preview_ms": 63.400000005960464,
+          "stages": {
+            "waiting_ms": 57.10000002384186,
+            "rendering_ms": 0.826,
+            "network_ms": 2.473999982118607,
+            "display_ms": 3
+          },
+          "renderer": "go",
+          "go_render_ms": 0.752,
+          "server_queue_ms": 0.074,
+          "input_bytes": 225,
+          "html_bytes": 401
+        }
+      ]
+    }
+  ],
+  "offline_restart": {
+    "outcome": "PASS_CAPTURE_RECOVERED",
+    "service_worker_staged_share_status": 201,
+    "restarted_without_editor_server": true,
+    "recovery_page": {
+      "url": "http://127.0.0.1:39167/?share_id=a3d7cac1-52fb-4fde-a93d-a694e7a02541",
+      "text": "Share saved on this device\n\nThe editor cannot be reached right now. Your share is kept in this browser for 24 hours.\n\nWhen you are back online, open the editor. It opens the share so you can review and save it.\n\nTry again",
+      "share_id": "a3d7cac1-52fb-4fde-a93d-a694e7a02541"
+    },
+    "scope": "The PWA service worker preserves share payloads and shows an offline receipt. It does not cache or reopen the workbench editor itself."
+  },
+  "idle_cpu": {
+    "window_ms": 10053,
+    "ticks_per_second": 100,
+    "cpu_seconds": 0.37,
+    "percent_of_one_core": 3.68,
+    "process_tree": {
+      "process_count": 12,
+      "pss_kb": 600799,
+      "by_process": {
+        "markata-go-nati": {
+          "count": 1,
+          "pss_kb": 174373
+        },
+        "chromium": {
+          "count": 11,
+          "pss_kb": 426426
+        }
+      }
+    }
+  },
+  "summary": {
+    "launch_n": 10,
+    "browser_spawn_to_edit_ready_ms": {
+      "min": 281.9825069999997,
+      "median": 288.09693500000003,
+      "p95": 320.808006,
+      "max": 320.808006
+    },
+    "input_to_preview_n": 20,
+    "input_to_preview_ms": {
+      "median": 59.80000001192093,
+      "p95": 66.7999999821186,
+      "max": 66.7999999821186
+    },
+    "max_edit_ready_process_tree_pss_kb": 619073,
+    "idle_cpu_percent_of_one_core": 3.68
+  }
+}
