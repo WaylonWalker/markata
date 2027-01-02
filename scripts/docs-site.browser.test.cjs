@@ -59,7 +59,7 @@ test('built documentation works across layouts, themes, sizes, and viewport widt
   for (const route of ['/', '/docs/quickstart/']) {
     for (const width of [320, 390, 768, 1024, 1440]) {
       for (const mode of ['light', 'dark']) {
-        const context = await browser.newContext({ viewport: { width, height: 1000 }, colorScheme: mode, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+        const context = await browser.newContext({ viewport: { width, height: route === '/' && width <= 600 ? 844 : 1000 }, colorScheme: mode, deviceScaleFactor: 1, reducedMotion: 'reduce' });
         await context.addInitScript((theme) => localStorage.setItem('color-mode', theme), mode);
         const page = await context.newPage();
         const failedAssets = [];
@@ -113,9 +113,20 @@ test('built documentation works across layouts, themes, sizes, and viewport widt
         }
 
         if (route === '/') {
-          assert.equal((await page.locator('.hero-title').innerText()).replace(/\s+/g, ' ').trim(), 'Your words. On your web.');
+          assert.equal((await page.locator('.hero-title').innerText()).replace(/\s+/g, ' ').trim(), 'Write anywhere.');
           assert.equal((await page.locator('.hero-eyebrow').innerText()).toLowerCase(), 'markdown to website');
-          assert.equal(await page.locator('.hero-title-line').count(), 2);
+          assert.equal(await page.locator('.hero-subtitle').innerText(), 'Keep your Markdown. Publish everywhere. Own everything.');
+          assert.equal(await page.locator('.hero-title-line').count(), 1);
+          const directInstall = page.locator('.post-content > .code-block').first();
+          assert.match(await directInstall.locator('code').innerText(), /curl -fsSL https:\/\/markata\.dev\/install\.sh \| bash/);
+          assert.equal(await directInstall.locator('.code-block__copy').getAttribute('aria-label'), 'Copy code', 'direct install command has a copy control');
+          if (width === 390 || width === 1440) {
+            const commandBounds = await directInstall.evaluate((element) => {
+              const rect = element.getBoundingClientRect();
+              return { top: rect.top, bottom: rect.bottom, height: innerWidth > 600 ? Math.min(innerHeight, 900) : innerHeight };
+            });
+            assert.ok(commandBounds.top >= 0 && commandBounds.bottom <= commandBounds.height, `direct install command and copy control fit in the first viewport at ${width}px: ${JSON.stringify(commandBounds)}`);
+          }
           assert.equal(await page.locator('[data-md-tabs] [role="tab"]').count(), 6);
           if (screenshotWidths.has(width)) {
             await compareScreenshot(page, `home-${width}-${mode}.png`);
@@ -168,8 +179,16 @@ test('built documentation works across layouts, themes, sizes, and viewport widt
   const page = await context.newPage();
   await page.goto(`${origin}/`, { waitUntil: 'networkidle' });
   page.setDefaultTimeout(5000);
+  const directInstallCopy = page.locator('.post-content > .code-block .code-block__copy');
+  await directInstallCopy.click();
+  await page.waitForFunction(() => document.querySelector('.post-content > .code-block .code-block__copy')?.getAttribute('aria-label') === 'Code copied');
+  assert.equal(await page.evaluate(() => window.__clipboardWrites[0]), 'curl -fsSL https://markata.dev/install.sh | bash\nmarkata version\nmarkata --skill');
   const tabs = page.locator('[data-md-tabs] [role="tab"]');
   await tabs.first().focus();
+  // Programmatic focus does not switch Chromium into keyboard modality, so
+  // send a Tab/Shift+Tab pair before checking the :focus-visible treatment.
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
   const focusStyle = await tabs.first().evaluate((element) => ({ outline: getComputedStyle(element).outlineStyle, shadow: getComputedStyle(element).boxShadow }));
   assert.ok(focusStyle.outline !== 'none' || focusStyle.shadow !== 'none', `installation tabs expose keyboard focus: ${JSON.stringify(focusStyle)}`);
   await page.keyboard.press('ArrowRight');

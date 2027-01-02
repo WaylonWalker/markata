@@ -70,6 +70,43 @@ func TestDocs_UseCurrentModulePath(t *testing.T) {
 	}
 }
 
+// TestHomepage_InstallCommandIsVisibleBeforeTabs keeps the canonical installer
+// and agent entry point in the homepage's first install section, before the
+// alternative methods that require tab interaction.
+func TestHomepage_InstallCommandIsVisibleBeforeTabs(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "docs", "index.md"))
+	if err != nil {
+		t.Fatalf("read homepage: %v", err)
+	}
+	homepage := string(content)
+	for _, want := range []string{
+		"Write anywhere.",
+		"Keep your Markdown. Publish everywhere. Own everything.",
+		`href: "#install"`,
+	} {
+		if !strings.Contains(homepage, want) {
+			t.Errorf("homepage is missing product entry point %q", want)
+		}
+	}
+	installHeading := strings.Index(homepage, "## Install Markata {#install}")
+	installTabs := strings.Index(homepage, "::: md-tabs")
+	if installHeading < 0 || installTabs < 0 || installHeading >= installTabs {
+		t.Fatal("homepage must keep the #install section and direct install command before the install-method tabs")
+	}
+	firstInstallSection := homepage[installHeading:installTabs]
+	for _, want := range []string{
+		"curl -fsSL https://markata.dev/install.sh | bash",
+		"markata version",
+		"markata --skill",
+		"/docs/quickstart/",
+		"https://github.com/WaylonWalker/markata/blob/main/install.sh",
+	} {
+		if !strings.Contains(firstInstallSection, want) {
+			t.Errorf("homepage install section is missing %q", want)
+		}
+	}
+}
+
 // TestDocs_UseOutputDirEnvVar rejects MARKATA_GO_OUTPUT, which markata does
 // not read; the output directory variable is MARKATA_GO_OUTPUT_DIR.
 func TestDocs_UseOutputDirEnvVar(t *testing.T) {
