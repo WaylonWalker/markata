@@ -1058,7 +1058,7 @@ Pass a Markdown file to serve only that page at `/`, using the same single-file 
 | `--port` | `-p` | Port to listen on | `8000` |
 | `--host` | | Host address to bind to | `localhost` |
 | `--bind` | | Address to listen on (alias for `--host`) | `localhost` |
-| `--dag` | | Use the experimental serial DAG executor for initial builds and rebuilds | `false` |
+| `--dag` | | Deprecated no-op; the DAG executor was retired in v0.17.0 | `false` |
 | `--admin` | | Explicitly enable the local Control Center on loopback | Loopback default |
 | `--no-admin` | | Disable the local Control Center | `false` |
 | `--no-tui` | | Use line-oriented output | `false` |
